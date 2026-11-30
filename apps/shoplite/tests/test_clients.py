@@ -16,7 +16,7 @@ def timeouts(service: str) -> dict[str, int]:
 
 def test_call_graph_and_timeouts():
     assert timeouts("gateway") == {"auth": 2000, "catalog": 2000, "order": 2000}
-    assert timeouts("order") == {"inventory": 2000, "payment": 1500}
+    assert timeouts("order") == {"inventory": 500, "payment": 1500}
     for leaf in ("auth", "catalog", "payment", "inventory"):
         assert timeouts(leaf) == {}
 

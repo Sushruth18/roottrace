@@ -11,7 +11,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 # Not preceded by a letter, so "default" is allowed but "faults" or "db_fault" are not.
-BANNED = re.compile(r"(?<![a-z])(fault|chaos|scenario|inject|canary)", re.IGNORECASE)
+BANNED = re.compile(r"(?<![a-z])(fault|chaos|scenario|inject|canary|ground[ _-]?truth)", re.IGNORECASE)
 FILES = sorted(
     path
     for folder in ("shoplite", "sql", "scripts")
@@ -20,7 +20,7 @@ FILES = sorted(
 )
 
 
-@pytest.mark.parametrize("text", ["fault", "Faults", "db_fault", "CHAOS", "injected", "canary"])
+@pytest.mark.parametrize("text", ["fault", "Faults", "db_fault", "CHAOS", "injected", "canary", "Ground Truth", "ground_truth"])
 def test_pattern_catches(text):
     assert BANNED.search(text)
 

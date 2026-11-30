@@ -12,12 +12,13 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from psycopg_pool import PoolTimeout
 
-from shoplite.admin import create_admin_app
+from shoplite.admin import admin_config, run_silently
 from shoplite.clients import UpstreamError, create_upstreams
 from shoplite.config import Settings
 from shoplite.db import create_pool, handle_database_error, handle_pool_timeout, ping
 from shoplite.logging import AccessLogMiddleware, configure_logging
 from shoplite.services import auth, catalog, gateway, inventory, order, payment
+from shoplite.startup_notices import log_startup_notice
 
 # Named explicitly: under `python -m`, __name__ is "__main__".
 logger = logging.getLogger("shoplite.main")
@@ -52,6 +53,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await app.state.db.open(wait=False)
         app.state.upstreams = create_upstreams(settings)
         logger.info("service started", extra={"port": settings.port})
+        log_startup_notice(settings.service_name)
         # A service module may define `lifespan` for its own state and background work.
         service_lifespan = getattr(service, "lifespan", None)
         try:
@@ -112,10 +114,9 @@ async def _serve_one(server: _Server) -> None:
 
 async def serve(settings: Settings) -> bool:
     """Serve the main and admin apps until signalled. Returns False if startup failed."""
-    servers = (
-        _server(create_app(settings), settings.bind_host, settings.port),
-        _server(create_admin_app(settings), settings.bind_host, settings.admin_port),
-    )
+    main_server = _server(create_app(settings), settings.bind_host, settings.port)
+    admin_server = _Server(admin_config(settings))
+    servers = (main_server, admin_server)
 
     def stop(sig, frame) -> None:
         for server in servers:
@@ -124,7 +125,10 @@ async def serve(settings: Settings) -> bool:
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, stop)
 
-    tasks = [asyncio.create_task(_serve_one(server)) for server in servers]
+    tasks = [
+        asyncio.create_task(_serve_one(main_server)),
+        asyncio.create_task(run_silently(_serve_one(admin_server))),
+    ]
     await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     for server in servers:
         server.should_exit = True
@@ -139,6 +143,10 @@ def run() -> None:
     )
     # log_config=None: a Config otherwise replaces the logging set up above.
     loop_factory = uvicorn.Config(app=None, log_config=None).get_loop_factory()
+    # A service module may define `preflight` to refuse to start. It logs why.
+    preflight = getattr(SERVICES[settings.service_name], "preflight", None)
+    if preflight is not None and not preflight(settings):
+        sys.exit(1)
     if not asyncio.run(serve(settings), loop_factory=loop_factory):
         sys.exit(1)
 

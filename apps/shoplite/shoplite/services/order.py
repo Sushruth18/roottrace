@@ -9,6 +9,7 @@ import psycopg
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from shoplite import runtime_state
 from shoplite.clients import UpstreamError, UpstreamTimeout, error_detail
 
 logger = logging.getLogger("shoplite.order")
@@ -152,5 +153,6 @@ async def create_order(order: OrderRequest, request: Request) -> OrderResponse:
 
     await _charge(request, order_id, amount_cents)
     await _set_status(pool, order_id, "paid")
+    runtime_state.cache_receipt()
     logger.info("order paid", extra={"order_id": order_id, "amount_cents": amount_cents})
     return OrderResponse(order_id=order_id, status="paid", amount_cents=amount_cents)

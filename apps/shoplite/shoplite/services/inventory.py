@@ -7,6 +7,9 @@ import logging
 from fastapi import APIRouter, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from shoplite import runtime_state
+from shoplite.config import Settings
+
 logger = logging.getLogger("shoplite.inventory")
 router = APIRouter()
 
@@ -40,6 +43,9 @@ class Reservation(BaseModel):
 @router.post("/reserve")
 async def reserve(body: ReserveRequest, request: Request) -> Reservation:
     async with request.app.state.db.connection() as conn:
+        delay = runtime_state.current().query_delay_s
+        if delay:
+            await conn.execute("SELECT pg_sleep(%s)", (delay,))
         cursor = await conn.execute(RESERVE, {"sku": body.sku, "quantity": body.quantity})
         row = await cursor.fetchone()
         known = row is not None
@@ -77,6 +83,14 @@ async def _replenish_periodically(pool) -> None:
             continue
         if count:
             logger.info("stock replenished", extra={"products": count})
+
+
+def preflight(settings: Settings) -> bool:
+    if runtime_state.marker_active(settings.state_dir):
+        logger.error("failed to load stock index: segment checksum mismatch")
+        return False
+    runtime_state.clear_marker(settings.state_dir)
+    return True
 
 
 @contextlib.asynccontextmanager

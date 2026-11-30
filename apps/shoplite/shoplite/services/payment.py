@@ -3,11 +3,14 @@
 import asyncio
 import logging
 import random
+import time
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
+
+from shoplite import runtime_state
 
 logger = logging.getLogger("shoplite.payment")
 router = APIRouter()
@@ -39,8 +42,18 @@ async def _call_processor() -> str:
 
 @router.post("/charge")
 async def charge(body: ChargeRequest) -> ChargeResponse:
+    started = time.perf_counter()
     amount = compute_charge(body.amount_cents, body.currency)
     payment_id = await _call_processor()
+    if random.random() < runtime_state.current().error_rate:
+        logger.error(
+            "charge failed: processor returned HTTP 502",
+            extra={
+                "order_id": body.order_id,
+                "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+            },
+        )
+        raise HTTPException(500, "charge failed")
     logger.info(
         "charge approved",
         extra={

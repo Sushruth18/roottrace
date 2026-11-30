@@ -7,6 +7,6 @@ useDefault = true
 [allowlist]
 description = "Planted canary secrets used by the redaction test"
 paths = [
-  '''apps/shoplite/.*canary.*''',
+  '''apps/shoplite/shoplite/startup_notices\.py''',
   '''backend/tests/fixtures/.*canary.*''',
 ]

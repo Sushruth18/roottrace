@@ -73,6 +73,28 @@ mem: ## RAM used by the kind node right now (roadmap: measure on Dec 3)
 cluster-down: ## Delete the kind cluster
 	kind delete cluster --name $(CLUSTER)
 
+# ---------------------------------------------------------------- ShopLite as local processes
+SHOPLITE_PG  ?= shoplite-pg
+.PHONY: shoplite-db shoplite-up shoplite-test shoplite-smoke shoplite-leak
+
+shoplite-db: ## Apply ShopLite schema and seed to the local Postgres (container shoplite-pg)
+	@test "$$(docker inspect -f '{{.State.Running}}' $(SHOPLITE_PG) 2>/dev/null)" = true \
+	  || { echo "container $(SHOPLITE_PG) is not running (try: docker start $(SHOPLITE_PG))"; exit 1; }
+	@PGPASSWORD="$$(docker exec $(SHOPLITE_PG) printenv POSTGRES_PASSWORD)" \
+	  uv run --project apps/shoplite python apps/shoplite/scripts/db_apply.py
+
+shoplite-up: ## Run the six ShopLite services in the foreground (Ctrl+C stops them)
+	cd apps/shoplite && exec uv run python scripts/run_local.py
+
+shoplite-test: ## ShopLite unit tests
+	uv run --project apps/shoplite pytest apps/shoplite/tests -q
+
+shoplite-smoke: ## End-to-end requests through the running ShopLite gateway
+	@bash scripts/smoke_shoplite.sh
+
+shoplite-leak: ## Search ShopLite service logs for words RootTrace must never see
+	@bash scripts/leak_audit.sh apps/shoplite/.local/logs
+
 # ---------------------------------------------------------------- full stack (grows day by day)
 up: cluster-up ## Everything for the demo. Today: cluster only. Adds ShopLite, telemetry, Chaos Mesh, RBAC, RootTrace as they land
 	@echo "make up: cluster ready. Still to add here: images (Dec 2), observability (Dec 1), rbac (Dec 3), chaos-mesh (Dec 5), compose."

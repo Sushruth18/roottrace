@@ -34,6 +34,7 @@ Namespaces: `shop` (app), `observability` (telemetry), `chaos-testing` (Chaos Me
 - The investigator reads telemetry only through the `TelemetrySource` seam (`backend/app/telemetry/bundle.py`): live or frozen bundle, same code path.
 - Ground truth (`eval/ground_truth/`) is never read by RootTrace or any system under test; only `eval/score.py` reads it.
 - No scenario, fault or chaos words in pod labels, log lines or anything RootTrace can query.
+- ShopLite code and logs must never contain the words fault, chaos, scenario, inject, canary or ground truth (make shoplite-leak checks the logs)
 - Nothing AI-written is shown as green/"resolved".
 
 ## Commands
@@ -44,10 +45,19 @@ make cluster-status # nodes, namespaces, host ports
 make mem            # RAM used by the kind node
 make scan           # gitleaks over full history
 make up / down      # full stack (grows as pieces land)
+make shoplite-db    # apply ShopLite schema and seed to the local Postgres (shoplite-pg)
+make shoplite-up    # run the six ShopLite services in the foreground (Ctrl+C stops)
+make shoplite-test  # ShopLite unit tests
+make shoplite-smoke # end-to-end requests through the ShopLite gateway (services must be up)
+make shoplite-leak  # check ShopLite service logs for banned words
 ```
 Host ports: gateway 8080, Prometheus 9090, Loki 3100, Jaeger 16686, UI 5173.
+Local ShopLite ports: 8101-8106 (gateway, auth, catalog, order, payment, inventory).
 
 ## Git
 - `main` is protected and always runnable. Branches: `feat/<area>-<thing>`. One reviewer per PR. Merge by end of session.
 - Tags: `c0`, `c1`, `c2`, `round2`, `finale-ready`.
 - Conventional-ish messages: `feat(chaos): S7 inject + ground truth`.
+- Agents never run `git commit`, `git push` or open PRs. They edit files only; the developer reads the diff, runs the tests, then commits and pushes under their own name. Do not approve any agent prompt that asks to commit or push.
+- Agents never run `git commit`, `git push` or open PRs. They edit files only; the developer reads the diff, runs the tests, then commits and pushes under their own name. Do not approve any agent prompt that asks to commit or push.
+- Agents never run `git commit`, `git push` or open PRs. They edit files only; the developer reads the diff, runs the tests, then commits and pushes under their own name. Do not approve any agent prompt that asks to commit or push.

@@ -58,8 +58,7 @@ git-ignored and gitleaks blocks commits containing keys. Never show them on scre
 
 ## After the repo exists on GitHub
 - Add TG, MS, SU as collaborators, then fill CODEOWNERS: `make codeowners SK=.. TG=.. MS=.. SU=..`
-- Protect `main`: Settings → Branches → add rule for `main` → require a pull request with 1 approval,
-  require review from Code Owners, require the `gitleaks` check, block force pushes.
+- `main` is not protected: merge your own branch after tests pass, and never force-push.
 
 ## Gemini usage map
 | Feature | Module | Model (env var) | Calls per investigation |

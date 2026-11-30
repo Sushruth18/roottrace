@@ -55,9 +55,7 @@ Host ports: gateway 8080, Prometheus 9090, Loki 3100, Jaeger 16686, UI 5173.
 Local ShopLite ports: 8101-8106 (gateway, auth, catalog, order, payment, inventory).
 
 ## Git
-- `main` is protected and always runnable. Branches: `feat/<area>-<thing>`. One reviewer per PR. Merge by end of session.
+- `main` must always run. Work on a branch `feat/<area>-<thing>`, check it works (tests, smoke), then merge it to `main` yourself; no approval needed. Never force-push `main`. Merge by end of session.
 - Tags: `c0`, `c1`, `c2`, `round2`, `finale-ready`.
 - Conventional-ish messages: `feat(chaos): S7 inject + ground truth`.
-- Agents never run `git commit`, `git push` or open PRs. They edit files only; the developer reads the diff, runs the tests, then commits and pushes under their own name. Do not approve any agent prompt that asks to commit or push.
-- Agents never run `git commit`, `git push` or open PRs. They edit files only; the developer reads the diff, runs the tests, then commits and pushes under their own name. Do not approve any agent prompt that asks to commit or push.
 - Agents never run `git commit`, `git push` or open PRs. They edit files only; the developer reads the diff, runs the tests, then commits and pushes under their own name. Do not approve any agent prompt that asks to commit or push.

@@ -45,6 +45,13 @@ def test_serves_both_ports_logs_only_json_and_stops_on_sigterm():
         with httpx.Client(transport=transport) as client:
             assert client.get(f"http://127.0.0.1:{port}/healthz").status_code == 200
             assert client.get(f"http://127.0.0.1:{admin_port}/").status_code == 404
+            assert client.get(f"http://127.0.0.1:{admin_port}/state").status_code == 200
+            bad = client.post(f"http://127.0.0.1:{admin_port}/state", json={"x": 1})
+            assert bad.status_code == 422
+        with socket.create_connection(("127.0.0.1", admin_port)) as sock:
+            sock.sendall(b"not http at all\r\n\r\n")
+            while sock.recv(1024):
+                pass
         process.terminate()
         out, err = process.communicate(timeout=15)
     finally:
@@ -56,10 +63,14 @@ def test_serves_both_ports_logs_only_json_and_stops_on_sigterm():
     assert "uvicorn.error" in {record["logger"] for record in records}
     assert [r["path"] for r in records if r["logger"] == "shoplite.access"] == ["/healthz"]
     assert not listening(port) and not listening(admin_port)
+    for trace_of_admin in (str(admin_port), "/state", "Invalid HTTP request"):
+        assert trace_of_admin not in out
+    # One server's worth of life-cycle lines, not two.
+    assert [r["message"] for r in records].count("Application startup complete.") == 1
 
 
-@pytest.mark.parametrize("taken", ["PORT", "ADMIN_PORT"])
-def test_port_in_use_exits_with_a_json_error(taken):
+@pytest.mark.parametrize(("taken", "logged"), [("PORT", 1), ("ADMIN_PORT", 0)])
+def test_port_in_use_exits_nonzero(taken, logged):
     env = environment(free_port(), free_port())
     with socket.socket() as blocker:
         blocker.bind(("127.0.0.1", int(env[taken])))
@@ -76,4 +87,5 @@ def test_port_in_use_exits_with_a_json_error(taken):
     assert result.stderr == ""
     records = [json.loads(line) for line in result.stdout.splitlines()]
     errors = [record["message"] for record in records if record["level"] == "ERROR"]
-    assert len(errors) == 1 and "address already in use" in errors[0]
+    assert len(errors) == logged  # the admin server never logs, even this
+    assert all("address already in use" in message for message in errors)

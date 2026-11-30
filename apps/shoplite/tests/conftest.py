@@ -3,7 +3,7 @@ import contextlib
 import pytest
 from fastapi.testclient import TestClient
 
-from shoplite import main
+from shoplite import main, runtime_state
 from shoplite.config import Settings
 from shoplite.db import DB_SERVICES
 
@@ -13,6 +13,13 @@ def clean_env(monkeypatch):
     """Keep the developer's shell from leaking settings into tests."""
     for name in Settings.model_fields:
         monkeypatch.delenv(name.upper(), raising=False)
+
+
+@pytest.fixture(autouse=True)
+def fresh_runtime_state():
+    runtime_state.reset()
+    yield
+    runtime_state.reset()
 
 
 class FakeCursor:

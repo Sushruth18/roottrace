@@ -1,0 +1,42 @@
+# --- Secrets: never commit (T4, T7) ---
+.env
+.env.*
+!.env.example
+secrets/*
+!secrets/README.md
+*.kubeconfig
+kubeconfig*
+*.pem
+*.key
+eval/prompts/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+.coverage
+htmlcov/
+
+# --- Node / frontend ---
+node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# --- Editors / OS ---
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Local run artefacts ---
+*.log
+.cache/
+tmp/

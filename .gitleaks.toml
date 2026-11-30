@@ -1,0 +1,12 @@
+# Default gitleaks rules plus one allowlist: ShopLite's canary secrets are fake
+# values we plant on purpose to test redaction (T6). Keep them in the files below
+# only, so a real secret anywhere else still fails the hook.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Planted canary secrets used by the redaction test"
+paths = [
+  '''apps/shoplite/.*canary.*''',
+  '''backend/tests/fixtures/.*canary.*''',
+]

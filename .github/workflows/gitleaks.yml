@@ -1,0 +1,15 @@
+name: gitleaks
+on:
+  push:
+  pull_request:
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # scan the full history, as the submission checklist asks
+      - name: Run gitleaks over full history
+        run: |
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.24.2 \
+            git /repo --config /repo/.gitleaks.toml --redact --verbose

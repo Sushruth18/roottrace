@@ -1,0 +1,10 @@
+# Keep line endings stable across Windows (MS, SU) and WSL/Linux (SK, TG).
+* text=auto eol=lf
+*.sh  text eol=lf
+Makefile text eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.gz  binary
+*.png binary
+*.jpg binary
+*.pdf binary

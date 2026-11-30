@@ -1,0 +1,13 @@
+# RootTrace demo cluster. Fixed host ports so RootTrace (Docker Compose) and the
+# browser can reach ShopLite and the telemetry stack without port-forwarding.
+# Create with:  make cluster-up   (or: kind create cluster --config deploy/kind-config.yaml)
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: roottrace
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - { containerPort: 30080, hostPort: 8080, protocol: TCP }   # ShopLite gateway
+      - { containerPort: 30090, hostPort: 9090, protocol: TCP }   # Prometheus
+      - { containerPort: 30100, hostPort: 3100, protocol: TCP }   # Loki
+      - { containerPort: 30686, hostPort: 16686, protocol: TCP }  # Jaeger UI and query API

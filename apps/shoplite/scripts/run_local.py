@@ -2,14 +2,18 @@
 
     uv run python scripts/run_local.py
 
-Service logs go to stdout; messages from this script go to stderr.
+Service logs go to stdout, and each service's lines are also written to
+.local/logs/<service>.log, emptied at every start. Messages from this script go to stderr.
 Run scripts/db_apply.py first.
 """
 
+import contextlib
 import os
 import signal
+import socket
 import subprocess
 import sys
+import threading
 import time
 
 from db_apply import PASSWORD_FILE, ROOT, password_key, read_passwords
@@ -20,6 +24,8 @@ SERVICES = ("gateway", "auth", "catalog", "order", "payment", "inventory")
 # 8000 and 8080 are commonly taken on dev machines (the kind cluster maps 8080).
 PORTS = {name: 8101 + index for index, name in enumerate(SERVICES)}
 ADMIN_PORTS = {name: 9101 + index for index, name in enumerate(SERVICES)}
+LOG_DIR = ROOT / ".local" / "logs"
+_terminal = threading.Lock()
 
 
 def service_env(service: str, passwords: dict[str, str]) -> dict[str, str]:
@@ -47,10 +53,41 @@ def say(message: str) -> None:
     print(message, file=sys.stderr, flush=True)
 
 
+def ports_in_use() -> list[int]:
+    busy = []
+    for port in (*PORTS.values(), *ADMIN_PORTS.values()):
+        with socket.socket() as sock:
+            if sock.connect_ex(("127.0.0.1", port)) == 0:
+                busy.append(port)
+    return busy
+
+
+def open_log(service: str):
+    log = (LOG_DIR / f"{service}.log").open("ab")  # append mode: writers never leave gaps
+    log.truncate(0)
+    return log
+
+
+def copy_output(stream, log) -> None:
+    """Copy one service's stdout, whole lines at a time, to its log file and the terminal."""
+    with log:
+        for line in stream:
+            log.write(line)
+            log.flush()
+            # A closed terminal pipe must not stop the draining, or the service would block.
+            with _terminal, contextlib.suppress(OSError):
+                sys.stdout.buffer.write(line)
+                sys.stdout.buffer.flush()
+
+
 def main() -> None:
     passwords = read_passwords()
     if any(password_key(service) not in passwords for service in DB_SERVICES):
         sys.exit(f"{PASSWORD_FILE} is missing or incomplete: run scripts/db_apply.py first")
+
+    # Checked before the logs are emptied, so a second copy cannot wipe the first one's.
+    if busy := ports_in_use():
+        sys.exit(f"ports already in use: {busy}. Is ShopLite already running? Nothing started.")
 
     stopping = False
 
@@ -63,15 +100,25 @@ def main() -> None:
 
     # Own session each, so a terminal Ctrl+C reaches only this script, which then
     # sends every service a single SIGTERM.
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
     running = {
         service: subprocess.Popen(
             [sys.executable, "-m", "shoplite.main"],
             cwd=ROOT,
             env=service_env(service, passwords),
+            stdout=subprocess.PIPE,
             start_new_session=True,
         )
         for service in SERVICES
     }
+    copiers = [
+        threading.Thread(
+            target=copy_output, args=(process.stdout, open_log(service)), daemon=True
+        )
+        for service, process in running.items()
+    ]
+    for copier in copiers:
+        copier.start()
     for service in SERVICES:
         say(f"{service:<10} http://127.0.0.1:{PORTS[service]}  admin {ADMIN_PORTS[service]}")
 
@@ -91,6 +138,8 @@ def main() -> None:
             say(f"{service} did not stop in 10 s, killing it")
             process.kill()
             process.wait()
+    for copier in copiers:
+        copier.join(timeout=5)  # the last lines are still in the pipes
 
     if not stopping:
         sys.exit(1)

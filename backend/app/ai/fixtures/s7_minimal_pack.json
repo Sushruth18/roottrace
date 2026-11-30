@@ -1,0 +1,89 @@
+{
+  "incident": {
+    "id": "INC-0001",
+    "namespace": "shop",
+    "window": {"start": "2026-11-30T10:00:00Z", "end": "2026-11-30T10:14:00Z"}
+  },
+  "alerts": [
+    {"name": "HighErrorRate", "service": "gateway", "severity": "critical", "started_at": "2026-11-30T10:09:20Z", "summary": "gateway 5xx ratio 7.9% > 2% for 1m"},
+    {"name": "HighErrorRate", "service": "order", "severity": "critical", "started_at": "2026-11-30T10:09:25Z", "summary": "order 5xx ratio 15.8% > 2% for 1m"},
+    {"name": "HighErrorRate", "service": "payment", "severity": "critical", "started_at": "2026-11-30T10:09:30Z", "summary": "payment 5xx ratio 18.4% > 2% for 1m"},
+    {"name": "LatencyP95High", "service": "gateway", "severity": "warning", "started_at": "2026-11-30T10:10:05Z", "summary": "gateway p95 latency 910ms > 800ms for 2m"}
+  ],
+  "dependencies": [
+    ["gateway", "auth"], ["gateway", "catalog"], ["gateway", "order"],
+    ["order", "inventory"], ["order", "payment"],
+    ["catalog", "postgres"], ["order", "postgres"], ["payment", "postgres"], ["inventory", "postgres"]
+  ],
+  "evidence": [
+    {
+      "id": "E-C-001", "type": "change", "service": "catalog", "at": "2026-11-30T10:05:10Z",
+      "summary": "Deployment catalog image 2.3.0 -> 2.3.1, rollout complete 10:05:52Z",
+      "data": {"kind": "Deployment", "field": "spec.template.spec.containers[0].image", "from": "shoplite/catalog:2.3.0", "to": "shoplite/catalog:2.3.1", "revision": 4}
+    },
+    {
+      "id": "E-C-002", "type": "change", "service": "payment", "at": "2026-11-30T10:07:12Z",
+      "summary": "Deployment payment image 1.4.0 -> 1.5.0, rollout complete 10:07:58Z",
+      "data": {"kind": "Deployment", "field": "spec.template.spec.containers[0].image", "from": "shoplite/payment:1.4.0", "to": "shoplite/payment:1.5.0", "revision": 7}
+    },
+    {
+      "id": "E-K-001", "type": "k8s_event", "service": "payment", "at": "2026-11-30T10:07:58Z",
+      "summary": "ScalingReplicaSet: scaled up payment-7c9f5d to 2, scaled down payment-5b8d4c to 0. No restarts, no OOMKilled, no failed probes."
+    },
+    {
+      "id": "E-M-001", "type": "metric", "service": "gateway",
+      "summary": "gateway 5xx ratio (1m rate)",
+      "data": {"unit": "ratio", "points": [["10:00", 0.002], ["10:04", 0.002], ["10:06", 0.002], ["10:08", 0.041], ["10:10", 0.079], ["10:12", 0.081]]}
+    },
+    {
+      "id": "E-M-002", "type": "metric", "service": "order",
+      "summary": "order 5xx ratio (1m rate)",
+      "data": {"unit": "ratio", "points": [["10:00", 0.001], ["10:04", 0.001], ["10:06", 0.001], ["10:08", 0.083], ["10:10", 0.158], ["10:12", 0.161]]}
+    },
+    {
+      "id": "E-M-003", "type": "metric", "service": "catalog",
+      "summary": "catalog 5xx ratio and p95 latency (ms)",
+      "data": {"unit": "ratio | ms", "points": [["10:00", 0.001, 41], ["10:04", 0.001, 42], ["10:06", 0.001, 44], ["10:08", 0.001, 43], ["10:10", 0.001, 42], ["10:12", 0.001, 43]]}
+    },
+    {
+      "id": "E-M-004", "type": "metric", "service": "payment",
+      "summary": "payment 5xx ratio (1m rate)",
+      "data": {"unit": "ratio", "points": [["10:00", 0.0], ["10:04", 0.0], ["10:06", 0.0], ["10:08", 0.097], ["10:10", 0.184], ["10:12", 0.186]]}
+    },
+    {
+      "id": "E-M-005", "type": "metric", "service": "payment",
+      "summary": "payment CPU (cores) and memory working set (MiB) per pod, max",
+      "data": {"unit": "cores | MiB", "points": [["10:00", 0.08, 182], ["10:06", 0.09, 184], ["10:08", 0.09, 179], ["10:12", 0.10, 185]]}
+    },
+    {
+      "id": "E-L-001", "type": "log_cluster", "service": "order",
+      "summary": "Template 'Payment call returned status <*> for order <*>'",
+      "data": {"level": "ERROR", "first_seen": "2026-11-30T10:07:43Z", "count_window": 398, "count_prior_window": 0, "sample": "Payment call returned status 500 for order 88213"}
+    },
+    {
+      "id": "E-L-002", "type": "log_cluster", "service": "payment",
+      "summary": "New template 'Charge failed: rounding error for currency <*>'",
+      "data": {"level": "ERROR", "first_seen": "2026-11-30T10:07:41Z", "count_window": 412, "count_prior_window": 0, "top_values": {"JPY": 301, "KRW": 111}, "pod_versions": {"1.5.0": 412}}
+    },
+    {
+      "id": "E-T-001", "type": "trace", "service": "gateway", "at": "2026-11-30T10:03:12Z",
+      "summary": "POST /checkout 200 in 184ms (before any change)",
+      "data": {"spans": [["gateway", "POST /checkout", 200], ["order", "create_order", 200], ["payment", "charge", 200, {"version": "1.4.0", "currency": "JPY"}], ["postgres", "INSERT payments", "ok"]]}
+    },
+    {
+      "id": "E-T-002", "type": "trace", "service": "gateway", "at": "2026-11-30T10:10:40Z",
+      "summary": "POST /checkout 200 in 191ms",
+      "data": {"spans": [["gateway", "POST /checkout", 200], ["order", "create_order", 200], ["payment", "charge", 200, {"version": "1.5.0", "currency": "USD"}], ["postgres", "INSERT payments", "ok"]]}
+    },
+    {
+      "id": "E-T-003", "type": "trace", "service": "gateway", "at": "2026-11-30T10:10:52Z",
+      "summary": "POST /checkout 502 in 212ms; deepest error span is payment.charge",
+      "data": {"spans": [["gateway", "POST /checkout", 502], ["catalog", "get_product", 200], ["order", "create_order", 500], ["payment", "charge", 500, {"version": "1.5.0", "currency": "JPY", "error_origin": true, "exception": "ValueError"}]]}
+    },
+    {
+      "id": "E-V-001", "type": "version_split", "service": "payment",
+      "summary": "payment 5xx ratio by pod version during rollout 10:07:12-10:07:58",
+      "data": {"1.4.0": {"requests": 1204, "ratio_5xx": 0.0}, "1.5.0": {"requests": 1187, "ratio_5xx": 0.176}}
+    }
+  ]
+}

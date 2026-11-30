@@ -1,0 +1,63 @@
+{
+  "summary": "Checkout errors began right after payment moved from 1.4.0 to 1.5.0. Payment 1.5.0 fails charges in JPY and KRW with a new rounding error, and order and gateway return 5xx as a result. The catalog rollout two minutes earlier shows no change in catalog health.",
+  "symptom_services": ["gateway", "order"],
+  "hypotheses": [
+    {
+      "rank": 1,
+      "suspected_service": "payment",
+      "fault_category": "deployment_regression",
+      "mechanism": "Payment 1.5.0 mishandles amounts in zero-decimal currencies, raises a rounding error, returns 500 to order, and order returns 5xx to gateway on checkout.",
+      "supporting_evidence": [
+        {"evidence_id": "E-C-002", "claim": "payment image changed 1.4.0 -> 1.5.0 at 10:07:12."},
+        {"evidence_id": "E-M-004", "claim": "payment 5xx ratio rose from 0 to about 18% from 10:08."},
+        {"evidence_id": "E-L-002", "claim": "A new error template about currency rounding appeared at 10:07:41, only on 1.5.0 pods."},
+        {"evidence_id": "E-T-003", "claim": "The deepest error span in a failed checkout is payment.charge on 1.5.0 with currency JPY."},
+        {"evidence_id": "E-V-001", "claim": "During the rollout, 1.5.0 pods returned 17.6% 5xx while 1.4.0 pods returned none."}
+      ],
+      "contradicting_evidence": [
+        {"evidence_id": "E-T-002", "claim": "Some 1.5.0 charges succeed (USD), so the failure is partial, not total."}
+      ],
+      "missing_evidence": ["Code diff between payment 1.4.0 and 1.5.0 for currency handling."],
+      "related_change_ids": ["E-C-002"],
+      "causality_note": "Errors start within 30s of the payment rollout, appear only on 1.5.0 pods in the version split, and the trace shows the error originates in payment, not upstream.",
+      "confidence": "high",
+      "confirm_by": "Send a JPY checkout to a 1.4.0 pod and a 1.5.0 pod and compare responses, or diff currency rounding code between the two versions."
+    },
+    {
+      "rank": 2,
+      "suspected_service": "catalog",
+      "fault_category": "deployment_regression",
+      "mechanism": "Catalog 2.3.1 could return bad product prices that payment then rejects.",
+      "supporting_evidence": [
+        {"evidence_id": "E-C-001", "claim": "catalog image changed 2.3.0 -> 2.3.1 at 10:05:10, shortly before errors."}
+      ],
+      "contradicting_evidence": [
+        {"evidence_id": "E-M-003", "claim": "catalog 5xx and p95 latency are flat through the incident."},
+        {"evidence_id": "E-T-003", "claim": "catalog.get_product returns 200 in the failed checkout trace."},
+        {"evidence_id": "E-V-001", "claim": "Payment 1.4.0 pods saw the same catalog data and returned no errors."}
+      ],
+      "missing_evidence": [],
+      "related_change_ids": ["E-C-001"],
+      "causality_note": "Timing alone links this change; no catalog signal moved and errors only appear on payment 1.5.0.",
+      "confidence": "low",
+      "confirm_by": "Compare product prices returned by catalog 2.3.0 and 2.3.1 for a JPY item."
+    }
+  ],
+  "considered_changes": [
+    {"evidence_id": "E-C-001", "verdict": "coincidental", "reason": "Catalog metrics (E-M-003) are flat and payment 1.4.0 pods had no errors (E-V-001)."},
+    {"evidence_id": "E-C-002", "verdict": "likely_causal", "reason": "Errors begin with the rollout and are confined to 1.5.0 pods (E-V-001, E-L-002)."}
+  ],
+  "data_gaps": ["No code diff for payment 1.5.0.", "No per-currency payment error metric."],
+  "uncertainty": "If 1.5.0 also changed a dependency or config that affects rounding, a config rollback rather than an image rollback might be the real fix.",
+  "evidence_requests": [
+    {"tool": "get_change_diff", "service": "payment", "detail": "Diff 1.4.0 -> 1.5.0 for currency and rounding code to confirm the mechanism."}
+  ],
+  "recommended_next_step": "Confirm with the on-call lead that the payment 1.5.0 rollback is acceptable, then approve the rollback.",
+  "proposed_action": {
+    "action_id": "rollback_deployment",
+    "target": "payment",
+    "rationale": "1.4.0 served the same traffic without errors (E-V-001).",
+    "expected_effect": "payment, order and gateway 5xx ratios return to their pre-10:07 baseline within two minutes.",
+    "risk": "low"
+  }
+}

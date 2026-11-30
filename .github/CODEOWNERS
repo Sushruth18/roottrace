@@ -3,35 +3,35 @@
 # "Require review from Code Owners" on main:  make codeowners SK=... TG=... MS=... SU=...
 
 # Default: the two contract owners review anything unowned
-*                               @TG_GITHUB @MS_GITHUB
+*                               @Teju09-glitch @mrudu0510
 
 # SK — cluster, faults, executor, demo host
-/deploy/                        @SK_GITHUB
-/chaos/                         @SK_GITHUB
-/scripts/                       @SK_GITHUB
-/backend/app/telemetry/         @SK_GITHUB
-/backend/app/ingest/change_watcher.py @SK_GITHUB
-/backend/executor/              @SK_GITHUB
-/Makefile                       @SK_GITHUB
+/deploy/                        @Sushruth18
+/chaos/                         @Sushruth18
+/scripts/                       @Sushruth18
+/backend/app/telemetry/         @Sushruth18
+/backend/app/ingest/change_watcher.py @Sushruth18
+/backend/executor/              @Sushruth18
+/Makefile                       @Sushruth18
 
 # TG — AI and evaluation
-/backend/app/ai/                @TG_GITHUB
-/backend/app/rca/               @TG_GITHUB
-/eval/                          @TG_GITHUB
+/backend/app/ai/                @Teju09-glitch
+/backend/app/rca/               @Teju09-glitch
+/eval/                          @Teju09-glitch
 
 # MS — backend API and ShopLite
-/apps/shoplite/                 @MS_GITHUB
-/backend/                       @MS_GITHUB
+/apps/shoplite/                 @mrudu0510
+/backend/                       @mrudu0510
 # (re-assert the carve-outs after the /backend/ rule)
-/backend/app/ai/                @TG_GITHUB
-/backend/app/rca/               @TG_GITHUB
-/backend/app/telemetry/         @SK_GITHUB
-/backend/app/ingest/change_watcher.py @SK_GITHUB
-/backend/executor/              @SK_GITHUB
+/backend/app/ai/                @Teju09-glitch
+/backend/app/rca/               @Teju09-glitch
+/backend/app/telemetry/         @Sushruth18
+/backend/app/ingest/change_watcher.py @Sushruth18
+/backend/executor/              @Sushruth18
 
 # SU — frontend and demo
-/frontend/                      @SU_GITHUB
-/docs/demo-script.md            @SU_GITHUB
+/frontend/                      @surajudupa28-coder
+/docs/demo-script.md            @surajudupa28-coder
 
 # Contracts change only with both TG and MS
-/contracts/                     @TG_GITHUB @MS_GITHUB
+/contracts/                     @Teju09-glitch @mrudu0510

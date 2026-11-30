@@ -1,14 +1,31 @@
 # ShopLite
 
 The demo shop RootTrace investigates. One codebase, six services (gateway, auth, catalog, order,
-payment, inventory); `SERVICE_NAME` picks which one a process runs. The business endpoints are not
-written yet: each service has `/healthz` and `/readyz`.
+payment, inventory); `SERVICE_NAME` picks which one a process runs.
 
 ```
 gateway -> auth, catalog, order
 order   -> inventory, payment
 catalog, inventory, order -> Postgres
 ```
+
+## Endpoints
+Every service also has `/healthz` and `/readyz`.
+
+| Service | Endpoint | Notes |
+|---|---|---|
+| gateway | `POST /api/login` `{username}` | returns `{token}` |
+| gateway | `GET /api/products?category=` | |
+| gateway | `POST /api/orders` `{sku, quantity 1-10}` | `Authorization: Bearer <token>`; 201 on success |
+| auth | `POST /login`, `POST /verify` | seeded usernames in `services/auth.py`; sessions in memory |
+| catalog | `GET /products`, `GET /products/{sku}` | at most 50 |
+| inventory | `POST /reserve` | 404 unknown sku, 409 insufficient stock; low stock is topped up every 30 s |
+| payment | `POST /charge` | fake processor, 20-80 ms |
+| order | `POST /orders` | reserve, insert `pending`, charge, mark `paid` or `failed` |
+
+Timeouts: gateway to anything 2000 ms, order to inventory 500 ms, order to payment 1500 ms with one
+retry on timeout or connection error. The gateway can therefore return 504 while order is still
+waiting on payment.
 
 ## Run locally
 Needs uv and a Postgres 16 on `localhost:5433`. Run these from `apps/shoplite/`.

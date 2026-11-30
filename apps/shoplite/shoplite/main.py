@@ -1,0 +1,140 @@
+"""Entry point: `python -m shoplite.main` runs the service named by SERVICE_NAME."""
+
+import asyncio
+import contextlib
+import logging
+import signal
+import sys
+
+import psycopg
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from shoplite.admin import create_admin_app
+from shoplite.clients import UpstreamError, create_upstreams
+from shoplite.config import Settings
+from shoplite.db import create_pool, ping
+from shoplite.logging import AccessLogMiddleware, configure_logging
+from shoplite.services import auth, catalog, gateway, inventory, order, payment
+
+# Named explicitly: under `python -m`, __name__ is "__main__".
+logger = logging.getLogger("shoplite.main")
+
+SERVICES = {
+    "gateway": gateway,
+    "auth": auth,
+    "catalog": catalog,
+    "order": order,
+    "payment": payment,
+    "inventory": inventory,
+}
+
+
+async def _upstream_error(request: Request, exc: UpstreamError) -> JSONResponse:
+    logger.error(
+        exc.message,
+        extra={"upstream": exc.upstream, "status": exc.status_code, "path": request.url.path},
+    )
+    return JSONResponse({"detail": exc.message}, status_code=exc.status_code)
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or Settings()
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.db = create_pool(settings)
+        if app.state.db is not None:
+            # Don't wait: the service starts even while the database is unreachable.
+            await app.state.db.open(wait=False)
+        app.state.upstreams = create_upstreams(settings)
+        logger.info("service started", extra={"port": settings.port})
+        try:
+            yield
+        finally:
+            for upstream in app.state.upstreams.values():
+                await upstream.aclose()
+            if app.state.db is not None:
+                await app.state.db.close()
+            logger.info("service stopped")
+
+    app = FastAPI(title=settings.service_name, version=settings.service_version, lifespan=lifespan)
+    app.state.settings = settings
+
+    @app.get("/healthz")
+    async def healthz() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/readyz")
+    async def readyz(request: Request) -> JSONResponse:
+        pool = request.app.state.db
+        if pool is not None:
+            try:
+                await ping(pool)
+            except psycopg.Error as exc:
+                logger.warning("database unavailable", extra={"error": str(exc)})
+                return JSONResponse({"detail": "database unavailable"}, status_code=503)
+        return JSONResponse({"status": "ready"})
+
+    app.include_router(SERVICES[settings.service_name].router)
+    app.add_exception_handler(UpstreamError, _upstream_error)
+    app.add_middleware(AccessLogMiddleware)
+    return app
+
+
+class _Server(uvicorn.Server):
+    @contextlib.contextmanager
+    def capture_signals(self):
+        # Two servers share the process; serve() handles signals once for both.
+        yield
+
+
+def _server(app: FastAPI, host: str, port: int) -> _Server:
+    return _Server(uvicorn.Config(app, host=host, port=port, log_config=None, access_log=False))
+
+
+async def _serve_one(server: _Server) -> None:
+    try:
+        await server.serve()
+    except SystemExit:
+        # uvicorn has logged why it could not start. Returning lets the other
+        # server shut down cleanly instead of being cancelled.
+        pass
+
+
+async def serve(settings: Settings) -> bool:
+    """Serve the main and admin apps until signalled. Returns False if startup failed."""
+    servers = (
+        _server(create_app(settings), settings.bind_host, settings.port),
+        _server(create_admin_app(settings), settings.bind_host, settings.admin_port),
+    )
+
+    def stop(sig, frame) -> None:
+        for server in servers:
+            server.handle_exit(sig, frame)
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, stop)
+
+    tasks = [asyncio.create_task(_serve_one(server)) for server in servers]
+    await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    for server in servers:
+        server.should_exit = True
+    await asyncio.gather(*tasks)
+    return all(server.started for server in servers)
+
+
+def run() -> None:
+    settings = Settings()
+    configure_logging(
+        settings.service_name, settings.service_version, settings.pod, settings.log_level
+    )
+    # log_config=None: a Config otherwise replaces the logging set up above.
+    loop_factory = uvicorn.Config(app=None, log_config=None).get_loop_factory()
+    if not asyncio.run(serve(settings), loop_factory=loop_factory):
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    run()

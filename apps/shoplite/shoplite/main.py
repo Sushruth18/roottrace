@@ -10,11 +10,12 @@ import psycopg
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from psycopg_pool import PoolTimeout
 
 from shoplite.admin import create_admin_app
 from shoplite.clients import UpstreamError, create_upstreams
 from shoplite.config import Settings
-from shoplite.db import create_pool, ping
+from shoplite.db import create_pool, handle_database_error, handle_pool_timeout, ping
 from shoplite.logging import AccessLogMiddleware, configure_logging
 from shoplite.services import auth, catalog, gateway, inventory, order, payment
 
@@ -41,6 +42,7 @@ async def _upstream_error(request: Request, exc: UpstreamError) -> JSONResponse:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
+    service = SERVICES[settings.service_name]
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -50,8 +52,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await app.state.db.open(wait=False)
         app.state.upstreams = create_upstreams(settings)
         logger.info("service started", extra={"port": settings.port})
+        # A service module may define `lifespan` for its own state and background work.
+        service_lifespan = getattr(service, "lifespan", None)
         try:
-            yield
+            async with service_lifespan(app) if service_lifespan else contextlib.nullcontext():
+                yield
         finally:
             for upstream in app.state.upstreams.values():
                 await upstream.aclose()
@@ -77,8 +82,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 return JSONResponse({"detail": "database unavailable"}, status_code=503)
         return JSONResponse({"status": "ready"})
 
-    app.include_router(SERVICES[settings.service_name].router)
+    app.include_router(service.router)
     app.add_exception_handler(UpstreamError, _upstream_error)
+    app.add_exception_handler(PoolTimeout, handle_pool_timeout)
+    app.add_exception_handler(psycopg.OperationalError, handle_database_error)
     app.add_middleware(AccessLogMiddleware)
     return app
 

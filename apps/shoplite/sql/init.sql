@@ -59,6 +59,6 @@ $$;
 
 GRANT USAGE ON SCHEMA public TO shoplite_catalog, shoplite_inventory, shoplite_order;
 
-GRANT SELECT ON products TO shoplite_catalog;
+GRANT SELECT ON products TO shoplite_catalog, shoplite_inventory;  -- inventory quotes prices
 GRANT SELECT, UPDATE ON inventory TO shoplite_inventory;
 GRANT SELECT, INSERT, UPDATE ON orders TO shoplite_order;

@@ -48,6 +48,7 @@ class Settings(BaseSettings):
 
     gateway_downstream_timeout_ms: int = Field(2000, gt=0)
     payment_timeout_ms: int = Field(1500, gt=0)
+    inventory_timeout_ms: int = Field(500, gt=0)
 
     state_dir: str = "/var/run/shoplite"
 

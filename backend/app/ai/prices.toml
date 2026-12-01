@@ -1,0 +1,11 @@
+# USD per 1M tokens, used for est_cost_usd in the LLM call log.
+# Blank ("") means unknown: est_cost_usd is then None, never 0.
+# Thinking tokens are billed at the output rate.
+
+["gemini-3.8-flash"]
+input_usd_per_mtok = ""
+output_usd_per_mtok = ""
+
+["gemini-3.5-flash-lite"]
+input_usd_per_mtok = ""
+output_usd_per_mtok = ""

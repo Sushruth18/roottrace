@@ -1,0 +1,15 @@
+# Per-model request limits enforced by gemini_client (Free tier).
+# Source: docs/model-check-2026-11-29.md (AI Studio, read 2026-12-01).
+# rpm is set one below the published limit for headroom. demo_reserve is the part
+# of rpd that only calls with AttemptBudget(use_demo_reserve=True) may use.
+# A model with no table here is a config error.
+
+["gemini-3.8-flash"]
+rpm = 4
+rpd = 20
+demo_reserve = 5
+
+["gemini-3.5-flash-lite"]
+rpm = 14
+rpd = 500
+demo_reserve = 0

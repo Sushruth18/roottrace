@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:roottrace:contracts:evidence_item",
+  "title": "EvidenceItem",
+  "description": "One stored piece of evidence for an investigation. The ID letter matches the type: M metric, L log_cluster, T trace, K k8s_event, C change, V version_split.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^E-[MLTKCV]-\\d{3}$",
+      "description": "Stable evidence ID, e.g. E-M-004."
+    },
+    "investigation_id": {
+      "type": "string",
+      "description": "Investigation this item belongs to."
+    },
+    "type": {
+      "type": "string",
+      "enum": ["metric", "log_cluster", "trace", "k8s_event", "change", "version_split"]
+    },
+    "service": {
+      "type": "string",
+      "enum": ["gateway", "auth", "catalog", "order", "payment", "inventory", "postgres"]
+    },
+    "ts_start": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "ts_end": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "summary": {
+      "type": "object",
+      "description": "Type-specific summary of the evidence."
+    },
+    "query": {
+      "type": "string",
+      "description": "Query that produced this item (PromQL, LogQL, trace lookup, k8s read)."
+    },
+    "source_url": {
+      "type": ["string", "null"],
+      "description": "Link to the item in Prometheus, Loki or Jaeger, if any."
+    }
+  },
+  "required": ["id", "investigation_id", "type", "service", "ts_start", "ts_end", "summary", "query"],
+  "additionalProperties": false
+}

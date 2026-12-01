@@ -9,4 +9,5 @@ description = "Planted canary secrets used by the redaction test"
 paths = [
   '''apps/shoplite/shoplite/startup_notices\.py''',
   '''backend/tests/fixtures/.*canary.*''',
+    '''^backend/app/ai/canaries\.py$''',
 ]

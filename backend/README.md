@@ -1,0 +1,235 @@
+# RootTrace backend
+
+One Python package (`app`), several processes from the same code. All state is in Postgres.
+
+| Process | Command | Does |
+|---|---|---|
+| api | `make rt-api` | HTTP under `/api` on `127.0.0.1:8000` (the Vite proxy target). Reads Postgres and enqueues jobs. Never calls Kubernetes or Gemini. |
+| worker | `make rt-worker CONCURRENCY=3` | Claims jobs and runs their handlers. |
+| executor | not built yet | The only thing allowed to write to Kubernetes (`backend/executor/`, SK). |
+
+Status: scaffold. Health, the job queue and the schema work; no product feature is implemented.
+
+## Run it
+
+Needs Python 3.12 and [uv](https://docs.astral.sh/uv/). Run `make` from the repo root.
+
+```bash
+make rt-db        # Postgres 16 in container roottrace-pg, 127.0.0.1:5434 (needs Docker)
+make rt-migrate   # alembic upgrade head
+(cd backend && uv run python -m app.db.seed)   # the seven services; safe to rerun
+make rt-api
+make rt-worker CONCURRENCY=3                   # in a second terminal
+make rt-test
+```
+
+`make rt-db` creates `.env` from `.env.example` if it is missing, and otherwise only fills in
+`RT_DB_PASSWORD` and `RT_DATABASE_URL`. The data stays in the volume `roottrace-pgdata`;
+`make rt-db-stop` stops the container.
+
+**Without Docker:** install Postgres 16 yourself, create a role that may create databases (the
+tests create and drop their own), set `RT_DATABASE_URL=postgresql+psycopg://...` in `.env`, and
+skip `make rt-db`. Without `make`, run the same `uv run ...` commands from `backend/` (see the
+Makefile).
+
+Try it:
+
+```bash
+curl http://127.0.0.1:8000/api/health
+curl -X POST http://127.0.0.1:8000/api/internal/jobs/noop    # RT_ENV=dev only
+```
+
+API docs in dev: <http://127.0.0.1:8000/api/docs>.
+
+## Layout
+
+```
+alembic.ini          reads the database URL from app/config.py
+app/config.py        settings (RT_*). AI settings are NOT here: app/ai/llm_config.py
+app/main.py          create_app() and the API entry point
+app/api/             one router per area; errors are {"error": {"code", "message"}}
+app/core/            allowed values for enum-like columns, logging
+app/db/              models, session, migrations, seed, local container helper
+app/workers/         enqueue (jobs.py), the loop (loop.py), handlers (handlers.py)
+tests/               run against a throwaway database; skip if Postgres is unreachable
+```
+
+## Who owns what
+
+See `.github/CODEOWNERS`. Do not edit another area without its owner on the PR.
+
+| Folder | Owner |
+|---|---|
+| `app/ai/`, `app/rca/` | TG |
+| `app/telemetry/`, `app/ingest/change_watcher.py`, `executor/` | SK |
+| everything else in `backend/` | MS |
+
+## Database
+
+- Change `app/db/models.py`, then `cd backend && uv run alembic revision --autogenerate -m "..."`,
+  **read the file**, `uv run alembic upgrade head`, `uv run alembic check`.
+- Autogenerate and `alembic check` ignore CHECK constraints, sequences and the predicates of
+  partial indexes. Change those by hand. A test compares CHECK constraints with the models.
+- Allowed values live in `app/core/domain.py`. `tests/test_blueprint.py` holds the blueprint's
+  columns and value lists.
+- IDs: incidents are `INC-0001`; `jobs` and `audit_log` use bigint; `llm_calls` keeps TG's string
+  IDs; evidence is `(investigation_id, "E-M-004")`; everything else is a UUID.
+- Add parents with `session.flush()` before children: without `relationship()`s SQLAlchemy does
+  not order inserts across tables.
+- `actions.action_id` is the catalog entry (`rollback_deployment`); `approvals.action_id` is the
+  foreign key to `actions.id`.
+- `approvals` and `audit_log` are append-only by convention only. Enforcement and the audit hash
+  chain are still to be written.
+- Until something is deployed or merged, `0001_initial_schema.py` may be regenerated: run
+  `alembic downgrade base` with the **old** file first.
+
+## Schema against blueprint Phase 9
+
+Every blueprint column exists under its blueprint name. "Changed" is relative to the first draft of
+this scaffold, which was written without the blueprint. "Extra" columns are not in the blueprint.
+
+| Table | Result | Extra columns kept |
+|---|---|---|
+| `users` | Changed: role `admin` is now `approver`; `display_name` is optional | `display_name`, `is_active`, `created_at` |
+| `services` | Changed: added `id` (`name` is now unique, not the key); `depends_on` is a Postgres array, was jsonb | `created_at` |
+| `alerts` | Changed: added `received_at` (was `created_at`); `source` limited to prometheus, manual, k8s; `summary` renamed `description` | `description`, `annotations`, `ends_at` |
+| `incidents` | Changed: statuses were open, investigating, awaiting_review, remediating, closed; added `final_service`, `final_category`; `closed_at` renamed `resolved_at` | `namespace`, `services`, `opened_at`, `resolved_at`, `created_at`, `updated_at` |
+| `change_events` | Changed: `occurred_at` is `at`; `diff` split into `old`, `new`; `commit_message` is `commit`; `kind` limited to four values | `namespace`, `object_kind`, `object_name` (now optional), `summary`, `created_at` |
+| `investigations` | Changed: statuses were queued, running, completed, degraded, failed; added `mode`, `pack_tokens` | `telemetry_source`, `model`, `window_start`, `window_end`, `summary`, `uncertainty`, `recommended_next_step`, `symptom_services`, `data_gaps`, `result`, `created_at` |
+| `evidence_items` | Changed: `evidence_id` is `id` (key: `investigation_id`, `id`) | `payload`, `created_at` |
+| `hypotheses` | Changed: `suspected_service` is `service`; `fault_category` is `category`; `confidence` is `llm_confidence`, now optional; added `final_score`, `final_level` | `missing_evidence`, `created_at` |
+| `hypothesis_evidence` | Changed: `role` is `relation` (supports, contradicts; `related_change` removed); boolean `verified` is `verification` (default unverified) | `investigation_id` (**required**, for the composite FK), `created_at` |
+| `considered_changes` | Changed: keyed by `change_event_id`, was an evidence ID | `evidence_id` (optional, composite FK), `created_at` |
+| `llm_calls` | **Matches** (superset of TG's `LlmCall`) | `created_at` |
+| `reviews` | Changed: `decision` is `verdict`; `comment` is `note`; `hypothesis_id` required; `investigation_id` removed | `created_at` |
+| `actions` | Changed: `action_type` is `action_id`; value `none` removed; new status list (**PROPOSED**) | `investigation_id`, `rationale`, `expected_effect`, `result`, `verification`, `executed_at`, `verified_at`, `created_at` |
+| `approvals` | Changed: added `decision`, `reason`; approve requires `typed_target` and `action_hash`, block and cancel do not; token fields now optional | `nonce`, `expires_at`, `created_at` |
+| `audit_log` | Changed: `created_at` is `at`; `entity_type` is `entity`; `actor` limited to user, system, gemini, executor | `actor_user_id` |
+| `jobs` | Changed: `last_error` is `error` | `max_attempts` (**required**, `enqueue()` fills it), `locked_by`, `dedupe_key`, `created_at`, `finished_at` |
+| `eval_runs` | Redesigned: one row per recorded run, `run_id` and `scenario_id` (column names ours) | `created_at` |
+| `eval_results` | Redesigned: one row per run, system and repetition (column names ours) | `investigation_id`, `predicted_service`, `predicted_category`, `model`, `git_sha`, `metrics`, `created_at` |
+
+The `services` seed already matched the blueprint topology (payment has no database).
+
+### Still PROPOSED
+
+- `actions.status`: proposed, dry_run_done, approved, blocked, cancelled, executing, executed,
+  failed, verified, verification_failed (derived from the audit events).
+- `alerts.status`: firing, resolved.
+- `alerts.severity` and `incidents.severity`: free text, no constraint. The Prometheus rules use
+  critical and warning.
+
+### Choices where the blueprint is silent
+
+- `investigations.mode` has no value list, so it is free text.
+- Evidence `type` words (metric, log_cluster, trace, k8s_event, change, version_split) follow
+  CLAUDE.md and TG's evidence pack; the blueprint gives the ID letters.
+- Column names and types of the two eval tables.
+- Job statuses (queued, running, done, failed, cancelled).
+- `actions.target` is limited to the seven services.
+
+### Open questions
+
+| Question | For |
+|---|---|
+| `verification="hallucinated"` cannot be stored for an invented ID: the composite FK rejects it. Where are hallucinated citations counted? `frontend/UI_RULES.md` says the Gemini call log, but `llm_calls` has no column for it. | TG, MS |
+| `eval_runs.scenario_id` puts the run-to-scenario mapping in a database RootTrace can read. CLAUDE.md forbids scenario words in anything it can query. Accept (investigation code never reads eval tables) or move eval data elsewhere? | TG |
+| TG's `related_change_ids` has no `relation` value. It survives only in `investigations.result`. | TG |
+| TG's `considered_changes` names changes by evidence ID (E-C-...). The persister must map each to a `change_events` row, including in replay mode, where bundle changes must be stored first. | TG, MS |
+| The stream endpoint sends `hypothesis.updated` and `action.updated`, which are not in the internal event list; `action.verification_failed` is an audit event but not in that list; no `investigation.step` reports `failed`. | MS |
+| Who may block or cancel an action? | MS |
+| `frontend/src/types/domain.ts` and its mock still use the old incident statuses. | SU |
+
+## Jobs
+
+```python
+from app.workers.jobs import enqueue
+
+enqueue(session, "investigate", {"incident_id": incident.id},
+        dedupe_key=f"investigate:{incident.id}")
+session.commit()   # enqueue does not commit
+```
+
+Handlers are wired up in **`register_handlers()`** in `app/workers/handlers.py`:
+
+```python
+registry.add("investigate", investigate)                              # one-off jobs
+registry.add("poll_alerts", poll_alerts, every_s=POLL_ALERTS_EVERY_S)  # repeats
+```
+
+With `every_s`, the worker keeps one job of that kind going under the dedupe key
+`recurring:<kind>`. The next run is queued `every_s` seconds after the previous one finishes,
+done or failed. Nothing is registered as recurring yet. Finished rows are not cleaned up (a
+10-second job adds about 8,600 a day).
+
+| Kind | What | Who, when |
+|---|---|---|
+| `poll_alerts` | every 10 s | MS, Dec 3 |
+| `watch_changes` | watch Kubernetes, write `change_events` | SK, Dec 4 |
+| `investigate` | collect, score, pack, Gemini, verify | TG, Dec 4 (MS: API and SSE, Dec 4) |
+| `retry_degraded` | once, 2 min after a degraded investigation | TG, Dec 4-7 |
+| `verify_action` | every 30 s for up to 5 min after execution | SK, Dec 8 |
+| `noop`, `sleep` | testing only | |
+
+- Delivery is **at least once**. A job runs again if its worker dies or it runs longer than
+  `RT_JOB_LOCK_TIMEOUT_S` (300 s). There is no heartbeat, so handlers must be safe to repeat and
+  must finish within that time.
+- **`watch_changes` is described as long-running, which a handler cannot be.** SK: watch for a
+  bounded time and register it with a small `every_s`, or run the watcher outside the queue.
+- A handler that raises is retried with exponential backoff, up to `max_attempts`, then `failed`.
+  This includes the `NotImplementedError` stubs.
+- `error` stores the exception message: never put secrets in exception messages.
+- Ctrl+C or SIGTERM lets the current jobs finish, then stops.
+- Internal event names for jobs and SSE are in `app/core/domain.py` (`EVENT_NAMES`). Nothing
+  publishes them yet.
+
+## Where MS picks up (Dec 3)
+
+1. **Alert poller:** implement `poll_alerts`, then add `every_s=POLL_ALERTS_EVERY_S` in
+   `register_handlers()`. Run the worker with `CONCURRENCY=2` or more so a long job does not delay
+   polling. Take the Prometheus URL from `get_settings()`, and go through SK's `TelemetrySource`
+   (`app/telemetry/bundle.py`) if it covers alerts.
+2. **`POST /api/alerts`** in `app/api/alerts.py`: body `{name, service, severity, description,
+   starts_at?}`, returns `{alert, incident_id}`. Description at most 2000 characters,
+   `source="manual"`. `(fingerprint, starts_at)` is unique, so upsert on it. Use
+   `Depends(get_session)` as `app/api/internal.py` does.
+3. **Grouping:** alerts within a 5-minute window and 2 hops of each other in the dependency graph
+   (`services.depends_on`, taken as undirected) join one incident (`alerts.incident_id`). Once
+   TG's handler exists, enqueue `investigate` with the dedupe key above.
+
+Later (MS): incidents and investigations API with SSE, Dec 4; review endpoint, Dec 5; action
+catalog, policy engine, approve/block/cancel and the HMAC token, Dec 6; hash-chained audit log,
+health checks and rate limits (60 requests a minute per user), Dec 7; dry-run to executor wiring
+with SK, Dec 8. Roles: viewer reads, responder reviews and requests dry runs, approver approves.
+
+## Before the worker can call TG's code
+
+TG's modules import each other as `backend.app.ai...` (repo root on the path). This package is
+`app` (`backend/` on the path). `app.ai.schemas` imports fine and is used by
+`app/core/domain.py`, but `app.ai.gemini_client` and `app.ai.llm_calls` do not.
+
+Do not work around it by putting both paths on `sys.path`: the same file would load twice, as two
+modules with two sets of classes and two circuit breakers.
+
+Proposal, to agree with TG (it needs edits in `app/ai/`):
+
+1. Change `backend.app.ai` imports to `app.ai`, and drop the path shim in `app/ai/tests/conftest.py`.
+2. Move TG's dependencies into `backend/pyproject.toml`: `google-genai`, `httpx` as a runtime
+   dependency, and `jsonschema` for the tests on PR #5. PR #5's `requirements.txt` then goes away;
+   its pydantic, python-dotenv and pytest pins already match `uv.lock`. It does not list `httpx`,
+   which `gemini_client.py` imports and google-genai 3.6.1 does not install.
+3. Run all tests with `uv run pytest` from `backend/`.
+
+## How TG's AI tests run today
+
+Not changed by this scaffold. From the repo root, in any environment with TG's packages:
+
+```bash
+uv run --no-project --python 3.12 \
+  --with google-genai==3.6.1 --with pydantic==2.14.4 --with python-dotenv==1.2.4 \
+  --with jsonschema==4.26.0 --with pytest==9.2.0 --with httpx \
+  pytest backend/app/ai
+```
+
+The one visible difference: pytest now reports `rootdir: .../backend` and
+`configfile: pyproject.toml`.

@@ -57,6 +57,12 @@ make shop-down      # remove workloads, keep DB data and Secret; PURGE=1 removes
 make shop-status    # pods with image, commit annotation, restarts
 make loadgen-stop   # scale the load generator to 0 (loadgen-start: back to 1)
 uv run chaos/inject.py run --scenario S7 --target payment --baseline 3m --observe 5m --recover 2m
+make rt-db          # RootTrace Postgres (container roottrace-pg, 127.0.0.1:5434); fills RT_DATABASE_URL in .env
+make rt-db-stop     # stop it (data kept)
+make rt-migrate     # alembic upgrade head (backend/)
+make rt-api         # RootTrace API on 127.0.0.1:8000 (what the Vite proxy expects)
+make rt-worker      # job worker; CONCURRENCY=3 for three threads
+make rt-test        # backend tests against a throwaway database on roottrace-pg
 ```
 Host ports: gateway 8080, Prometheus 9090, Loki 3100, Jaeger 16686, UI 5173.
 Local ShopLite ports: 8101-8106 (gateway, auth, catalog, order, payment, inventory).

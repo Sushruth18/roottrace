@@ -1,0 +1,26 @@
+# Alert rules, standard timings (roadmap): one rule per signal, service as a label.
+# Names match the InvestigationResult fixtures (HighErrorRate, LatencyP95High).
+groups:
+  - name: service-health
+    rules:
+      - alert: HighErrorRate
+        expr: |
+          sum by (service_name) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[1m]))
+            /
+          sum by (service_name) (rate(http_server_request_duration_seconds_count[1m]))
+            > 0.05
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.service_name }} 5xx ratio {{ $value | humanizePercentage }} > 5% for 1m"
+      - alert: LatencyP95High
+        expr: |
+          histogram_quantile(0.95,
+            sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket[1m]))
+          ) > 0.8
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service_name }} p95 latency {{ $value | humanizeDuration }} > 800ms for 2m"

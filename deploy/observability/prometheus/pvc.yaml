@@ -1,0 +1,11 @@
+# kind's built-in local-path provisioner. Survives pod restarts; deleted by make obs-down.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: prometheus-data
+  labels: {app.kubernetes.io/name: prometheus, app.kubernetes.io/part-of: roottrace-observability}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: standard
+  resources:
+    requests: {storage: 2Gi}

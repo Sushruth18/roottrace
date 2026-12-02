@@ -1,0 +1,30 @@
+# Prometheus: receives app metrics over OTLP (pushed by the Collector), evaluates
+# alert rules, serves /api/v1/alerts. No Alertmanager: RootTrace polls the API.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+# OTLP -> Prometheus naming (verified against live output, see docs/observability.md):
+#   http.server.request.duration (s) -> http_server_request_duration_seconds_{bucket,count,sum}
+#   attribute http.response.status_code -> label http_response_status_code
+# Only these resource attributes become labels on every series; the rest stay on target_info.
+otlp:
+  promote_resource_attributes:
+    - service.name
+    - service.version
+    - k8s.pod.name
+    - k8s.namespace.name
+  translation_strategy: UnderscoreEscapingWithSuffixes
+
+storage:
+  tsdb:
+    out_of_order_time_window: 30m   # pushed OTLP samples can arrive slightly late
+
+rule_files:
+  - /etc/prometheus/rules/*.yaml
+
+scrape_configs:
+  # Pipeline health: the Collector's own metrics (otelcol_*).
+  - job_name: otel-collector
+    static_configs:
+      - targets: ["otel-collector.observability.svc.cluster.local:8888"]

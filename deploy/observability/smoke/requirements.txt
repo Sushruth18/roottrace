@@ -1,0 +1,7 @@
+# Versions checked on PyPI 2026-11-30. 1.45.x SDK pairs with 0.66bN instrumentation.
+fastapi==0.165.0
+uvicorn==0.55.0
+opentelemetry-distro==0.66b2
+opentelemetry-sdk==1.45.2
+opentelemetry-exporter-otlp-proto-grpc==1.45.2
+opentelemetry-instrumentation-fastapi==0.66b2

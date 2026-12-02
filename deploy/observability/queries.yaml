@@ -1,0 +1,272 @@
+# Every telemetry query RootTrace and its tooling use, in one place.
+# make obs-queries [SERVICE=obs-smoke] runs each one against the host ports and reports PASS/FAIL/SKIP
+# (deploy/observability/check_queries.py). Change a query here, not in code.
+#
+# Hosts: prometheus http://localhost:9090, loki http://localhost:3100, jaeger http://localhost:16686
+#
+# JAEGER 2.23: the old search API is gone. GET /api/services and GET /api/traces?service=...
+# return 404. Use /api/v3/services, /api/v3/operations, /api/v3/trace-summaries and
+# /api/v3/traces. Still served on the old paths: /api/traces/{id} and /api/dependencies.
+#
+# Labels (verified live, docs/observability.md): aggregate by service_name, never by instance.
+# `instance` is the SDK's service.instance.id, a new UUID for every process.
+#
+# Template variables (string.Template, filled by check_queries.py):
+#   $service     service under test (SERVICE=, default obs-smoke)
+#   $trace_id    taken from the first result of jaeger.trace_summaries (see `export`)
+#   $start / $end            RFC 3339, window = now-15m .. now   (Loki, Jaeger v3)
+#   $start_unix / $end_unix  unix seconds                         (Prometheus ranges)
+#   $end_ms / $window_ms     unix ms and window length in ms      (Jaeger /api/dependencies)
+#
+# Fields: id, owner, used_by, api (prometheus|loki|jaeger), path, params, result (dotted path
+# into the JSON response), expect (ok | non_empty | contains:<text>), optional skip: <reason>,
+# optional export: {var: dotted.path} to feed later queries. Queries run top to bottom.
+# expect=ok means the API answered successfully; the result may legitimately be empty.
+
+queries:
+  # ------------------------------------------------------------------ Jaeger (first: exports $trace_id)
+  - id: jaeger.services
+    owner: SK
+    used_by: [health check, telemetry client]
+    api: jaeger
+    path: /api/v3/services
+    result: services
+    expect: contains:$service
+
+  - id: jaeger.operations
+    owner: SK
+    used_by: [telemetry client]
+    api: jaeger
+    path: /api/v3/operations
+    params: {service: $service}          # note: plain `service`, not query.serviceName
+    result: operations
+    expect: non_empty
+
+  - id: jaeger.trace_summaries
+    owner: SK
+    used_by: [bundle capture, telemetry client]
+    api: jaeger
+    path: /api/v3/trace-summaries
+    params:
+      query.serviceName: $service
+      query.startTimeMin: $start
+      query.startTimeMax: $end
+      query.searchDepth: "20"
+    result: summaries
+    expect: non_empty
+    export: {trace_id: summaries.0.traceId}
+
+  - id: jaeger.error_trace_summaries
+    owner: SK
+    used_by: [bundle capture, telemetry client]
+    api: jaeger
+    path: /api/v3/trace-summaries
+    params:
+      query.serviceName: $service
+      query.startTimeMin: $start
+      query.startTimeMax: $end
+      query.attributes: '{"error":"true"}'
+      query.searchDepth: "20"
+    result: summaries
+    expect: ok                            # empty when nothing failed in the window
+
+  - id: jaeger.trace_otlp
+    owner: SK
+    used_by: [bundle capture]
+    api: jaeger
+    path: /api/v3/traces/$trace_id
+    result: result.resourceSpans
+    expect: non_empty
+
+  - id: jaeger.trace_legacy
+    owner: SK
+    used_by: [telemetry client (span tree for E-T evidence)]
+    api: jaeger
+    path: /api/traces/$trace_id
+    result: data
+    expect: non_empty
+
+  - id: jaeger.dependencies
+    owner: SK
+    used_by: [bundle capture (jaeger dependencies list)]
+    api: jaeger
+    path: /api/dependencies
+    params: {endTs: $end_ms, lookback: $window_ms}
+    result: data
+    expect: non_empty
+    skip: needs two services, verify on Dec 2 (the stand-in is one service, so there are no edges)
+
+  # ------------------------------------------------------------------ Prometheus
+  - id: prom.request_rate
+    owner: SK
+    used_by: [bundle capture, telemetry client]
+    api: prometheus
+    path: /api/v1/query_range
+    params:
+      query: sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name="$service"}[1m]))
+      start: $start_unix
+      end: $end_unix
+      step: "15"
+    result: data.result
+    expect: non_empty
+
+  - id: prom.error_ratio
+    owner: SK
+    used_by: [alert HighErrorRate (same expression), bundle capture, E-M evidence]
+    api: prometheus
+    path: /api/v1/query_range
+    params:
+      # `or ... * 0` keeps a 0 series when there are no 5xx at all (the alert rule omits it).
+      query: >-
+        (sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name="$service", http_response_status_code=~"5.."}[1m]))
+         or sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name="$service"}[1m])) * 0)
+        / sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name="$service"}[1m]))
+      start: $start_unix
+      end: $end_unix
+      step: "15"
+    result: data.result
+    expect: non_empty
+
+  - id: prom.latency_p95
+    owner: SK
+    used_by: [alert LatencyP95High (same expression), bundle capture, E-M evidence]
+    api: prometheus
+    path: /api/v1/query_range
+    params:
+      query: histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket{service_name="$service"}[1m])))
+      start: $start_unix
+      end: $end_unix
+      step: "15"
+    result: data.result
+    expect: non_empty
+
+  - id: prom.error_ratio_by_version
+    owner: SK
+    used_by: [E-V version split evidence]
+    api: prometheus
+    path: /api/v1/query
+    params:
+      query: >-
+        (sum by (service_name, service_version) (increase(http_server_request_duration_seconds_count{service_name="$service", http_response_status_code=~"5.."}[15m]))
+         or sum by (service_name, service_version) (increase(http_server_request_duration_seconds_count{service_name="$service"}[15m])) * 0)
+        / sum by (service_name, service_version) (increase(http_server_request_duration_seconds_count{service_name="$service"}[15m]))
+    result: data.result
+    expect: non_empty
+
+  - id: prom.requests_by_version
+    owner: SK
+    used_by: [E-V version split evidence]
+    api: prometheus
+    path: /api/v1/query
+    params:
+      query: sum by (service_name, service_version) (increase(http_server_request_duration_seconds_count{service_name="$service"}[15m]))
+    result: data.result
+    expect: non_empty
+
+  - id: prom.requests_by_pod_status
+    owner: SK
+    used_by: [telemetry client]
+    api: prometheus
+    path: /api/v1/query
+    params:
+      query: sum by (k8s_pod_name, http_route, http_response_status_code) (increase(http_server_request_duration_seconds_count{service_name="$service"}[15m]))
+    result: data.result
+    expect: non_empty
+
+  - id: prom.alert_rules
+    owner: SK
+    used_by: [health check]
+    api: prometheus
+    path: /api/v1/rules
+    params: {type: alert}
+    result: data.groups
+    expect: contains:LatencyP95High
+
+  - id: prom.alert_rules_error
+    owner: SK
+    used_by: [health check]
+    api: prometheus
+    path: /api/v1/rules
+    params: {type: alert}
+    result: data.groups
+    expect: contains:HighErrorRate
+
+  - id: prom.active_alerts
+    owner: SK
+    used_by: [alert poller (incident grouping), bundle capture alerts list]
+    api: prometheus
+    path: /api/v1/alerts
+    result: data.alerts
+    expect: ok                            # empty when nothing is firing
+
+  - id: prom.collector_throughput
+    owner: SK
+    used_by: [health check (pipeline is moving data)]
+    api: prometheus
+    path: /api/v1/query
+    params:
+      # Collector self-metrics carry no _total suffix (verified live on 0.166.0).
+      query: sum by (exporter) (rate(otelcol_exporter_sent_spans[5m])) or sum by (exporter) (rate(otelcol_exporter_sent_metric_points[5m])) or sum by (exporter) (rate(otelcol_exporter_sent_log_records[5m]))
+    result: data.result
+    expect: non_empty
+
+  # ------------------------------------------------------------------ Loki
+  - id: loki.labels
+    owner: SK
+    used_by: [health check]
+    api: loki
+    path: /loki/api/v1/labels
+    params: {start: $start, end: $end}
+    result: data
+    expect: contains:service_name
+
+  - id: loki.service_logs
+    owner: SK
+    used_by: [bundle capture, log clustering (E-L)]
+    api: loki
+    path: /loki/api/v1/query_range
+    params:
+      query: '{service_name="$service"}'
+      start: $start
+      end: $end
+      limit: "500"
+      direction: forward
+    result: data.result
+    expect: non_empty
+
+  - id: loki.error_logs
+    owner: SK
+    used_by: [log clustering (E-L), telemetry client]
+    api: loki
+    path: /loki/api/v1/query_range
+    params:
+      query: '{service_name="$service"} | level="ERROR"'   # level is structured metadata
+      start: $start
+      end: $end
+      limit: "500"
+    result: data.result
+    expect: ok                            # empty when nothing logged at ERROR
+
+  - id: loki.logs_by_trace
+    owner: SK
+    used_by: [telemetry client (trace -> logs)]
+    api: loki
+    path: /loki/api/v1/query_range
+    params:
+      query: '{service_name=~".+"} | trace_id="$trace_id"'
+      start: $start
+      end: $end
+      limit: "100"
+    result: data.result
+    expect: non_empty
+
+  - id: loki.log_volume_by_level
+    owner: SK
+    used_by: [bundle capture, E-L counts]
+    api: loki
+    path: /loki/api/v1/query
+    params:
+      query: 'sum by (service_name, level) (count_over_time({service_name="$service"}[15m]))'
+      time: $end
+    result: data.result
+    expect: non_empty

@@ -1,0 +1,31 @@
+# Observability stack for the roottrace kind cluster: make obs-up / obs-down.
+# The namespace itself comes from deploy/namespaces.yaml (make cluster-up).
+# Images are pinned by tag; digests pulled on 2026-12-01 are recorded in docs/observability.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: observability
+
+resources:
+  - collector/daemonset.yaml
+  - collector/service.yaml
+  - prometheus/deployment.yaml
+  - prometheus/service.yaml
+  - prometheus/pvc.yaml
+  - loki/deployment.yaml
+  - loki/service.yaml
+  - loki/pvc.yaml
+  - jaeger/deployment.yaml
+  - jaeger/service.yaml
+
+# Hash-suffixed names: a config change rolls the pod automatically.
+configMapGenerator:
+  - name: otel-collector-config
+    files: [config.yaml=collector/config.yaml]
+  - name: prometheus-config
+    files: [prometheus.yml=prometheus/prometheus.yml]
+  - name: prometheus-rules
+    files: [rules.yaml=prometheus/rules/standard.yaml]
+  - name: loki-config
+    files: [loki.yaml=loki/loki.yaml]
+  - name: jaeger-config
+    files: [config.yaml=jaeger/config.yaml]

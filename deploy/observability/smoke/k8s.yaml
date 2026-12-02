@@ -1,0 +1,55 @@
+# obs-smoke: temporary stand-in that proves traces, metrics, logs and alerts.
+# Lives in its own namespace; make obs-smoke-down deletes it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: obs-smoke
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: obs-smoke
+  namespace: obs-smoke
+  labels: {app.kubernetes.io/name: obs-smoke}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: obs-smoke}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: obs-smoke}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: obs-smoke          # container name = service name (Collector fallback)
+          image: roottrace-obs-smoke:0.1.0
+          imagePullPolicy: Never   # loaded with kind load docker-image
+          ports:
+            - {name: http, containerPort: 8000}
+          env:
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+            - {name: APP_VERSION, value: "0.1.0"}
+            # The same OTel settings ShopLite needs (docs/observability.md).
+            - {name: OTEL_SERVICE_NAME, value: obs-smoke}
+            - {name: OTEL_RESOURCE_ATTRIBUTES, value: "service.version=$(APP_VERSION),k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE)"}
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://otel-collector.observability.svc.cluster.local:4317"}
+            - {name: OTEL_EXPORTER_OTLP_PROTOCOL, value: grpc}
+            - {name: OTEL_TRACES_EXPORTER, value: otlp}
+            - {name: OTEL_METRICS_EXPORTER, value: otlp}
+            - {name: OTEL_LOGS_EXPORTER, value: none}
+            - {name: OTEL_METRIC_EXPORT_INTERVAL, value: "10000"}
+            - {name: OTEL_SEMCONV_STABILITY_OPT_IN, value: http}
+            - {name: OTEL_PYTHON_FASTAPI_EXCLUDED_URLS, value: healthz}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 20

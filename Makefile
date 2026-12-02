@@ -95,6 +95,43 @@ shoplite-smoke: ## End-to-end requests through the running ShopLite gateway
 shoplite-leak: ## Search ShopLite service logs for words RootTrace must never see
 	@bash scripts/leak_audit.sh apps/shoplite/.local/logs
 
+# ---------------------------------------------------------------- observability (OTel Collector, Prometheus, Loki, Jaeger)
+OBS_DIR      ?= deploy/observability
+OBS_NS       := observability
+MODE         ?= ok
+.PHONY: obs-up obs-down obs-status obs-smoke obs-smoke-down
+
+obs-up: ## Deploy Collector, Prometheus, Loki and Jaeger into the observability namespace
+	kubectl --context $(KUBECTX) apply -k $(OBS_DIR)
+	kubectl --context $(KUBECTX) -n $(OBS_NS) rollout status ds/otel-collector --timeout=180s
+	kubectl --context $(KUBECTX) -n $(OBS_NS) rollout status deploy/prometheus deploy/loki deploy/jaeger --timeout=180s
+	@$(MAKE) --no-print-directory obs-status
+
+obs-down: ## Remove the observability stack, including its stored data (PVCs); keeps the namespace
+	kubectl --context $(KUBECTX) delete -k $(OBS_DIR) --ignore-not-found --wait
+
+obs-status: ## Pods, host endpoints, loaded alert rules and active alerts
+	@kubectl --context $(KUBECTX) -n $(OBS_NS) get pods,svc,pvc -o wide
+	@echo "Host endpoints:"
+	@for u in http://localhost:9090/-/ready http://localhost:3100/ready http://localhost:16686/ ; do \
+	  printf '  %-34s %s\n' "$$u" "$$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 $$u)"; done
+	@echo "Alert rules loaded:"; curl -s --max-time 5 http://localhost:9090/api/v1/rules \
+	  | jq -r '.data.groups[].rules[] | "  \(.name)  for=\(.duration)s  health=\(.health)"'
+	@echo "Active alerts:"; curl -s --max-time 5 http://localhost:9090/api/v1/alerts \
+	  | jq -r '.data.alerts[] | "  \(.labels.alertname) service_name=\(.labels.service_name) \(.state) since \(.activeAt)"' ; true
+
+obs-smoke: ## Stand-in service: make obs-smoke [MODE=ok|error|slow] (round trip, or drive until the alert fires)
+	@KUBECTX=$(KUBECTX) CLUSTER=$(CLUSTER) bash $(OBS_DIR)/smoke/run.sh $(MODE)
+
+SERVICE      ?= obs-smoke
+.PHONY: obs-queries
+obs-queries: ## Run every query in deploy/observability/queries.yaml: make obs-queries [SERVICE=obs-smoke]
+	uv run --no-project --with pyyaml python $(OBS_DIR)/check_queries.py --service $(SERVICE)
+
+obs-smoke-down: ## Delete the stand-in namespace and its image from the kind node
+	kubectl --context $(KUBECTX) delete namespace obs-smoke --ignore-not-found --wait
+	-docker exec $(CLUSTER)-control-plane crictl rmi docker.io/library/roottrace-obs-smoke:0.1.0
+
 # ---------------------------------------------------------------- full stack (grows day by day)
 up: cluster-up ## Everything for the demo. Today: cluster only. Adds ShopLite, telemetry, Chaos Mesh, RBAC, RootTrace as they land
 	@echo "make up: cluster ready. Still to add here: images (Dec 2), observability (Dec 1), rbac (Dec 3), chaos-mesh (Dec 5), compose."

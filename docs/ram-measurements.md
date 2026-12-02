@@ -72,3 +72,41 @@ What I could not confirm:
 
 Budget view for Dec 3: plan against the node total from `docker stats` (the conservative number), and
 watch container working sets for limits.
+
+## ShopLite + load
+
+2026-12-02 14:50 UTC, 20 minutes after `make shop-up` and about 20 minutes of steady load (20 Locust
+users, 14.1 requests/s at the gateway, 42 requests/s counting internal calls), after one full S7 run
+(payment rolled to 1.5.0 and back). Observability stack as on 12-01, stores emptied before ShopLite,
+so Prometheus, Loki and Jaeger hold only this session's data.
+
+```
+docker stats roottrace-control-plane   2.114 GiB / 15.62 GiB   (≈ memory.current − inactive_file = 4171 − 2002 = 2169 MiB;
+                                                                anon 1606 MiB, file cache 2410 MiB of which 2002 MiB inactive)
+docker stats shoplite-pg (host, idle)  42.6 MiB
+free -h (WSL)   total 15Gi  used 4.9Gi  free 1.7Gi  buff/cache 9.4Gi  available 10Gi   swap 0B used (4.0Gi)
+```
+
+| Working set (crictl) | MiB | Notes |
+|---|---|---|
+| gateway | 62 | the busiest: about 100-115 m CPU at 14 req/s |
+| order | 61 | 256 Mi limit, so 24 % of it in use |
+| catalog | 56 | |
+| inventory | 55 | |
+| auth | 55 | |
+| payment × 2 | 57 + 57 | |
+| postgres | 63 | 512 Mi limit |
+| **ns shop, 8 pods** | **466** | |
+| loadgen (Locust) | 45 | ns loadgen, 256 Mi limit |
+| observability (Collector 118, Loki 156, Jaeger 181, Prometheus 40) | 495 | Jaeger and Loki grow with traffic |
+| kube-system + local-path | 496 | apiserver 263, etcd 74, controller-manager 61 |
+
+- Node total went from **1.102 GiB** (09:51 yesterday, observability only, no traffic) to **2.1 GiB** with
+  ShopLite, the load generator and about 20 minutes of data. The containers alone add 511 MiB (shop + loadgen);
+  the rest is page cache of the new images and logs, nine more containerd-shims and pause containers,
+  and the growth of Jaeger and Loki. It is still 13.5 % of the engine's 15.6 GB.
+- No pod is near its memory limit (largest ratio: order, 61 of 256 MiB). CPU throttling: after start-up
+  gateway, order and catalog were throttled in about 1 of 450 scheduling periods at 14 req/s, i.e. not
+  in practice; the start-up bursts of the Python processes account for the earlier hits.
+- Jaeger (in memory, 30000 traces) will keep growing until it reaches its cap; Prometheus and Loki grow
+  with 24 h of retention. Re-measure after an hour before the demo PC budget is fixed.

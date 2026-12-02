@@ -94,7 +94,6 @@ queries:
     params: {endTs: $end_ms, lookback: $window_ms}
     result: data
     expect: non_empty
-    skip: needs two services, verify on Dec 2 (the stand-in is one service, so there are no edges)
 
   # ------------------------------------------------------------------ Prometheus
   - id: prom.request_rate

@@ -52,6 +52,11 @@ make shoplite-smoke # end-to-end requests through the ShopLite gateway (services
 make shoplite-leak  # check ShopLite service logs for banned words
 make shoplite-images # build shoplite:<service>-<version> images (LOAD=1 imports them into kind)
 make shoplite-load  # Locust against the gateway (DURATION=60, HOST=http://localhost:8101)
+make shop-up        # build+load images, deploy ShopLite (ns shop) and Locust (ns loadgen) to kind; idempotent
+make shop-down      # remove workloads, keep DB data and Secret; PURGE=1 removes those too; namespaces stay
+make shop-status    # pods with image, commit annotation, restarts
+make loadgen-stop   # scale the load generator to 0 (loadgen-start: back to 1)
+uv run chaos/inject.py run --scenario S7 --target payment --baseline 3m --observe 5m --recover 2m
 ```
 Host ports: gateway 8080, Prometheus 9090, Loki 3100, Jaeger 16686, UI 5173.
 Local ShopLite ports: 8101-8106 (gateway, auth, catalog, order, payment, inventory).

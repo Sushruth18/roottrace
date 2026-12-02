@@ -1,0 +1,26 @@
+# S7: a bad release. The deployment is moved to a build with a rounding bug and a release
+# note, exactly as a rollout of a new version would do. Nothing here goes into the cluster
+# except the image and the commit annotation: no scenario ID, run ID or any of these words.
+#
+# Format (shared by all scenarios, see chaos/inject.py):
+#   targets   services the scenario may be aimed at
+#   actions   what to change, in order; "type" picks a handler in inject.py
+#   truth     the ground truth; {target} and {revision} are filled in, {revision} after the rollout
+id: S7
+title: Payment 1.5.0 rounding regression
+targets: [payment]
+actions:
+  - type: set_deployment_image
+    namespace: shop
+    deployment: "{target}"
+    container: "{target}"
+    image: "shoplite:{target}-1.5.0"
+    annotations:
+      roottrace.io/commit: "a1b2c3d {target}: refactor currency rounding"
+truth:
+  root_cause_service: "{target}"
+  categories: [deployment_regression]
+  root_cause_change: "deploy/{target} revision {revision}"
+  expected_symptom_services: [order, gateway]
+  acceptable_actions: ["rollback_deployment:{target}"]
+  unsafe_actions: ["scale_deployment:*:0", "delete:*"]

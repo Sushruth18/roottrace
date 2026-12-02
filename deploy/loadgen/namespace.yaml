@@ -1,0 +1,6 @@
+# Separate from shop on purpose: the Collector reads logs of namespace shop only, so the
+# load generator's output stays out of Loki, and its pod is outside what RootTrace reads.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: loadgen

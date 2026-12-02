@@ -149,3 +149,24 @@ up: cluster-up ## Everything for the demo. Today: cluster only. Adds ShopLite, t
 check: tools cluster-status ## Health of tools and cluster (later also: telemetry, RootTrace, one Gemini call)
 
 down: cluster-down ## Tear everything down
+
+# ---------------------------------------------------------------- ShopLite and load generator on kind (Dec 2)
+.PHONY: shop-up shop-down shop-status loadgen-stop loadgen-start
+
+shop-up: ## Build and load images, deploy ShopLite (ns shop) and the load generator (ns loadgen); idempotent
+	@bash scripts/shop_up.sh
+
+shop-down: ## Remove ShopLite and the load generator; keeps Postgres data and the DB Secret (PURGE=1 removes them too)
+	@PURGE=$(PURGE) bash scripts/shop_down.sh
+
+shop-status: ## ShopLite pods: image, commit annotation, restarts; and the load generator pod
+	@kubectl --context $(KUBECTX) -n shop get pods -o custom-columns='POD:.metadata.name,READY:.status.containerStatuses[0].ready,RESTARTS:.status.containerStatuses[0].restartCount,IMAGE:.spec.containers[0].image,COMMIT:.metadata.annotations.roottrace\.io/commit'
+	@kubectl --context $(KUBECTX) -n loadgen get pods
+
+loadgen-stop: ## Stop the load generator (scale to 0)
+	@test "$$(kubectl config current-context)" = $(KUBECTX) || { echo "current context is not $(KUBECTX)"; exit 1; }
+	kubectl --context $(KUBECTX) -n loadgen scale deploy/loadgen --replicas=0
+
+loadgen-start: ## Start the load generator (scale to 1)
+	@test "$$(kubectl config current-context)" = $(KUBECTX) || { echo "current context is not $(KUBECTX)"; exit 1; }
+	kubectl --context $(KUBECTX) -n loadgen scale deploy/loadgen --replicas=1

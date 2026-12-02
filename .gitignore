@@ -40,3 +40,7 @@ desktop.ini
 *.log
 .cache/
 tmp/
+
+# --- Local state: inject.py state and dev ground truth, per-machine Claude settings ---
+.local/
+.claude/settings.local.json

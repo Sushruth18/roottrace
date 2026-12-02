@@ -1,5 +1,5 @@
 {
-  "summary": "Checkout errors began right after payment moved from 1.4.0 to 1.5.0. Payment 1.5.0 fails charges in JPY and KRW with a new rounding error, and order and gateway return 5xx as a result. The catalog rollout two minutes earlier shows no change in catalog health.",
+  "summary": "Checkout errors began right after payment moved from 1.4.0 to 1.5.0. Payment 1.5.0 fails charges in USD with a new rounding error, and order and gateway return 5xx as a result. The catalog rollout two minutes earlier shows no change in catalog health.",
   "symptom_services": ["gateway", "order"],
   "hypotheses": [
     {
@@ -11,17 +11,17 @@
         {"evidence_id": "E-C-002", "claim": "payment image changed 1.4.0 -> 1.5.0 at 10:07:12."},
         {"evidence_id": "E-M-004", "claim": "payment 5xx ratio rose from 0 to about 18% from 10:08."},
         {"evidence_id": "E-L-002", "claim": "A new error template about currency rounding appeared at 10:07:41, only on 1.5.0 pods."},
-        {"evidence_id": "E-T-003", "claim": "The deepest error span in a failed checkout is payment.charge on 1.5.0 with currency JPY."},
+        {"evidence_id": "E-T-003", "claim": "The deepest error span in a failed checkout is payment.charge on 1.5.0 with currency USD."},
         {"evidence_id": "E-V-001", "claim": "During the rollout, 1.5.0 pods returned 17.6% 5xx while 1.4.0 pods returned none."}
       ],
       "contradicting_evidence": [
-        {"evidence_id": "E-T-002", "claim": "Some 1.5.0 charges succeed (USD), so the failure is partial, not total."}
+        {"evidence_id": "E-T-002", "claim": "Some 1.5.0 charges succeed (EUR), so the failure is partial, not total."}
       ],
       "missing_evidence": ["Code diff between payment 1.4.0 and 1.5.0 for currency handling."],
       "related_change_ids": ["E-C-002"],
       "causality_note": "Errors start within 30s of the payment rollout, appear only on 1.5.0 pods in the version split, and the trace shows the error originates in payment, not upstream.",
       "confidence": "high",
-      "confirm_by": "Send a JPY checkout to a 1.4.0 pod and a 1.5.0 pod and compare responses, or diff currency rounding code between the two versions."
+      "confirm_by": "Send a USD checkout to a 1.4.0 pod and a 1.5.0 pod and compare responses, or diff currency rounding code between the two versions."
     },
     {
       "rank": 2,
@@ -40,7 +40,7 @@
       "related_change_ids": ["E-C-001"],
       "causality_note": "Timing alone links this change; no catalog signal moved and errors only appear on payment 1.5.0.",
       "confidence": "low",
-      "confirm_by": "Compare product prices returned by catalog 2.3.0 and 2.3.1 for a JPY item."
+      "confirm_by": "Compare product prices returned by catalog 2.3.0 and 2.3.1 for a USD item."
     }
   ],
   "considered_changes": [

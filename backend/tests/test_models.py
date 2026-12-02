@@ -8,10 +8,10 @@ from datetime import UTC, datetime
 from typing import get_args
 
 import pytest
-from backend.app.ai import llm_calls as ai_llm_calls
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
+from app.ai import llm_calls as ai_llm_calls
 from app.core import domain
 from app.db.models import (
     Alert,

@@ -62,7 +62,9 @@ make rt-db-stop     # stop it (data kept)
 make rt-migrate     # alembic upgrade head (backend/)
 make rt-api         # RootTrace API on 127.0.0.1:8000 (what the Vite proxy expects)
 make rt-worker      # job worker; CONCURRENCY=3 for three threads
-make rt-test        # backend tests against a throwaway database on roottrace-pg
+make rt-test        # backend tests (throwaway database on roottrace-pg) plus the app/ai tests
+make rt-pack        # offline: build the evidence pack from the S7-shaped test input, print tokens and IDs
+make ai-smoke       # ONE Gemini call (ROLE=light|investigate) on the live pack fixture; logged to .cache/llm_calls.jsonl
 ```
 Host ports: gateway 8080, Prometheus 9090, Loki 3100, Jaeger 16686, UI 5173.
 Local ShopLite ports: 8101-8106 (gateway, auth, catalog, order, payment, inventory).

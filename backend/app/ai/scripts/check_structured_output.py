@@ -1,7 +1,7 @@
 """Live check: does Gemini accept the InvestigationResult schema and fill it?
 
-Run from the repo root (uses at most 2 API calls):
-    python -m backend.app.ai.scripts.check_structured_output --model light
+Run from backend/ (uses at most 2 API calls):
+    uv run python -m app.ai.scripts.check_structured_output --model light
 
 Tries Pydantic's raw schema first; if the API rejects the schema (HTTP 400),
 retries once with the flattened schema. No other retries.
@@ -19,8 +19,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 from pydantic import ValidationError
 
-from backend.app.ai import gemini_client
-from backend.app.ai.schemas import (
+from app.ai import gemini_client
+from app.ai.schemas import (
     InvestigationResult,
     cited_evidence_ids,
     gemini_response_schema,

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from backend.app.ai.schemas import (
+from app.ai.schemas import (
     InvestigationResult,
     cited_evidence_ids,
     gemini_response_schema,

@@ -1,8 +1,8 @@
 # RootTrace backend: one Python package (`app`), several processes (api, worker, later executor).
 # Run everything from backend/ with `uv run ...`, or use the `make rt-*` targets.
 #
-# No [tool.ruff] table on purpose: ruff would apply it to every folder under backend/,
-# including those other people own. Default ruff rules are used.
+# The [tool.ruff] table below only sets `src`, so ruff treats `app` as first-party
+# whether it runs from the repo root or from backend/. Default ruff rules are used.
 [project]
 name = "roottrace-backend"
 version = "0.1.0"
@@ -15,11 +15,16 @@ dependencies = [
     "pydantic-settings>=2.16.3",
     "sqlalchemy>=2.1.9",
     "uvicorn[standard]>=0.55.0",
+    # app/ai (TG). google-genai is pinned: do not upgrade without TG.
+    "google-genai==3.6.1",
+    "httpx>=0.29.0",  # imported by gemini_client.py; google-genai 3.6.1 does not install it
+    "pydantic>=2.14.4",
+    "python-dotenv>=1.2.4",  # llm_config.py reads the repo-root .env
 ]
 
 [dependency-groups]
 dev = [
-    "httpx>=0.29.0",
+    "jsonschema==4.26.0",  # app/ai contract tests (TG)
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
@@ -29,6 +34,11 @@ dev = [
 package = false
 
 [tool.pytest.ini_options]
-# Only affects a bare `pytest` run from backend/. Keep this table minimal: pytest also
-# picks this file up when running `pytest backend/app/ai` from the repo root.
-testpaths = ["tests"]
+# `uv run pytest` from backend/ runs the backend tests and TG's AI tests together.
+# pythonpath makes `import app` work for both (app/ai/tests has no conftest shim).
+testpaths = ["tests", "app/ai/tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+# Paths are relative to this file: `app` is first-party from any working directory.
+src = ["."]

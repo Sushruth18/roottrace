@@ -15,8 +15,8 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from backend.app.ai import gemini_client
-from backend.app.ai.gemini_client import (
+from app.ai import gemini_client
+from app.ai.gemini_client import (
     REPAIR_LINE,
     AttemptBudget,
     GeminiClient,
@@ -24,16 +24,16 @@ from backend.app.ai.gemini_client import (
     RealTransport,
     TransportResult,
 )
-from backend.app.ai.llm_calls import InMemorySink, JsonlSink, LlmCall
-from backend.app.ai.llm_config import (
+from app.ai.llm_calls import InMemorySink, JsonlSink, LlmCall
+from app.ai.llm_config import (
     GeminiConfigError,
     GeminiSettings,
     ModelLimits,
     ModelPrice,
     load_limits,
 )
-from backend.app.ai.llm_policy import CircuitBreaker, RateLimiter, last_pacific_midnight
-from backend.app.ai.schemas import InvestigationResult
+from app.ai.llm_policy import CircuitBreaker, RateLimiter, last_pacific_midnight
+from app.ai.schemas import InvestigationResult
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 VALID = (FIXTURES / "s7_example_answer.json").read_text(encoding="utf-8")

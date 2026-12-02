@@ -35,7 +35,7 @@ from google.genai import types
 from google.genai.errors import APIError
 from pydantic import BaseModel, ValidationError
 
-from backend.app.ai.llm_calls import (
+from app.ai.llm_calls import (
     CallStatus,
     JsonlSink,
     LlmCall,
@@ -43,7 +43,7 @@ from backend.app.ai.llm_calls import (
     Purpose,
     estimate_cost,
 )
-from backend.app.ai.llm_config import (
+from app.ai.llm_config import (
     GeminiConfigError,
     GeminiSettings,
     ModelLimits,
@@ -52,14 +52,14 @@ from backend.app.ai.llm_config import (
     load_limits,
     load_prices,
 )
-from backend.app.ai.llm_policy import (
+from app.ai.llm_policy import (
     AttemptBudget,
     CircuitBreaker,
     GeminiUnavailable,
     RateLimiter,
     Reason,
 )
-from backend.app.ai.schemas import InvestigationResult
+from app.ai.schemas import InvestigationResult
 
 __all__ = [
     "APIError",

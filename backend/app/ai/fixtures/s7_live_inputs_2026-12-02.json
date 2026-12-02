@@ -1,0 +1,1111 @@
+{
+ "candidates": [
+  {
+   "components": null,
+   "onset": "2026-12-02T14:40:00Z",
+   "score": 1.0,
+   "service": "order"
+  },
+  {
+   "components": null,
+   "onset": "2026-12-02T14:40:00Z",
+   "score": 0.9,
+   "service": "gateway"
+  },
+  {
+   "components": null,
+   "onset": "2026-12-02T14:41:00Z",
+   "score": 0.8,
+   "service": "payment"
+  }
+ ],
+ "candidates_label": "heuristic prior (placeholder)",
+ "candidates_note": "Placeholder ranking, not the scorer: earliest 5xx onset first, then largest 5xx increase. Scores only encode that order. Cite evidence IDs only.",
+ "changes": [
+  {
+   "at": "2026-12-02T14:39:26Z",
+   "changed_keys": [],
+   "commit": "a1b2c3d payment: refactor currency rounding",
+   "kind": "rollout",
+   "new_image": "shoplite:payment-1.5.0",
+   "object": "Deployment/payment",
+   "old_image": "shoplite:payment-1.4.0",
+   "query": "kubectl -n shop get rs payment-85f7589b9d: creationTimestamp, revision, image",
+   "rank_score": 0.5,
+   "revision": 6,
+   "service": "payment",
+   "source_url": null
+  },
+  {
+   "at": "2026-12-02T14:45:01.966351Z",
+   "changed_keys": [],
+   "commit": "e207e70 payment: release 1.4.0",
+   "kind": "rollout",
+   "new_image": "shoplite:payment-1.4.0",
+   "object": "Deployment/payment",
+   "old_image": "shoplite:payment-1.5.0",
+   "query": "kubectl -n shop get rs payment-f55b75f7d: revision 7 > 6; time = first Loki line of a payment-f55b75f7d pod",
+   "rank_score": 0.5,
+   "revision": 7,
+   "service": "payment",
+   "source_url": null
+  }
+ ],
+ "coverage": {
+  "auth": {
+   "events": "missing",
+   "logs": "available",
+   "metrics": "available",
+   "traces": "missing"
+  },
+  "catalog": {
+   "events": "missing",
+   "logs": "available",
+   "metrics": "available",
+   "traces": "missing"
+  },
+  "gateway": {
+   "events": "missing",
+   "logs": "available",
+   "metrics": "available",
+   "traces": "missing"
+  },
+  "inventory": {
+   "events": "missing",
+   "logs": "available",
+   "metrics": "available",
+   "traces": "missing"
+  },
+  "order": {
+   "events": "missing",
+   "logs": "available",
+   "metrics": "available",
+   "traces": "missing"
+  },
+  "payment": {
+   "events": "missing",
+   "logs": "available",
+   "metrics": "available",
+   "traces": "missing"
+  },
+  "postgres": {
+   "events": "missing",
+   "logs": "available",
+   "metrics": "missing",
+   "traces": "missing"
+  }
+ },
+ "events": [],
+ "incident": {
+  "alerts": [
+   {
+    "first_fired_at": "2026-12-02T14:41:26Z",
+    "name": "HighErrorRate",
+    "service": "gateway",
+    "severity": "critical"
+   },
+   {
+    "first_fired_at": "2026-12-02T14:41:26Z",
+    "name": "HighErrorRate",
+    "service": "order",
+    "severity": "critical"
+   },
+   {
+    "first_fired_at": "2026-12-02T14:41:26Z",
+    "name": "HighErrorRate",
+    "service": "payment",
+    "severity": "critical"
+   }
+  ],
+  "incident_id": "INC-0001",
+  "window_end": "2026-12-02T14:46:45Z",
+  "window_start": "2026-12-02T14:36:11Z"
+ },
+ "logs": [
+  {
+   "count_baseline": 0,
+   "count_window": 944,
+   "examples": [
+    {
+     "at": "2026-12-02T14:39:45.550074Z",
+     "line": "create_order failed: order: HTTP 502 payment request failed",
+     "trace_id": "afcbb201568a30f7cf38b46d6131ba73"
+    },
+    {
+     "at": "2026-12-02T14:39:45.898713Z",
+     "line": "create_order failed: order: HTTP 502 payment request failed",
+     "trace_id": "ba4afb8ec99b729a10e0fdf906c1a345"
+    }
+   ],
+   "first_seen": "2026-12-02T14:39:45.550074Z",
+   "is_new": true,
+   "last_seen": "2026-12-02T14:45:21.457292Z",
+   "level": "ERROR",
+   "query": "{k8s_namespace_name=\"shop\", service_name=\"gateway\"} | level=~\"ERROR|CRITICAL\"",
+   "rank_score": 0.9042,
+   "service": "gateway",
+   "source_url": null,
+   "template": "create_order failed: order: HTTP <*> payment request failed"
+  },
+  {
+   "count_baseline": 0,
+   "count_window": 944,
+   "examples": [
+    {
+     "at": "2026-12-02T14:39:45.544124Z",
+     "line": "payment returned HTTP 500",
+     "trace_id": "afcbb201568a30f7cf38b46d6131ba73"
+    },
+    {
+     "at": "2026-12-02T14:39:45.883690Z",
+     "line": "payment returned HTTP 500",
+     "trace_id": "ba4afb8ec99b729a10e0fdf906c1a345"
+    }
+   ],
+   "first_seen": "2026-12-02T14:39:45.544124Z",
+   "is_new": true,
+   "last_seen": "2026-12-02T14:45:21.450089Z",
+   "level": "ERROR",
+   "query": "{k8s_namespace_name=\"shop\", service_name=\"order\"} | level=~\"ERROR|CRITICAL\"",
+   "rank_score": 0.9042,
+   "service": "order",
+   "source_url": null,
+   "template": "payment returned HTTP <*>"
+  },
+  {
+   "count_baseline": 0,
+   "count_window": 944,
+   "examples": [
+    {
+     "at": "2026-12-02T14:39:45.542415Z",
+     "line": "Charge failed: rounding error for currency USD",
+     "trace_id": "afcbb201568a30f7cf38b46d6131ba73"
+    },
+    {
+     "at": "2026-12-02T14:39:45.880887Z",
+     "line": "Charge failed: rounding error for currency USD",
+     "trace_id": "ba4afb8ec99b729a10e0fdf906c1a345"
+    }
+   ],
+   "first_seen": "2026-12-02T14:39:45.542415Z",
+   "is_new": true,
+   "last_seen": "2026-12-02T14:45:21.447468Z",
+   "level": "ERROR",
+   "query": "{k8s_namespace_name=\"shop\", service_name=\"payment\"} | level=~\"ERROR|CRITICAL\"",
+   "rank_score": 0.9042,
+   "service": "payment",
+   "source_url": null,
+   "template": "Charge failed: rounding error for currency USD"
+  },
+  {
+   "count_baseline": 1,
+   "count_window": 0,
+   "examples": [
+    {
+     "at": "2026-12-02T14:31:12.369214Z",
+     "line": "forwarding upstream requests with header Authorization: Bearer [REDACTED:bearer:59ffcea9]",
+     "trace_id": null
+    }
+   ],
+   "first_seen": "2026-12-02T14:31:12.369214Z",
+   "is_new": false,
+   "last_seen": "2026-12-02T14:31:12.369214Z",
+   "level": "INFO",
+   "query": "{k8s_namespace_name=\"shop\"} |~ \"connecting to order database|forwarding upstream requests|payment processor client initialised\"",
+   "rank_score": 0.05,
+   "service": "gateway",
+   "source_url": null,
+   "template": "forwarding upstream requests with header Authorization: Bearer [REDACTED:bearer:59ffcea9]"
+  },
+  {
+   "count_baseline": 1,
+   "count_window": 0,
+   "examples": [
+    {
+     "at": "2026-12-02T14:31:12.438817Z",
+     "line": "connecting to order database postgresql://shoplite_order:[REDACTED:conn_password:1f2b00bd]@postgres:5432/shoplite",
+     "trace_id": null
+    }
+   ],
+   "first_seen": "2026-12-02T14:31:12.438817Z",
+   "is_new": false,
+   "last_seen": "2026-12-02T14:31:12.438817Z",
+   "level": "INFO",
+   "query": "{k8s_namespace_name=\"shop\"} |~ \"connecting to order database|forwarding upstream requests|payment processor client initialised\"",
+   "rank_score": 0.05,
+   "service": "order",
+   "source_url": null,
+   "template": "connecting to order database postgresql://shoplite_order:[REDACTED:conn_password:1f2b00bd]@postgres:<*>/shoplite"
+  },
+  {
+   "count_baseline": 2,
+   "count_window": 4,
+   "examples": [
+    {
+     "at": "2026-12-02T14:31:22.667734Z",
+     "line": "payment processor client initialised with api_key=[REDACTED:google_api_key:c627d2d1]",
+     "trace_id": null
+    },
+    {
+     "at": "2026-12-02T14:31:23.331654Z",
+     "line": "payment processor client initialised with api_key=[REDACTED:google_api_key:c627d2d1]",
+     "trace_id": null
+    }
+   ],
+   "first_seen": "2026-12-02T14:31:22.667734Z",
+   "is_new": false,
+   "last_seen": "2026-12-02T14:45:19.186838Z",
+   "level": "INFO",
+   "query": "{k8s_namespace_name=\"shop\"} |~ \"connecting to order database|forwarding upstream requests|payment processor client initialised\"",
+   "rank_score": 0.05,
+   "service": "payment",
+   "source_url": null,
+   "template": "payment processor client initialised with api_key=[REDACTED:google_api_key:c627d2d1]"
+  }
+ ],
+ "metrics": [
+  {
+   "baseline": {
+    "max": 0.0,
+    "mean": 0.0,
+    "median": 0.0,
+    "p95": null,
+    "std": null
+   },
+   "onset": null,
+   "points": [
+    {
+     "at": "2026-12-02T14:37:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:38:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:39:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:40:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:41:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:42:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:43:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:44:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:45:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:46:00Z",
+     "value": 0.0
+    }
+   ],
+   "query": "(sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=~\"auth\", http_response_status_code=~\"5..\"}[1m])) or sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=~\"auth\"}[1m])) * 0) / sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=~\"auth\"}[1m]))",
+   "rank_score": 0.0,
+   "service": "auth",
+   "signal": "5xx ratio (1m rate)",
+   "source_url": null,
+   "unit": "ratio",
+   "window": {
+    "max": 0.0,
+    "mean": 0.0,
+    "median": null,
+    "p95": null,
+    "std": null
+   },
+   "z": 0.0
+  },
+  {
+   "baseline": {
+    "max": 0.0,
+    "mean": 0.0,
+    "median": 0.0,
+    "p95": null,
+    "std": null
+   },
+   "onset": null,
+   "points": [
+    {
+     "at": "2026-12-02T14:37:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:38:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:39:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:40:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:41:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:42:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:43:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:44:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:45:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:46:00Z",
+     "value": 0.0
+    }
+   ],
+   "query": "(sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=~\"catalog\", http_response_status_code=~\"5..\"}[1m])) or sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=~\"catalog\"}[1m])) * 0) / sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=~\"catalog\"}[1m]))",
+   "rank_score": 0.0,
+   "service": "catalog",
+   "signal": "5xx ratio (1m rate)",
+   "source_url": null,
+   "unit": "ratio",
+   "window": {
+    "max": 0.0,
+    "mean": 0.0,
+    "median": null,
+    "p95": null,
+    "std": null
+   },
+   "z": 0.0
+  },
+  {
+   "baseline": {
+    "max": 0.0,
+    "mean": 0.0,
+    "median": 0.0,
+    "p95": null,
+    "std": null
+   },
+   "onset": "2026-12-02T14:40:00Z",
+   "points": [
+    {
+     "at": "2026-12-02T14:37:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:38:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:39:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:40:00Z",
+     "value": 0.026528524738358802
+    },
+    {
+     "at": "2026-12-02T14:41:00Z",
+     "value": 0.19166666666666665
+    },
+    {
+     "at": "2026-12-02T14:42:00Z",
+     "value": 0.208
+    },
+    {
+     "at": "2026-12-02T14:43:00Z",
+     "value": 0.21066666666666667
+    },
+    {
+     "at": "2026-12-02T14:44:00Z",
+     "value": 0.23500000000000001
+    },
+    {
+     "at": "2026-12-02T14:45:00Z",
+     "value": 0.184
+    },
+    {
+     "at": "2026-12-02T14:46:00Z",
+     "value": 0.06666666666666667
+    }
+   ],
+   "query": "(sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=~\"gateway\", http_response_status_code=~\"5..\"}[1m])) or sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=~\"gateway\"}[1m])) * 0) / sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=~\"gateway\"}[1m]))",
+   "rank_score": 0.8246,
+   "service": "gateway",
+   "signal": "5xx ratio (1m rate)",
+   "source_url": null,
+   "unit": "ratio",
+   "window": {
+    "max": 0.23500000000000001,
+    "mean": 0.16036121781976553,
+    "median": null,
+    "p95": null,
+    "std": null
+   },
+   "z": 47.0
+  },
+  {
+   "baseline": {
+    "max": 0.0,
+    "mean": 0.0,
+    "median": 0.0,
+    "p95": null,
+    "std": null
+   },
+   "onset": null,
+   "points": [
+    {
+     "at": "2026-12-02T14:37:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:38:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:39:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:40:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:41:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:42:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:43:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:44:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:45:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:46:00Z",
+     "value": 0.0
+    }
+   ],
+   "query": "(sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=~\"inventory\", http_response_status_code=~\"5..\"}[1m])) or sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=~\"inventory\"}[1m])) * 0) / sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=~\"inventory\"}[1m]))",
+   "rank_score": 0.0,
+   "service": "inventory",
+   "signal": "5xx ratio (1m rate)",
+   "source_url": null,
+   "unit": "ratio",
+   "window": {
+    "max": 0.0,
+    "mean": 0.0,
+    "median": null,
+    "p95": null,
+    "std": null
+   },
+   "z": 0.0
+  },
+  {
+   "baseline": {
+    "max": 0.0,
+    "mean": 0.0,
+    "median": 0.0,
+    "p95": null,
+    "std": null
+   },
+   "onset": "2026-12-02T14:40:00Z",
+   "points": [
+    {
+     "at": "2026-12-02T14:37:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:38:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:39:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:40:00Z",
+     "value": 0.07865464656557233
+    },
+    {
+     "at": "2026-12-02T14:41:00Z",
+     "value": 0.625
+    },
+    {
+     "at": "2026-12-02T14:42:00Z",
+     "value": 0.6000000000000001
+    },
+    {
+     "at": "2026-12-02T14:43:00Z",
+     "value": 0.5984848484848485
+    },
+    {
+     "at": "2026-12-02T14:44:00Z",
+     "value": 0.6467889908256882
+    },
+    {
+     "at": "2026-12-02T14:45:00Z",
+     "value": 0.5897435897435899
+    },
+    {
+     "at": "2026-12-02T14:46:00Z",
+     "value": 0.18779342723004697
+    }
+   ],
+   "query": "(sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=~\"order\", http_response_status_code=~\"5..\"}[1m])) or sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=~\"order\"}[1m])) * 0) / sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=~\"order\"}[1m]))",
+   "rank_score": 0.9282,
+   "service": "order",
+   "signal": "5xx ratio (1m rate)",
+   "source_url": null,
+   "unit": "ratio",
+   "window": {
+    "max": 0.6467889908256882,
+    "mean": 0.47520935754996374,
+    "median": null,
+    "p95": null,
+    "std": null
+   },
+   "z": 129.36
+  },
+  {
+   "baseline": {
+    "max": 0.0,
+    "mean": 0.0,
+    "median": 0.0,
+    "p95": null,
+    "std": null
+   },
+   "onset": "2026-12-02T14:41:00Z",
+   "points": [
+    {
+     "at": "2026-12-02T14:37:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:38:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:39:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:40:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-12-02T14:41:00Z",
+     "value": 0.6250932696630419
+    },
+    {
+     "at": "2026-12-02T14:42:00Z",
+     "value": 0.5739386974577649
+    },
+    {
+     "at": "2026-12-02T14:43:00Z",
+     "value": 0.6042418960469659
+    },
+    {
+     "at": "2026-12-02T14:44:00Z",
+     "value": 0.6614785992217899
+    },
+    {
+     "at": "2026-12-02T14:45:00Z",
+     "value": 0.581005440909656
+    },
+    {
+     "at": "2026-12-02T14:46:00Z",
+     "value": 0.26961567941427333
+    }
+   ],
+   "query": "(sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=~\"payment\", http_response_status_code=~\"5..\"}[1m])) or sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=~\"payment\"}[1m])) * 0) / sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=~\"payment\"}[1m]))",
+   "rank_score": 0.9297,
+   "service": "payment",
+   "signal": "5xx ratio (1m rate)",
+   "source_url": null,
+   "unit": "ratio",
+   "window": {
+    "max": 0.6614785992217899,
+    "mean": 0.47362479753049885,
+    "median": null,
+    "p95": null,
+    "std": null
+   },
+   "z": 132.3
+  },
+  {
+   "baseline": {
+    "max": 4.848958333333333,
+    "mean": 4.7982840177133665,
+    "median": 4.795893719806764,
+    "p95": null,
+    "std": null
+   },
+   "onset": null,
+   "points": [
+    {
+     "at": "2026-12-02T14:37:00Z",
+     "value": 4.795893719806764
+    },
+    {
+     "at": "2026-12-02T14:38:00Z",
+     "value": 4.848958333333333
+    },
+    {
+     "at": "2026-12-02T14:39:00Z",
+     "value": 4.750000000000001
+    },
+    {
+     "at": "2026-12-02T14:40:00Z",
+     "value": 4.768849206349206
+    },
+    {
+     "at": "2026-12-02T14:41:00Z",
+     "value": 4.801912568306011
+    },
+    {
+     "at": "2026-12-02T14:42:00Z",
+     "value": 4.823929961089493
+    },
+    {
+     "at": "2026-12-02T14:43:00Z",
+     "value": 4.767592592592593
+    },
+    {
+     "at": "2026-12-02T14:44:00Z",
+     "value": 4.772511848341231
+    },
+    {
+     "at": "2026-12-02T14:45:00Z",
+     "value": 4.770652173913043
+    },
+    {
+     "at": "2026-12-02T14:46:00Z",
+     "value": 4.772300469483569
+    }
+   ],
+   "query": "histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket{service_name=~\"auth\"}[1m]))) * 1000",
+   "rank_score": 0.0006,
+   "service": "auth",
+   "signal": "p95 latency (ms)",
+   "source_url": null,
+   "unit": "ms",
+   "window": {
+    "max": 4.823929961089493,
+    "mean": 4.782535545725021,
+    "median": null,
+    "p95": null,
+    "std": null
+   },
+   "z": -0.01
+  },
+  {
+   "baseline": {
+    "max": 9.343220338983048,
+    "mean": 9.255752017756253,
+    "median": 9.30803571428571,
+    "p95": null,
+    "std": null
+   },
+   "onset": null,
+   "points": [
+    {
+     "at": "2026-12-02T14:37:00Z",
+     "value": 9.30803571428571
+    },
+    {
+     "at": "2026-12-02T14:38:00Z",
+     "value": 9.116000000000003
+    },
+    {
+     "at": "2026-12-02T14:39:00Z",
+     "value": 9.343220338983048
+    },
+    {
+     "at": "2026-12-02T14:40:00Z",
+     "value": 9.29375
+    },
+    {
+     "at": "2026-12-02T14:41:00Z",
+     "value": 10.818181818181813
+    },
+    {
+     "at": "2026-12-02T14:42:00Z",
+     "value": 9.282608695652172
+    },
+    {
+     "at": "2026-12-02T14:43:00Z",
+     "value": 8.784999999999998
+    },
+    {
+     "at": "2026-12-02T14:44:00Z",
+     "value": 9.384146341463413
+    },
+    {
+     "at": "2026-12-02T14:45:00Z",
+     "value": 9.478873239436615
+    },
+    {
+     "at": "2026-12-02T14:46:00Z",
+     "value": 8.792763157894735
+    }
+   ],
+   "query": "histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket{service_name=~\"catalog\"}[1m]))) * 1000",
+   "rank_score": 0.0293,
+   "service": "catalog",
+   "signal": "p95 latency (ms)",
+   "source_url": null,
+   "unit": "ms",
+   "window": {
+    "max": 10.818181818181813,
+    "mean": 9.405046178946963,
+    "median": null,
+    "p95": null,
+    "std": null
+   },
+   "z": 0.3
+  },
+  {
+   "baseline": {
+    "max": 210.9375,
+    "mean": 209.54659923409918,
+    "median": 210.55944055944047,
+    "p95": null,
+    "std": null
+   },
+   "onset": "2026-12-02T14:41:00Z",
+   "points": [
+    {
+     "at": "2026-12-02T14:37:00Z",
+     "value": 210.55944055944047
+    },
+    {
+     "at": "2026-12-02T14:38:00Z",
+     "value": 210.9375
+    },
+    {
+     "at": "2026-12-02T14:39:00Z",
+     "value": 207.14285714285705
+    },
+    {
+     "at": "2026-12-02T14:40:00Z",
+     "value": 208.22510705232872
+    },
+    {
+     "at": "2026-12-02T14:41:00Z",
+     "value": 131.57894736842078
+    },
+    {
+     "at": "2026-12-02T14:42:00Z",
+     "value": 169.48529411764724
+    },
+    {
+     "at": "2026-12-02T14:43:00Z",
+     "value": 156.24999999999986
+    },
+    {
+     "at": "2026-12-02T14:44:00Z",
+     "value": 145.3488372093021
+    },
+    {
+     "at": "2026-12-02T14:45:00Z",
+     "value": 161.69354838709677
+    },
+    {
+     "at": "2026-12-02T14:46:00Z",
+     "value": 209.45945945945942
+    }
+   ],
+   "query": "histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket{service_name=~\"gateway\"}[1m]))) * 1000",
+   "rank_score": 0.6123,
+   "service": "gateway",
+   "signal": "p95 latency (ms)",
+   "source_url": null,
+   "unit": "ms",
+   "window": {
+    "max": 209.45945945945942,
+    "mean": 168.86302765632215,
+    "median": null,
+    "p95": null,
+    "std": null
+   },
+   "z": -15.8
+  },
+  {
+   "baseline": {
+    "max": 23.8,
+    "mean": 23.596008471814923,
+    "median": 23.56060606060606,
+    "p95": null,
+    "std": null
+   },
+   "onset": null,
+   "points": [
+    {
+     "at": "2026-12-02T14:37:00Z",
+     "value": 23.427419354838708
+    },
+    {
+     "at": "2026-12-02T14:38:00Z",
+     "value": 23.8
+    },
+    {
+     "at": "2026-12-02T14:39:00Z",
+     "value": 23.56060606060606
+    },
+    {
+     "at": "2026-12-02T14:40:00Z",
+     "value": 23.240654205607473
+    },
+    {
+     "at": "2026-12-02T14:41:00Z",
+     "value": 23.10958904109589
+    },
+    {
+     "at": "2026-12-02T14:42:00Z",
+     "value": 23.636363636363637
+    },
+    {
+     "at": "2026-12-02T14:43:00Z",
+     "value": 23.322033898305083
+    },
+    {
+     "at": "2026-12-02T14:44:00Z",
+     "value": 23.39705882352941
+    },
+    {
+     "at": "2026-12-02T14:45:00Z",
+     "value": 23.404545454545453
+    },
+    {
+     "at": "2026-12-02T14:46:00Z",
+     "value": 23.3359375
+    }
+   ],
+   "query": "histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket{service_name=~\"inventory\"}[1m]))) * 1000",
+   "rank_score": 0.0089,
+   "service": "inventory",
+   "signal": "p95 latency (ms)",
+   "source_url": null,
+   "unit": "ms",
+   "window": {
+    "max": 23.636363636363637,
+    "mean": 23.349454651349564,
+    "median": null,
+    "p95": null,
+    "std": null
+   },
+   "z": -0.09
+  },
+  {
+   "baseline": {
+    "max": 216.7857142857143,
+    "mean": 213.92857142857142,
+    "median": 212.49999999999997,
+    "p95": null,
+    "std": null
+   },
+   "onset": "2026-12-02T14:41:00Z",
+   "points": [
+    {
+     "at": "2026-12-02T14:37:00Z",
+     "value": 212.49999999999991
+    },
+    {
+     "at": "2026-12-02T14:38:00Z",
+     "value": 216.7857142857143
+    },
+    {
+     "at": "2026-12-02T14:39:00Z",
+     "value": 212.49999999999997
+    },
+    {
+     "at": "2026-12-02T14:40:00Z",
+     "value": 215.51485590686428
+    },
+    {
+     "at": "2026-12-02T14:41:00Z",
+     "value": 157.9999999999999
+    },
+    {
+     "at": "2026-12-02T14:42:00Z",
+     "value": 184.99999999999983
+    },
+    {
+     "at": "2026-12-02T14:43:00Z",
+     "value": 181.72413793103453
+    },
+    {
+     "at": "2026-12-02T14:44:00Z",
+     "value": 99.42307692307693
+    },
+    {
+     "at": "2026-12-02T14:45:00Z",
+     "value": 146.7647058823528
+    },
+    {
+     "at": "2026-12-02T14:46:00Z",
+     "value": 217.39795918367338
+    }
+   ],
+   "query": "histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket{service_name=~\"order\"}[1m]))) * 1000",
+   "rank_score": 0.6934,
+   "service": "order",
+   "signal": "p95 latency (ms)",
+   "source_url": null,
+   "unit": "ms",
+   "window": {
+    "max": 217.39795918367338,
+    "mean": 171.97496226100023,
+    "median": null,
+    "p95": null,
+    "std": null
+   },
+   "z": -22.62
+  },
+  {
+   "baseline": {
+    "max": 91.3888888888889,
+    "mean": 89.26826530154351,
+    "median": 88.58695964732058,
+    "p95": null,
+    "std": null
+   },
+   "onset": "2026-12-02T14:44:00Z",
+   "points": [
+    {
+     "at": "2026-12-02T14:37:00Z",
+     "value": 88.58695964732058
+    },
+    {
+     "at": "2026-12-02T14:38:00Z",
+     "value": 91.3888888888889
+    },
+    {
+     "at": "2026-12-02T14:39:00Z",
+     "value": 87.82894736842104
+    },
+    {
+     "at": "2026-12-02T14:40:00Z",
+     "value": 89.19379778415296
+    },
+    {
+     "at": "2026-12-02T14:41:00Z",
+     "value": 72.01918495013521
+    },
+    {
+     "at": "2026-12-02T14:42:00Z",
+     "value": 82.19880606773228
+    },
+    {
+     "at": "2026-12-02T14:43:00Z",
+     "value": 74.60268664313314
+    },
+    {
+     "at": "2026-12-02T14:44:00Z",
+     "value": 68.99390243902437
+    },
+    {
+     "at": "2026-12-02T14:45:00Z",
+     "value": 72.62095388162717
+    },
+    {
+     "at": "2026-12-02T14:46:00Z",
+     "value": 86.81229067079053
+    }
+   ],
+   "query": "histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket{service_name=~\"payment\"}[1m]))) * 1000",
+   "rank_score": 0.2815,
+   "service": "payment",
+   "signal": "p95 latency (ms)",
+   "source_url": null,
+   "unit": "ms",
+   "window": {
+    "max": 89.19379778415296,
+    "mean": 78.06308891951367,
+    "median": null,
+    "p95": null,
+    "std": null
+   },
+   "z": -3.92
+  }
+ ],
+ "notes": [
+  "Built by a fixture tool, not RootTrace's collectors. Metric baselines (minutes before the first rollout in the window), median/MAD z-scores and onsets (|z| > 3 for 2 points) are a fixture approximation; real scoring is rca/ (Dec 3).",
+  "Log templates group lines by masking digits, hex and UUIDs; real clustering (Drain3) comes later."
+ ],
+ "topology": [
+  {
+   "callee": "auth",
+   "caller": "gateway"
+  },
+  {
+   "callee": "catalog",
+   "caller": "gateway"
+  },
+  {
+   "callee": "order",
+   "caller": "gateway"
+  },
+  {
+   "callee": "inventory",
+   "caller": "order"
+  },
+  {
+   "callee": "payment",
+   "caller": "order"
+  }
+ ],
+ "traces": [],
+ "version_splits": [
+  {
+   "query": "sum by (service_version) (increase(http_server_request_duration_seconds_count{service_name=\"payment\"}[634s]))",
+   "rank_score": 0.9,
+   "service": "payment",
+   "source_url": null,
+   "versions": [
+    {
+     "error_ratio": 0.0,
+     "p95_ms": 89.8,
+     "requests": 1450,
+     "version": "1.4.0"
+    },
+    {
+     "error_ratio": 0.6174,
+     "p95_ms": 74.1,
+     "requests": 1545,
+     "version": "1.5.0"
+    }
+   ],
+   "window_end": "2026-12-02T14:46:45Z",
+   "window_start": "2026-12-02T14:36:11Z"
+  }
+ ]
+}

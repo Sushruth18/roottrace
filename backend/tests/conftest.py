@@ -14,8 +14,7 @@ import pytest
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_DIR.parent
-sys.path.insert(0, str(BACKEND_DIR))  # `import app`
-sys.path.append(str(REPO_ROOT))  # `import backend.app.ai...`, as TG's modules do
+sys.path.insert(0, str(BACKEND_DIR))  # `import app` (pyproject's pythonpath does too)
 
 from alembic import command
 from alembic.config import Config

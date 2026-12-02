@@ -84,8 +84,7 @@ HYPOTHESIS_STATUSES = (
 EVIDENCE_RELATIONS = ("supports", "contradicts")
 VERIFICATIONS = ("verified", "unverified", "hallucinated", "contradicted")
 
-# ---- Gemini calls. Copies of the Literals in backend/app/ai/llm_calls.py: that
-# module imports `backend.app.ai...`, which is not importable from this package.
+# ---- Gemini calls. Copies of the Literals in app/ai/llm_calls.py.
 # tests/test_models.py fails if the two drift apart.
 LLM_PURPOSES = ("investigate", "followup", "report", "baseline_b1")
 LLM_CALL_STATUSES = (

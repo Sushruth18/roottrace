@@ -13,7 +13,7 @@
   "dependencies": [
     ["gateway", "auth"], ["gateway", "catalog"], ["gateway", "order"],
     ["order", "inventory"], ["order", "payment"],
-    ["catalog", "postgres"], ["order", "postgres"], ["payment", "postgres"], ["inventory", "postgres"]
+    ["catalog", "postgres"], ["order", "postgres"], ["inventory", "postgres"]
   ],
   "evidence": [
     {
@@ -63,22 +63,22 @@
     {
       "id": "E-L-002", "type": "log_cluster", "service": "payment",
       "summary": "New template 'Charge failed: rounding error for currency <*>'",
-      "data": {"level": "ERROR", "first_seen": "2026-11-30T10:07:41Z", "count_window": 412, "count_prior_window": 0, "top_values": {"JPY": 301, "KRW": 111}, "pod_versions": {"1.5.0": 412}}
+      "data": {"level": "ERROR", "first_seen": "2026-11-30T10:07:41Z", "count_window": 412, "count_prior_window": 0, "top_values": {"USD": 412}, "pod_versions": {"1.5.0": 412}}
     },
     {
       "id": "E-T-001", "type": "trace", "service": "gateway", "at": "2026-11-30T10:03:12Z",
       "summary": "POST /checkout 200 in 184ms (before any change)",
-      "data": {"spans": [["gateway", "POST /checkout", 200], ["order", "create_order", 200], ["payment", "charge", 200, {"version": "1.4.0", "currency": "JPY"}], ["postgres", "INSERT payments", "ok"]]}
+      "data": {"spans": [["gateway", "POST /checkout", 200], ["order", "create_order", 200], ["payment", "charge", 200, {"version": "1.4.0", "currency": "USD"}]]}
     },
     {
       "id": "E-T-002", "type": "trace", "service": "gateway", "at": "2026-11-30T10:10:40Z",
       "summary": "POST /checkout 200 in 191ms",
-      "data": {"spans": [["gateway", "POST /checkout", 200], ["order", "create_order", 200], ["payment", "charge", 200, {"version": "1.5.0", "currency": "USD"}], ["postgres", "INSERT payments", "ok"]]}
+      "data": {"spans": [["gateway", "POST /checkout", 200], ["order", "create_order", 200], ["payment", "charge", 200, {"version": "1.5.0", "currency": "EUR"}]]}
     },
     {
       "id": "E-T-003", "type": "trace", "service": "gateway", "at": "2026-11-30T10:10:52Z",
       "summary": "POST /checkout 502 in 212ms; deepest error span is payment.charge",
-      "data": {"spans": [["gateway", "POST /checkout", 502], ["catalog", "get_product", 200], ["order", "create_order", 500], ["payment", "charge", 500, {"version": "1.5.0", "currency": "JPY", "error_origin": true, "exception": "ValueError"}]]}
+      "data": {"spans": [["gateway", "POST /checkout", 502], ["catalog", "get_product", 200], ["order", "create_order", 500], ["payment", "charge", 500, {"version": "1.5.0", "currency": "USD", "error_origin": true, "exception": "ValueError"}]]}
     },
     {
       "id": "E-V-001", "type": "version_split", "service": "payment",

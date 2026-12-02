@@ -11,8 +11,8 @@ from datetime import UTC, datetime
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from backend.app.ai.llm_calls import LlmCallSink
-from backend.app.ai.llm_config import ModelLimits
+from app.ai.llm_calls import LlmCallSink
+from app.ai.llm_config import ModelLimits
 
 Reason = Literal[
     "http_error",

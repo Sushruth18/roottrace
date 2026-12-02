@@ -1,0 +1,1 @@
+# The app/ai dependencies now live in backend/pyproject.toml (locked in backend/uv.lock); install with: cd backend && uv sync

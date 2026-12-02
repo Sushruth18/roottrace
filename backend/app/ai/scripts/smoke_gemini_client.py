@@ -1,8 +1,8 @@
 """Live smoke test of GeminiClient: exactly ONE HTTP call on RT_MODEL_LIGHT.
 
-Run from the repo root with GEMINI_API_KEY, RT_MODEL_INVESTIGATE and
-RT_MODEL_LIGHT already in the environment (this script never reads .env):
-    python -m backend.app.ai.scripts.smoke_gemini_client
+Run from backend/ with GEMINI_API_KEY, RT_MODEL_INVESTIGATE and RT_MODEL_LIGHT
+in the environment or the repo-root .env (the environment wins):
+    uv run python -m app.ai.scripts.smoke_gemini_client
 
 AttemptBudget(max_attempts=1): no retry and no repair call. The attempt is
 appended to the JsonlSink at RT_LLM_CALL_LOG (default .cache/llm_calls.jsonl).
@@ -15,10 +15,10 @@ import logging
 import sys
 from pathlib import Path
 
-from backend.app.ai.gemini_client import AttemptBudget, GeminiClient, GeminiUnavailable
-from backend.app.ai.llm_calls import JsonlSink
-from backend.app.ai.llm_config import GeminiConfigError, GeminiSettings
-from backend.app.ai.scripts.check_structured_output import SYSTEM_INSTRUCTION
+from app.ai.gemini_client import AttemptBudget, GeminiClient, GeminiUnavailable
+from app.ai.llm_calls import JsonlSink
+from app.ai.llm_config import GeminiConfigError, GeminiSettings
+from app.ai.scripts.check_structured_output import SYSTEM_INSTRUCTION
 
 PACK_PATH = Path(__file__).resolve().parents[1] / "fixtures" / "s7_minimal_pack.json"
 

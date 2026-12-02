@@ -1,5 +1,9 @@
 """Gemini settings from the environment, plus per-model limits and prices (TOML).
 
+GeminiSettings.from_env() with no argument reads os.environ plus the repo-root .env
+(the environment wins, as in app/config.py). The .env values are read into a dict;
+os.environ is not changed. Nothing here logs a value.
+
 No Google GenAI SDK import here; only gemini_client.py imports it.
 """
 
@@ -11,11 +15,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from dotenv import dotenv_values
+
 AI_DIR = Path(__file__).resolve().parent
 REPO_ROOT = AI_DIR.parents[2]
 LIMITS_PATH = AI_DIR / "limits.toml"
 PRICES_PATH = AI_DIR / "prices.toml"
 DEFAULT_CALL_LOG = REPO_ROOT / ".cache" / "llm_calls.jsonl"
+ENV_FILE = REPO_ROOT / ".env"
 
 
 class GeminiConfigError(RuntimeError):
@@ -49,7 +56,8 @@ class GeminiSettings:
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> GeminiSettings:
-        env = os.environ if env is None else env
+        if env is None:
+            env = {**_dotenv(ENV_FILE), **os.environ}
 
         def required(name: str) -> str:
             value = env.get(name, "").strip()
@@ -89,6 +97,13 @@ class GeminiSettings:
         raise GeminiConfigError(
             f"unknown model role {role!r} (use 'investigate' or 'light')"
         )
+
+
+def _dotenv(path: Path) -> dict[str, str]:
+    """Non-empty values from a .env file; {} if it is missing. Never logs values."""
+    if not path.is_file():
+        return {}
+    return {k: v for k, v in dotenv_values(path).items() if v}
 
 
 def _read_toml(path: Path) -> dict:

@@ -145,15 +145,19 @@ The `services` seed already matched the blueprint topology (payment has no datab
 ```python
 from app.workers.jobs import enqueue
 
-enqueue(session, "investigate", {"incident_id": incident.id},
-        dedupe_key=f"investigate:{incident.id}")
-session.commit()   # enqueue does not commit
+enqueue(
+    session,
+    "investigate",
+    {"incident_id": incident.id},
+    dedupe_key=f"investigate:{incident.id}",
+)
+session.commit()  # enqueue does not commit
 ```
 
 Handlers are wired up in **`register_handlers()`** in `app/workers/handlers.py`:
 
 ```python
-registry.add("investigate", investigate)                              # one-off jobs
+registry.add("investigate", investigate)  # one-off jobs
 registry.add("poll_alerts", poll_alerts, every_s=POLL_ALERTS_EVERY_S)  # repeats
 ```
 
@@ -202,34 +206,50 @@ catalog, policy engine, approve/block/cancel and the HMAC token, Dec 6; hash-cha
 health checks and rate limits (60 requests a minute per user), Dec 7; dry-run to executor wiring
 with SK, Dec 8. Roles: viewer reads, responder reviews and requests dry runs, approver approves.
 
-## Before the worker can call TG's code
+## TG's AI code (`app/ai`)
 
-TG's modules import each other as `backend.app.ai...` (repo root on the path). This package is
-`app` (`backend/` on the path). `app.ai.schemas` imports fine and is used by
-`app/core/domain.py`, but `app.ai.gemini_client` and `app.ai.llm_calls` do not.
+`app.ai` is part of this package: the worker imports it like any other module
+(`from app.ai.gemini_client import GeminiClient`). Do not put the repo root on `sys.path`.
 
-Do not work around it by putting both paths on `sys.path`: the same file would load twice, as two
-modules with two sets of classes and two circuit breakers.
+- **Dependencies** are in `pyproject.toml`: `google-genai==3.6.1` (pinned, do not upgrade
+  without TG), `httpx`, `pydantic`, `python-dotenv`; `jsonschema` for TG's contract tests in
+  the dev group. `app/ai/requirements.txt` only points here.
+- **Settings:** `GeminiSettings.from_env()` (`app/ai/llm_config.py`) reads the environment plus
+  the repo-root `.env`, the environment winning, like `app/config.py`. `os.environ` is not
+  changed and the key is never logged. AI settings stay out of `app/config.py`.
+- **Tests:** `make rt-test` (or `uv run pytest` here) runs `tests/` and `app/ai/tests/`. The AI
+  tests need no database and no network.
+- **Ruff:** the `[tool.ruff]` table in `pyproject.toml` only sets `src = ["."]`, so `app` is
+  first-party whether ruff runs from the repo root or from `backend/`.
 
-Proposal, to agree with TG (it needs edits in `app/ai/`):
+### Evidence pack (`app/ai/evidence_pack.py`)
 
-1. Change `backend.app.ai` imports to `app.ai`, and drop the path shim in `app/ai/tests/conftest.py`.
-2. Move TG's dependencies into `backend/pyproject.toml`: `google-genai`, `httpx` as a runtime
-   dependency, and `jsonschema` for the tests on PR #5. PR #5's `requirements.txt` then goes away;
-   its pydantic, python-dotenv and pytest pins already match `uv.lock`. It does not list `httpx`,
-   which `gemini_client.py` imports and google-genai 3.6.1 does not install.
-3. Run all tests with `uv run pytest` from `backend/`.
+`build_pack(PackInputs)` turns typed collector and scorer output (`app/ai/pack_inputs.py`)
+into the JSON Gemini reads. It makes no queries and reads no files.
 
-## How TG's AI tests run today
+```python
+from app.ai.evidence_pack import build_pack
+from app.ai.pack_inputs import PackInputs
 
-Not changed by this scaffold. From the repo root, in any environment with TG's packages:
-
-```bash
-uv run --no-project --python 3.12 \
-  --with google-genai==3.6.1 --with pydantic==2.14.4 --with python-dotenv==1.2.4 \
-  --with jsonschema==4.26.0 --with pytest==9.2.0 --with httpx \
-  pytest backend/app/ai
+result = build_pack(PackInputs(incident=..., metrics=[...], logs=[...], changes=[...]))
+result.canonical_json  # the prompt payload: sorted keys, floats rounded, same bytes every time
+result.index  # "E-M-001" -> {id, type, service, ts_start, ts_end, summary, query, source_url, payload}
+result.trimmed  # items dropped by the token budget, per type (also in the pack)
 ```
 
-The one visible difference: pytest now reports `rootdir: .../backend` and
-`configfile: pyproject.toml`.
+- Sections: `incident`, `topology`, `coverage`, `candidates` (the scorer's top 5, labelled
+  "heuristic prior"), `evidence`, `suspicious_items`, `trimmed`. Items follow TG's fixture
+  (`app/ai/fixtures/s7_minimal_pack.json`): `id, type, service, at, summary, data`.
+- IDs `E-<M|L|T|K|C|V>-NNN`, numbered per type from 001 in rank order.
+- Caps: 3 metrics per service (20 one-minute points), 5 log templates per service (2 examples),
+  5 error and 3 slow traces, k8s events merged by (reason, object), every change from 30 minutes
+  before the first alert to the window end.
+- Budget, estimated as characters / 4: above 12,000 tokens it drops slow traces, then log
+  templates, metrics, error traces and k8s events, weakest first. Changes, version splits and
+  the candidates are never dropped. Above 24,000 after that it raises `PackTooLargeError`.
+- Every evidence string goes through `redaction.py`. ConfigMap values are redacted unless the
+  key is in `CHANGE_VALUE_ALLOWLIST`. Text that addresses an AI or asks for an action is
+  flagged (`suspicious_content`), not removed.
+- Each `index` row maps directly onto `evidence_items`
+  (`EvidenceItem(investigation_id=..., **row)`).
+- `make rt-pack` builds the pack from `app/ai/fixtures/s7_pack_input.json` and prints it.

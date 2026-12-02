@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from backend.app.ai import canaries
-from backend.app.ai.redaction import TAG_RE, redact, redact_obj, shannon_entropy
+from app.ai import canaries
+from app.ai.redaction import TAG_RE, redact, redact_obj, shannon_entropy
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"

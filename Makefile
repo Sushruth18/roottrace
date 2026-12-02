@@ -174,7 +174,7 @@ loadgen-start: ## Start the load generator (scale to 1)
 # ---------------------------------------------------------------- RootTrace backend (Dec 2)
 CONCURRENCY ?= 1
 RT_UV       := cd backend && uv run
-.PHONY: rt-db rt-db-stop rt-migrate rt-api rt-worker rt-test
+.PHONY: rt-db rt-db-stop rt-migrate rt-api rt-worker rt-test rt-pack ai-smoke
 
 rt-db: ## Start RootTrace's Postgres (container roottrace-pg, 127.0.0.1:5434); creates or completes .env
 	@$(RT_UV) python -m app.db.devdb start
@@ -193,3 +193,10 @@ rt-worker: ## RootTrace job worker in the foreground: make rt-worker [CONCURRENC
 
 rt-test: ## RootTrace backend tests (they skip if roottrace-pg is not reachable)
 	$(RT_UV) pytest -rs
+
+rt-pack: ## Offline: build the evidence pack from the S7-shaped test input and print tokens, IDs, trimming
+	$(RT_UV) python -m app.ai.scripts.show_pack
+
+ROLE ?= light
+ai-smoke: ## ONE Gemini call on the live pack via TG's client: make ai-smoke [ROLE=light|investigate] (model from .env)
+	$(RT_UV) python -m app.ai.scripts.investigate_live --role $(ROLE) --attempts 1

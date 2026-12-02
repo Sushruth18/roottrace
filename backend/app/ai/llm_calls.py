@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal, Protocol
 
-from backend.app.ai.llm_config import REPO_ROOT, GeminiConfigError, ModelPrice
+from app.ai.llm_config import REPO_ROOT, GeminiConfigError, ModelPrice
 
 Purpose = Literal["investigate", "followup", "report", "baseline_b1"]
 CallStatus = Literal[

@@ -1,0 +1,64 @@
+{
+  "summary": "A rollout of payment service version 1.5.0 introduced a currency rounding error causing widespread HTTP 500 failures in payment, which propagated to order and gateway services.",
+  "symptom_services": [
+    "gateway",
+    "order"
+  ],
+  "hypotheses": [
+    {
+      "rank": 1,
+      "suspected_service": "payment",
+      "fault_category": "deployment_regression",
+      "mechanism": "Deployment of payment v1.5.0 introduced a code bug causing currency rounding errors for USD, resulting in HTTP 500 errors that failed downstream orders in the order service and bubbled up as HTTP 502s in the gateway.",
+      "supporting_evidence": [
+        {
+          "evidence_id": "E-C-001",
+          "claim": "Payment service was rolled out from 1.4.0 to 1.5.0 right before the incident onset."
+        },
+        {
+          "evidence_id": "E-L-003",
+          "claim": "Payment logs show 'Charge failed: rounding error for currency USD'."
+        },
+        {
+          "evidence_id": "E-M-001",
+          "claim": "Payment 5xx error ratio spiked sharply starting at 14:41."
+        },
+        {
+          "evidence_id": "E-V-001",
+          "claim": "Version split shows 5xx ratio of 0.6174 on version 1.5.0 versus 0.0 on version 1.4.0."
+        }
+      ],
+      "contradicting_evidence": [],
+      "missing_evidence": [],
+      "related_change_ids": [],
+      "causality_note": "The payment rollout directly preceded the onset of 5xx errors and version 1.5.0 exclusively accounts for the 5xx ratio while version 1.4.0 remained healthy.",
+      "confidence": "high",
+      "confirm_by": "Check payment service pod version and error logs for currency rounding exceptions."
+    }
+  ],
+  "considered_changes": [
+    {
+      "evidence_id": "E-C-001",
+      "verdict": "likely_causal",
+      "reason": "Rolled out payment v1.5.0 which directly introduced the currency rounding failures."
+    },
+    {
+      "evidence_id": "E-C-002",
+      "verdict": "coincidental",
+      "reason": "Rollback to version 1.4.0 performed after the incident started."
+    }
+  ],
+  "data_gaps": [
+    "Traces are missing for all services."
+  ],
+  "uncertainty": "Uncertainty is extremely low due to clear version split metrics and explicit error logs pointing to the payment currency rounding regression.",
+  "evidence_requests": [],
+  "recommended_next_step": "Roll back the payment deployment to version 1.4.0.",
+  "proposed_action": {
+    "action_id": "rollback_deployment",
+    "target": "payment",
+    "rationale": "Payment service v1.5.0 contains a currency rounding bug causing widespread failures.",
+    "expected_effect": "Payment 5xx error ratio will return to zero and order/gateway services will recover.",
+    "risk": "low"
+  }
+}

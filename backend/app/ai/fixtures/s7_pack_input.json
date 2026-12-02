@@ -1,0 +1,790 @@
+{
+ "incident": {
+  "incident_id": "INC-0001",
+  "window_start": "2026-11-30T10:00:00Z",
+  "window_end": "2026-11-30T10:14:00Z",
+  "alerts": [
+   {
+    "name": "HighErrorRate",
+    "service": "gateway",
+    "severity": "critical",
+    "first_fired_at": "2026-11-30T10:09:20Z"
+   },
+   {
+    "name": "HighErrorRate",
+    "service": "order",
+    "severity": "critical",
+    "first_fired_at": "2026-11-30T10:09:25Z"
+   },
+   {
+    "name": "HighErrorRate",
+    "service": "payment",
+    "severity": "critical",
+    "first_fired_at": "2026-11-30T10:09:30Z"
+   },
+   {
+    "name": "LatencyP95High",
+    "service": "gateway",
+    "severity": "warning",
+    "first_fired_at": "2026-11-30T10:10:05Z"
+   }
+  ]
+ },
+ "topology": [
+  {
+   "caller": "gateway",
+   "callee": "auth"
+  },
+  {
+   "caller": "gateway",
+   "callee": "catalog"
+  },
+  {
+   "caller": "gateway",
+   "callee": "order"
+  },
+  {
+   "caller": "order",
+   "callee": "inventory"
+  },
+  {
+   "caller": "order",
+   "callee": "payment"
+  },
+  {
+   "caller": "catalog",
+   "callee": "postgres"
+  },
+  {
+   "caller": "order",
+   "callee": "postgres"
+  },
+  {
+   "caller": "inventory",
+   "callee": "postgres"
+  }
+ ],
+ "coverage": {
+  "gateway": {
+   "metrics": "available",
+   "logs": "available",
+   "traces": "available",
+   "events": "available"
+  },
+  "auth": {
+   "metrics": "available",
+   "logs": "available",
+   "traces": "available",
+   "events": "available"
+  },
+  "catalog": {
+   "metrics": "available",
+   "logs": "available",
+   "traces": "available",
+   "events": "available"
+  },
+  "order": {
+   "metrics": "available",
+   "logs": "available",
+   "traces": "available",
+   "events": "available"
+  },
+  "payment": {
+   "metrics": "available",
+   "logs": "available",
+   "traces": "available",
+   "events": "available"
+  },
+  "inventory": {
+   "metrics": "available",
+   "logs": "available",
+   "traces": "available",
+   "events": "available"
+  },
+  "postgres": {
+   "metrics": "available",
+   "logs": "partial",
+   "traces": "partial",
+   "events": "available"
+  }
+ },
+ "candidates": [
+  {
+   "service": "payment",
+   "score": 0.82,
+   "components": {
+    "A": 0.9,
+    "O": 1.0,
+    "T": 0.9,
+    "E": 0.95,
+    "K": 0.0,
+    "C": 1.0,
+    "D": 0.6
+   },
+   "onset": "2026-11-30T10:07:41Z"
+  },
+  {
+   "service": "order",
+   "score": 0.51,
+   "components": {
+    "A": 0.9,
+    "O": 0.8,
+    "T": 0.5,
+    "E": 0.7,
+    "K": 0.0,
+    "C": 0.0,
+    "D": 0.4
+   },
+   "onset": "2026-11-30T10:07:43Z"
+  },
+  {
+   "service": "gateway",
+   "score": 0.38,
+   "components": {
+    "A": 0.9,
+    "O": 0.7,
+    "T": 0.2,
+    "E": 0.4,
+    "K": 0.0,
+    "C": 0.0,
+    "D": 0.1
+   },
+   "onset": "2026-11-30T10:08:00Z"
+  },
+  {
+   "service": "catalog",
+   "score": 0.14,
+   "components": {
+    "A": 0.0,
+    "O": 0.0,
+    "T": 0.0,
+    "E": 0.0,
+    "K": 0.0,
+    "C": 0.6,
+    "D": 0.1
+   }
+  },
+  {
+   "service": "inventory",
+   "score": 0.04,
+   "components": {
+    "A": 0.0,
+    "O": 0.0,
+    "T": 0.0,
+    "E": 0.0,
+    "K": 0.0,
+    "C": 0.0,
+    "D": 0.2
+   }
+  },
+  {
+   "service": "postgres",
+   "score": 0.02,
+   "components": {
+    "A": 0.0,
+    "O": 0.0,
+    "T": 0.0,
+    "E": 0.0,
+    "K": 0.0,
+    "C": 0.0,
+    "D": 0.1
+   }
+  }
+ ],
+ "metrics": [
+  {
+   "service": "payment",
+   "signal": "5xx ratio (1m rate)",
+   "unit": "ratio",
+   "rank_score": 0.95,
+   "query": "sum(rate(http_server_request_duration_seconds_count{service=\"payment\",http_response_status_code=~\"5..\"}[1m])) / sum(rate(http_server_request_duration_seconds_count{service=\"payment\"}[1m]))",
+   "source_url": "http://localhost:9090/graph?g0.expr=5xx_ratio_payment",
+   "baseline": {
+    "mean": 0.0,
+    "p95": 0.0,
+    "max": 0.0
+   },
+   "window": {
+    "mean": 0.1695,
+    "p95": 0.184,
+    "max": 0.184
+   },
+   "onset": "2026-11-30T10:08:00Z",
+   "z": 41.2,
+   "points": [
+    {
+     "at": "2026-11-30T10:00:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-11-30T10:01:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-11-30T10:02:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-11-30T10:03:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-11-30T10:04:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-11-30T10:05:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-11-30T10:06:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-11-30T10:07:00Z",
+     "value": 0.0
+    },
+    {
+     "at": "2026-11-30T10:08:00Z",
+     "value": 0.097
+    },
+    {
+     "at": "2026-11-30T10:09:00Z",
+     "value": 0.184
+    },
+    {
+     "at": "2026-11-30T10:10:00Z",
+     "value": 0.184
+    },
+    {
+     "at": "2026-11-30T10:11:00Z",
+     "value": 0.184
+    },
+    {
+     "at": "2026-11-30T10:12:00Z",
+     "value": 0.184
+    },
+    {
+     "at": "2026-11-30T10:13:00Z",
+     "value": 0.184
+    }
+   ]
+  },
+  {
+   "service": "order",
+   "signal": "5xx ratio (1m rate)",
+   "unit": "ratio",
+   "rank_score": 0.88,
+   "query": "sum(rate(http_server_request_duration_seconds_count{service=\"order\",http_response_status_code=~\"5..\"}[1m])) / sum(rate(http_server_request_duration_seconds_count{service=\"order\"}[1m]))",
+   "source_url": "http://localhost:9090/graph?g0.expr=5xx_ratio_order",
+   "baseline": {
+    "mean": 0.001,
+    "p95": 0.001,
+    "max": 0.001
+   },
+   "window": {
+    "mean": 0.1455,
+    "p95": 0.158,
+    "max": 0.158
+   },
+   "onset": "2026-11-30T10:08:00Z",
+   "z": 35.7,
+   "points": [
+    {
+     "at": "2026-11-30T10:00:00Z",
+     "value": 0.001
+    },
+    {
+     "at": "2026-11-30T10:01:00Z",
+     "value": 0.001
+    },
+    {
+     "at": "2026-11-30T10:02:00Z",
+     "value": 0.001
+    },
+    {
+     "at": "2026-11-30T10:03:00Z",
+     "value": 0.001
+    },
+    {
+     "at": "2026-11-30T10:04:00Z",
+     "value": 0.001
+    },
+    {
+     "at": "2026-11-30T10:05:00Z",
+     "value": 0.001
+    },
+    {
+     "at": "2026-11-30T10:06:00Z",
+     "value": 0.001
+    },
+    {
+     "at": "2026-11-30T10:07:00Z",
+     "value": 0.001
+    },
+    {
+     "at": "2026-11-30T10:08:00Z",
+     "value": 0.083
+    },
+    {
+     "at": "2026-11-30T10:09:00Z",
+     "value": 0.158
+    },
+    {
+     "at": "2026-11-30T10:10:00Z",
+     "value": 0.158
+    },
+    {
+     "at": "2026-11-30T10:11:00Z",
+     "value": 0.158
+    },
+    {
+     "at": "2026-11-30T10:12:00Z",
+     "value": 0.158
+    },
+    {
+     "at": "2026-11-30T10:13:00Z",
+     "value": 0.158
+    }
+   ]
+  },
+  {
+   "service": "gateway",
+   "signal": "5xx ratio (1m rate)",
+   "unit": "ratio",
+   "rank_score": 0.8,
+   "query": "sum(rate(http_server_request_duration_seconds_count{service=\"gateway\",http_response_status_code=~\"5..\"}[1m])) / sum(rate(http_server_request_duration_seconds_count{service=\"gateway\"}[1m]))",
+   "source_url": "http://localhost:9090/graph?g0.expr=5xx_ratio_gateway",
+   "baseline": {
+    "mean": 0.002,
+    "p95": 0.002,
+    "max": 0.002
+   },
+   "window": {
+    "mean": 0.0727,
+    "p95": 0.079,
+    "max": 0.079
+   },
+   "onset": "2026-11-30T10:08:00Z",
+   "z": 22.4,
+   "points": [
+    {
+     "at": "2026-11-30T10:00:00Z",
+     "value": 0.002
+    },
+    {
+     "at": "2026-11-30T10:01:00Z",
+     "value": 0.002
+    },
+    {
+     "at": "2026-11-30T10:02:00Z",
+     "value": 0.002
+    },
+    {
+     "at": "2026-11-30T10:03:00Z",
+     "value": 0.002
+    },
+    {
+     "at": "2026-11-30T10:04:00Z",
+     "value": 0.002
+    },
+    {
+     "at": "2026-11-30T10:05:00Z",
+     "value": 0.002
+    },
+    {
+     "at": "2026-11-30T10:06:00Z",
+     "value": 0.002
+    },
+    {
+     "at": "2026-11-30T10:07:00Z",
+     "value": 0.002
+    },
+    {
+     "at": "2026-11-30T10:08:00Z",
+     "value": 0.041
+    },
+    {
+     "at": "2026-11-30T10:09:00Z",
+     "value": 0.079
+    },
+    {
+     "at": "2026-11-30T10:10:00Z",
+     "value": 0.079
+    },
+    {
+     "at": "2026-11-30T10:11:00Z",
+     "value": 0.079
+    },
+    {
+     "at": "2026-11-30T10:12:00Z",
+     "value": 0.079
+    },
+    {
+     "at": "2026-11-30T10:13:00Z",
+     "value": 0.079
+    }
+   ]
+  },
+  {
+   "service": "catalog",
+   "signal": "p95 latency (ms)",
+   "unit": "ms",
+   "rank_score": 0.05,
+   "query": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service=\"catalog\"}[1m]))) * 1000",
+   "baseline": {
+    "mean": 42.0,
+    "p95": 44.0
+   },
+   "window": {
+    "mean": 42.6,
+    "p95": 44.0
+   },
+   "z": 0.3,
+   "points": [
+    {
+     "at": "2026-11-30T10:00:00Z",
+     "value": 41
+    },
+    {
+     "at": "2026-11-30T10:01:00Z",
+     "value": 42
+    },
+    {
+     "at": "2026-11-30T10:02:00Z",
+     "value": 43
+    },
+    {
+     "at": "2026-11-30T10:03:00Z",
+     "value": 41
+    },
+    {
+     "at": "2026-11-30T10:04:00Z",
+     "value": 42
+    },
+    {
+     "at": "2026-11-30T10:05:00Z",
+     "value": 43
+    },
+    {
+     "at": "2026-11-30T10:06:00Z",
+     "value": 41
+    },
+    {
+     "at": "2026-11-30T10:07:00Z",
+     "value": 42
+    },
+    {
+     "at": "2026-11-30T10:08:00Z",
+     "value": 43
+    },
+    {
+     "at": "2026-11-30T10:09:00Z",
+     "value": 41
+    },
+    {
+     "at": "2026-11-30T10:10:00Z",
+     "value": 42
+    },
+    {
+     "at": "2026-11-30T10:11:00Z",
+     "value": 43
+    },
+    {
+     "at": "2026-11-30T10:12:00Z",
+     "value": 41
+    },
+    {
+     "at": "2026-11-30T10:13:00Z",
+     "value": 42
+    }
+   ]
+  },
+  {
+   "service": "payment",
+   "signal": "memory working set (MiB), max per pod",
+   "unit": "MiB",
+   "rank_score": 0.08,
+   "query": "max(container_memory_working_set_bytes{namespace=\"shop\",container=\"payment\"}) / 2^20",
+   "baseline": {
+    "mean": 183.0,
+    "max": 185.0
+   },
+   "window": {
+    "mean": 182.0,
+    "max": 185.0
+   },
+   "z": -0.2,
+   "points": [
+    {
+     "at": "2026-11-30T10:00:00Z",
+     "value": 182
+    },
+    {
+     "at": "2026-11-30T10:01:00Z",
+     "value": 183
+    },
+    {
+     "at": "2026-11-30T10:02:00Z",
+     "value": 184
+    },
+    {
+     "at": "2026-11-30T10:03:00Z",
+     "value": 185
+    },
+    {
+     "at": "2026-11-30T10:04:00Z",
+     "value": 182
+    },
+    {
+     "at": "2026-11-30T10:05:00Z",
+     "value": 183
+    },
+    {
+     "at": "2026-11-30T10:06:00Z",
+     "value": 184
+    },
+    {
+     "at": "2026-11-30T10:07:00Z",
+     "value": 185
+    },
+    {
+     "at": "2026-11-30T10:08:00Z",
+     "value": 182
+    },
+    {
+     "at": "2026-11-30T10:09:00Z",
+     "value": 183
+    },
+    {
+     "at": "2026-11-30T10:10:00Z",
+     "value": 184
+    },
+    {
+     "at": "2026-11-30T10:11:00Z",
+     "value": 185
+    },
+    {
+     "at": "2026-11-30T10:12:00Z",
+     "value": 182
+    },
+    {
+     "at": "2026-11-30T10:13:00Z",
+     "value": 183
+    }
+   ]
+  }
+ ],
+ "logs": [
+  {
+   "service": "payment",
+   "template": "Charge failed: rounding error for currency <*>",
+   "level": "ERROR",
+   "count_baseline": 0,
+   "count_window": 412,
+   "is_new": true,
+   "rank_score": 0.97,
+   "first_seen": "2026-11-30T10:07:41Z",
+   "last_seen": "2026-11-30T10:13:58Z",
+   "query": "{namespace=\"shop\",service=\"payment\"} |= \"Charge failed\"",
+   "examples": [
+    {
+     "line": "Charge failed: rounding error for currency USD",
+     "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+     "at": "2026-11-30T10:10:52Z"
+    },
+    {
+     "line": "Charge failed: rounding error for currency USD",
+     "trace_id": "9a1c0e7d55e44b0b8f3d2c1b0a998877",
+     "at": "2026-11-30T10:11:03Z"
+    },
+    {
+     "line": "Charge failed: rounding error for currency USD",
+     "trace_id": null,
+     "at": "2026-11-30T10:09:00Z"
+    }
+   ]
+  },
+  {
+   "service": "order",
+   "template": "Payment call returned status <*> for order <*>",
+   "level": "ERROR",
+   "count_baseline": 0,
+   "count_window": 398,
+   "is_new": true,
+   "rank_score": 0.9,
+   "first_seen": "2026-11-30T10:07:43Z",
+   "last_seen": "2026-11-30T10:13:59Z",
+   "query": "{namespace=\"shop\",service=\"order\"} |= \"Payment call returned status\"",
+   "examples": [
+    {
+     "line": "Payment call returned status 500 for order 88213",
+     "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+     "at": "2026-11-30T10:10:52Z"
+    },
+    {
+     "line": "Payment call returned status 500 for order 88247",
+     "trace_id": "9a1c0e7d55e44b0b8f3d2c1b0a998877",
+     "at": "2026-11-30T10:11:03Z"
+    }
+   ]
+  },
+  {
+   "service": "gateway",
+   "template": "Upstream order returned <*> for POST /checkout",
+   "level": "WARNING",
+   "count_baseline": 2,
+   "count_window": 377,
+   "is_new": false,
+   "rank_score": 0.7,
+   "first_seen": "2026-11-30T10:01:12Z",
+   "last_seen": "2026-11-30T10:13:59Z",
+   "query": "{namespace=\"shop\",service=\"gateway\"} |= \"Upstream order returned\"",
+   "examples": [
+    {
+     "line": "Upstream order returned 500 for POST /checkout",
+     "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+     "at": "2026-11-30T10:10:52Z"
+    }
+   ]
+  }
+ ],
+ "traces": [
+  {
+   "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+   "kind": "error",
+   "at": "2026-11-30T10:10:52Z",
+   "rank_score": 0.93,
+   "query": "jaeger: GET /api/traces/4bf92f3577b34da6a3ce929d0e0e4736",
+   "source_url": "http://localhost:16686/trace/4bf92f3577b34da6a3ce929d0e0e4736",
+   "spans": [
+    {
+     "service": "gateway",
+     "operation": "POST /checkout",
+     "status": 502,
+     "duration_ms": 212,
+     "self_ms": 9
+    },
+    {
+     "service": "order",
+     "operation": "create_order",
+     "status": 500,
+     "duration_ms": 198,
+     "self_ms": 21
+    },
+    {
+     "service": "payment",
+     "operation": "charge",
+     "status": 500,
+     "duration_ms": 171,
+     "self_ms": 164,
+     "version": "1.5.0"
+    }
+   ]
+  },
+  {
+   "trace_id": "0af7651916cd43dd8448eb211c80319c",
+   "kind": "slow",
+   "at": "2026-11-30T10:11:30Z",
+   "rank_score": 0.3,
+   "query": "jaeger: GET /api/traces/0af7651916cd43dd8448eb211c80319c",
+   "source_url": "http://localhost:16686/trace/0af7651916cd43dd8448eb211c80319c",
+   "spans": [
+    {
+     "service": "gateway",
+     "operation": "POST /checkout",
+     "status": 200,
+     "duration_ms": 910,
+     "self_ms": 12
+    },
+    {
+     "service": "order",
+     "operation": "create_order",
+     "status": 200,
+     "duration_ms": 890,
+     "self_ms": 35
+    },
+    {
+     "service": "inventory",
+     "operation": "reserve",
+     "status": 200,
+     "duration_ms": 820,
+     "self_ms": 790
+    }
+   ]
+  }
+ ],
+ "events": [
+  {
+   "service": "payment",
+   "reason": "ScalingReplicaSet",
+   "object": "Deployment/payment",
+   "count": 1,
+   "first_at": "2026-11-30T10:07:12Z",
+   "last_at": "2026-11-30T10:07:12Z",
+   "rank_score": 0.6,
+   "message": "Scaled up replica set payment-7c9f5d to 2",
+   "query": "k8s: events namespace=shop involvedObject=Deployment/payment"
+  },
+  {
+   "service": "payment",
+   "reason": "ScalingReplicaSet",
+   "object": "Deployment/payment",
+   "count": 1,
+   "first_at": "2026-11-30T10:07:58Z",
+   "last_at": "2026-11-30T10:07:58Z",
+   "rank_score": 0.6,
+   "message": "Scaled down replica set payment-5b8d4c to 0",
+   "query": "k8s: events namespace=shop involvedObject=Deployment/payment"
+  }
+ ],
+ "changes": [
+  {
+   "service": "catalog",
+   "kind": "rollout",
+   "at": "2026-11-30T10:05:10Z",
+   "object": "Deployment/catalog",
+   "old_image": "shoplite:catalog-2.3.0",
+   "new_image": "shoplite:catalog-2.3.1",
+   "revision": 4,
+   "commit": "5e0c9a1",
+   "rank_score": 0.4,
+   "query": "k8s: rollout history deployment/catalog -n shop"
+  },
+  {
+   "service": "payment",
+   "kind": "rollout",
+   "at": "2026-11-30T10:07:12Z",
+   "object": "Deployment/payment",
+   "old_image": "shoplite:payment-1.4.0",
+   "new_image": "shoplite:payment-1.5.0",
+   "revision": 7,
+   "commit": "a1b2c3d",
+   "rank_score": 0.9,
+   "query": "k8s: rollout history deployment/payment -n shop"
+  }
+ ],
+ "version_splits": [
+  {
+   "service": "payment",
+   "rank_score": 0.95,
+   "window_start": "2026-11-30T10:07:12Z",
+   "window_end": "2026-11-30T10:07:58Z",
+   "query": "sum by (service_version) (rate(http_server_request_duration_seconds_count{service=\"payment\"}[1m]))",
+   "versions": [
+    {
+     "version": "1.4.0",
+     "requests": 1204,
+     "error_ratio": 0.0,
+     "p95_ms": 48
+    },
+    {
+     "version": "1.5.0",
+     "requests": 1187,
+     "error_ratio": 0.176,
+     "p95_ms": 171
+    }
+   ]
+  }
+ ]
+}

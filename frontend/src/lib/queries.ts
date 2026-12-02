@@ -1,0 +1,82 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+
+import {
+  getEvidence,
+  getIncident,
+  getInvestigation,
+  getStats,
+  listAlerts,
+  listIncidents,
+  postAlert,
+} from '@/lib/api'
+import type { IncidentStatus, ListAlertsParams, NewAlert } from '@/types/api'
+
+export const queryKeys = {
+  incidents: (status?: IncidentStatus) => ['incidents', status ?? 'all'] as const,
+  incident: (id: string) => ['incident', id] as const,
+  investigation: (id: string) => ['investigation', id] as const,
+  // Evidence IDs are unique ONLY per investigation; investigationId must be in the key.
+  evidence: (investigationId: string, evidenceId: string) =>
+    ['evidence', investigationId, evidenceId] as const,
+  alerts: (params?: ListAlertsParams) =>
+    ['alerts', params?.since ?? '', params?.status ?? 'all'] as const,
+  stats: () => ['stats'] as const,
+}
+
+export function useIncidents(status?: IncidentStatus) {
+  return useQuery({
+    queryKey: queryKeys.incidents(status),
+    queryFn: () => listIncidents(status),
+  })
+}
+
+export function useIncident(id: string) {
+  return useQuery({
+    queryKey: queryKeys.incident(id),
+    queryFn: () => getIncident(id),
+    enabled: Boolean(id),
+  })
+}
+
+export function useInvestigation(id: string) {
+  return useQuery({
+    queryKey: queryKeys.investigation(id),
+    queryFn: () => getInvestigation(id),
+    enabled: Boolean(id),
+  })
+}
+
+export function useEvidence(investigationId: string, evidenceId: string) {
+  return useQuery({
+    queryKey: queryKeys.evidence(investigationId, evidenceId),
+    queryFn: () => getEvidence(investigationId, evidenceId),
+    enabled: Boolean(investigationId && evidenceId),
+  })
+}
+
+export function useAlerts(params?: ListAlertsParams) {
+  return useQuery({
+    queryKey: queryKeys.alerts(params),
+    queryFn: () => listAlerts(params),
+  })
+}
+
+export function useStats() {
+  return useQuery({
+    queryKey: queryKeys.stats(),
+    queryFn: () => getStats(),
+  })
+}
+
+export function usePostAlert() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (payload: NewAlert) => postAlert(payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['incidents'] })
+      void queryClient.invalidateQueries({ queryKey: ['alerts'] })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.stats() })
+    },
+  })
+}

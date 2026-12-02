@@ -1,0 +1,447 @@
+import type {
+  Alert,
+  EvidenceId,
+  EvidenceItem,
+  EvidenceType,
+  HypothesisView,
+  IncidentSummary,
+  Investigation,
+  InvestigationResult,
+  Service,
+} from '@/types/api'
+
+/**
+ * Self-contained S7 mock data derived directly from:
+ * - backend/app/ai/fixtures/s7_minimal_pack.json
+ * - backend/app/ai/fixtures/s7_example_answer.json
+ */
+
+interface RawPackEvidence {
+  id: EvidenceId
+  type: EvidenceType
+  service: Service
+  at?: string
+  summary: string
+  data?: Record<string, unknown>
+}
+
+export const s7InvestigationId = 'INV-0001'
+export const s7IncidentId = 'INC-0001'
+
+export const s7PackAlerts: Alert[] = [
+  {
+    id: 'ALT-0001',
+    incident_id: s7IncidentId,
+    name: 'HighErrorRate',
+    service: 'gateway',
+    severity: 'critical',
+    status: 'firing',
+    started_at: '2026-11-30T10:09:20Z',
+    summary: 'gateway 5xx ratio 7.9% > 2% for 1m',
+  },
+  {
+    id: 'ALT-0002',
+    incident_id: s7IncidentId,
+    name: 'HighErrorRate',
+    service: 'order',
+    severity: 'critical',
+    status: 'firing',
+    started_at: '2026-11-30T10:09:25Z',
+    summary: 'order 5xx ratio 15.8% > 2% for 1m',
+  },
+  {
+    id: 'ALT-0003',
+    incident_id: s7IncidentId,
+    name: 'HighErrorRate',
+    service: 'payment',
+    severity: 'critical',
+    status: 'firing',
+    started_at: '2026-11-30T10:09:30Z',
+    summary: 'payment 5xx ratio 18.4% > 2% for 1m',
+  },
+  {
+    id: 'ALT-0004',
+    incident_id: s7IncidentId,
+    name: 'LatencyP95High',
+    service: 'gateway',
+    severity: 'warning',
+    status: 'firing',
+    started_at: '2026-11-30T10:10:05Z',
+    summary: 'gateway p95 latency 910ms > 800ms for 2m',
+  },
+]
+
+const rawPackEvidence: RawPackEvidence[] = [
+  {
+    id: 'E-C-001',
+    type: 'change',
+    service: 'catalog',
+    at: '2026-11-30T10:05:10Z',
+    summary: 'Deployment catalog image 2.3.0 -> 2.3.1, rollout complete 10:05:52Z',
+    data: {
+      kind: 'Deployment',
+      field: 'spec.template.spec.containers[0].image',
+      from: 'shoplite/catalog:2.3.0',
+      to: 'shoplite/catalog:2.3.1',
+      revision: 4,
+    },
+  },
+  {
+    id: 'E-C-002',
+    type: 'change',
+    service: 'payment',
+    at: '2026-11-30T10:07:12Z',
+    summary: 'Deployment payment image 1.4.0 -> 1.5.0, rollout complete 10:07:58Z',
+    data: {
+      kind: 'Deployment',
+      field: 'spec.template.spec.containers[0].image',
+      from: 'shoplite/payment:1.4.0',
+      to: 'shoplite/payment:1.5.0',
+      revision: 7,
+    },
+  },
+  {
+    id: 'E-K-001',
+    type: 'k8s_event',
+    service: 'payment',
+    at: '2026-11-30T10:07:58Z',
+    summary:
+      'ScalingReplicaSet: scaled up payment-7c9f5d to 2, scaled down payment-5b8d4c to 0. No restarts, no OOMKilled, no failed probes.',
+  },
+  {
+    id: 'E-M-001',
+    type: 'metric',
+    service: 'gateway',
+    summary: 'gateway 5xx ratio (1m rate)',
+    data: {
+      unit: 'ratio',
+      points: [
+        ['10:00', 0.002],
+        ['10:04', 0.002],
+        ['10:06', 0.002],
+        ['10:08', 0.041],
+        ['10:10', 0.079],
+        ['10:12', 0.081],
+      ],
+    },
+  },
+  {
+    id: 'E-M-002',
+    type: 'metric',
+    service: 'order',
+    summary: 'order 5xx ratio (1m rate)',
+    data: {
+      unit: 'ratio',
+      points: [
+        ['10:00', 0.001],
+        ['10:04', 0.001],
+        ['10:06', 0.001],
+        ['10:08', 0.083],
+        ['10:10', 0.158],
+        ['10:12', 0.161],
+      ],
+    },
+  },
+  {
+    id: 'E-M-003',
+    type: 'metric',
+    service: 'catalog',
+    summary: 'catalog 5xx ratio and p95 latency (ms)',
+    data: {
+      unit: 'ratio | ms',
+      points: [
+        ['10:00', 0.001, 41],
+        ['10:04', 0.001, 42],
+        ['10:06', 0.001, 44],
+        ['10:08', 0.001, 43],
+        ['10:10', 0.001, 42],
+        ['10:12', 0.001, 43],
+      ],
+    },
+  },
+  {
+    id: 'E-M-004',
+    type: 'metric',
+    service: 'payment',
+    summary: 'payment 5xx ratio (1m rate)',
+    data: {
+      unit: 'ratio',
+      points: [
+        ['10:00', 0.0],
+        ['10:04', 0.0],
+        ['10:06', 0.0],
+        ['10:08', 0.097],
+        ['10:10', 0.184],
+        ['10:12', 0.186],
+      ],
+    },
+  },
+  {
+    id: 'E-M-005',
+    type: 'metric',
+    service: 'payment',
+    summary: 'payment CPU (cores) and memory working set (MiB) per pod, max',
+    data: {
+      unit: 'cores | MiB',
+      points: [
+        ['10:00', 0.08, 182],
+        ['10:06', 0.09, 184],
+        ['10:08', 0.09, 179],
+        ['10:12', 0.1, 185],
+      ],
+    },
+  },
+  {
+    id: 'E-L-001',
+    type: 'log_cluster',
+    service: 'order',
+    summary: "Template 'Payment call returned status <*> for order <*>'",
+    data: {
+      level: 'ERROR',
+      first_seen: '2026-11-30T10:07:43Z',
+      count_window: 398,
+      count_prior_window: 0,
+      sample: 'Payment call returned status 500 for order 88213',
+    },
+  },
+  {
+    id: 'E-L-002',
+    type: 'log_cluster',
+    service: 'payment',
+    summary: "New template 'Charge failed: rounding error for currency <*>'",
+    data: {
+      level: 'ERROR',
+      first_seen: '2026-11-30T10:07:41Z',
+      count_window: 412,
+      count_prior_window: 0,
+      top_values: { JPY: 301, KRW: 111 },
+      pod_versions: { '1.5.0': 412 },
+    },
+  },
+  {
+    id: 'E-T-001',
+    type: 'trace',
+    service: 'gateway',
+    at: '2026-11-30T10:03:12Z',
+    summary: 'POST /checkout 200 in 184ms (before any change)',
+    data: {
+      spans: [
+        ['gateway', 'POST /checkout', 200],
+        ['order', 'create_order', 200],
+        ['payment', 'charge', 200, { version: '1.4.0', currency: 'JPY' }],
+        ['postgres', 'INSERT payments', 'ok'],
+      ],
+    },
+  },
+  {
+    id: 'E-T-002',
+    type: 'trace',
+    service: 'gateway',
+    at: '2026-11-30T10:10:40Z',
+    summary: 'POST /checkout 200 in 191ms',
+    data: {
+      spans: [
+        ['gateway', 'POST /checkout', 200],
+        ['order', 'create_order', 200],
+        ['payment', 'charge', 200, { version: '1.5.0', currency: 'USD' }],
+        ['postgres', 'INSERT payments', 'ok'],
+      ],
+    },
+  },
+  {
+    id: 'E-T-003',
+    type: 'trace',
+    service: 'gateway',
+    at: '2026-11-30T10:10:52Z',
+    summary: 'POST /checkout 502 in 212ms; deepest error span is payment.charge',
+    data: {
+      spans: [
+        ['gateway', 'POST /checkout', 502],
+        ['catalog', 'get_product', 200],
+        ['order', 'create_order', 500],
+        [
+          'payment',
+          'charge',
+          500,
+          { version: '1.5.0', currency: 'JPY', error_origin: true, exception: 'ValueError' },
+        ],
+      ],
+    },
+  },
+  {
+    id: 'E-V-001',
+    type: 'version_split',
+    service: 'payment',
+    summary: 'payment 5xx ratio by pod version during rollout 10:07:12-10:07:58',
+    data: {
+      '1.4.0': { requests: 1204, ratio_5xx: 0.0 },
+      '1.5.0': { requests: 1187, ratio_5xx: 0.176 },
+    },
+  },
+]
+
+function mapPackEvidence(item: RawPackEvidence, investigationId: string): EvidenceItem {
+  const ts = item.at ?? null
+  return {
+    id: item.id,
+    investigation_id: investigationId,
+    type: item.type,
+    service: item.service,
+    ts_start: ts,
+    ts_end: ts,
+    summary: { text: item.summary, ...(item.data ?? {}) },
+    query: '',
+    source_url: null,
+  }
+}
+
+export const s7EvidenceItems: EvidenceItem[] = rawPackEvidence.map((item) =>
+  mapPackEvidence(item, s7InvestigationId),
+)
+
+export const s7ExampleAnswer: InvestigationResult = {
+  summary:
+    'Checkout errors began right after payment moved from 1.4.0 to 1.5.0. Payment 1.5.0 fails charges in JPY and KRW with a new rounding error, and order and gateway return 5xx as a result. The catalog rollout two minutes earlier shows no change in catalog health.',
+  symptom_services: ['gateway', 'order'],
+  hypotheses: [
+    {
+      rank: 1,
+      suspected_service: 'payment',
+      fault_category: 'deployment_regression',
+      mechanism:
+        'Payment 1.5.0 mishandles amounts in zero-decimal currencies, raises a rounding error, returns 500 to order, and order returns 5xx to gateway on checkout.',
+      supporting_evidence: [
+        { evidence_id: 'E-C-002', claim: 'payment image changed 1.4.0 -> 1.5.0 at 10:07:12.' },
+        { evidence_id: 'E-M-004', claim: 'payment 5xx ratio rose from 0 to about 18% from 10:08.' },
+        {
+          evidence_id: 'E-L-002',
+          claim: 'A new error template about currency rounding appeared at 10:07:41, only on 1.5.0 pods.',
+        },
+        {
+          evidence_id: 'E-T-003',
+          claim: 'The deepest error span in a failed checkout is payment.charge on 1.5.0 with currency JPY.',
+        },
+        {
+          evidence_id: 'E-V-001',
+          claim: 'During the rollout, 1.5.0 pods returned 17.6% 5xx while 1.4.0 pods returned none.',
+        },
+      ],
+      contradicting_evidence: [
+        {
+          evidence_id: 'E-T-002',
+          claim: 'Some 1.5.0 charges succeed (USD), so the failure is partial, not total.',
+        },
+      ],
+      missing_evidence: ['Code diff between payment 1.4.0 and 1.5.0 for currency handling.'],
+      related_change_ids: ['E-C-002'],
+      causality_note:
+        'Errors start within 30s of the payment rollout, appear only on 1.5.0 pods in the version split, and the trace shows the error originates in payment, not upstream.',
+      confidence: 'high',
+      confirm_by:
+        'Send a JPY checkout to a 1.4.0 pod and a 1.5.0 pod and compare responses, or diff currency rounding code between the two versions.',
+    },
+    {
+      rank: 2,
+      suspected_service: 'catalog',
+      fault_category: 'deployment_regression',
+      mechanism: 'Catalog 2.3.1 could return bad product prices that payment then rejects.',
+      supporting_evidence: [
+        {
+          evidence_id: 'E-C-001',
+          claim: 'catalog image changed 2.3.0 -> 2.3.1 at 10:05:10, shortly before errors.',
+        },
+      ],
+      contradicting_evidence: [
+        { evidence_id: 'E-M-003', claim: 'catalog 5xx and p95 latency are flat through the incident.' },
+        {
+          evidence_id: 'E-T-003',
+          claim: 'catalog.get_product returns 200 in the failed checkout trace.',
+        },
+        {
+          evidence_id: 'E-V-001',
+          claim: 'Payment 1.4.0 pods saw the same catalog data and returned no errors.',
+        },
+      ],
+      missing_evidence: [],
+      related_change_ids: ['E-C-001'],
+      causality_note:
+        'Timing alone links this change; no catalog signal moved and errors only appear on payment 1.5.0.',
+      confidence: 'low',
+      confirm_by: 'Compare product prices returned by catalog 2.3.0 and 2.3.1 for a JPY item.',
+    },
+  ],
+  considered_changes: [
+    {
+      evidence_id: 'E-C-001',
+      verdict: 'coincidental',
+      reason: 'Catalog metrics (E-M-003) are flat and payment 1.4.0 pods had no errors (E-V-001).',
+    },
+    {
+      evidence_id: 'E-C-002',
+      verdict: 'likely_causal',
+      reason: 'Errors begin with the rollout and are confined to 1.5.0 pods (E-V-001, E-L-002).',
+    },
+  ],
+  data_gaps: ['No code diff for payment 1.5.0.', 'No per-currency payment error metric.'],
+  uncertainty:
+    'If 1.5.0 also changed a dependency or config that affects rounding, a config rollback rather than an image rollback might be the real fix.',
+  evidence_requests: [
+    {
+      tool: 'get_change_diff',
+      service: 'payment',
+      detail: 'Diff 1.4.0 -> 1.5.0 for currency and rounding code to confirm the mechanism.',
+    },
+  ],
+  recommended_next_step:
+    'Confirm with the on-call lead that the payment 1.5.0 rollback is acceptable, then approve the rollback.',
+  proposed_action: {
+    action_id: 'rollback_deployment',
+    target: 'payment',
+    rationale: '1.4.0 served the same traffic without errors (E-V-001).',
+    expected_effect:
+      'payment, order and gateway 5xx ratios return to their pre-10:07 baseline within two minutes.',
+    risk: 'low',
+  },
+}
+
+const s7Hypotheses: HypothesisView[] = s7ExampleAnswer.hypotheses.map((h) => ({
+  ...h,
+  status: h.rank === 1 ? 'evidence_verified' : 'proposed',
+  confidence_breakdown:
+    h.rank === 1
+      ? {
+          verified_share: 1.0,
+          scorer_agreement: 0.95,
+          coverage: 0.85,
+          model_label: 'high',
+          contradiction_penalty: 0.05,
+        }
+      : {
+          verified_share: 1.0,
+          scorer_agreement: 0.25,
+          coverage: 0.3,
+          model_label: 'low',
+          contradiction_penalty: 0.45,
+        },
+}))
+
+export const s7Investigation: Investigation = {
+  id: s7InvestigationId,
+  incident_id: s7IncidentId,
+  created_at: '2026-11-30T10:11:15Z',
+  model: 'gemini-2.5-flash',
+  degraded: false,
+  result: s7ExampleAnswer,
+  hypotheses: s7Hypotheses,
+  hallucinated_dropped: 0,
+}
+
+export const s7IncidentSummary: IncidentSummary = {
+  id: s7IncidentId,
+  title: 'Checkout 5xx across gateway, order and payment',
+  status: 'awaiting_review',
+  severity: 'critical',
+  opened_at: s7PackAlerts[0].started_at,
+  alert_count: s7PackAlerts.length,
+  services: ['gateway', 'order', 'payment'],
+}

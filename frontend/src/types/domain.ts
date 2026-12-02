@@ -1,11 +1,27 @@
+import type { Service as GeneratedService } from '@/types/investigation.gen'
+
 /**
- * Frontend domain types. Source of truth is contracts/schemas/ (TG + MS);
- * replace these hand-written types with generated ones when the schemas land.
+ * Frontend domain types reconciled with generated contract types
+ * (contracts/schemas/ via investigation.gen.ts).
  */
 
-export type Service = 'gateway' | 'auth' | 'catalog' | 'order' | 'payment' | 'inventory' | 'postgres'
+export type Service = GeneratedService
+
+export const SERVICES: readonly Service[] = [
+  'gateway',
+  'auth',
+  'catalog',
+  'order',
+  'payment',
+  'inventory',
+  'postgres',
+] as const
 
 export type IncidentStatus = 'open' | 'investigating' | 'awaiting_review' | 'remediating' | 'closed'
+
+export type AlertSeverity = 'critical' | 'warning' | 'info'
+
+export type AlertStatus = 'firing' | 'resolved'
 
 /** Set by the backend only; the UI maps it to a colour (UI_RULES.md), never computes it. */
 export type HypothesisStatus =
@@ -25,6 +41,7 @@ export interface IncidentSummary {
   id: string
   title: string
   status: IncidentStatus
+  severity: AlertSeverity
   opened_at: string
   alert_count: number
   services: Service[]

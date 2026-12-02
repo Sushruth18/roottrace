@@ -50,6 +50,8 @@ make shoplite-up    # run the six ShopLite services in the foreground (Ctrl+C st
 make shoplite-test  # ShopLite unit tests
 make shoplite-smoke # end-to-end requests through the ShopLite gateway (services must be up)
 make shoplite-leak  # check ShopLite service logs for banned words
+make shoplite-images # build shoplite:<service>-<version> images (LOAD=1 imports them into kind)
+make shoplite-load  # Locust against the gateway (DURATION=60, HOST=http://localhost:8101)
 ```
 Host ports: gateway 8080, Prometheus 9090, Loki 3100, Jaeger 16686, UI 5173.
 Local ShopLite ports: 8101-8106 (gateway, auth, catalog, order, payment, inventory).

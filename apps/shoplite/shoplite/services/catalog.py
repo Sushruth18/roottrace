@@ -3,6 +3,8 @@
 from fastapi import APIRouter, HTTPException, Path, Query, Request
 from pydantic import BaseModel
 
+from shoplite.telemetry import db_span
+
 router = APIRouter()
 
 PAGE_SIZE = 50
@@ -35,16 +37,18 @@ async def list_products(
         query = f"{_SELECT} ORDER BY sku LIMIT %s"
         params = (PAGE_SIZE,)
     async with request.app.state.db.connection() as conn:
-        cursor = await conn.execute(query, params)
-        rows = await cursor.fetchall()
+        with db_span("SELECT", "products"):
+            cursor = await conn.execute(query, params)
+            rows = await cursor.fetchall()
     return ProductList(products=[_product(row) for row in rows])
 
 
 @router.get("/products/{sku}")
 async def get_product(request: Request, sku: str = Path(max_length=32)) -> Product:
     async with request.app.state.db.connection() as conn:
-        cursor = await conn.execute(f"{_SELECT} WHERE sku = %s", (sku,))
-        row = await cursor.fetchone()
+        with db_span("SELECT", "products"):
+            cursor = await conn.execute(f"{_SELECT} WHERE sku = %s", (sku,))
+            row = await cursor.fetchone()
     if row is None:
         raise HTTPException(404, "product not found")
     return _product(row)

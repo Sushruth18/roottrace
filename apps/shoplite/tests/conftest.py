@@ -1,4 +1,5 @@
 import contextlib
+import os
 
 import pytest
 from fastapi.testclient import TestClient
@@ -6,6 +7,9 @@ from fastapi.testclient import TestClient
 from shoplite import main, runtime_state
 from shoplite.config import Settings
 from shoplite.db import DB_SERVICES
+
+# The image and run_local.py set this; tests need it before the first app is instrumented.
+os.environ.setdefault("OTEL_SEMCONV_STABILITY_OPT_IN", "http")
 
 
 @pytest.fixture(autouse=True)

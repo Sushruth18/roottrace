@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     service_name: ServiceName
     service_version: str = ""  # per-service default, see _fill_defaults
     pod_name: str = ""  # hostname when unset
+    pod_namespace: str = ""  # Kubernetes namespace; empty outside a cluster
     log_level: str = "INFO"
 
     bind_host: str = "0.0.0.0"

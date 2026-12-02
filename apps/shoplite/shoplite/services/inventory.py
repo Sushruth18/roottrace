@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from shoplite import runtime_state
 from shoplite.config import Settings
+from shoplite.telemetry import db_span
 
 logger = logging.getLogger("shoplite.inventory")
 router = APIRouter()
@@ -45,14 +46,17 @@ async def reserve(body: ReserveRequest, request: Request) -> Reservation:
     async with request.app.state.db.connection() as conn:
         delay = runtime_state.current().query_delay_s
         if delay:
-            await conn.execute("SELECT pg_sleep(%s)", (delay,))
-        cursor = await conn.execute(RESERVE, {"sku": body.sku, "quantity": body.quantity})
-        row = await cursor.fetchone()
+            with db_span("SELECT"):
+                await conn.execute("SELECT pg_sleep(%s)", (delay,))
+        with db_span("UPDATE", "inventory"):
+            cursor = await conn.execute(RESERVE, {"sku": body.sku, "quantity": body.quantity})
+            row = await cursor.fetchone()
         known = row is not None
         if not known:
             # Nothing updated: tell a missing product apart from a short one.
-            cursor = await conn.execute(EXISTS, (body.sku,))
-            known = await cursor.fetchone() is not None
+            with db_span("SELECT", "inventory"):
+                cursor = await conn.execute(EXISTS, (body.sku,))
+                known = await cursor.fetchone() is not None
 
     if row is not None:
         return Reservation(sku=body.sku, quantity=body.quantity, unit_price_cents=row[0])

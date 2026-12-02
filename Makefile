@@ -95,6 +95,16 @@ shoplite-smoke: ## End-to-end requests through the running ShopLite gateway
 shoplite-leak: ## Search ShopLite service logs for words RootTrace must never see
 	@bash scripts/leak_audit.sh apps/shoplite/.local/logs
 
+# ShopLite images and load (Dec 1)
+DURATION     ?= 60
+.PHONY: shoplite-images shoplite-load
+
+shoplite-images: ## Build the ShopLite images, shoplite:<service>-<version>: make shoplite-images [LOAD=1 to import into kind]
+	@bash scripts/build_images.sh $(if $(LOAD),--load)
+
+shoplite-load: ## Locust against the gateway for DURATION seconds (default 60); HOST=... to point elsewhere
+	@bash scripts/run_loadgen.sh $(DURATION)
+
 # ---------------------------------------------------------------- observability (OTel Collector, Prometheus, Loki, Jaeger)
 OBS_DIR      ?= deploy/observability
 OBS_NS       := observability

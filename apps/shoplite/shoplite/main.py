@@ -10,6 +10,8 @@ import psycopg
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from opentelemetry.sdk.metrics.export import MetricReader
+from opentelemetry.sdk.trace.export import SpanExporter
 from psycopg_pool import PoolTimeout
 
 from shoplite.admin import admin_config, run_silently
@@ -19,6 +21,7 @@ from shoplite.db import create_pool, handle_database_error, handle_pool_timeout,
 from shoplite.logging import AccessLogMiddleware, configure_logging
 from shoplite.services import auth, catalog, gateway, inventory, order, payment
 from shoplite.startup_notices import log_startup_notice
+from shoplite.telemetry import FRAMEWORK_TELEMETRY_OFF, setup_telemetry
 
 # Named explicitly: under `python -m`, __name__ is "__main__".
 logger = logging.getLogger("shoplite.main")
@@ -41,7 +44,13 @@ async def _upstream_error(request: Request, exc: UpstreamError) -> JSONResponse:
     return JSONResponse({"detail": exc.message}, status_code=exc.status_code)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    span_exporter: SpanExporter | None = None,
+    metric_reader: MetricReader | None = None,
+) -> FastAPI:
+    """Build the main app. The exporter and reader let tests capture telemetry privately."""
     settings = settings or Settings()
     service = SERVICES[settings.service_name]
 
@@ -52,6 +61,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # Don't wait: the service starts even while the database is unreachable.
             await app.state.db.open(wait=False)
         app.state.upstreams = create_upstreams(settings)
+        if app.state.telemetry is not None:
+            for upstream in app.state.upstreams.values():
+                app.state.telemetry.instrument_client(upstream.client)
         logger.info("service started", extra={"port": settings.port})
         log_startup_notice(settings.service_name)
         # A service module may define `lifespan` for its own state and background work.
@@ -66,8 +78,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await app.state.db.close()
             logger.info("service stopped")
 
-    app = FastAPI(title=settings.service_name, version=settings.service_version, lifespan=lifespan)
+    app = FastAPI(
+        title=settings.service_name,
+        version=settings.service_version,
+        lifespan=lifespan,
+        telemetry=FRAMEWORK_TELEMETRY_OFF,
+    )
     app.state.settings = settings
+    app.state.telemetry = None
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
@@ -89,6 +107,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(PoolTimeout, handle_pool_timeout)
     app.add_exception_handler(psycopg.OperationalError, handle_database_error)
     app.add_middleware(AccessLogMiddleware)
+    # Last, so the server span is outermost and the access log line falls inside it.
+    app.state.telemetry = setup_telemetry(
+        app, settings, span_exporter=span_exporter, metric_reader=metric_reader
+    )
     return app
 
 

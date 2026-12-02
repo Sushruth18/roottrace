@@ -51,3 +51,20 @@ def test_only_database_services_get_a_pool(service):
         assert pool is None
     else:
         assert pool.max_size == (3 if service == "inventory" else 5)
+
+
+def test_default_versions_are_the_baseline_release():
+    assert DEFAULT_VERSIONS == {
+        "gateway": "3.1.0",
+        "auth": "1.2.0",
+        "catalog": "2.3.0",
+        "order": "2.0.1",
+        "payment": "1.4.0",
+        "inventory": "1.7.0",
+    }
+
+
+def test_the_namespace_is_optional(monkeypatch):
+    assert Settings(service_name="auth").pod_namespace == ""
+    monkeypatch.setenv("POD_NAMESPACE", "shop")
+    assert Settings(service_name="auth").pod_namespace == "shop"

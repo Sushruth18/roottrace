@@ -50,8 +50,9 @@ column says where the value comes from once ShopLite runs in Kubernetes. Locally
 | Variable | Default | In Kubernetes |
 |---|---|---|
 | `SERVICE_NAME` | required: one of the six | ConfigMap |
-| `SERVICE_VERSION` | gateway 3.1.0, auth 1.2.0, catalog 2.3.0, order 2.0.1, payment 1.4.0, inventory 1.7.0 | ConfigMap |
+| `SERVICE_VERSION` | gateway 3.1.0, auth 1.2.0, catalog 2.3.0, order 2.0.1, payment 1.4.0, inventory 1.7.0 | **The image's own `ENV`. Do not set it in a manifest** (see Images) |
 | `POD_NAME` | hostname | downward API |
+| `POD_NAMESPACE` | empty | downward API |
 | `LOG_LEVEL` | `INFO` | ConfigMap |
 | `BIND_HOST` | `0.0.0.0` | ConfigMap |
 | `PORT` | `8000` | ConfigMap |
@@ -72,6 +73,7 @@ column says where the value comes from once ShopLite runs in Kubernetes. Locally
 | `INVENTORY_TIMEOUT_MS` | `500` | ConfigMap |
 | `PAYMENT_TIMEOUT_MS` | `1500` | ConfigMap |
 | `STATE_DIR` | `/var/run/shoplite` | ConfigMap |
+| `OTEL_*` | see Telemetry | image `ENV`, Deployment |
 
 ## Endpoints
 JSON in and out. Every service also has `GET /healthz` (process is up) and `GET /readyz` (can reach
@@ -129,8 +131,9 @@ One JSON object per line on stdout:
 
 - Always present: `ts` (UTC), `level`, `service`, `version`, `pod`, `logger`, `message`, `trace_id`,
   `span_id`. Other fields depend on the event; tracebacks go in `exception`.
-- `trace_id` and `span_id` are read from the current OpenTelemetry span. **They are empty strings
-  until instrumentation lands.**
+- `trace_id` (32 hex characters) and `span_id` (16) are read from the current OpenTelemetry span.
+  They are empty strings when no span is active: telemetry off, or a log line written outside a
+  request (start-up, background work).
 - Each request, health checks included, logs `request completed` with `method`, `path` (no query
   string), `status` and `duration_ms`.
 
@@ -150,6 +153,81 @@ This is a simple shop, and these are real:
 - **Order does not see inventory's pool timeout.** Order gives up at 500 ms, before the 1000 ms pool
   timeout, so it logs `timeout calling inventory`; the pool error appears only in inventory's log.
 
+## Telemetry
+Traces and metrics go to an OpenTelemetry Collector over OTLP gRPC. Logs stay JSON on stdout; there
+is no OTel log exporter.
+
+It is switched on by one variable. **Without `OTEL_EXPORTER_OTLP_ENDPOINT` nothing is set up**, so
+tests and local runs without a Collector are unaffected.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset (off) | Collector address, e.g. `http://otel-collector.observability:4317` |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `grpc` (image, `run_local.py`) | gRPC is the only protocol the code uses |
+| `OTEL_METRIC_EXPORT_INTERVAL` | `10000` (image, `run_local.py`) | metric export period, ms |
+| `OTEL_SEMCONV_STABILITY_OPT_IN` | `http` (image, `run_local.py`) | needed for `http.server.request.duration`, in seconds |
+| `OTEL_RESOURCE_ATTRIBUTES` | unset | extra resource attributes; merged in |
+
+Defaults marked "image" are set in the Dockerfile, not in the code. Resource attributes:
+`service.name` (`SERVICE_NAME`), `service.version` (`SERVICE_VERSION`), `k8s.pod.name`
+(`POD_NAME`) and, when set, `k8s.namespace.name` (`POD_NAMESPACE`).
+
+- Only the main app is instrumented (`instrument_app`, never the global call). `/healthz` and
+  `/readyz` make no spans or metrics. FastAPI's own built-in telemetry is switched off so that each
+  request has one server span. Outgoing calls through the service clients are traced, so
+  `traceparent` flows gateway -> order -> payment and inventory.
+- Database calls get a client span named like `SELECT products`, with `db.system.name`,
+  `db.operation.name` and `db.collection.name`. **The SQL text is never recorded.** The stock psycopg
+  instrumentation always sets `db.statement` and `db.query.text` and has no option to leave them
+  out, so a small helper (`db_span` in `shoplite/telemetry.py`) is used instead.
+- `http.server.request.duration` has explicit buckets `0 0.005 0.01 0.025 0.05 0.075 0.1 0.25 0.5
+  0.75 0.8 1 2.5 5 7.5 10` seconds, so a 0.8 s threshold is an exact bucket edge.
+- Locally, `make shoplite-up` passes the endpoint through if it is set:
+  `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317 make shoplite-up`.
+
+## Images
+One `Dockerfile`, one image per service and version. The build args `SERVICE_NAME` and
+`SERVICE_VERSION` are baked into the image's `ENV`; the container runs as the numeric user
+10001:10001, creates `STATE_DIR` for it, and exposes the main port (8000) only.
+
+```bash
+make shoplite-images           # or: scripts/build_images.sh
+make shoplite-images LOAD=1    # also import them into the kind cluster "roottrace"
+```
+
+| Image tag | Notes |
+|---|---|
+| `shoplite:gateway-3.1.0`, `auth-1.2.0`, `catalog-2.3.0`, `order-2.0.1`, `payment-1.4.0`, `inventory-1.7.0` | the default versions |
+| `shoplite:catalog-2.3.1` | behaves exactly like 2.3.0 |
+| `shoplite:payment-1.5.0` | from 1.5.0, a charge whose `amount_cents` is a multiple of 3 gets a 500 and an ERROR log line; every other charge is approved. Versions are compared as numbers |
+
+**For whoever deploys these:** `SERVICE_VERSION` must come only from the image. Do not put it in a
+ConfigMap or an `env:` entry; then patching just the image (payment 1.4.0 -> 1.5.0) also changes the
+`service.version` label on traces and metrics. `SERVICE_NAME` is baked in as well. Mount `STATE_DIR`
+as an `emptyDir`. The images are not `:latest`, so a node that already has them (kind, via `LOAD=1`)
+does not pull them.
+
+## Load generator
+`loadgen/locustfile.py` needs only the standard library and Locust, so it can be mounted into the
+official Locust image. Each simulated user logs in once, then does two product listings for every
+order (random product from the list, quantity 1-3). 20 users make about 15 requests per second.
+
+```bash
+make shoplite-load                           # 60 s against http://localhost:8101
+make shoplite-load DURATION=90 HOST=http://gateway:8000 USERS=20
+```
+
+| Variable | Default | |
+|---|---|---|
+| `HOST` | `http://localhost:8101` | gateway URL (the Locust `--host` flag wins) |
+| `LOADGEN_SEED` | `1234` | user N draws from `Random(seed + N)`, so runs repeat |
+| `LOADGEN_TASK_RATE` | `0.75` | tasks per second for each user |
+
+Expect about 61% of orders to fail on payment 1.5.0 with the seeded catalog (quantity 3 always gives
+a multiple of 3, and 21 of 50 prices divide by 3 themselves), which is about 19% of all gateway
+requests. The locust package is in the `loadgen` dependency group: installed by default here, never in
+the image.
+
 ## Working on the code
 - Run one service on its own from `apps/shoplite/`: `SERVICE_NAME=auth uv run python -m shoplite.main`.
   Always use `-m`: run by file path, `shoplite/logging.py` would shadow the standard `logging`.
@@ -161,16 +239,15 @@ This is a simple shop, and these are real:
   or the logs. `tests/test_leak_words.py` checks the sources and `make shoplite-leak` the logs.
 
 ## Next (Dec 1, MS)
-- [ ] OpenTelemetry SDK and auto-instrumentation
-  - [ ] Use `instrument_app` on the main app only, not the global instrument call
-  - [ ] Never instrument the admin app
-  - [ ] Exclude `/healthz` and `/readyz`
-  - [ ] Instrument psycopg without recording SQL statement text on inventory
-  - [ ] Check for doubled spans: the installed FastAPI also has built-in telemetry that switches on
-        once a provider is configured
-  - [ ] Resource attributes `service.name`, `service.version` and `k8s.pod.name` (from `POD_NAME`)
-- [ ] Dockerfile: one image, `SERVICE_NAME` selects the service
-  - [ ] `.dockerignore` excludes `__pycache__` and `.local`
-  - [ ] Mount `STATE_DIR` as an `emptyDir`
-- [ ] Locust file: 10-20 requests per second, fixed seed
-- [ ] Payment 1.4.0 and 1.5.0 behaviour inside `compute_charge` (`services/payment.py`)
+- [x] OpenTelemetry SDK and auto-instrumentation
+  - [x] Use `instrument_app` on the main app only, not the global instrument call
+  - [x] Never instrument the admin app
+  - [x] Exclude `/healthz` and `/readyz`
+  - [x] Instrument psycopg without recording SQL statement text on inventory (a span helper, see Telemetry)
+  - [x] Check for doubled spans: FastAPI's built-in telemetry is switched off on the main app
+  - [x] Resource attributes `service.name`, `service.version` and `k8s.pod.name` (from `POD_NAME`)
+- [x] Dockerfile: one image, `SERVICE_NAME` selects the service
+  - [x] `.dockerignore` excludes `__pycache__` and `.local`
+  - [ ] Mount `STATE_DIR` as an `emptyDir` (in the Deployment, next session)
+- [x] Locust file: 10-20 requests per second, fixed seed
+- [x] Payment 1.4.0 and 1.5.0 behaviour inside `compute_charge` (`services/payment.py`)

@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from shoplite import runtime_state
 from shoplite.clients import UpstreamError, UpstreamTimeout, error_detail
+from shoplite.telemetry import db_span
 
 logger = logging.getLogger("shoplite.order")
 router = APIRouter()
@@ -88,7 +89,8 @@ async def _reserve(request: Request, order: OrderRequest) -> int:
 
 async def _set_status(pool, order_id: int, status: str) -> None:
     async with pool.connection() as conn:
-        await conn.execute(SET_STATUS, (status, order_id))
+        with db_span("UPDATE", "orders"):
+            await conn.execute(SET_STATUS, (status, order_id))
 
 
 async def _mark_failed(pool, order_id: int) -> None:
@@ -146,10 +148,11 @@ async def create_order(order: OrderRequest, request: Request) -> OrderResponse:
     pool = request.app.state.db
     # No connection is held while payment is being called.
     async with pool.connection() as conn:
-        cursor = await conn.execute(
-            INSERT_ORDER, (order.user_id, order.sku, order.quantity, amount_cents)
-        )
-        order_id = (await cursor.fetchone())[0]
+        with db_span("INSERT", "orders"):
+            cursor = await conn.execute(
+                INSERT_ORDER, (order.user_id, order.sku, order.quantity, amount_cents)
+            )
+            order_id = (await cursor.fetchone())[0]
 
     await _charge(request, order_id, amount_cents)
     await _set_status(pool, order_id, "paid")

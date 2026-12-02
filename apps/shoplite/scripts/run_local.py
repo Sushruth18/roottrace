@@ -32,6 +32,10 @@ def service_env(service: str, passwords: dict[str, str]) -> dict[str, str]:
     env = dict(os.environ)
     for key in ("SERVICE_VERSION", "POD_NAME", "DB_USER", "DB_PASSWORD"):
         env.pop(key, None)  # these differ per service
+    # The image sets the same defaults. They are not in the application code.
+    env.setdefault("OTEL_SEMCONV_STABILITY_OPT_IN", "http")
+    env.setdefault("OTEL_METRIC_EXPORT_INTERVAL", "10000")
+    env.setdefault("OTEL_EXPORTER_OTLP_PROTOCOL", "grpc")
     env.update(
         SERVICE_NAME=service,
         POD_NAME=f"{service}-local",

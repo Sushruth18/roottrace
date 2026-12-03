@@ -15,6 +15,8 @@ Hackathon prototype: never describe it as autonomous or production-ready.
 | SU | frontend, demo | `frontend/` slides, demo script |
 | TG + MS | contracts | `contracts/` (changes need both) |
 
+TG rule: the investigator and rca/ never read eval_* tables or eval/ground_truth; the scorer fills eval_runs.scenario_id only after answers are stored.
+
 Do not edit outside your area without the owner on the PR.
 
 ## Contracts (source of truth: `contracts/schemas/`)

@@ -1,0 +1,350 @@
+{
+  "$defs": {
+    "Citation": {
+      "properties": {
+        "claim": {
+          "description": "What this evidence item shows, in one sentence.",
+          "title": "Claim",
+          "type": "string"
+        },
+        "evidence_id": {
+          "description": "ID of an evidence item from the pack, e.g. E-M-004. Never invent IDs.",
+          "title": "Evidence Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "evidence_id",
+        "claim"
+      ],
+      "title": "Citation",
+      "type": "object"
+    },
+    "ConsideredChange": {
+      "properties": {
+        "evidence_id": {
+          "description": "ID of a change evidence item (E-C-...) from the pack.",
+          "title": "Evidence Id",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Evidence-based reason for the verdict, citing IDs.",
+          "title": "Reason",
+          "type": "string"
+        },
+        "verdict": {
+          "description": "Whether this change plausibly caused the incident.",
+          "enum": [
+            "likely_causal",
+            "coincidental",
+            "insufficient_evidence"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        }
+      },
+      "required": [
+        "evidence_id",
+        "verdict",
+        "reason"
+      ],
+      "title": "ConsideredChange",
+      "type": "object"
+    },
+    "EvidenceRequest": {
+      "properties": {
+        "detail": {
+          "description": "What exactly to fetch and why it would change the ranking.",
+          "title": "Detail",
+          "type": "string"
+        },
+        "service": {
+          "description": "Service to query.",
+          "enum": [
+            "gateway",
+            "auth",
+            "catalog",
+            "order",
+            "payment",
+            "inventory",
+            "postgres"
+          ],
+          "title": "Service",
+          "type": "string"
+        },
+        "tool": {
+          "description": "Tool that would fetch the missing evidence.",
+          "enum": [
+            "get_logs",
+            "get_trace",
+            "get_metric",
+            "get_k8s_events",
+            "get_change_diff"
+          ],
+          "title": "Tool",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "service",
+        "detail"
+      ],
+      "title": "EvidenceRequest",
+      "type": "object"
+    },
+    "Hypothesis": {
+      "properties": {
+        "causality_note": {
+          "description": "Why this is cause rather than correlation (timing, version split, trace origin).",
+          "title": "Causality Note",
+          "type": "string"
+        },
+        "confidence": {
+          "description": "Confidence in this hypothesis given the evidence.",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "title": "Confidence",
+          "type": "string"
+        },
+        "confirm_by": {
+          "description": "One concrete check a human can run to confirm it.",
+          "title": "Confirm By",
+          "type": "string"
+        },
+        "contradicting_evidence": {
+          "description": "Evidence items that argue against this hypothesis.",
+          "items": {
+            "$ref": "#/$defs/Citation"
+          },
+          "title": "Contradicting Evidence",
+          "type": "array"
+        },
+        "fault_category": {
+          "description": "Best-fitting category for the origin problem.",
+          "enum": [
+            "deployment_regression",
+            "config_error",
+            "memory_exhaustion",
+            "cpu_saturation",
+            "network_latency",
+            "dependency_unavailable",
+            "database_connectivity",
+            "database_slow_query",
+            "pod_failure",
+            "no_clear_fault",
+            "unknown"
+          ],
+          "title": "Fault Category",
+          "type": "string"
+        },
+        "mechanism": {
+          "description": "How the origin problem produces the observed symptoms, step by step.",
+          "title": "Mechanism",
+          "type": "string"
+        },
+        "missing_evidence": {
+          "description": "Evidence that would confirm or refute this hypothesis but is not in the pack.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Missing Evidence",
+          "type": "array"
+        },
+        "rank": {
+          "description": "1 = most likely origin. Ranks are unique and start at 1.",
+          "title": "Rank",
+          "type": "integer"
+        },
+        "related_change_ids": {
+          "description": "IDs of change evidence items (E-C-...) tied to this hypothesis.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Related Change Ids",
+          "type": "array"
+        },
+        "supporting_evidence": {
+          "description": "Evidence items that support this hypothesis.",
+          "items": {
+            "$ref": "#/$defs/Citation"
+          },
+          "title": "Supporting Evidence",
+          "type": "array"
+        },
+        "suspected_service": {
+          "description": "Service where the problem originates (not where symptoms surface).",
+          "enum": [
+            "gateway",
+            "auth",
+            "catalog",
+            "order",
+            "payment",
+            "inventory",
+            "postgres"
+          ],
+          "title": "Suspected Service",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rank",
+        "suspected_service",
+        "fault_category",
+        "mechanism",
+        "supporting_evidence",
+        "causality_note",
+        "confidence",
+        "confirm_by"
+      ],
+      "title": "Hypothesis",
+      "type": "object"
+    },
+    "ProposedAction": {
+      "properties": {
+        "action_id": {
+          "description": "Remediation for a human to approve. Use 'none' if unsure.",
+          "enum": [
+            "rollback_deployment",
+            "restart_deployment",
+            "scale_deployment",
+            "revert_configmap",
+            "none"
+          ],
+          "title": "Action Id",
+          "type": "string"
+        },
+        "expected_effect": {
+          "description": "Observable change expected if the action works.",
+          "title": "Expected Effect",
+          "type": "string"
+        },
+        "rationale": {
+          "description": "Why this action addresses the rank-1 hypothesis.",
+          "title": "Rationale",
+          "type": "string"
+        },
+        "risk": {
+          "description": "Risk of the action to the running system.",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "title": "Risk",
+          "type": "string"
+        },
+        "target": {
+          "description": "Service the action applies to.",
+          "enum": [
+            "gateway",
+            "auth",
+            "catalog",
+            "order",
+            "payment",
+            "inventory",
+            "postgres"
+          ],
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action_id",
+        "target",
+        "rationale",
+        "expected_effect",
+        "risk"
+      ],
+      "title": "ProposedAction",
+      "type": "object"
+    }
+  },
+  "$id": "urn:roottrace:contracts:investigation_result",
+  "properties": {
+    "considered_changes": {
+      "description": "A verdict for every change in the pack not already explained by a hypothesis.",
+      "items": {
+        "$ref": "#/$defs/ConsideredChange"
+      },
+      "title": "Considered Changes",
+      "type": "array"
+    },
+    "data_gaps": {
+      "description": "Telemetry that was missing or unusable for this investigation.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Data Gaps",
+      "type": "array"
+    },
+    "evidence_requests": {
+      "description": "Up to three follow-up fetches that would most reduce uncertainty.",
+      "items": {
+        "$ref": "#/$defs/EvidenceRequest"
+      },
+      "maxItems": 3,
+      "title": "Evidence Requests",
+      "type": "array"
+    },
+    "hypotheses": {
+      "description": "One to three ranked origin hypotheses, most likely first.",
+      "items": {
+        "$ref": "#/$defs/Hypothesis"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "title": "Hypotheses",
+      "type": "array"
+    },
+    "proposed_action": {
+      "$ref": "#/$defs/ProposedAction",
+      "description": "Remediation proposal; a human must approve it."
+    },
+    "recommended_next_step": {
+      "description": "The single next step for the on-call human.",
+      "title": "Recommended Next Step",
+      "type": "string"
+    },
+    "summary": {
+      "description": "Two or three sentences: what happened and the likely origin.",
+      "title": "Summary",
+      "type": "string"
+    },
+    "symptom_services": {
+      "description": "Services showing symptoms (alerts, errors) that are not the origin.",
+      "items": {
+        "enum": [
+          "gateway",
+          "auth",
+          "catalog",
+          "order",
+          "payment",
+          "inventory",
+          "postgres"
+        ],
+        "type": "string"
+      },
+      "title": "Symptom Services",
+      "type": "array"
+    },
+    "uncertainty": {
+      "description": "What could make the rank-1 hypothesis wrong.",
+      "title": "Uncertainty",
+      "type": "string"
+    }
+  },
+  "required": [
+    "summary",
+    "symptom_services",
+    "hypotheses",
+    "uncertainty",
+    "recommended_next_step",
+    "proposed_action"
+  ],
+  "title": "InvestigationResult",
+  "type": "object"
+}

@@ -37,8 +37,8 @@ uv run python -m app.ai.scripts.build_fixture_from_live \
     --start 2026-12-02T14:36:11Z --end 2026-12-02T14:46:45Z --tag 2026-12-02
 ```
 
-Run it soon after the run: Jaeger keeps only the last 30,000 traces (about 30 minutes) and
-Kubernetes keeps events about an hour. Missing stores are marked `missing` in coverage, never
+Run it soon after the run: Jaeger keeps only the last 56,000 traces (about 65 minutes at
+14 req/s; nothing after a restart) and Kubernetes keeps events about an hour. Missing stores are marked `missing` in coverage, never
 filled in. Metric baselines, median/MAD z-scores, onsets and the candidate order are a fixture
 approximation, and the pack's `notes` and candidates label say so.
 

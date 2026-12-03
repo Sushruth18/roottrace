@@ -62,6 +62,13 @@ class Settings(BaseSettings):
     # Relative paths are taken from the repo root.
     bundle_dir: Path = Path("eval/bundles")
 
+    # Kubernetes, read with the roottrace-reader identity (deploy/rbac/, make rbac-up).
+    # Token-based kubeconfig; relative paths are taken from the repo root.
+    k8s_kubeconfig: Path = Path("secrets/roottrace-reader.kubeconfig")
+    k8s_namespace: str = "shop"
+    # Per-request timeout for Prometheus, Loki, Jaeger and the Kubernetes API.
+    telemetry_timeout_s: float = Field(default=10.0, gt=0, le=120)
+
     # Required in prod. In dev/test a random value is generated per process, so two
     # processes do NOT share it: set both in .env once the executor verifies tokens.
     session_secret: SecretStr | None = None
@@ -106,6 +113,12 @@ class Settings(BaseSettings):
         if "ground_truth" in resolved.parts:
             raise ValueError("RT_BUNDLE_DIR must not point into ground truth")
         return resolved
+
+    @field_validator("k8s_kubeconfig")
+    @classmethod
+    def _resolve_kubeconfig(cls, value: Path) -> Path:
+        value = value.expanduser()
+        return (value if value.is_absolute() else REPO_ROOT / value).resolve()
 
     @model_validator(mode="after")
     def _fill_secrets(self) -> Settings:

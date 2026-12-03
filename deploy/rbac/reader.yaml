@@ -1,0 +1,41 @@
+# roottrace-reader: the identity RootTrace's worker uses to read Kubernetes (namespace shop only).
+# Read verbs only, no Secrets. Why each rule exists: docs/rbac.md. Check: make rbac-check.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: roottrace-reader
+  namespace: shop
+  labels: {app.kubernetes.io/name: roottrace-reader, app.kubernetes.io/part-of: roottrace}
+automountServiceAccountToken: false   # used from outside the cluster with a bound token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: roottrace-reader
+  namespace: shop
+  labels: {app.kubernetes.io/name: roottrace-reader, app.kubernetes.io/part-of: roottrace}
+rules:
+  # Pod state and restarts, crash logs, events, Services/Endpoints for the topology,
+  # ConfigMaps for configuration changes.
+  - apiGroups: [""]
+    resources: [pods, pods/log, events, services, endpoints, configmaps]
+    verbs: [get, list, watch]
+  # Rollouts: images, revisions and the commit annotation.
+  - apiGroups: [apps]
+    resources: [deployments, replicasets]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: roottrace-reader
+  namespace: shop
+  labels: {app.kubernetes.io/name: roottrace-reader, app.kubernetes.io/part-of: roottrace}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: roottrace-reader
+subjects:
+  - kind: ServiceAccount
+    name: roottrace-reader
+    namespace: shop

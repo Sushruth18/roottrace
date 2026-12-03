@@ -1,0 +1,26 @@
+{
+ "data": {
+  "result": [
+   {
+    "metric": {
+     "service_name": "order"
+    },
+    "value": [
+     1796262996,
+     "4.767851061414463"
+    ]
+   },
+   {
+    "metric": {
+     "service_name": "payment"
+    },
+    "value": [
+     1796262996,
+     "4.767865380407817"
+    ]
+   }
+  ],
+  "resultType": "vector"
+ },
+ "status": "success"
+}

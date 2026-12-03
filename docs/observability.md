@@ -9,7 +9,7 @@ Everything below the "verified" headings was read back from the running stack on
  ShopLite pods (ns shop)                         OTel Collector (DaemonSet, ns observability)
  ┌──────────────────────┐  OTLP gRPC :4317       ┌────────────────────────────────────────┐
  │ traces + metrics     │ ─────────────────────▶ │ otlp ─▶ memory_limiter ─▶ attributes/   │──▶ Jaeger 2.23  :16686 (host 16686)
- │ (OTel SDK)           │                        │         drop-sql ─▶ batch                │     in-memory, max_traces 30000
+ │ (OTel SDK)           │                        │         drop-sql ─▶ batch                │     in-memory, max_traces 56000
  │                      │                        │ otlp ─▶ memory_limiter ─▶ batch          │──▶ Prometheus 3.16 OTLP receiver
  │ JSON logs on stdout  │  /var/log/pods/shop_*  │ file_log ─▶ transform/logs ─▶ batch      │     :9090 (host 9090), alert rules
  └──────────────────────┘ ─────────────────────▶ │  (namespaces shop, obs-smoke only)       │──▶ Loki 3.7 OTLP endpoint
@@ -22,7 +22,7 @@ Everything below the "verified" headings was read back from the running stack on
 - SQL text is stripped from spans in the Collector (`db.statement`, `db.query.text`). The stand-in
   has no database spans, so **this processor is untested until ShopLite is deployed (Dec 2)**.
 - Retention: Prometheus 24 h / 1 GB, Loki 24 h (compactor), both on 2 Gi local-path PVCs. Jaeger is
-  count-bounded (30000 traces, about 30 min at 15 req/s) and loses everything when its pod restarts.
+  count-bounded (56000 traces, about 65 min at ~14.5 req/s) and loses everything when its pod restarts.
 - Scrape/evaluation interval 15 s; apps export metrics every 10 s.
 
 ## Commands
@@ -169,3 +169,75 @@ components: use `otlp_grpc`, `otlp_http`, `file_log` (the old names still work b
   `docker save <image> | docker exec -i roottrace-control-plane ctr -n k8s.io images import -`
   (`smoke/run.sh` does this automatically).
 - Host ports bind 0.0.0.0 (kind-config, unchanged), so 9090/3100/16686 are reachable from the LAN.
+
+## Changes on 2026-12-03 (SK)
+
+### New-series counters: `created-timestamp-zero-ingestion`
+
+**Problem (Dec 2 run):** a new pod's counter series starts at its first pushed sample, which already
+counts the requests served before it. `rate()`/`increase()` need two samples, so those requests are
+never seen and a new pod reads as quiet for its first minute. After the payment 1.5.0 rollout this
+made order's 5xx onset look earlier than payment's.
+
+**Option:** Prometheus 3.16 `--enable-feature=created-timestamp-zero-ingestion`. Its docs only list
+scrape protocols (PrometheusProto, OpenMetrics), but in this version the OTLP receiver honours it as
+well: the data point's `StartTimeUnixNano` is stored as a 0-valued sample. Checked against
+`prometheus --help` in the container (other start-timestamp features: `st-storage`,
+`use-start-timestamps`, and `st-synthesis`, which the docs say does not work for OTLP). Not used:
+`st-storage` keeps start times without zero samples and would need `use-start-timestamps` to change
+`rate()`. Applied in `deploy/observability/prometheus/deployment.yaml`; the PVC is kept.
+
+**A/B** (delete one payment pod, the Deployment recreates it; query
+`sum by (k8s_pod_name)(rate(http_server_request_duration_seconds_count{service_name="payment"}[1m]))`
+at 15 s steps from the new pod's first sample). Only the new pod's column is shown.
+
+| t after first sample (s) | A: before (pod j9z7w) | B: after (pod qblsw) |
+|---|---|---|
+| first raw sample | count = **4** at 01:47:29 | count = **0** at 01:52:55.337 (start time); first export (1) 8 s later |
+| 0 | no value | no value |
+| 15 | 0.268 | 0.031 |
+| 30 | 0.491 | 0.102 |
+| 45 | 0.704 | 0.172 |
+| 60 | 0.874 | 0.302 |
+| 75 | 1.127 | 0.527 |
+| 90 | 1.108 | 0.490 |
+| 120 | 0.993 | 0.114 |
+| 180 | 0.611 | 0.582 |
+| requests counted by the pod in 3 min | 164 | 68 |
+| visible to `rate()`/`increase()` (last minus first sample) | 160: **4 lost** | 68: **0 lost** |
+
+The flag removes the loss. The two pods got different traffic (order's keep-alive connections stay
+on the older payment pod), so compare the "lost" rows, not the rates. Not fixed: `rate(...[1m])` still has no value at
+the first sample and climbs over the first minute while its window fills. **For the scorer:** for
+onsets of series that start inside the window (new pods, new versions), use the first error log line
+or error trace, or `increase()` over a window that covers the series start, not the first non-zero
+`rate[1m]` point. After a Prometheus restart, series that already existed are not affected.
+
+### Jaeger retention
+
+| | Before | After |
+|---|---|---|
+| `max_traces` | 30000 | **56000** |
+| Memory limit / request | 512 Mi / 128 Mi | **768 Mi / 256 Mi**, `GOMEMLIMIT=640MiB` |
+| Retention at 14-14.5 req/s at the gateway (one trace per request) | ~35 min | **~65 min** |
+| Memory, measured (working set, `crictl stats`) | 121 MiB at ~9,700 traces, 161 MiB at ~13,800 | 104 MiB at ~6,900 traces (8 min after restart), 127 MiB at ~11,000 (13 min); projected ~575 MiB when full |
+
+About 10 KiB per trace (4 to 7 spans) plus ~26 MiB base, so 56,000 traces is ~575 MiB. Retention
+still depends on load: at 20 req/s it is ~47 min. Jaeger still loses everything on restart.
+
+### Jaeger v3 search (verified 2026-12-03)
+
+`GET /api/v3/traces` searches and returns **whole traces** (OTLP JSON), so the clients do not need
+`/api/v3/trace-summaries`. Parameters: `query.service_name`, `query.start_time_min`,
+`query.start_time_max` (RFC 3339, both required, 400 without), `query.search_depth` (max traces,
+default 100; `query.num_traces` is an alias), `query.attributes` as a JSON object with string values
+(`{"error":"true"}`). Unknown keys are **silently ignored** (`query.service=payment` returns every
+service), and so is the map form `query.attributes[error]=true`. CamelCase spellings work too. No
+match: HTTP 404 `{"error":{"httpCode":404,"message":"No traces found"}}`. `/api/dependencies` is
+computed from the traces in memory: empty for any window Jaeger no longer holds, and it never has
+postgres edges (database spans are client spans with no server span on the other side).
+
+### Reading it from RootTrace
+
+`backend/app/telemetry/` (clients and the TelemetrySource seam, see its README), Kubernetes as
+roottrace-reader (`docs/rbac.md`). `make telemetry-probe` prints health and a summary.

@@ -108,5 +108,6 @@ free -h (WSL)   total 15Gi  used 4.9Gi  free 1.7Gi  buff/cache 9.4Gi  available 
 - No pod is near its memory limit (largest ratio: order, 61 of 256 MiB). CPU throttling: after start-up
   gateway, order and catalog were throttled in about 1 of 450 scheduling periods at 14 req/s, i.e. not
   in practice; the start-up bursts of the Python processes account for the earlier hits.
-- Jaeger (in memory, 30000 traces) will keep growing until it reaches its cap; Prometheus and Loki grow
+- Jaeger (in memory; cap 30000 traces when measured, raised to 56000 on 2026-12-03, up to ~575 MiB:
+  docs/observability.md "Jaeger retention") will keep growing until it reaches its cap; Prometheus and Loki grow
   with 24 h of retention. Re-measure after an hour before the demo PC budget is fixed.

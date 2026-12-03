@@ -27,6 +27,10 @@ spec:
             - --storage.tsdb.retention.time=24h
             - --storage.tsdb.retention.size=1GB
             - --web.enable-otlp-receiver
+            # A new pod's counters start at their first sample, so rate()/increase() lose the
+            # requests counted before it. This flag ingests the OTLP StartTimeUnixNano as a
+            # 0-valued sample (A/B on 2026-12-03, docs/observability.md "New-series counters").
+            - --enable-feature=created-timestamp-zero-ingestion
           ports:
             - {name: http, containerPort: 9090}
           resources:

@@ -65,6 +65,11 @@ make rt-worker      # job worker; CONCURRENCY=3 for three threads
 make rt-test        # backend tests (throwaway database on roottrace-pg) plus the app/ai tests
 make rt-pack        # offline: build the evidence pack from the S7-shaped test input, print tokens and IDs
 make ai-smoke       # ONE Gemini call (ROLE=light|investigate) on the live pack fixture; logged to .cache/llm_calls.jsonl
+make rbac-up        # roottrace-reader + roottrace-executor (ns shop) and their 24 h kubeconfigs in secrets/
+make rbac-check     # kubectl auth can-i matrix vs expected; writes docs/can-i-matrix.md, exit 1 on mismatch
+make rbac-tokens    # regenerate the 24 h tokens (secrets/roottrace-*.kubeconfig)
+make telemetry-test # app/telemetry tests (live-marked ones skip when the stores are unreachable)
+make telemetry-probe MINUTES=10  # per-source health + summary via the TelemetrySource seam (--record/--source: see app/telemetry/README.md)
 ```
 Host ports: gateway 8080, Prometheus 9090, Loki 3100, Jaeger 16686, UI 5173.
 Local ShopLite ports: 8101-8106 (gateway, auth, catalog, order, payment, inventory).

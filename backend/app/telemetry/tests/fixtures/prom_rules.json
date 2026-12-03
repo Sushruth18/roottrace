@@ -1,0 +1,53 @@
+{
+ "data": {
+  "groups": [
+   {
+    "evaluationTime": 0.001668975,
+    "file": "/etc/prometheus/rules/rules.yaml",
+    "interval": 15,
+    "lastEvaluation": "2026-12-03T01:56:34.888755498Z",
+    "limit": 0,
+    "name": "service-health",
+    "rules": [
+     {
+      "alerts": [],
+      "annotations": {
+       "summary": "{{ $labels.service_name }} 5xx ratio {{ $value | humanizePercentage }} > 5% for 1m"
+      },
+      "duration": 60,
+      "evaluationTime": 0.000489329,
+      "health": "ok",
+      "keepFiringFor": 0,
+      "labels": {
+       "severity": "critical"
+      },
+      "lastEvaluation": "2026-12-03T01:56:34.888792014Z",
+      "name": "HighErrorRate",
+      "query": "sum by (service_name) (rate(http_server_request_duration_seconds_count{http_response_status_code=~\"5..\"}[1m])) / sum by (service_name) (rate(http_server_request_duration_seconds_count[1m])) > 0.05",
+      "state": "inactive",
+      "type": "alerting"
+     },
+     {
+      "alerts": [],
+      "annotations": {
+       "summary": "{{ $labels.service_name }} p95 latency {{ $value | humanizeDuration }} > 800ms for 2m"
+      },
+      "duration": 120,
+      "evaluationTime": 0.00113248,
+      "health": "ok",
+      "keepFiringFor": 0,
+      "labels": {
+       "severity": "warning"
+      },
+      "lastEvaluation": "2026-12-03T01:56:34.88928711Z",
+      "name": "LatencyP95High",
+      "query": "histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket[1m]))) > 0.8",
+      "state": "inactive",
+      "type": "alerting"
+     }
+    ]
+   }
+  ]
+ },
+ "status": "success"
+}

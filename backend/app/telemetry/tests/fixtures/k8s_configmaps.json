@@ -1,0 +1,55 @@
+{
+ "apiVersion": "v1",
+ "items": [
+  {
+   "data": {
+    "ca.crt": "<trimmed>"
+   },
+   "metadata": {
+    "annotations": {
+     "kubernetes.io/description": "Contains a CA bundle that can be used to verify the kube-apiserver when using internal endpoints such as the internal service IP or kubernetes.default.svc. No other usage is guaranteed across distributions of Kubernetes clusters."
+    },
+    "creationTimestamp": "2026-11-30T14:52:45Z",
+    "name": "kube-root-ca.crt",
+    "namespace": "shop",
+    "resourceVersion": "509",
+    "uid": "2227fd3e-ecc9-4438-9d3c-be2cb118208d"
+   }
+  },
+  {
+   "data": {
+    "DB_HOST": "postgres",
+    "DB_NAME": "shoplite",
+    "DB_POOL_SIZE": "5",
+    "DB_POOL_TIMEOUT_MS": "1000",
+    "DB_PORT": "5432",
+    "DB_USER": "shoplite_order",
+    "INVENTORY_TIMEOUT_MS": "500",
+    "INVENTORY_URL": "http://inventory:8000",
+    "LOG_LEVEL": "INFO",
+    "OTEL_EXPORTER_OTLP_ENDPOINT": "http://otel-collector.observability:4317",
+    "PAYMENT_TIMEOUT_MS": "1500",
+    "PAYMENT_URL": "http://payment:8000",
+    "PORT": "8000"
+   },
+   "metadata": {
+    "annotations": {
+     "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"v1\",\"data\":{\"DB_HOST\":\"postgres\",\"DB_NAME\":\"shoplite\",\"DB_POOL_SIZE\":\"5\",\"DB_POOL_TIMEOUT_MS\":\"1000\",\"DB_PORT\":\"5432\",\"DB_USER\":\"shoplite_order\",\"INVENTORY_TIMEOUT_MS\":\"500\",\"INVENTORY_URL\":\"http://inventory:8000\",\"LOG_LEVEL\":\"INFO\",\"OTEL_EXPORTER_OTLP_ENDPOINT\":\"http://otel-collector.observability:4317\",\"PAYMENT_TIMEOUT_MS\":\"1500\",\"PAYMENT_URL\":\"http://payment:8000\",\"PORT\":\"8000\"},\"kind\":\"ConfigMap\",\"metadata\":{\"annotations\":{},\"labels\":{\"app\":\"order\",\"app.kubernetes.io/part-of\":\"shoplite\"},\"name\":\"order-config\",\"namespace\":\"shop\"}}\n"
+    },
+    "creationTimestamp": "2026-12-02T14:31:03Z",
+    "labels": {
+     "app": "order",
+     "app.kubernetes.io/part-of": "shoplite"
+    },
+    "name": "order-config",
+    "namespace": "shop",
+    "resourceVersion": "31735",
+    "uid": "177f0efa-fac6-4001-aa2c-8624d8597d6f"
+   }
+  }
+ ],
+ "kind": "ConfigMapList",
+ "metadata": {
+  "resourceVersion": "49093"
+ }
+}

@@ -1,0 +1,461 @@
+{
+ "result": {
+  "resourceSpans": [
+   {
+    "resource": {
+     "attributes": [
+      {
+       "key": "k8s.namespace.name",
+       "value": {
+        "stringValue": "shop"
+       }
+      },
+      {
+       "key": "k8s.pod.name",
+       "value": {
+        "stringValue": "auth-545ccf7744-qw2gk"
+       }
+      },
+      {
+       "key": "service.instance.id",
+       "value": {
+        "stringValue": "09440153-2b50-47b8-adb2-753f1a5c4aa8"
+       }
+      },
+      {
+       "key": "service.name",
+       "value": {
+        "stringValue": "auth"
+       }
+      },
+      {
+       "key": "service.version",
+       "value": {
+        "stringValue": "1.2.0"
+       }
+      },
+      {
+       "key": "telemetry.sdk.language",
+       "value": {
+        "stringValue": "python"
+       }
+      },
+      {
+       "key": "telemetry.sdk.name",
+       "value": {
+        "stringValue": "opentelemetry"
+       }
+      },
+      {
+       "key": "telemetry.sdk.version",
+       "value": {
+        "stringValue": "1.45.3"
+       }
+      }
+     ]
+    },
+    "scopeSpans": [
+     {
+      "schemaUrl": "https://opentelemetry.io/schemas/1.21.0",
+      "scope": {
+       "name": "opentelemetry.instrumentation.fastapi",
+       "version": "0.66b3"
+      },
+      "spans": [
+       {
+        "attributes": [
+         {
+          "key": "client.address",
+          "value": {
+           "stringValue": "10.244.0.15"
+          }
+         },
+         {
+          "key": "client.port",
+          "value": {
+           "intValue": "58358"
+          }
+         },
+         {
+          "key": "http.request.method",
+          "value": {
+           "stringValue": "POST"
+          }
+         },
+         {
+          "key": "http.response.status_code",
+          "value": {
+           "intValue": "200"
+          }
+         },
+         {
+          "key": "http.route",
+          "value": {
+           "stringValue": "/verify"
+          }
+         },
+         {
+          "key": "network.protocol.version",
+          "value": {
+           "stringValue": "1.1"
+          }
+         },
+         {
+          "key": "server.address",
+          "value": {
+           "stringValue": "10.244.0.2:8000"
+          }
+         },
+         {
+          "key": "server.port",
+          "value": {
+           "intValue": "8000"
+          }
+         },
+         {
+          "key": "url.path",
+          "value": {
+           "stringValue": "/verify"
+          }
+         },
+         {
+          "key": "url.scheme",
+          "value": {
+           "stringValue": "http"
+          }
+         },
+         {
+          "key": "user_agent.original",
+          "value": {
+           "stringValue": "python-httpx/0.29.0"
+          }
+         }
+        ],
+        "endTimeUnixNano": "1796262035165900764",
+        "flags": 768,
+        "kind": 2,
+        "name": "POST /verify",
+        "parentSpanId": "c8df15cf70349d69",
+        "spanId": "6c71d17dfa5b2c68",
+        "startTimeUnixNano": "1796262035164820517",
+        "status": {},
+        "traceId": "adbbdf36b197d6e313983a2fa43410c8"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "resource": {
+     "attributes": [
+      {
+       "key": "k8s.namespace.name",
+       "value": {
+        "stringValue": "shop"
+       }
+      },
+      {
+       "key": "k8s.pod.name",
+       "value": {
+        "stringValue": "gateway-57d7744b6-prf9c"
+       }
+      },
+      {
+       "key": "service.instance.id",
+       "value": {
+        "stringValue": "23c41d04-a63b-4a93-9f56-e86f625d102d"
+       }
+      },
+      {
+       "key": "service.name",
+       "value": {
+        "stringValue": "gateway"
+       }
+      },
+      {
+       "key": "service.version",
+       "value": {
+        "stringValue": "3.1.0"
+       }
+      },
+      {
+       "key": "telemetry.sdk.language",
+       "value": {
+        "stringValue": "python"
+       }
+      },
+      {
+       "key": "telemetry.sdk.name",
+       "value": {
+        "stringValue": "opentelemetry"
+       }
+      },
+      {
+       "key": "telemetry.sdk.version",
+       "value": {
+        "stringValue": "1.45.3"
+       }
+      }
+     ]
+    },
+    "scopeSpans": [
+     {
+      "schemaUrl": "https://opentelemetry.io/schemas/1.21.0",
+      "scope": {
+       "name": "opentelemetry.instrumentation.httpx",
+       "version": "0.66b3"
+      },
+      "spans": [
+       {
+        "attributes": [
+         {
+          "key": "http.request.method",
+          "value": {
+           "stringValue": "POST"
+          }
+         },
+         {
+          "key": "http.response.status_code",
+          "value": {
+           "intValue": "200"
+          }
+         },
+         {
+          "key": "network.peer.address",
+          "value": {
+           "stringValue": "auth"
+          }
+         },
+         {
+          "key": "network.peer.port",
+          "value": {
+           "intValue": "8000"
+          }
+         },
+         {
+          "key": "network.protocol.version",
+          "value": {
+           "stringValue": "1.1"
+          }
+         },
+         {
+          "key": "server.address",
+          "value": {
+           "stringValue": "auth"
+          }
+         },
+         {
+          "key": "server.port",
+          "value": {
+           "intValue": "8000"
+          }
+         },
+         {
+          "key": "url.full",
+          "value": {
+           "stringValue": "http://auth:8000/verify"
+          }
+         }
+        ],
+        "endTimeUnixNano": "1796262035166585632",
+        "flags": 256,
+        "kind": 3,
+        "name": "POST",
+        "parentSpanId": "e92cec6da21f045f",
+        "spanId": "c8df15cf70349d69",
+        "startTimeUnixNano": "1796262035162808175",
+        "status": {},
+        "traceId": "adbbdf36b197d6e313983a2fa43410c8"
+       },
+       {
+        "attributes": [
+         {
+          "key": "error.type",
+          "value": {
+           "stringValue": "ConnectTimeout"
+          }
+         },
+         {
+          "key": "http.request.method",
+          "value": {
+           "stringValue": "POST"
+          }
+         },
+         {
+          "key": "network.peer.address",
+          "value": {
+           "stringValue": "order"
+          }
+         },
+         {
+          "key": "network.peer.port",
+          "value": {
+           "intValue": "8000"
+          }
+         },
+         {
+          "key": "server.address",
+          "value": {
+           "stringValue": "order"
+          }
+         },
+         {
+          "key": "server.port",
+          "value": {
+           "intValue": "8000"
+          }
+         },
+         {
+          "key": "url.full",
+          "value": {
+           "stringValue": "http://order:8000/orders"
+          }
+         }
+        ],
+        "endTimeUnixNano": "1796262037173753561",
+        "events": [
+         {
+          "attributes": [
+           {
+            "key": "exception.escaped",
+            "value": {
+             "stringValue": "False"
+            }
+           },
+           {
+            "key": "exception.message",
+            "value": {
+             "stringValue": ""
+            }
+           },
+           {
+            "key": "exception.stacktrace",
+            "value": {
+             "stringValue": "<trimmed>"
+            }
+           },
+           {
+            "key": "exception.type",
+            "value": {
+             "stringValue": "httpx.ConnectTimeout"
+            }
+           }
+          ],
+          "name": "exception",
+          "timeUnixNano": "1796262037173721991"
+         }
+        ],
+        "flags": 256,
+        "kind": 3,
+        "name": "POST",
+        "parentSpanId": "e92cec6da21f045f",
+        "spanId": "a16cbfe64a67889b",
+        "startTimeUnixNano": "1796262035169298020",
+        "status": {
+         "code": 2,
+         "message": "ConnectTimeout: "
+        },
+        "traceId": "adbbdf36b197d6e313983a2fa43410c8"
+       }
+      ]
+     },
+     {
+      "schemaUrl": "https://opentelemetry.io/schemas/1.21.0",
+      "scope": {
+       "name": "opentelemetry.instrumentation.fastapi",
+       "version": "0.66b3"
+      },
+      "spans": [
+       {
+        "attributes": [
+         {
+          "key": "client.address",
+          "value": {
+           "stringValue": "10.244.0.4"
+          }
+         },
+         {
+          "key": "client.port",
+          "value": {
+           "intValue": "47780"
+          }
+         },
+         {
+          "key": "error.type",
+          "value": {
+           "stringValue": "504"
+          }
+         },
+         {
+          "key": "http.request.method",
+          "value": {
+           "stringValue": "POST"
+          }
+         },
+         {
+          "key": "http.response.status_code",
+          "value": {
+           "intValue": "504"
+          }
+         },
+         {
+          "key": "http.route",
+          "value": {
+           "stringValue": "/api/orders"
+          }
+         },
+         {
+          "key": "network.protocol.version",
+          "value": {
+           "stringValue": "1.1"
+          }
+         },
+         {
+          "key": "server.address",
+          "value": {
+           "stringValue": "10.244.0.15:8000"
+          }
+         },
+         {
+          "key": "server.port",
+          "value": {
+           "intValue": "8000"
+          }
+         },
+         {
+          "key": "url.path",
+          "value": {
+           "stringValue": "/api/orders"
+          }
+         },
+         {
+          "key": "url.scheme",
+          "value": {
+           "stringValue": "http"
+          }
+         },
+         {
+          "key": "user_agent.original",
+          "value": {
+           "stringValue": "python-requests/2.34.2"
+          }
+         }
+        ],
+        "endTimeUnixNano": "1796262037174573631",
+        "flags": 256,
+        "kind": 2,
+        "name": "POST /api/orders",
+        "spanId": "e92cec6da21f045f",
+        "startTimeUnixNano": "1796262035161154840",
+        "status": {
+         "code": 2
+        },
+        "traceId": "adbbdf36b197d6e313983a2fa43410c8"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

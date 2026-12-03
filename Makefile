@@ -200,3 +200,24 @@ rt-pack: ## Offline: build the evidence pack from the S7-shaped test input and p
 ROLE ?= light
 ai-smoke: ## ONE Gemini call on the live pack via TG's client: make ai-smoke [ROLE=light|investigate] (model from .env)
 	$(RT_UV) python -m app.ai.scripts.investigate_live --role $(ROLE) --attempts 1
+
+# ---------------------------------------------------------------- RootTrace RBAC and telemetry clients (Dec 3, SK)
+MINUTES ?= 10
+.PHONY: rbac-up rbac-check rbac-tokens telemetry-test telemetry-probe
+
+rbac-up: ## Apply deploy/rbac (roottrace-reader, roottrace-executor in ns shop) and write their kubeconfigs to secrets/
+	@test "$$(kubectl config current-context)" = $(KUBECTX) || { echo "current context is not $(KUBECTX)"; exit 1; }
+	kubectl --context $(KUBECTX) apply -k deploy/rbac
+	@bash scripts/make_kubeconfigs.sh
+
+rbac-check: ## kubectl auth can-i matrix for both identities against the expected roles (writes docs/can-i-matrix.md)
+	@bash scripts/can_i_matrix.sh
+
+rbac-tokens: ## Regenerate the 24 h tokens in secrets/roottrace-{reader,executor}.kubeconfig
+	@bash scripts/make_kubeconfigs.sh
+
+telemetry-test: ## Telemetry client tests (unit; live-marked ones skip when the stores are unreachable)
+	$(RT_UV) pytest -rs app/telemetry/tests
+
+telemetry-probe: ## Per-source health and a summary of the last MINUTES (default 10): make telemetry-probe [MINUTES=10]
+	$(RT_UV) python -m app.telemetry.probe --minutes $(MINUTES)

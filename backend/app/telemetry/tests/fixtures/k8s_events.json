@@ -1,0 +1,101 @@
+{
+ "apiVersion": "v1",
+ "items": [
+  {
+   "count": 1,
+   "eventTime": null,
+   "firstTimestamp": "2026-12-03T01:39:59Z",
+   "involvedObject": {
+    "apiVersion": "v1",
+    "kind": "Pod",
+    "name": "auth-545ccf7744-qw2gk",
+    "namespace": "shop",
+    "resourceVersion": "32006",
+    "uid": "a5910b26-fae7-4552-884b-14e14bc8f59b"
+   },
+   "lastTimestamp": "2026-12-03T01:39:59Z",
+   "message": "Pod sandbox changed, it will be killed and re-created.",
+   "metadata": {
+    "creationTimestamp": "2026-12-03T01:40:04Z",
+    "name": "auth-545ccf7744-qw2gk.18ed9ac575bdc9ad",
+    "namespace": "shop",
+    "resourceVersion": "47428",
+    "uid": "3f90ee4a-011e-49d8-a8f9-23d65147bef1"
+   },
+   "reason": "SandboxChanged",
+   "reportingComponent": "kubelet",
+   "reportingInstance": "roottrace-control-plane",
+   "source": {
+    "component": "kubelet",
+    "host": "roottrace-control-plane"
+   },
+   "type": "Normal"
+  },
+  {
+   "count": 1,
+   "eventTime": null,
+   "firstTimestamp": "2026-12-03T01:39:59Z",
+   "involvedObject": {
+    "apiVersion": "v1",
+    "fieldPath": "spec.containers{auth}",
+    "kind": "Pod",
+    "name": "auth-545ccf7744-qw2gk",
+    "namespace": "shop",
+    "resourceVersion": "32006",
+    "uid": "a5910b26-fae7-4552-884b-14e14bc8f59b"
+   },
+   "lastTimestamp": "2026-12-03T01:39:59Z",
+   "message": "Container image \"shoplite:auth-1.2.0\" already present on machine and can be accessed by the pod",
+   "metadata": {
+    "creationTimestamp": "2026-12-03T01:40:05Z",
+    "name": "auth-545ccf7744-qw2gk.18ed9ac599796603",
+    "namespace": "shop",
+    "resourceVersion": "47447",
+    "uid": "6f26268b-58e8-4131-b553-42345d5019c9"
+   },
+   "reason": "Pulled",
+   "reportingComponent": "kubelet",
+   "reportingInstance": "roottrace-control-plane",
+   "source": {
+    "component": "kubelet",
+    "host": "roottrace-control-plane"
+   },
+   "type": "Normal"
+  },
+  {
+   "count": 1,
+   "eventTime": null,
+   "firstTimestamp": "2026-12-03T01:40:00Z",
+   "involvedObject": {
+    "apiVersion": "v1",
+    "fieldPath": "spec.containers{auth}",
+    "kind": "Pod",
+    "name": "auth-545ccf7744-qw2gk",
+    "namespace": "shop",
+    "resourceVersion": "32006",
+    "uid": "a5910b26-fae7-4552-884b-14e14bc8f59b"
+   },
+   "lastTimestamp": "2026-12-03T01:40:00Z",
+   "message": "Container created",
+   "metadata": {
+    "creationTimestamp": "2026-12-03T01:40:05Z",
+    "name": "auth-545ccf7744-qw2gk.18ed9ac5a654c983",
+    "namespace": "shop",
+    "resourceVersion": "47452",
+    "uid": "baeda70a-b1bc-42ca-90c5-e98961e34901"
+   },
+   "reason": "Created",
+   "reportingComponent": "kubelet",
+   "reportingInstance": "roottrace-control-plane",
+   "source": {
+    "component": "kubelet",
+    "host": "roottrace-control-plane"
+   },
+   "type": "Normal"
+  }
+ ],
+ "kind": "EventList",
+ "metadata": {
+  "resourceVersion": "49093"
+ }
+}

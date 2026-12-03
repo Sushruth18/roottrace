@@ -1,0 +1,6 @@
+# RootTrace's two Kubernetes identities, both in namespace shop: make rbac-up / rbac-check.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - reader.yaml
+  - executor.yaml

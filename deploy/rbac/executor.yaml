@@ -1,0 +1,47 @@
+# roottrace-executor: the only identity that may change the cluster (backend/executor/, namespace shop).
+# Patch only, and only named objects. No create, no delete, no Secrets: Kubernetes cannot limit
+# create or list/watch by resourceNames, so those verbs are left out entirely. See docs/rbac.md.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: roottrace-executor
+  namespace: shop
+  labels: {app.kubernetes.io/name: roottrace-executor, app.kubernetes.io/part-of: roottrace}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: roottrace-executor
+  namespace: shop
+  labels: {app.kubernetes.io/name: roottrace-executor, app.kubernetes.io/part-of: roottrace}
+rules:
+  # Roll back (patch the pod template) and scale the six ShopLite services. postgres is not listed.
+  - apiGroups: [apps]
+    resources: [deployments, deployments/scale]
+    resourceNames: [gateway, auth, catalog, order, payment, inventory]
+    verbs: [get, patch]
+  # Find the previous revision for a rollback.
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list]
+  # Revert a configuration change. gateway-config, auth-config and postgres-init are not listed.
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [order-config, catalog-config, payment-config, inventory-config]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: roottrace-executor
+  namespace: shop
+  labels: {app.kubernetes.io/name: roottrace-executor, app.kubernetes.io/part-of: roottrace}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: roottrace-executor
+subjects:
+  - kind: ServiceAccount
+    name: roottrace-executor
+    namespace: shop

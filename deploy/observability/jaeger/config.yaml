@@ -1,5 +1,7 @@
 # Jaeger v2 (all-in-one mode): OTLP receiver -> in-memory store -> query API + UI on 16686.
-# Trace count is capped (max_traces), not time-based: ~30 min at 15 req/s.
+# Trace count is capped (max_traces), not time-based. 56000 traces is ~65 min at the
+# demo load (14.5 req/s at the gateway, one trace per request) and ~575 MiB of memory
+# (measured ~10 KiB per trace, 2026-12-03; docs/observability.md "Jaeger retention").
 # The default image config's AI/MCP endpoint, OTLP proxy and sampling server are left out.
 service:
   extensions: [jaeger_storage, jaeger_query, healthcheckv2]
@@ -30,7 +32,7 @@ extensions:
     backends:
       memstore:
         memory:
-          max_traces: 30000
+          max_traces: 56000
 
 receivers:
   otlp:

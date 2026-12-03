@@ -1,0 +1,10 @@
+# Static service topology (blueprint): the fallback when Jaeger has no dependency
+# graph for a window (in-memory store, ~65 min of traces). caller -> callees.
+# Jaeger never shows the postgres edges: database spans are client spans with no
+# server span on the other side, so its graph only has the HTTP calls.
+edges:
+  gateway: [auth, catalog, order]
+  order: [inventory, payment, postgres]
+  catalog: [postgres]
+  inventory: [postgres]
+  # payment has no database

@@ -1,0 +1,103 @@
+# app/telemetry (SK)
+
+Read-only access to Prometheus, Loki, Jaeger and Kubernetes, behind one seam (`TelemetrySource`)
+that is either **live** (HTTP APIs) or a **frozen bundle**, so evaluation runs exactly the product's
+code path. Collectors (TG's `rca/`, the `pack_inputs` collectors) use the seam, never the clients.
+
+```python
+from datetime import timedelta
+from app.telemetry import TelemetryMissing, get_telemetry_source
+
+src = get_telemetry_source()  # RT_TELEMETRY_SOURCE: live | bundle:<run_id>
+end = src.now()  # never datetime.now(): bundle mode answers the bundle's end
+start = end - timedelta(minutes=15)
+series = src.prom_query_range(q, start, end, 15)
+if isinstance(series, TelemetryMissing):  # same in both modes; never an exception
+    coverage["metrics"] = "missing"
+```
+
+## Clients: what they return
+
+All results are frozen Pydantic models (`models.py`), datetimes timezone-aware UTC, lists sorted.
+Every request is a GET through `http.ReadOnlyHTTP`, which has no other method. Failures raise
+`TelemetryUnavailable(source, reason)`; the reason names the API path, never a URL with
+credentials, a query or a token. Each client has `health()` -> `available | unreachable`.
+
+| Client | Methods | Returns |
+|---|---|---|
+| `prometheus.PrometheusClient` | `query(promql, at)`, `query_range(promql, start, end, step_s)` | `list[Series]`: `labels`, `points[(at, value)]`; NaN/±Inf dropped and counted in `dropped_non_finite` (histogram_quantile gives NaN with no traffic) |
+| | `alerts()` | `list[Alert]`: `name, labels, annotations, state, active_at, value` (`active_at` = pending since; fires at `active_at + for`) |
+| | `rules()` | `list[Rule]` for the health panel |
+| `loki.LokiClient` | `query_range(logql, start, end, limit, direction)` | `list[LogEntry]`: `ts, labels` (index labels + structured metadata), `line`; oldest first; `limit` ≤ 5000 |
+| | `metric_range(logql, start, end, step_s)` | `list[Series]` for `count_over_time` etc. |
+| | `parse_shoplite_line(line)` | `ShopLiteLine`: `ts, level, service, version, pod, message, trace_id, span_id, extras` or None |
+| `jaeger.JaegerClient` | `services()` | sorted names, Jaeger's own `jaeger` removed |
+| | `find_traces(service, start, end, limit, attributes)` | `list[Trace]` (whole traces), `attributes={"error": "true"}` for failed ones |
+| | `get_trace(trace_id)`, `dependencies(end, lookback)` | `Trace` or None; `list[Dependency(parent, child, call_count)]` |
+| | `self_time(trace)`, `error_origin(trace)`, `span_path(trace, "error"/"slow")` | span_id -> ms; deepest error span without error children; `list[PathStep]` = `pack_inputs.SpanStep` fields |
+| `k8s.K8sClient` | `pods()`, `events(since)`, `deployments()`, `replicasets()`, `configmaps()`, `pod_logs(pod, container, previous=True, tail)` | `Pod` (container ready, restart count, state, last termination reason and exit code), `EventList(events, dropped)`, `Deployment`, `ReplicaSet` (owner, revision, image, commit annotation, created), `ConfigMap` (data; `kube-root-ca.crt` left out), `PodLogs` |
+
+A `Span` has `trace_id, span_id, parent_span_id, service, name, kind, start, end, duration_ms, status
+(ok|error|unset), status_message`, a small attribute subset (`http.route`, `http.request.method`,
+`http.response.status_code` as int, `error.type`, `server.address`, `db.system.name`,
+`service.version`, `k8s.pod.name`) and exception events (type and message, never the stack trace).
+`span.is_error` is status error or HTTP 5xx.
+
+**Kubernetes** is read with `secrets/roottrace-reader.kubeconfig` (`make rbac-up`, `docs/rbac.md`). The
+loader accepts bearer-token kubeconfigs only and refuses client certificates, exec and auth plugins.
+Events about the experiment tooling (involvedObject API group `chaos-mesh.org`, reporting component or
+source `chaos-mesh`, namespace `chaos-testing`) are dropped before anything sees them; only their count
+is kept (`EventList.dropped`). Merge events by `(reason, kind, name)` with `k8s.merge_events()`.
+
+**Topology** (`topology.py`): `src.topology(start, end)` gives Jaeger's dependency graph for the window
+when it has one, else the static `topology.yaml` (blueprint), and says which (`source`, `note`). Jaeger
+never has the database edges, so union with the static postgres edges if you need them.
+
+## The seam (`source.py`, `bundle.py`)
+
+| Class | |
+|---|---|
+| `TelemetrySource` | Protocol: `mode`, `now()`, `health()`, `prom_query`, `prom_query_range`, `prom_alerts`, `loki_query_range`, `loki_metric_range`, `jaeger_services`, `jaeger_find_traces`, `jaeger_get_trace`, `jaeger_dependencies`, `k8s_pods`, `k8s_events`, `k8s_deployments`, `k8s_replicasets`, `k8s_configmaps`, `k8s_pod_logs`, `topology` |
+| `LiveTelemetrySource` | the four clients; a `TelemetryUnavailable` becomes `TelemetryMissing`; a missing or expired kubeconfig only makes Kubernetes missing |
+| `RecordingTelemetrySource` | wraps a live source, records every call under `call_key()`, `write_bundle(path, run_id, start, end, changes=)` |
+| `BundleTelemetrySource` | answers from `<RT_BUNDLE_DIR>/<run_id>.json.gz`; no network; an unrecorded call returns `TelemetryMissing("not recorded in bundle <run_id>")`; a call that was missing at recording time replays as the same missing |
+| `get_telemetry_source(settings)` | picks one from `RT_TELEMETRY_SOURCE`; opens only the one bundle file, never anything under ground truth |
+
+`call_key()` = method + query with whitespace collapsed + parameters, times truncated to the second.
+Replay therefore needs **the same calls with the same windows**: derive every window from `src.now()`
+or from the incident's alert times, never from the wall clock. `k8s_events(since)` replays any `since`
+at or after the recorded one.
+
+The bundle (version 1) holds telemetry only (`run_id, window, alerts, prometheus, loki, loki_metrics,
+jaeger{services, traces, find, not_found, dependencies}, k8s{...}, changes, missing, meta`); unknown
+keys are refused, and there is no field for ground truth or scenario names. `changes[]` is for the
+change watcher's events (`capture_bundle.py`, Dec 4).
+
+## Retention: capture right after a run
+
+| Store | Keeps | Consequence |
+|---|---|---|
+| Jaeger | the last 56,000 traces, about 65 min at 14 req/s; nothing after a restart | traces and `/api/dependencies` for older windows are empty |
+| Kubernetes events | about 1 h | older events are gone |
+| Prometheus, Loki | 24 h | |
+
+So record a bundle (`RecordingTelemetrySource`, later `capture_bundle.py`) within the hour.
+Spans reach Jaeger a few seconds late: end trace searches ~15 s before `now()`. A new pod's counters
+start with a zero sample now (`docs/observability.md`, "New-series counters"), but `rate[1m]` still
+needs a minute to build up: take onsets of new series from logs or traces.
+
+## Probe and tests
+
+```bash
+cd backend
+uv run python -m app.telemetry.probe --minutes 10                       # live
+uv run python -m app.telemetry.probe --minutes 10 --record .local/bundles/probe-1.json.gz
+RT_BUNDLE_DIR=.local/bundles uv run python -m app.telemetry.probe --minutes 10 --source bundle:probe-1
+uv run pytest -rs app/telemetry/tests          # unit tests on recorded responses (+ live ones)
+uv run pytest -rs -m live app/telemetry/tests  # only the live ones; skipped if a store is down
+uv run python -m app.telemetry.tests.fixtures.capture   # re-capture fixtures (then run gitleaks)
+```
+
+`--record` paths and `RT_BUNDLE_DIR` are relative to the repo root. The replay prints the same report
+apart from the mode line. `make rt-test` runs these tests with the rest; `make telemetry-test` runs
+only them.

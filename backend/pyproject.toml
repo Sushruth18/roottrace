@@ -20,6 +20,7 @@ dependencies = [
     "httpx>=0.29.0",  # imported by gemini_client.py; google-genai 3.6.1 does not install it
     "pydantic>=2.14.4",
     "python-dotenv>=1.2.4",  # llm_config.py reads the repo-root .env
+    "pyyaml>=6.0.4",  # app/telemetry (SK): kubeconfig loader, static topology
 ]
 
 [dependency-groups]
@@ -34,9 +35,10 @@ dev = [
 package = false
 
 [tool.pytest.ini_options]
-# `uv run pytest` from backend/ runs the backend tests and TG's AI tests together.
+# `uv run pytest` from backend/ runs the backend, AI (TG) and telemetry (SK) tests together;
+# the telemetry tests marked `live` skip when the cluster is unreachable.
 # pythonpath makes `import app` work for both (app/ai/tests has no conftest shim).
-testpaths = ["tests", "app/ai/tests"]
+testpaths = ["tests", "app/ai/tests", "app/telemetry/tests"]
 pythonpath = ["."]
 
 [tool.ruff]

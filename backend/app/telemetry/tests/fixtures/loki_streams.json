@@ -1,0 +1,275 @@
+{
+ "data": {
+  "result": [
+   {
+    "stream": {
+     "detected_level": "info",
+     "k8s_container_name": "payment",
+     "k8s_container_restart_count": "0",
+     "k8s_namespace_name": "shop",
+     "k8s_pod_name": "payment-f55b75f7d-j9z7w",
+     "k8s_pod_uid": "d51c69ea-415b-41fa-8aa6-0f5cc05e0b45",
+     "level": "INFO",
+     "log_iostream": "stdout",
+     "observed_timestamp": "1796262994422985474",
+     "scope_name": "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/filelogreceiver",
+     "scope_version": "0.166.0",
+     "service_name": "payment",
+     "service_version": "1.4.0",
+     "severity_text": "INFO",
+     "span_id": "d6033accb6c75cd7",
+     "trace_id": "f1611b442aa821112c331c00cfd452cf"
+    },
+    "values": [
+     [
+      "1796262994342644582",
+      "{\"ts\": \"2026-12-03T01:56:34.342Z\", \"level\": \"INFO\", \"service\": \"payment\", \"version\": \"1.4.0\", \"pod\": \"payment-f55b75f7d-j9z7w\", \"logger\": \"shoplite.access\", \"message\": \"request completed\", \"trace_id\": \"f1611b442aa821112c331c00cfd452cf\", \"span_id\": \"d6033accb6c75cd7\", \"method\": \"POST\", \"path\": \"/charge\", \"status\": 200, \"duration_ms\": 31.55}"
+     ]
+    ]
+   },
+   {
+    "stream": {
+     "detected_level": "info",
+     "k8s_container_name": "payment",
+     "k8s_container_restart_count": "0",
+     "k8s_namespace_name": "shop",
+     "k8s_pod_name": "payment-f55b75f7d-qblsw",
+     "k8s_pod_uid": "0c86f4b9-0f9c-4325-bd67-b91e94940cd7",
+     "level": "INFO",
+     "log_iostream": "stdout",
+     "observed_timestamp": "1796262994422989693",
+     "scope_name": "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/filelogreceiver",
+     "scope_version": "0.166.0",
+     "service_name": "payment",
+     "service_version": "1.4.0",
+     "severity_text": "INFO",
+     "span_id": "4f1920db652649d1",
+     "trace_id": "35c6b1a300991c6a62260be97fb0c6d7"
+    },
+    "values": [
+     [
+      "1796262994346733600",
+      "{\"ts\": \"2026-12-03T01:56:34.346Z\", \"level\": \"INFO\", \"service\": \"payment\", \"version\": \"1.4.0\", \"pod\": \"payment-f55b75f7d-qblsw\", \"logger\": \"shoplite.payment\", \"message\": \"charge approved\", \"trace_id\": \"35c6b1a300991c6a62260be97fb0c6d7\", \"span_id\": \"4f1920db652649d1\", \"order_id\": 57181, \"payment_id\": \"pay_0b8d32763f5b4e5ab84e9c9b9efcb0cd\", \"amount_cents\": 7497, \"currency\": \"USD\"}"
+     ]
+    ]
+   },
+   {
+    "stream": {
+     "detected_level": "info",
+     "k8s_container_name": "payment",
+     "k8s_container_restart_count": "0",
+     "k8s_namespace_name": "shop",
+     "k8s_pod_name": "payment-f55b75f7d-qblsw",
+     "k8s_pod_uid": "0c86f4b9-0f9c-4325-bd67-b91e94940cd7",
+     "level": "INFO",
+     "log_iostream": "stdout",
+     "observed_timestamp": "1796262994422992208",
+     "scope_name": "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/filelogreceiver",
+     "scope_version": "0.166.0",
+     "service_name": "payment",
+     "service_version": "1.4.0",
+     "severity_text": "INFO",
+     "span_id": "4f1920db652649d1",
+     "trace_id": "35c6b1a300991c6a62260be97fb0c6d7"
+    },
+    "values": [
+     [
+      "1796262994347134334",
+      "{\"ts\": \"2026-12-03T01:56:34.346Z\", \"level\": \"INFO\", \"service\": \"payment\", \"version\": \"1.4.0\", \"pod\": \"payment-f55b75f7d-qblsw\", \"logger\": \"shoplite.access\", \"message\": \"request completed\", \"trace_id\": \"35c6b1a300991c6a62260be97fb0c6d7\", \"span_id\": \"4f1920db652649d1\", \"method\": \"POST\", \"path\": \"/charge\", \"status\": 200, \"duration_ms\": 35.21}"
+     ]
+    ]
+   }
+  ],
+  "resultType": "streams",
+  "stats": {
+   "cache": {
+    "chunk": {
+     "bytesReceived": 0,
+     "bytesSent": 0,
+     "downloadTime": 0,
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "entriesStored": 0,
+     "queryLengthServed": 0,
+     "requests": 0
+    },
+    "index": {
+     "bytesReceived": 0,
+     "bytesSent": 0,
+     "downloadTime": 0,
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "entriesStored": 0,
+     "queryLengthServed": 0,
+     "requests": 0
+    },
+    "instantMetricResult": {
+     "bytesReceived": 0,
+     "bytesSent": 0,
+     "downloadTime": 0,
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "entriesStored": 0,
+     "queryLengthServed": 0,
+     "requests": 0
+    },
+    "labelResult": {
+     "bytesReceived": 0,
+     "bytesSent": 0,
+     "downloadTime": 0,
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "entriesStored": 0,
+     "queryLengthServed": 0,
+     "requests": 0
+    },
+    "result": {
+     "bytesReceived": 0,
+     "bytesSent": 0,
+     "downloadTime": 0,
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "entriesStored": 0,
+     "queryLengthServed": 0,
+     "requests": 0
+    },
+    "seriesResult": {
+     "bytesReceived": 0,
+     "bytesSent": 0,
+     "downloadTime": 0,
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "entriesStored": 0,
+     "queryLengthServed": 0,
+     "requests": 0
+    },
+    "statsResult": {
+     "bytesReceived": 0,
+     "bytesSent": 0,
+     "downloadTime": 0,
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "entriesStored": 0,
+     "queryLengthServed": 0,
+     "requests": 0
+    },
+    "volumeResult": {
+     "bytesReceived": 0,
+     "bytesSent": 0,
+     "downloadTime": 0,
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "entriesStored": 0,
+     "queryLengthServed": 0,
+     "requests": 0
+    }
+   },
+   "index": {
+    "bloomFilterTime": 0,
+    "chunkRefsLookupTime": 0,
+    "postFilterChunks": 0,
+    "shardsDuration": 0,
+    "totalChunks": 0,
+    "totalStreams": 0,
+    "usedBloomFilters": false
+   },
+   "ingester": {
+    "recvWaitTime": 0.006811,
+    "store": {
+     "chunk": {
+      "compressedBytes": 64593,
+      "decompressedBytes": 0,
+      "decompressedLines": 0,
+      "decompressedStructuredMetadataBytes": 0,
+      "headChunkBytes": 269442,
+      "headChunkLines": 599,
+      "headChunkStructuredMetadataBytes": 56752,
+      "postFilterLines": 599,
+      "totalDuplicates": 0
+     },
+     "chunkRefsFetchTime": 360671,
+     "chunksDownloadTime": 0,
+     "congestionControlLatency": 0,
+     "dataobj": {
+      "pageBatches": 0,
+      "pagesDownloaded": 0,
+      "pagesDownloadedBytes": 0,
+      "pagesScanned": 0,
+      "postFilterRows": 0,
+      "postPredicateDecompressedBytes": 0,
+      "postPredicateRows": 0,
+      "postPredicateStructuredMetadataBytes": 0,
+      "prePredicateDecompressedBytes": 0,
+      "prePredicateDecompressedRows": 0,
+      "prePredicateDecompressedStructuredMetadataBytes": 0,
+      "totalPageDownloadTime": 0,
+      "totalRowsAvailable": 0
+     },
+     "pipelineWrapperFilteredLines": 0,
+     "queryReferencedStructuredMetadata": false,
+     "queryUsedV2Engine": false,
+     "totalChunksDownloaded": 0,
+     "totalChunksRef": 0
+    },
+    "totalBatches": 1,
+    "totalChunksMatched": 2,
+    "totalLinesSent": 3,
+    "totalReached": 1
+   },
+   "querier": {
+    "querierExecTime": 0.016425,
+    "store": {
+     "chunk": {
+      "compressedBytes": 0,
+      "decompressedBytes": 0,
+      "decompressedLines": 0,
+      "decompressedStructuredMetadataBytes": 0,
+      "headChunkBytes": 0,
+      "headChunkLines": 0,
+      "headChunkStructuredMetadataBytes": 0,
+      "postFilterLines": 0,
+      "totalDuplicates": 0
+     },
+     "chunkRefsFetchTime": 0,
+     "chunksDownloadTime": 0,
+     "congestionControlLatency": 0,
+     "dataobj": {
+      "pageBatches": 0,
+      "pagesDownloaded": 0,
+      "pagesDownloadedBytes": 0,
+      "pagesScanned": 0,
+      "postFilterRows": 0,
+      "postPredicateDecompressedBytes": 0,
+      "postPredicateRows": 0,
+      "postPredicateStructuredMetadataBytes": 0,
+      "prePredicateDecompressedBytes": 0,
+      "prePredicateDecompressedRows": 0,
+      "prePredicateDecompressedStructuredMetadataBytes": 0,
+      "totalPageDownloadTime": 0,
+      "totalRowsAvailable": 0
+     },
+     "pipelineWrapperFilteredLines": 0,
+     "queryReferencedStructuredMetadata": false,
+     "queryUsedV2Engine": false,
+     "totalChunksDownloaded": 0,
+     "totalChunksRef": 0
+    }
+   },
+   "summary": {
+    "bytesProcessedPerSecond": 23263142,
+    "execTime": 0.011582,
+    "linesProcessedPerSecond": 51716,
+    "queueTime": 0.000134,
+    "shards": 1,
+    "splits": 0,
+    "subqueries": 0,
+    "totalBytesProcessed": 269442,
+    "totalEntriesReturned": 3,
+    "totalLinesProcessed": 599,
+    "totalPostFilterLines": 599,
+    "totalStructuredMetadataBytesProcessed": 56752
+   }
+  }
+ },
+ "status": "success"
+}

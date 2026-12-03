@@ -10,4 +10,7 @@ paths = [
   '''apps/shoplite/shoplite/startup_notices\.py''',
   '''backend/tests/fixtures/.*canary.*''',
     '''^backend/app/ai/canaries\.py$''',
+  # Python bytecode (git-ignored) of the files above: compiled canaries trip the jwt rule.
+  '''(^|/)__pycache__/''',
+  '''\.pyc$''',
 ]

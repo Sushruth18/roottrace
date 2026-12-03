@@ -1,0 +1,667 @@
+{
+ "apiVersion": "v1",
+ "items": [
+  {
+   "metadata": {
+    "annotations": {
+     "roottrace.io/commit": "e207e70 auth: release 1.2.0"
+    },
+    "creationTimestamp": "2026-12-02T14:31:03Z",
+    "generateName": "auth-545ccf7744-",
+    "generation": 1,
+    "labels": {
+     "app": "auth",
+     "app.kubernetes.io/part-of": "shoplite",
+     "pod-template-hash": "545ccf7744"
+    },
+    "name": "auth-545ccf7744-qw2gk",
+    "namespace": "shop",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "blockOwnerDeletion": true,
+      "controller": true,
+      "kind": "ReplicaSet",
+      "name": "auth-545ccf7744",
+      "uid": "17d936bd-71a4-459a-9720-428738e15313"
+     }
+    ],
+    "resourceVersion": "47599",
+    "uid": "a5910b26-fae7-4552-884b-14e14bc8f59b"
+   },
+   "spec": {
+    "containers": [
+     {
+      "env": [
+       {
+        "name": "POD_NAME",
+        "valueFrom": {
+         "fieldRef": {
+          "apiVersion": "v1",
+          "fieldPath": "metadata.name"
+         }
+        }
+       },
+       {
+        "name": "POD_NAMESPACE",
+        "valueFrom": {
+         "fieldRef": {
+          "apiVersion": "v1",
+          "fieldPath": "metadata.namespace"
+         }
+        }
+       }
+      ],
+      "envFrom": [
+       {
+        "configMapRef": {
+         "name": "auth-config"
+        }
+       }
+      ],
+      "image": "shoplite:auth-1.2.0",
+      "imagePullPolicy": "IfNotPresent",
+      "livenessProbe": {
+       "failureThreshold": 6,
+       "httpGet": {
+        "path": "/healthz",
+        "port": "http",
+        "scheme": "HTTP"
+       },
+       "initialDelaySeconds": 20,
+       "periodSeconds": 10,
+       "successThreshold": 1,
+       "timeoutSeconds": 2
+      },
+      "name": "auth",
+      "ports": [
+       {
+        "containerPort": 8000,
+        "name": "http",
+        "protocol": "TCP"
+       }
+      ],
+      "readinessProbe": {
+       "failureThreshold": 3,
+       "httpGet": {
+        "path": "/readyz",
+        "port": "http",
+        "scheme": "HTTP"
+       },
+       "initialDelaySeconds": 3,
+       "periodSeconds": 5,
+       "successThreshold": 1,
+       "timeoutSeconds": 2
+      },
+      "resources": {
+       "limits": {
+        "cpu": "250m",
+        "memory": "256Mi"
+       },
+       "requests": {
+        "cpu": "25m",
+        "memory": "80Mi"
+       }
+      },
+      "securityContext": {
+       "allowPrivilegeEscalation": false
+      },
+      "terminationMessagePath": "/dev/termination-log",
+      "terminationMessagePolicy": "File",
+      "volumeMounts": [
+       {
+        "mountPath": "/var/run/shoplite",
+        "name": "state"
+       },
+       {
+        "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+        "name": "kube-api-access-22vht",
+        "readOnly": true
+       }
+      ]
+     }
+    ],
+    "dnsPolicy": "ClusterFirst",
+    "enableServiceLinks": true,
+    "nodeName": "roottrace-control-plane",
+    "preemptionPolicy": "PreemptLowerPriority",
+    "priority": 0,
+    "restartPolicy": "Always",
+    "schedulerName": "default-scheduler",
+    "securityContext": {
+     "fsGroup": 10001,
+     "runAsGroup": 10001,
+     "runAsNonRoot": true,
+     "runAsUser": 10001
+    },
+    "serviceAccount": "default",
+    "serviceAccountName": "default",
+    "terminationGracePeriodSeconds": 30,
+    "tolerations": [
+     {
+      "effect": "NoExecute",
+      "key": "node.kubernetes.io/not-ready",
+      "operator": "Exists",
+      "tolerationSeconds": 300
+     },
+     {
+      "effect": "NoExecute",
+      "key": "node.kubernetes.io/unreachable",
+      "operator": "Exists",
+      "tolerationSeconds": 300
+     }
+    ],
+    "volumes": [
+     {
+      "emptyDir": {},
+      "name": "state"
+     },
+     {
+      "name": "kube-api-access-22vht",
+      "projected": {
+       "defaultMode": 420,
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "expirationSeconds": 3607,
+          "path": "token"
+         }
+        },
+        {
+         "configMap": {
+          "items": [
+           {
+            "key": "ca.crt",
+            "path": "ca.crt"
+           }
+          ],
+          "name": "kube-root-ca.crt"
+         }
+        },
+        {
+         "downwardAPI": {
+          "items": [
+           {
+            "fieldRef": {
+             "apiVersion": "v1",
+             "fieldPath": "metadata.namespace"
+            },
+            "path": "namespace"
+           }
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "allocatedResources": {
+     "cpu": "25m",
+     "memory": "80Mi"
+    },
+    "conditions": [
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-12-03T01:39:59Z",
+      "observedGeneration": 1,
+      "status": "True",
+      "type": "PodReadyToStartContainers"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-12-02T14:31:03Z",
+      "observedGeneration": 1,
+      "status": "True",
+      "type": "Initialized"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-12-03T01:40:20Z",
+      "observedGeneration": 1,
+      "status": "True",
+      "type": "Ready"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-12-03T01:40:20Z",
+      "observedGeneration": 1,
+      "status": "True",
+      "type": "ContainersReady"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-12-02T14:31:03Z",
+      "observedGeneration": 1,
+      "status": "True",
+      "type": "PodScheduled"
+     }
+    ],
+    "containerStatuses": [
+     {
+      "allocatedResources": {
+       "cpu": "25m",
+       "memory": "80Mi"
+      },
+      "containerID": "containerd://ac2c8cfb1cafc88cb17c379dea6a10206a195182d76b1dddc18e45529b2e25ee",
+      "image": "docker.io/library/shoplite:auth-1.2.0",
+      "imageID": "sha256:20dd5779a3b5f6220ebda61e8edde10c71a66339bc9d2cf5a2b1c416dcdc941e",
+      "lastState": {
+       "terminated": {
+        "containerID": "containerd://936eed92857eeeac50ff27b6ecde3b60a32a3bfedab29d67bf0e71a0ddbcec4c",
+        "exitCode": 255,
+        "finishedAt": "2026-12-03T01:39:51Z",
+        "reason": "Unknown",
+        "startedAt": "2026-12-02T14:31:04Z"
+       }
+      },
+      "name": "auth",
+      "ready": true,
+      "resources": {
+       "limits": {
+        "cpu": "250m",
+        "memory": "256Mi"
+       },
+       "requests": {
+        "cpu": "25m",
+        "memory": "80Mi"
+       }
+      },
+      "restartCount": 1,
+      "started": true,
+      "state": {
+       "running": {
+        "startedAt": "2026-12-03T01:40:00Z"
+       }
+      },
+      "user": {
+       "linux": {
+        "gid": 10001,
+        "supplementalGroups": [
+         10001
+        ],
+        "uid": 10001
+       }
+      },
+      "volumeMounts": [
+       {
+        "mountPath": "/var/run/shoplite",
+        "name": "state"
+       },
+       {
+        "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+        "name": "kube-api-access-22vht",
+        "readOnly": true,
+        "recursiveReadOnly": "Disabled"
+       }
+      ]
+     }
+    ],
+    "hostIP": "172.20.0.2",
+    "hostIPs": [
+     {
+      "ip": "172.20.0.2"
+     }
+    ],
+    "observedGeneration": 1,
+    "phase": "Running",
+    "podIP": "10.244.0.2",
+    "podIPs": [
+     {
+      "ip": "10.244.0.2"
+     }
+    ],
+    "qosClass": "Burstable",
+    "resources": {
+     "limits": {
+      "cpu": "250m",
+      "memory": "256Mi"
+     },
+     "requests": {
+      "memory": "80Mi"
+     }
+    },
+    "startTime": "2026-12-02T14:31:03Z"
+   }
+  },
+  {
+   "metadata": {
+    "annotations": {
+     "roottrace.io/commit": "e207e70 catalog: release 2.3.0"
+    },
+    "creationTimestamp": "2026-12-02T14:31:03Z",
+    "generateName": "catalog-6bcbdbfbcb-",
+    "generation": 1,
+    "labels": {
+     "app": "catalog",
+     "app.kubernetes.io/part-of": "shoplite",
+     "pod-template-hash": "6bcbdbfbcb"
+    },
+    "name": "catalog-6bcbdbfbcb-lxrnm",
+    "namespace": "shop",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "blockOwnerDeletion": true,
+      "controller": true,
+      "kind": "ReplicaSet",
+      "name": "catalog-6bcbdbfbcb",
+      "uid": "8eb2690a-a51e-4525-a635-dac230c067e2"
+     }
+    ],
+    "resourceVersion": "47662",
+    "uid": "70c9ce83-7750-4b97-96ef-53d0f5e2159b"
+   },
+   "spec": {
+    "containers": [
+     {
+      "env": [
+       {
+        "name": "POD_NAME",
+        "valueFrom": {
+         "fieldRef": {
+          "apiVersion": "v1",
+          "fieldPath": "metadata.name"
+         }
+        }
+       },
+       {
+        "name": "POD_NAMESPACE",
+        "valueFrom": {
+         "fieldRef": {
+          "apiVersion": "v1",
+          "fieldPath": "metadata.namespace"
+         }
+        }
+       },
+       {
+        "name": "DB_PASSWORD",
+        "valueFrom": {
+         "secretKeyRef": {
+          "key": "catalog",
+          "name": "shoplite-db"
+         }
+        }
+       }
+      ],
+      "envFrom": [
+       {
+        "configMapRef": {
+         "name": "catalog-config"
+        }
+       }
+      ],
+      "image": "shoplite:catalog-2.3.0",
+      "imagePullPolicy": "IfNotPresent",
+      "livenessProbe": {
+       "failureThreshold": 6,
+       "httpGet": {
+        "path": "/healthz",
+        "port": "http",
+        "scheme": "HTTP"
+       },
+       "initialDelaySeconds": 20,
+       "periodSeconds": 10,
+       "successThreshold": 1,
+       "timeoutSeconds": 2
+      },
+      "name": "catalog",
+      "ports": [
+       {
+        "containerPort": 8000,
+        "name": "http",
+        "protocol": "TCP"
+       }
+      ],
+      "readinessProbe": {
+       "failureThreshold": 3,
+       "httpGet": {
+        "path": "/readyz",
+        "port": "http",
+        "scheme": "HTTP"
+       },
+       "initialDelaySeconds": 3,
+       "periodSeconds": 5,
+       "successThreshold": 1,
+       "timeoutSeconds": 2
+      },
+      "resources": {
+       "limits": {
+        "cpu": "500m",
+        "memory": "256Mi"
+       },
+       "requests": {
+        "cpu": "50m",
+        "memory": "96Mi"
+       }
+      },
+      "securityContext": {
+       "allowPrivilegeEscalation": false
+      },
+      "terminationMessagePath": "/dev/termination-log",
+      "terminationMessagePolicy": "File",
+      "volumeMounts": [
+       {
+        "mountPath": "/var/run/shoplite",
+        "name": "state"
+       },
+       {
+        "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+        "name": "kube-api-access-l9b9b",
+        "readOnly": true
+       }
+      ]
+     }
+    ],
+    "dnsPolicy": "ClusterFirst",
+    "enableServiceLinks": true,
+    "nodeName": "roottrace-control-plane",
+    "preemptionPolicy": "PreemptLowerPriority",
+    "priority": 0,
+    "restartPolicy": "Always",
+    "schedulerName": "default-scheduler",
+    "securityContext": {
+     "fsGroup": 10001,
+     "runAsGroup": 10001,
+     "runAsNonRoot": true,
+     "runAsUser": 10001
+    },
+    "serviceAccount": "default",
+    "serviceAccountName": "default",
+    "terminationGracePeriodSeconds": 30,
+    "tolerations": [
+     {
+      "effect": "NoExecute",
+      "key": "node.kubernetes.io/not-ready",
+      "operator": "Exists",
+      "tolerationSeconds": 300
+     },
+     {
+      "effect": "NoExecute",
+      "key": "node.kubernetes.io/unreachable",
+      "operator": "Exists",
+      "tolerationSeconds": 300
+     }
+    ],
+    "volumes": [
+     {
+      "emptyDir": {},
+      "name": "state"
+     },
+     {
+      "name": "kube-api-access-l9b9b",
+      "projected": {
+       "defaultMode": 420,
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "expirationSeconds": 3607,
+          "path": "token"
+         }
+        },
+        {
+         "configMap": {
+          "items": [
+           {
+            "key": "ca.crt",
+            "path": "ca.crt"
+           }
+          ],
+          "name": "kube-root-ca.crt"
+         }
+        },
+        {
+         "downwardAPI": {
+          "items": [
+           {
+            "fieldRef": {
+             "apiVersion": "v1",
+             "fieldPath": "metadata.namespace"
+            },
+            "path": "namespace"
+           }
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "allocatedResources": {
+     "cpu": "50m",
+     "memory": "96Mi"
+    },
+    "conditions": [
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-12-03T01:40:00Z",
+      "observedGeneration": 1,
+      "status": "True",
+      "type": "PodReadyToStartContainers"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-12-02T14:31:03Z",
+      "observedGeneration": 1,
+      "status": "True",
+      "type": "Initialized"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-12-03T01:40:32Z",
+      "observedGeneration": 1,
+      "status": "True",
+      "type": "Ready"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-12-03T01:40:32Z",
+      "observedGeneration": 1,
+      "status": "True",
+      "type": "ContainersReady"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-12-02T14:31:03Z",
+      "observedGeneration": 1,
+      "status": "True",
+      "type": "PodScheduled"
+     }
+    ],
+    "containerStatuses": [
+     {
+      "allocatedResources": {
+       "cpu": "50m",
+       "memory": "96Mi"
+      },
+      "containerID": "containerd://73379a5f64890c542328682a6290db61c7d8fd7c1ba5aa9deff2d1544a032223",
+      "image": "docker.io/library/shoplite:catalog-2.3.0",
+      "imageID": "sha256:b1e53da22664d1d95e09cd86e6b78f453e3b346c6812daa9608f52aaaf88399f",
+      "lastState": {
+       "terminated": {
+        "containerID": "containerd://5fd531499d55bb1ba060e31abcae8d9e91cd3ffc66f5f73e6544ab6c29951998",
+        "exitCode": 255,
+        "finishedAt": "2026-12-03T01:39:51Z",
+        "reason": "Unknown",
+        "startedAt": "2026-12-02T14:31:04Z"
+       }
+      },
+      "name": "catalog",
+      "ready": true,
+      "resources": {
+       "limits": {
+        "cpu": "500m",
+        "memory": "256Mi"
+       },
+       "requests": {
+        "cpu": "50m",
+        "memory": "96Mi"
+       }
+      },
+      "restartCount": 1,
+      "started": true,
+      "state": {
+       "running": {
+        "startedAt": "2026-12-03T01:40:01Z"
+       }
+      },
+      "user": {
+       "linux": {
+        "gid": 10001,
+        "supplementalGroups": [
+         10001
+        ],
+        "uid": 10001
+       }
+      },
+      "volumeMounts": [
+       {
+        "mountPath": "/var/run/shoplite",
+        "name": "state"
+       },
+       {
+        "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+        "name": "kube-api-access-l9b9b",
+        "readOnly": true,
+        "recursiveReadOnly": "Disabled"
+       }
+      ]
+     }
+    ],
+    "hostIP": "172.20.0.2",
+    "hostIPs": [
+     {
+      "ip": "172.20.0.2"
+     }
+    ],
+    "observedGeneration": 1,
+    "phase": "Running",
+    "podIP": "10.244.0.12",
+    "podIPs": [
+     {
+      "ip": "10.244.0.12"
+     }
+    ],
+    "qosClass": "Burstable",
+    "resources": {
+     "limits": {
+      "cpu": "500m",
+      "memory": "256Mi"
+     },
+     "requests": {
+      "cpu": "28m",
+      "memory": "96Mi"
+     }
+    },
+    "startTime": "2026-12-02T14:31:03Z"
+   }
+  }
+ ],
+ "kind": "PodList",
+ "metadata": {
+  "resourceVersion": "49093"
+ }
+}

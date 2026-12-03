@@ -1,0 +1,11 @@
+{
+ "services": [
+  "payment",
+  "jaeger",
+  "gateway",
+  "catalog",
+  "auth",
+  "inventory",
+  "order"
+ ]
+}

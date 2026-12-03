@@ -206,6 +206,19 @@ catalog, policy engine, approve/block/cancel and the HMAC token, Dec 6; hash-cha
 health checks and rate limits (60 requests a minute per user), Dec 7; dry-run to executor wiring
 with SK, Dec 8. Roles: viewer reads, responder reviews and requests dry runs, approver approves.
 
+## Telemetry (`app/telemetry`, SK)
+
+Read-only clients for Prometheus, Loki, Jaeger and Kubernetes behind the `TelemetrySource` seam:
+`get_telemetry_source()` returns a live source or a frozen bundle (`RT_TELEMETRY_SOURCE=live` or
+`bundle:<run_id>`), with the same methods and typed results. Calls that cannot be answered return
+`TelemetryMissing` instead of raising. Take windows from `source.now()`, never the wall clock.
+Kubernetes is read as `roottrace-reader` (`make rbac-up`; `docs/rbac.md`). Details, retention limits
+and the probe: `app/telemetry/README.md`. Tests: `make telemetry-test`.
+
+Settings: `RT_PROMETHEUS_URL`, `RT_LOKI_URL`, `RT_JAEGER_URL`, `RT_TELEMETRY_SOURCE`, `RT_BUNDLE_DIR`,
+`RT_K8S_KUBECONFIG` (default `secrets/roottrace-reader.kubeconfig`), `RT_K8S_NAMESPACE` (`shop`),
+`RT_TELEMETRY_TIMEOUT_S` (10).
+
 ## TG's AI code (`app/ai`)
 
 `app.ai` is part of this package: the worker imports it like any other module

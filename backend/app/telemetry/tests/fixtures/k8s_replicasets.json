@@ -1,0 +1,344 @@
+{
+ "apiVersion": "apps/v1",
+ "items": [
+  {
+   "metadata": {
+    "annotations": {
+     "deployment.kubernetes.io/desired-replicas": "1",
+     "deployment.kubernetes.io/max-replicas": "2",
+     "deployment.kubernetes.io/revision": "1"
+    },
+    "creationTimestamp": "2026-12-02T14:31:03Z",
+    "generation": 1,
+    "labels": {
+     "app": "auth",
+     "app.kubernetes.io/part-of": "shoplite",
+     "pod-template-hash": "545ccf7744"
+    },
+    "name": "auth-545ccf7744",
+    "namespace": "shop",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "blockOwnerDeletion": true,
+      "controller": true,
+      "kind": "Deployment",
+      "name": "auth",
+      "uid": "3b0bd182-f337-476a-b129-e22e5e36d9fd"
+     }
+    ],
+    "resourceVersion": "47603",
+    "uid": "17d936bd-71a4-459a-9720-428738e15313"
+   },
+   "spec": {
+    "replicas": 1,
+    "selector": {
+     "matchLabels": {
+      "app": "auth",
+      "pod-template-hash": "545ccf7744"
+     }
+    },
+    "template": {
+     "metadata": {
+      "annotations": {
+       "roottrace.io/commit": "e207e70 auth: release 1.2.0"
+      },
+      "labels": {
+       "app": "auth",
+       "app.kubernetes.io/part-of": "shoplite",
+       "pod-template-hash": "545ccf7744"
+      }
+     },
+     "spec": {
+      "containers": [
+       {
+        "env": [
+         {
+          "name": "POD_NAME",
+          "valueFrom": {
+           "fieldRef": {
+            "apiVersion": "v1",
+            "fieldPath": "metadata.name"
+           }
+          }
+         },
+         {
+          "name": "POD_NAMESPACE",
+          "valueFrom": {
+           "fieldRef": {
+            "apiVersion": "v1",
+            "fieldPath": "metadata.namespace"
+           }
+          }
+         }
+        ],
+        "envFrom": [
+         {
+          "configMapRef": {
+           "name": "auth-config"
+          }
+         }
+        ],
+        "image": "shoplite:auth-1.2.0",
+        "imagePullPolicy": "IfNotPresent",
+        "livenessProbe": {
+         "failureThreshold": 6,
+         "httpGet": {
+          "path": "/healthz",
+          "port": "http",
+          "scheme": "HTTP"
+         },
+         "initialDelaySeconds": 20,
+         "periodSeconds": 10,
+         "successThreshold": 1,
+         "timeoutSeconds": 2
+        },
+        "name": "auth",
+        "ports": [
+         {
+          "containerPort": 8000,
+          "name": "http",
+          "protocol": "TCP"
+         }
+        ],
+        "readinessProbe": {
+         "failureThreshold": 3,
+         "httpGet": {
+          "path": "/readyz",
+          "port": "http",
+          "scheme": "HTTP"
+         },
+         "initialDelaySeconds": 3,
+         "periodSeconds": 5,
+         "successThreshold": 1,
+         "timeoutSeconds": 2
+        },
+        "resources": {
+         "limits": {
+          "cpu": "250m",
+          "memory": "256Mi"
+         },
+         "requests": {
+          "cpu": "25m",
+          "memory": "80Mi"
+         }
+        },
+        "securityContext": {
+         "allowPrivilegeEscalation": false
+        },
+        "terminationMessagePath": "/dev/termination-log",
+        "terminationMessagePolicy": "File",
+        "volumeMounts": [
+         {
+          "mountPath": "/var/run/shoplite",
+          "name": "state"
+         }
+        ]
+       }
+      ],
+      "dnsPolicy": "ClusterFirst",
+      "restartPolicy": "Always",
+      "schedulerName": "default-scheduler",
+      "securityContext": {
+       "fsGroup": 10001,
+       "runAsGroup": 10001,
+       "runAsNonRoot": true,
+       "runAsUser": 10001
+      },
+      "terminationGracePeriodSeconds": 30,
+      "volumes": [
+       {
+        "emptyDir": {},
+        "name": "state"
+       }
+      ]
+     }
+    }
+   },
+   "status": {
+    "availableReplicas": 1,
+    "fullyLabeledReplicas": 1,
+    "observedGeneration": 1,
+    "readyReplicas": 1,
+    "replicas": 1,
+    "terminatingReplicas": 0
+   }
+  },
+  {
+   "metadata": {
+    "annotations": {
+     "deployment.kubernetes.io/desired-replicas": "1",
+     "deployment.kubernetes.io/max-replicas": "2",
+     "deployment.kubernetes.io/revision": "1"
+    },
+    "creationTimestamp": "2026-12-02T14:31:03Z",
+    "generation": 1,
+    "labels": {
+     "app": "catalog",
+     "app.kubernetes.io/part-of": "shoplite",
+     "pod-template-hash": "6bcbdbfbcb"
+    },
+    "name": "catalog-6bcbdbfbcb",
+    "namespace": "shop",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "blockOwnerDeletion": true,
+      "controller": true,
+      "kind": "Deployment",
+      "name": "catalog",
+      "uid": "8c7a3e4c-d3b0-48f9-8714-67d3d54f961c"
+     }
+    ],
+    "resourceVersion": "47665",
+    "uid": "8eb2690a-a51e-4525-a635-dac230c067e2"
+   },
+   "spec": {
+    "replicas": 1,
+    "selector": {
+     "matchLabels": {
+      "app": "catalog",
+      "pod-template-hash": "6bcbdbfbcb"
+     }
+    },
+    "template": {
+     "metadata": {
+      "annotations": {
+       "roottrace.io/commit": "e207e70 catalog: release 2.3.0"
+      },
+      "labels": {
+       "app": "catalog",
+       "app.kubernetes.io/part-of": "shoplite",
+       "pod-template-hash": "6bcbdbfbcb"
+      }
+     },
+     "spec": {
+      "containers": [
+       {
+        "env": [
+         {
+          "name": "POD_NAME",
+          "valueFrom": {
+           "fieldRef": {
+            "apiVersion": "v1",
+            "fieldPath": "metadata.name"
+           }
+          }
+         },
+         {
+          "name": "POD_NAMESPACE",
+          "valueFrom": {
+           "fieldRef": {
+            "apiVersion": "v1",
+            "fieldPath": "metadata.namespace"
+           }
+          }
+         },
+         {
+          "name": "DB_PASSWORD",
+          "valueFrom": {
+           "secretKeyRef": {
+            "key": "catalog",
+            "name": "shoplite-db"
+           }
+          }
+         }
+        ],
+        "envFrom": [
+         {
+          "configMapRef": {
+           "name": "catalog-config"
+          }
+         }
+        ],
+        "image": "shoplite:catalog-2.3.0",
+        "imagePullPolicy": "IfNotPresent",
+        "livenessProbe": {
+         "failureThreshold": 6,
+         "httpGet": {
+          "path": "/healthz",
+          "port": "http",
+          "scheme": "HTTP"
+         },
+         "initialDelaySeconds": 20,
+         "periodSeconds": 10,
+         "successThreshold": 1,
+         "timeoutSeconds": 2
+        },
+        "name": "catalog",
+        "ports": [
+         {
+          "containerPort": 8000,
+          "name": "http",
+          "protocol": "TCP"
+         }
+        ],
+        "readinessProbe": {
+         "failureThreshold": 3,
+         "httpGet": {
+          "path": "/readyz",
+          "port": "http",
+          "scheme": "HTTP"
+         },
+         "initialDelaySeconds": 3,
+         "periodSeconds": 5,
+         "successThreshold": 1,
+         "timeoutSeconds": 2
+        },
+        "resources": {
+         "limits": {
+          "cpu": "500m",
+          "memory": "256Mi"
+         },
+         "requests": {
+          "cpu": "50m",
+          "memory": "96Mi"
+         }
+        },
+        "securityContext": {
+         "allowPrivilegeEscalation": false
+        },
+        "terminationMessagePath": "/dev/termination-log",
+        "terminationMessagePolicy": "File",
+        "volumeMounts": [
+         {
+          "mountPath": "/var/run/shoplite",
+          "name": "state"
+         }
+        ]
+       }
+      ],
+      "dnsPolicy": "ClusterFirst",
+      "restartPolicy": "Always",
+      "schedulerName": "default-scheduler",
+      "securityContext": {
+       "fsGroup": 10001,
+       "runAsGroup": 10001,
+       "runAsNonRoot": true,
+       "runAsUser": 10001
+      },
+      "terminationGracePeriodSeconds": 30,
+      "volumes": [
+       {
+        "emptyDir": {},
+        "name": "state"
+       }
+      ]
+     }
+    }
+   },
+   "status": {
+    "availableReplicas": 1,
+    "fullyLabeledReplicas": 1,
+    "observedGeneration": 1,
+    "readyReplicas": 1,
+    "replicas": 1,
+    "terminatingReplicas": 0
+   }
+  }
+ ],
+ "kind": "ReplicaSetList",
+ "metadata": {
+  "resourceVersion": "49093"
+ }
+}

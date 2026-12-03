@@ -1,4 +1,7 @@
-import type { Service as GeneratedService } from '@/types/investigation.gen'
+import type {
+  FaultCategory as GeneratedFaultCategory,
+  Service as GeneratedService,
+} from '@/types/investigation.gen'
 
 /**
  * Frontend domain types reconciled with generated contract types
@@ -15,6 +18,20 @@ export const SERVICES: readonly Service[] = [
   'payment',
   'inventory',
   'postgres',
+] as const
+
+export const FAULT_CATEGORIES: readonly GeneratedFaultCategory[] = [
+  'deployment_regression',
+  'config_error',
+  'memory_exhaustion',
+  'cpu_saturation',
+  'network_latency',
+  'dependency_unavailable',
+  'database_connectivity',
+  'database_slow_query',
+  'pod_failure',
+  'no_clear_fault',
+  'unknown',
 ] as const
 
 export type IncidentStatus = 'open' | 'investigating' | 'diagnosed' | 'mitigating' | 'resolved'

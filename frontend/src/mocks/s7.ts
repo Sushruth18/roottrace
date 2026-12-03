@@ -1,10 +1,13 @@
 import type {
   Alert,
+  CandidatePrior,
+  CoverageMatrix,
   EvidenceId,
   EvidenceItem,
   EvidenceType,
   HypothesisView,
   IncidentSummary,
+  IncidentTopology,
   Investigation,
   InvestigationResult,
   Service,
@@ -434,6 +437,45 @@ const s7Hypotheses: HypothesisView[] = s7ExampleAnswer.hypotheses.map((h) => ({
         },
 }))
 
+export const s7Coverage: CoverageMatrix = {
+  gateway: { metrics: 'available', logs: 'missing', traces: 'available', events: 'missing' },
+  auth: { metrics: 'missing', logs: 'missing', traces: 'missing', events: 'missing' },
+  catalog: { metrics: 'available', logs: 'missing', traces: 'partial', events: 'missing' },
+  order: { metrics: 'available', logs: 'available', traces: 'available', events: 'missing' },
+  payment: { metrics: 'available', logs: 'available', traces: 'available', events: 'available' },
+  inventory: { metrics: 'missing', logs: 'missing', traces: 'missing', events: 'missing' },
+  postgres: { metrics: 'missing', logs: 'missing', traces: 'partial', events: 'missing' },
+}
+
+export const s7Candidates: CandidatePrior[] = [
+  { service: 'payment', score: 0.94, onset: '2026-11-30T10:07:41Z' },
+  { service: 'order', score: 0.72, onset: '2026-11-30T10:07:43Z' },
+  { service: 'gateway', score: 0.55, onset: '2026-11-30T10:08:00Z' },
+]
+
+export const s7Topology: IncidentTopology = {
+  nodes: [
+    { service: 'gateway', anomaly: 'critical', role: 'symptom' },
+    { service: 'auth', anomaly: 'none', role: 'healthy' },
+    { service: 'catalog', anomaly: 'none', role: 'healthy' },
+    { service: 'order', anomaly: 'critical', role: 'symptom' },
+    { service: 'inventory', anomaly: 'none', role: 'healthy' },
+    { service: 'payment', anomaly: 'critical', role: 'origin' },
+    { service: 'postgres', anomaly: 'none', role: 'healthy' },
+  ],
+  // Edges aligned with backend/app/telemetry/topology.yaml; metrics from s7_minimal_pack.json.
+  edges: [
+    { from: 'gateway', to: 'auth', error_rate: 0.0, p95: null },
+    { from: 'gateway', to: 'catalog', error_rate: 0.001, p95: 42 },
+    { from: 'gateway', to: 'order', error_rate: 0.158, p95: 212 },
+    { from: 'order', to: 'inventory', error_rate: 0.0, p95: null },
+    { from: 'order', to: 'payment', error_rate: 0.184, p95: 212 },
+    { from: 'order', to: 'postgres', error_rate: 0.0, p95: null },
+    { from: 'catalog', to: 'postgres', error_rate: 0.0, p95: null },
+    { from: 'inventory', to: 'postgres', error_rate: 0.0, p95: null },
+  ],
+}
+
 export const s7Investigation: Investigation = {
   id: s7InvestigationId,
   incident_id: s7IncidentId,
@@ -444,6 +486,8 @@ export const s7Investigation: Investigation = {
   result: s7ExampleAnswer,
   hypotheses: s7Hypotheses,
   evidence_ids: s7EvidenceItems.map((item) => item.id),
+  coverage: s7Coverage,
+  candidates: s7Candidates,
   hallucinated_dropped: 0,
 }
 

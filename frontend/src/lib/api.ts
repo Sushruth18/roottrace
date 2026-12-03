@@ -4,18 +4,23 @@ import {
   mockGetIncident,
   mockGetInvestigation,
   mockGetStats,
+  mockGetTopology,
   mockListAlerts,
   mockListIncidents,
   mockPostAlert,
   mockRerunInvestigation,
+  mockReviewHypothesis,
 } from '@/mocks/store'
 import type {
   Alert,
   EvidenceItem,
+  HypothesisReviewPayload,
+  HypothesisReviewResponse,
   InboxStats,
   IncidentDetail,
   IncidentStatus,
   IncidentSummary,
+  IncidentTopology,
   Investigation,
   ListAlertsParams,
   NewAlert,
@@ -116,5 +121,21 @@ export async function rerunInvestigation(
   return apiPost<{ reason?: string }, Investigation>(
     `/incidents/${encodeURIComponent(incidentId)}/investigations`,
     reason ? { reason } : {},
+  )
+}
+
+export async function getTopology(incidentId: string): Promise<IncidentTopology> {
+  if (USE_MOCKS) return mockGetTopology(incidentId)
+  return apiGet<IncidentTopology>(`/incidents/${encodeURIComponent(incidentId)}/topology`)
+}
+
+export async function reviewHypothesis(
+  hypothesisId: string,
+  payload: HypothesisReviewPayload,
+): Promise<HypothesisReviewResponse> {
+  if (USE_MOCKS) return mockReviewHypothesis(hypothesisId, payload)
+  return apiPost<HypothesisReviewPayload, HypothesisReviewResponse>(
+    `/hypotheses/${encodeURIComponent(hypothesisId)}/review`,
+    payload,
   )
 }

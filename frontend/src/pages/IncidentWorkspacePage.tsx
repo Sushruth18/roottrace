@@ -4,13 +4,14 @@ import { Link, useParams, useSearchParams } from 'react-router'
 import { EvidenceDrawer } from '@/components/evidence/EvidenceDrawer'
 import { DiagnosisTab } from '@/components/incident/DiagnosisTab'
 import { IncidentHeader } from '@/components/incident/IncidentHeader'
+import { ServiceMap } from '@/components/incident/ServiceMap'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { PlaceholderPanel } from '@/components/layout/PlaceholderPanel'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useIncident, useInvestigation } from '@/lib/queries'
-import type { CitationVerification } from '@/types/api'
+import type { CitationVerification, Service } from '@/types/api'
 import { WORKSPACE_TABS, type WorkspaceTab } from '@/types/domain'
 
 const DEFAULT_TAB: WorkspaceTab = 'diagnosis'
@@ -32,6 +33,7 @@ export function IncidentWorkspacePage() {
   const requested = searchParams.get('tab')
   const tab: WorkspaceTab = isWorkspaceTab(requested) ? requested : DEFAULT_TAB
 
+  const [selectedService, setSelectedService] = useState<Service | null>(null)
   const [selectedEvidence, setSelectedEvidence] = useState<{
     id: string
     verification?: CitationVerification
@@ -59,7 +61,7 @@ export function IncidentWorkspacePage() {
       <div className="flex flex-col gap-6">
         <Skeleton className="h-28 w-full" />
         <div className="grid flex-1 gap-6 lg:grid-cols-[320px_1fr]">
-          <Skeleton className="h-96 w-full" />
+          <Skeleton className="h-[460px] w-full" />
           <Skeleton className="h-96 w-full" />
         </div>
       </div>
@@ -94,7 +96,11 @@ export function IncidentWorkspacePage() {
       <IncidentHeader incident={incident} investigation={investigation} />
 
       <div className="grid flex-1 gap-6 lg:grid-cols-[320px_1fr]">
-        <PlaceholderPanel title="Service map" note="ServiceMap: origin vs symptom services" />
+        <ServiceMap
+          incidentId={incident.id}
+          selectedService={selectedService}
+          onSelectService={setSelectedService}
+        />
 
         <Tabs value={tab} onValueChange={selectTab} className="gap-4">
           <TabsList>
@@ -113,7 +119,10 @@ export function IncidentWorkspacePage() {
               </div>
             ) : (
               <DiagnosisTab
+                incidentId={incident.id}
                 investigation={investigation}
+                selectedService={selectedService}
+                onClearServiceFilter={() => setSelectedService(null)}
                 onSelectEvidence={handleSelectEvidence}
               />
             )}

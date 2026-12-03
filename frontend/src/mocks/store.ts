@@ -3,19 +3,25 @@ import {
   s7IncidentSummary,
   s7Investigation,
   s7PackAlerts,
+  s7Topology,
 } from '@/mocks/s7'
 import type {
   Alert,
   AlertSeverity,
   EvidenceItem,
+  HypothesisReviewPayload,
+  HypothesisReviewResponse,
+  HypothesisStatus,
   InboxStats,
   IncidentDetail,
   IncidentStatus,
   IncidentSummary,
+  IncidentTopology,
   Investigation,
   ListAlertsParams,
   NewAlert,
   PostAlertResponse,
+  ReviewVerdict,
 } from '@/types/api'
 
 const SEVERITY_RANK: Record<AlertSeverity, number> = {
@@ -198,6 +204,15 @@ export async function mockRerunInvestigation(incidentId: string): Promise<Invest
     model: 'gemini-2.5-flash',
     degraded: false,
     evidence_ids: [],
+    coverage: {
+      gateway: { metrics: 'missing', logs: 'missing', traces: 'missing', events: 'missing' },
+      auth: { metrics: 'missing', logs: 'missing', traces: 'missing', events: 'missing' },
+      catalog: { metrics: 'missing', logs: 'missing', traces: 'missing', events: 'missing' },
+      order: { metrics: 'missing', logs: 'missing', traces: 'missing', events: 'missing' },
+      payment: { metrics: 'missing', logs: 'missing', traces: 'missing', events: 'missing' },
+      inventory: { metrics: 'missing', logs: 'missing', traces: 'missing', events: 'missing' },
+      postgres: { metrics: 'missing', logs: 'missing', traces: 'missing', events: 'missing' },
+    },
     hallucinated_dropped: 0,
     result: {
       summary: `Initial automated investigation for ${incident.title} on ${primaryService}.`,
@@ -258,4 +273,61 @@ export async function mockRerunInvestigation(incidentId: string): Promise<Invest
   investigationsById.set(nextId, fallback)
   incident.status = 'diagnosed'
   return fallback
+}
+
+const VERDICT_TO_STATUS: Record<ReviewVerdict, HypothesisStatus> = {
+  confirm: 'human_confirmed',
+  correct: 'human_corrected',
+  reject: 'human_rejected',
+}
+
+export async function mockGetTopology(incidentId: string): Promise<IncidentTopology> {
+  const incident = incidentsState.find((inc) => inc.id === incidentId)
+  if (!incident) {
+    throw new Error(`Incident ${incidentId} not found`)
+  }
+  if (incidentId === s7IncidentSummary.id) {
+    return {
+      nodes: s7Topology.nodes.map((n) => ({ ...n })),
+      edges: s7Topology.edges.map((e) => ({ ...e })),
+    }
+  }
+  return {
+    nodes: s7Topology.nodes.map((n) => ({
+      service: n.service,
+      anomaly: incident.services.includes(n.service) ? 'warning' : 'none',
+      role: incident.services.includes(n.service) ? 'unknown' : 'healthy',
+    })),
+    edges: s7Topology.edges.map((e) => ({
+      from: e.from,
+      to: e.to,
+      error_rate: null,
+      p95: null,
+    })),
+  }
+}
+
+export async function mockReviewHypothesis(
+  hypothesisId: string,
+  payload: HypothesisReviewPayload,
+): Promise<HypothesisReviewResponse> {
+  for (const [invId, inv] of investigationsById.entries()) {
+    const idx = inv.hypotheses.findIndex((h) => h.id === hypothesisId)
+    if (idx === -1) continue
+
+    const target = inv.hypotheses[idx]
+    const updated = {
+      ...target,
+      status: VERDICT_TO_STATUS[payload.verdict],
+      review_note: payload.note.trim() || null,
+      corrected_service:
+        payload.verdict === 'correct' ? (payload.corrected_service ?? null) : null,
+      corrected_category:
+        payload.verdict === 'correct' ? (payload.corrected_category ?? null) : null,
+    }
+    const nextHypotheses = inv.hypotheses.map((h, i) => (i === idx ? updated : h))
+    investigationsById.set(invId, { ...inv, hypotheses: nextHypotheses })
+    return { hypothesis: updated }
+  }
+  throw new Error(`Hypothesis ${hypothesisId} not found`)
 }

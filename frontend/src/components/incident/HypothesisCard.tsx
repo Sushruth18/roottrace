@@ -136,6 +136,21 @@ export function HypothesisCard({
           <span>model label: {hypothesis.confidence_breakdown.model_label}</span>
         </div>
 
+        {hypothesis.review_note || hypothesis.corrected_service ? (
+          <div className="space-y-2 rounded-lg border bg-muted p-4 text-xs">
+            <p className="font-medium text-foreground">Responder review note</p>
+            {hypothesis.corrected_service || hypothesis.corrected_category ? (
+              <p className="font-mono text-muted-foreground">
+                corrected: {hypothesis.corrected_service ?? '—'} ·{' '}
+                {hypothesis.corrected_category ?? '—'}
+              </p>
+            ) : null}
+            {hypothesis.review_note ? (
+              <p className="text-sm text-foreground">{hypothesis.review_note}</p>
+            ) : null}
+          </div>
+        ) : null}
+
         <Separator />
 
         <div className="space-y-2">

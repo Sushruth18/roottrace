@@ -109,6 +109,30 @@ export interface HypothesisView
   contradicting_evidence: VerifiedCitation[]
   // PROVISIONAL (confirm with MS)
   confidence_breakdown: ConfidenceBreakdown
+  // PROVISIONAL (confirm with MS)
+  review_note?: string | null
+  // PROVISIONAL (confirm with MS)
+  corrected_service?: Service | null
+  // PROVISIONAL (confirm with MS)
+  corrected_category?: FaultCategory | null
+}
+
+export type CoverageStatus = 'available' | 'partial' | 'missing'
+
+export interface ServiceCoverage {
+  metrics: CoverageStatus
+  logs: CoverageStatus
+  traces: CoverageStatus
+  events: CoverageStatus
+}
+
+export type CoverageMatrix = Record<Service, ServiceCoverage>
+
+// PROVISIONAL (confirm with MS)
+export interface CandidatePrior {
+  service: Service
+  score: number
+  onset?: string
 }
 
 export interface Investigation {
@@ -123,7 +147,50 @@ export interface Investigation {
   // PROVISIONAL (confirm with MS)
   evidence_ids: EvidenceId[]
   // PROVISIONAL (confirm with MS)
+  coverage: CoverageMatrix
+  // PROVISIONAL (confirm with MS)
+  candidates?: CandidatePrior[]
+  // PROVISIONAL (confirm with MS)
   hallucinated_dropped: number
+}
+
+export type TopologyNodeRole = 'origin' | 'symptom' | 'healthy' | 'unknown'
+export type TopologyAnomaly = 'critical' | 'warning' | 'none'
+
+// PROVISIONAL (confirm with MS)
+export interface TopologyNode {
+  service: Service
+  anomaly: TopologyAnomaly
+  role: TopologyNodeRole
+}
+
+// PROVISIONAL (confirm with MS)
+export interface TopologyEdge {
+  from: Service
+  to: Service
+  error_rate: number | null
+  p95: number | null
+}
+
+// PROVISIONAL (confirm with MS)
+export interface IncidentTopology {
+  nodes: TopologyNode[]
+  edges: TopologyEdge[]
+}
+
+export type ReviewVerdict = 'confirm' | 'correct' | 'reject'
+
+// PROVISIONAL (confirm with MS)
+export interface HypothesisReviewPayload {
+  verdict: ReviewVerdict
+  corrected_service?: Service
+  corrected_category?: FaultCategory
+  note: string
+}
+
+// PROVISIONAL (confirm with MS)
+export interface HypothesisReviewResponse {
+  hypothesis: HypothesisView
 }
 
 // PROVISIONAL (confirm with MS)

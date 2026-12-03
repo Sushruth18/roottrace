@@ -5,12 +5,19 @@ import {
   getIncident,
   getInvestigation,
   getStats,
+  getTopology,
   listAlerts,
   listIncidents,
   postAlert,
   rerunInvestigation,
+  reviewHypothesis,
 } from '@/lib/api'
-import type { IncidentStatus, ListAlertsParams, NewAlert } from '@/types/api'
+import type {
+  HypothesisReviewPayload,
+  IncidentStatus,
+  ListAlertsParams,
+  NewAlert,
+} from '@/types/api'
 
 export const queryKeys = {
   incidents: (status?: IncidentStatus) => ['incidents', status ?? 'all'] as const,
@@ -22,6 +29,7 @@ export const queryKeys = {
   alerts: (params?: ListAlertsParams) =>
     ['alerts', params?.since ?? '', params?.status ?? 'all'] as const,
   stats: () => ['stats'] as const,
+  topology: (incidentId: string) => ['topology', incidentId] as const,
 }
 
 export function useIncidents(status?: IncidentStatus) {
@@ -91,6 +99,35 @@ export function useRerunInvestigation(incidentId: string) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.incident(incidentId) })
       void queryClient.invalidateQueries({ queryKey: queryKeys.investigation(investigation.id) })
       void queryClient.invalidateQueries({ queryKey: ['incidents'] })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.stats() })
+    },
+  })
+}
+
+export function useTopology(incidentId: string) {
+  return useQuery({
+    queryKey: queryKeys.topology(incidentId),
+    queryFn: () => getTopology(incidentId),
+    enabled: Boolean(incidentId),
+  })
+}
+
+export function useReviewHypothesis(incidentId: string) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({
+      hypothesisId,
+      payload,
+    }: {
+      hypothesisId: string
+      payload: HypothesisReviewPayload
+    }) => reviewHypothesis(hypothesisId, payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.incident(incidentId) })
+      void queryClient.invalidateQueries({ queryKey: ['investigation'] })
+      void queryClient.invalidateQueries({ queryKey: ['incidents'] })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.topology(incidentId) })
       void queryClient.invalidateQueries({ queryKey: queryKeys.stats() })
     },
   })

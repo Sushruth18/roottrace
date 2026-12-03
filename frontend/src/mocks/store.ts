@@ -49,7 +49,9 @@ export async function mockGetIncident(id: string): Promise<IncidentDetail> {
   }
   const alerts = alertsState.filter((a) => a.incident_id === id)
   const latestInvestigation =
-    Array.from(investigationsById.values()).find((inv) => inv.incident_id === id) ?? null
+    Array.from(investigationsById.values())
+      .filter((inv) => inv.incident_id === id)
+      .at(-1) ?? null
   return {
     incident: { ...incident, services: [...incident.services] },
     alerts: alerts.map((a) => ({ ...a })),
@@ -98,7 +100,7 @@ export async function mockPostAlert(payload: NewAlert): Promise<PostAlertRespons
   const startedAt = payload.starts_at?.trim() || new Date().toISOString()
 
   const matchingIncident = incidentsState.find(
-    (inc) => inc.status !== 'closed' && inc.services.includes(payload.service),
+    (inc) => inc.status !== 'resolved' && inc.services.includes(payload.service),
   )
 
   let incidentId: string
@@ -143,11 +145,11 @@ export async function mockPostAlert(payload: NewAlert): Promise<PostAlertRespons
 }
 
 export async function mockGetStats(): Promise<InboxStats> {
-  const openIncidents = incidentsState.filter((inc) => inc.status !== 'closed').length
+  const openIncidents = incidentsState.filter((inc) => inc.status !== 'resolved').length
   const totalIncidents = incidentsState.length
   const firingAlerts = alertsState.filter((a) => a.status === 'firing').length
   const totalAlerts = alertsState.length
-  const awaitingReview = incidentsState.filter((inc) => inc.status === 'awaiting_review').length
+  const awaitingReview = incidentsState.filter((inc) => inc.status === 'diagnosed').length
 
   return {
     open_incidents: openIncidents,
@@ -157,4 +159,103 @@ export async function mockGetStats(): Promise<InboxStats> {
     awaiting_review: awaitingReview,
     gemini_calls_today: investigationsById.size,
   }
+}
+
+export async function mockRerunInvestigation(incidentId: string): Promise<Investigation> {
+  const incident = incidentsState.find((inc) => inc.id === incidentId)
+  if (!incident) {
+    throw new Error(`Incident ${incidentId} not found`)
+  }
+  const nextId = `INV-${String(investigationsById.size + 1).padStart(4, '0')}`
+  const existing = Array.from(investigationsById.values())
+    .filter((inv) => inv.incident_id === incidentId)
+    .at(-1)
+
+  if (existing) {
+    const cloned: Investigation = {
+      ...existing,
+      id: nextId,
+      created_at: new Date().toISOString(),
+      status: 'done',
+    }
+    investigationsById.set(nextId, cloned)
+    for (const evId of cloned.evidence_ids) {
+      const sourceItem = evidenceByKey.get(`${existing.id}:${evId}`)
+      if (sourceItem) {
+        evidenceByKey.set(`${nextId}:${evId}`, { ...sourceItem, investigation_id: nextId })
+      }
+    }
+    incident.status = 'diagnosed'
+    return cloned
+  }
+
+  const primaryService = incident.services[0] ?? 'gateway'
+  const fallback: Investigation = {
+    id: nextId,
+    incident_id: incidentId,
+    status: 'done',
+    created_at: new Date().toISOString(),
+    model: 'gemini-2.5-flash',
+    degraded: false,
+    evidence_ids: [],
+    hallucinated_dropped: 0,
+    result: {
+      summary: `Initial automated investigation for ${incident.title} on ${primaryService}.`,
+      symptom_services: incident.services.slice(1),
+      hypotheses: [
+        {
+          rank: 1,
+          suspected_service: primaryService,
+          fault_category: 'unknown',
+          mechanism: `Manual alert triggered investigation on ${primaryService}.`,
+          supporting_evidence: [],
+          contradicting_evidence: [],
+          missing_evidence: ['Telemetry pack not yet collected for manual mock incident.'],
+          related_change_ids: [],
+          causality_note: 'No frozen telemetry bundle is attached to this manual alert.',
+          confidence: 'low',
+          confirm_by: `Inspect live metrics and logs for ${primaryService}.`,
+        },
+      ],
+      considered_changes: [],
+      data_gaps: ['No telemetry pack attached in mock mode for newly submitted alerts.'],
+      uncertainty: 'No supporting telemetry signals exist yet for this synthetic alert.',
+      evidence_requests: [],
+      recommended_next_step: `Verify ${primaryService} health before taking action.`,
+      proposed_action: {
+        action_id: 'none',
+        target: primaryService,
+        rationale: 'Insufficient evidence for automated remediation.',
+        expected_effect: 'No cluster changes performed.',
+        risk: 'low',
+      },
+    },
+    hypotheses: [
+      {
+        id: `HYP-${nextId}-1`,
+        rank: 1,
+        suspected_service: primaryService,
+        fault_category: 'unknown',
+        mechanism: `Manual alert triggered investigation on ${primaryService}.`,
+        supporting_evidence: [],
+        contradicting_evidence: [],
+        missing_evidence: ['Telemetry pack not yet collected for manual mock incident.'],
+        related_change_ids: [],
+        causality_note: 'No frozen telemetry bundle is attached to this manual alert.',
+        confidence: 'low',
+        confirm_by: `Inspect live metrics and logs for ${primaryService}.`,
+        status: 'unsupported',
+        confidence_breakdown: {
+          verified_share: 0,
+          scorer_agreement: 0,
+          coverage: 0,
+          model_label: 'low',
+          contradiction_penalty: 0,
+        },
+      },
+    ],
+  }
+  investigationsById.set(nextId, fallback)
+  incident.status = 'diagnosed'
+  return fallback
 }

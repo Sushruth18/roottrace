@@ -20,9 +20,9 @@ const FILTER_OPTIONS: { value: StatusFilter; label: string }[] = [
   { value: 'all', label: 'All statuses' },
   { value: 'open', label: 'Open' },
   { value: 'investigating', label: 'Investigating' },
-  { value: 'awaiting_review', label: 'Awaiting review' },
-  { value: 'remediating', label: 'Remediating' },
-  { value: 'closed', label: 'Closed' },
+  { value: 'diagnosed', label: 'Diagnosed' },
+  { value: 'mitigating', label: 'Mitigating' },
+  { value: 'resolved', label: 'Resolved' },
 ]
 
 export function IncidentList({ className }: { className?: string }) {

@@ -7,6 +7,7 @@ import {
   mockListAlerts,
   mockListIncidents,
   mockPostAlert,
+  mockRerunInvestigation,
 } from '@/mocks/store'
 import type {
   Alert,
@@ -105,4 +106,15 @@ export async function postAlert(payload: NewAlert): Promise<PostAlertResponse> {
 export async function getStats(): Promise<InboxStats> {
   if (USE_MOCKS) return mockGetStats()
   return apiGet<InboxStats>('/stats')
+}
+
+export async function rerunInvestigation(
+  incidentId: string,
+  reason?: string,
+): Promise<Investigation> {
+  if (USE_MOCKS) return mockRerunInvestigation(incidentId)
+  return apiPost<{ reason?: string }, Investigation>(
+    `/incidents/${encodeURIComponent(incidentId)}/investigations`,
+    reason ? { reason } : {},
+  )
 }

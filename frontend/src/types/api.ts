@@ -15,9 +15,11 @@ import type {
 import type {
   AlertSeverity,
   AlertStatus,
+  CitationVerification,
   HypothesisStatus,
   IncidentStatus,
   IncidentSummary,
+  InvestigationStatus,
   Service,
 } from '@/types/domain'
 
@@ -26,6 +28,7 @@ export type {
   AlertSeverity,
   AlertStatus,
   Citation,
+  CitationVerification,
   Confidence,
   ConsideredChange,
   EvidenceRequest,
@@ -35,6 +38,7 @@ export type {
   IncidentStatus,
   IncidentSummary,
   InvestigationResult,
+  InvestigationStatus,
   ProposedAction,
   Risk,
   Service,
@@ -81,6 +85,11 @@ export interface EvidenceItem {
 }
 
 // PROVISIONAL (confirm with MS)
+export interface VerifiedCitation extends Citation {
+  verification: CitationVerification
+}
+
+// PROVISIONAL (confirm with MS)
 export interface ConfidenceBreakdown {
   verified_share: number
   scorer_agreement: number
@@ -89,8 +98,15 @@ export interface ConfidenceBreakdown {
   contradiction_penalty: number
 }
 
-export interface HypothesisView extends Hypothesis {
+export interface HypothesisView
+  extends Omit<Hypothesis, 'supporting_evidence' | 'contradicting_evidence'> {
+  // PROVISIONAL (confirm with MS)
+  id: string
   status: HypothesisStatus
+  // PROVISIONAL (confirm with MS)
+  supporting_evidence: VerifiedCitation[]
+  // PROVISIONAL (confirm with MS)
+  contradicting_evidence: VerifiedCitation[]
   // PROVISIONAL (confirm with MS)
   confidence_breakdown: ConfidenceBreakdown
 }
@@ -98,11 +114,14 @@ export interface HypothesisView extends Hypothesis {
 export interface Investigation {
   id: string
   incident_id: string
+  status: InvestigationStatus
   created_at: string
   model: string
   degraded: boolean
   result: InvestigationResult
   hypotheses: HypothesisView[]
+  // PROVISIONAL (confirm with MS)
+  evidence_ids: EvidenceId[]
   // PROVISIONAL (confirm with MS)
   hallucinated_dropped: number
 }

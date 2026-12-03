@@ -8,17 +8,17 @@ import type { AlertSeverity, IncidentStatus, IncidentSummary } from '@/types/api
 const STATUS_STYLES: Record<IncidentStatus, string> = {
   open: 'border-critical/50 bg-critical/10 text-critical',
   investigating: 'border-ai/50 bg-ai/10 text-ai',
-  awaiting_review: 'border-warning/50 bg-warning/10 text-warning',
-  remediating: 'border-primary/50 bg-primary/10 text-primary',
-  closed: 'border-border text-muted-foreground',
+  diagnosed: 'border-warning/50 bg-warning/10 text-warning',
+  mitigating: 'border-primary/50 bg-primary/10 text-primary',
+  resolved: 'border-border text-muted-foreground',
 }
 
 const STATUS_LABELS: Record<IncidentStatus, string> = {
   open: 'Open',
   investigating: 'Investigating',
-  awaiting_review: 'Awaiting review',
-  remediating: 'Remediating',
-  closed: 'Closed',
+  diagnosed: 'Diagnosed',
+  mitigating: 'Mitigating',
+  resolved: 'Resolved',
 }
 
 const SEVERITY_STYLES: Record<AlertSeverity, string> = {

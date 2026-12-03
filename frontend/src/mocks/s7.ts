@@ -406,7 +406,16 @@ export const s7ExampleAnswer: InvestigationResult = {
 
 const s7Hypotheses: HypothesisView[] = s7ExampleAnswer.hypotheses.map((h) => ({
   ...h,
+  id: `HYP-000${h.rank}`,
   status: h.rank === 1 ? 'evidence_verified' : 'proposed',
+  supporting_evidence: h.supporting_evidence.map((c) => ({
+    ...c,
+    verification: 'verified' as const,
+  })),
+  contradicting_evidence: (h.contradicting_evidence ?? []).map((c) => ({
+    ...c,
+    verification: 'contradicted' as const,
+  })),
   confidence_breakdown:
     h.rank === 1
       ? {
@@ -428,18 +437,20 @@ const s7Hypotheses: HypothesisView[] = s7ExampleAnswer.hypotheses.map((h) => ({
 export const s7Investigation: Investigation = {
   id: s7InvestigationId,
   incident_id: s7IncidentId,
+  status: 'done',
   created_at: '2026-11-30T10:11:15Z',
   model: 'gemini-2.5-flash',
   degraded: false,
   result: s7ExampleAnswer,
   hypotheses: s7Hypotheses,
+  evidence_ids: s7EvidenceItems.map((item) => item.id),
   hallucinated_dropped: 0,
 }
 
 export const s7IncidentSummary: IncidentSummary = {
   id: s7IncidentId,
   title: 'Checkout 5xx across gateway, order and payment',
-  status: 'awaiting_review',
+  status: 'diagnosed',
   severity: 'critical',
   opened_at: s7PackAlerts[0].started_at,
   alert_count: s7PackAlerts.length,

@@ -2,7 +2,7 @@ import type { Service as GeneratedService } from '@/types/investigation.gen'
 
 /**
  * Frontend domain types reconciled with generated contract types
- * (contracts/schemas/ via investigation.gen.ts).
+ * (contracts/schemas/ via investigation.gen.ts) and backend/app/core/domain.py.
  */
 
 export type Service = GeneratedService
@@ -17,7 +17,19 @@ export const SERVICES: readonly Service[] = [
   'postgres',
 ] as const
 
-export type IncidentStatus = 'open' | 'investigating' | 'awaiting_review' | 'remediating' | 'closed'
+export type IncidentStatus = 'open' | 'investigating' | 'diagnosed' | 'mitigating' | 'resolved'
+
+export type InvestigationStatus =
+  | 'queued'
+  | 'collecting'
+  | 'scoring'
+  | 'gemini'
+  | 'verifying'
+  | 'done'
+  | 'degraded'
+  | 'failed'
+
+export type CitationVerification = 'verified' | 'unverified' | 'hallucinated' | 'contradicted'
 
 export type AlertSeverity = 'critical' | 'warning' | 'info'
 

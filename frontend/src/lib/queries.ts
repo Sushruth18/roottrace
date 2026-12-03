@@ -8,6 +8,7 @@ import {
   listAlerts,
   listIncidents,
   postAlert,
+  rerunInvestigation,
 } from '@/lib/api'
 import type { IncidentStatus, ListAlertsParams, NewAlert } from '@/types/api'
 
@@ -76,6 +77,20 @@ export function usePostAlert() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['incidents'] })
       void queryClient.invalidateQueries({ queryKey: ['alerts'] })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.stats() })
+    },
+  })
+}
+
+export function useRerunInvestigation(incidentId: string) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (reason?: string) => rerunInvestigation(incidentId, reason),
+    onSuccess: (investigation) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.incident(incidentId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.investigation(investigation.id) })
+      void queryClient.invalidateQueries({ queryKey: ['incidents'] })
       void queryClient.invalidateQueries({ queryKey: queryKeys.stats() })
     },
   })

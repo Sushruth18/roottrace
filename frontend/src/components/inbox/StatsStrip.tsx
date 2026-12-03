@@ -42,9 +42,9 @@ export function StatsStrip({ stats, isLoading, isError }: StatsStripProps) {
       subtext: stats ? `${stats.total_alerts} total` : undefined,
     },
     {
-      label: 'Awaiting review',
+      label: 'Diagnosed',
       value: isError || !stats ? '—' : String(stats.awaiting_review),
-      subtext: 'human decision required',
+      subtext: 'awaiting human review',
     },
     {
       label: 'Noise reduction',

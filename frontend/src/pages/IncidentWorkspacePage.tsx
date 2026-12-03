@@ -1,38 +1,25 @@
-import { RotateCwIcon } from 'lucide-react'
-import { useParams, useSearchParams } from 'react-router'
+import { useState } from 'react'
+import { Link, useParams, useSearchParams } from 'react-router'
 
+import { EvidenceDrawer } from '@/components/evidence/EvidenceDrawer'
+import { DiagnosisTab } from '@/components/incident/DiagnosisTab'
+import { IncidentHeader } from '@/components/incident/IncidentHeader'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { PlaceholderPanel } from '@/components/layout/PlaceholderPanel'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useIncident, useInvestigation } from '@/lib/queries'
+import type { CitationVerification } from '@/types/api'
 import { WORKSPACE_TABS, type WorkspaceTab } from '@/types/domain'
 
 const DEFAULT_TAB: WorkspaceTab = 'diagnosis'
 
-const STEPS = ['Grouped', 'Investigated', 'Human review', 'Action approved', 'Verified']
-
-const TAB_PANELS: Record<WorkspaceTab, { label: string; panels: [string, string][] }> = {
-  diagnosis: {
-    label: 'Diagnosis',
-    panels: [
-      ['Hypotheses', 'HypothesisCard × 1–3, ranked'],
-      ["What we don't know", 'UncertaintyPanel (always visible)'],
-      ['Considered changes', 'ConsideredChangesList'],
-      ['Review', 'ReviewBar'],
-      ['Gemini call log', 'GeminiCallLog'],
-    ],
-  },
-  signals: { label: 'Signals', panels: [['Signals', 'SignalsTab: metrics, log clusters, traces']] },
-  timeline: { label: 'Timeline', panels: [['Timeline', 'TimelineTab: alerts, changes, events']] },
-  actions: {
-    label: 'Actions',
-    panels: [
-      ['Proposed action', 'ActionCard'],
-      ['Dry run', 'DryRunDiff'],
-      ['Verification', 'VerificationStatus'],
-    ],
-  },
+const TAB_LABELS: Record<WorkspaceTab, string> = {
+  diagnosis: 'Diagnosis',
+  signals: 'Signals',
+  timeline: 'Timeline',
+  actions: 'Actions',
 }
 
 function isWorkspaceTab(value: string | null): value is WorkspaceTab {
@@ -45,6 +32,15 @@ export function IncidentWorkspacePage() {
   const requested = searchParams.get('tab')
   const tab: WorkspaceTab = isWorkspaceTab(requested) ? requested : DEFAULT_TAB
 
+  const [selectedEvidence, setSelectedEvidence] = useState<{
+    id: string
+    verification?: CitationVerification
+  } | null>(null)
+
+  const incidentQuery = useIncident(id)
+  const latestInvestigationId = incidentQuery.data?.latest_investigation?.id ?? ''
+  const investigationQuery = useInvestigation(latestInvestigationId)
+
   const selectTab = (value: string) => {
     if (!isWorkspaceTab(value)) return
     setSearchParams((prev) => {
@@ -54,34 +50,48 @@ export function IncidentWorkspacePage() {
     })
   }
 
+  const handleSelectEvidence = (evidenceId: string, verification?: CitationVerification) => {
+    setSelectedEvidence({ id: evidenceId, verification })
+  }
+
+  if (incidentQuery.isLoading) {
+    return (
+      <div className="flex flex-col gap-6">
+        <Skeleton className="h-28 w-full" />
+        <div className="grid flex-1 gap-6 lg:grid-cols-[320px_1fr]">
+          <Skeleton className="h-96 w-full" />
+          <Skeleton className="h-96 w-full" />
+        </div>
+      </div>
+    )
+  }
+
+  if (incidentQuery.isError || !incidentQuery.data) {
+    return (
+      <>
+        <PageHeader
+          title={`Incident ${id || 'unknown'}`}
+          subtitle={
+            incidentQuery.error instanceof Error
+              ? incidentQuery.error.message
+              : 'Incident could not be found.'
+          }
+        />
+        <div>
+          <Button asChild>
+            <Link to="/">Back to Inbox</Link>
+          </Button>
+        </div>
+      </>
+    )
+  }
+
+  const { incident, latest_investigation } = incidentQuery.data
+  const investigation = investigationQuery.data ?? latest_investigation
+
   return (
     <>
-      {/* IncidentHeader */}
-      <PageHeader
-        title={`Incident ${id}`}
-        actions={
-          <Button variant="outline" disabled>
-            <RotateCwIcon />
-            Re-run investigation
-          </Button>
-        }
-      />
-      <div className="-mt-4 mb-6 flex flex-wrap items-center gap-4">
-        <Badge variant="outline" className="text-muted-foreground">
-          status: —
-        </Badge>
-        <ol aria-label="Progress" className="flex flex-wrap items-center gap-2">
-          {STEPS.map((step, i) => (
-            <li key={step} className="flex items-center gap-2 text-xs text-muted-foreground">
-              <span className="flex size-6 items-center justify-center rounded-full border font-mono">
-                {i + 1}
-              </span>
-              {step}
-              {i < STEPS.length - 1 ? <span aria-hidden className="h-px w-4 bg-border" /> : null}
-            </li>
-          ))}
-        </ol>
-      </div>
+      <IncidentHeader incident={incident} investigation={investigation} />
 
       <div className="grid flex-1 gap-6 lg:grid-cols-[320px_1fr]">
         <PlaceholderPanel title="Service map" note="ServiceMap: origin vs symptom services" />
@@ -90,19 +100,50 @@ export function IncidentWorkspacePage() {
           <TabsList>
             {WORKSPACE_TABS.map((t) => (
               <TabsTrigger key={t} value={t}>
-                {TAB_PANELS[t].label}
+                {TAB_LABELS[t]}
               </TabsTrigger>
             ))}
           </TabsList>
-          {WORKSPACE_TABS.map((t) => (
-            <TabsContent key={t} value={t} className="grid gap-4">
-              {TAB_PANELS[t].panels.map(([title, note]) => (
-                <PlaceholderPanel key={title} title={title} note={note} />
-              ))}
-            </TabsContent>
-          ))}
+
+          <TabsContent value="diagnosis">
+            {latestInvestigationId && investigationQuery.isLoading ? (
+              <div className="grid gap-4">
+                <Skeleton className="h-32 w-full" />
+                <Skeleton className="h-64 w-full" />
+              </div>
+            ) : (
+              <DiagnosisTab
+                investigation={investigation}
+                onSelectEvidence={handleSelectEvidence}
+              />
+            )}
+          </TabsContent>
+
+          <TabsContent value="signals" className="grid gap-4">
+            <PlaceholderPanel title="Signals" note="SignalsTab: metrics, log clusters, traces" />
+          </TabsContent>
+
+          <TabsContent value="timeline" className="grid gap-4">
+            <PlaceholderPanel title="Timeline" note="TimelineTab: alerts, changes, events" />
+          </TabsContent>
+
+          <TabsContent value="actions" className="grid gap-4">
+            <PlaceholderPanel title="Proposed action" note="ActionCard" />
+            <PlaceholderPanel title="Dry run" note="DryRunDiff" />
+            <PlaceholderPanel title="Verification" note="VerificationStatus" />
+          </TabsContent>
         </Tabs>
       </div>
+
+      <EvidenceDrawer
+        open={selectedEvidence !== null}
+        onOpenChange={(open) => {
+          if (!open) setSelectedEvidence(null)
+        }}
+        investigationId={investigation?.id ?? ''}
+        evidenceId={selectedEvidence?.id ?? null}
+        verification={selectedEvidence?.verification}
+      />
     </>
   )
 }

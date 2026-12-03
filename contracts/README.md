@@ -14,4 +14,4 @@ Rules:
 - Changes go in a contracts-only PR.
 - To regenerate the InvestigationResult schema after changing `schemas.py`, run from the repo root:
   `cd backend && uv run python -m app.ai.scripts.export_contracts`
-- `pytest backend/app/ai` fails if the committed file differs from a fresh export.
+- `cd backend && uv run pytest app/ai` fails if the committed file differs from a fresh export.

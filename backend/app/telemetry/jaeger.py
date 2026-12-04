@@ -10,6 +10,7 @@ The v1 search API is gone in 2.23 (`/api/services` and `/api/traces?service=` re
         &query.start_time_max=<RFC3339>
         &query.search_depth=<n>             max traces (default 100; query.num_traces
                                             is an alias)
+        &query.duration_min=<Go duration>   e.g. 250ms (verified 2026-12-04)
         &query.attributes=<JSON object>     e.g. {"error":"true"}; values must be JSON
                                             strings. The map form attributes[k]=v is
                                             silently ignored, as are unknown keys
@@ -311,9 +312,12 @@ class JaegerClient:
         end: datetime,
         limit: int = 20,
         attributes: Mapping[str, str] | None = None,
+        min_duration_ms: int | None = None,
     ) -> list[Trace]:
         """Whole traces with a span of `service` starting in [start, end].
-        `attributes={"error": "true"}` keeps traces with an error span."""
+        `attributes={"error": "true"}` keeps traces with an error span;
+        `min_duration_ms` keeps those with a `service` span at least that long.
+        With more matches than `limit`, Jaeger returns the most recent ones."""
         if not 1 <= limit <= 1000:
             raise ValueError("limit must be 1..1000")
         params: dict[str, str | int] = {
@@ -326,6 +330,8 @@ class JaegerClient:
             params["query.attributes"] = json.dumps(
                 {str(k): str(v) for k, v in attributes.items()}, sort_keys=True
             )
+        if min_duration_ms is not None:
+            params["query.duration_min"] = f"{int(min_duration_ms)}ms"
         status, body = self.http.get_json(
             "/api/v3/traces", params, ok_statuses=(200, 404)
         )

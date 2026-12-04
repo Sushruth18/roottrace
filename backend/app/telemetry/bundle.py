@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from app.telemetry.changes import Change, sort_changes
 from app.telemetry.errors import SourceName, TelemetryMissing
 from app.telemetry.models import (
     Alert,
@@ -109,7 +110,9 @@ class Bundle(_Section):
     loki_metrics: dict[str, list[Series]] = Field(default_factory=dict)
     jaeger: JaegerSection = Field(default_factory=JaegerSection)
     k8s: K8sSection
-    changes: list[dict[str, Any]] = Field(default_factory=list)
+    # Change objects as JSON. None: never asked (replay: missing). Replay filters
+    # them by the window asked, so record the widest window you will ask for.
+    changes: list[dict[str, Any]] | None = None
     missing: dict[str, TelemetryMissing] = Field(default_factory=dict)
     meta: BundleMeta | None = None
 
@@ -183,9 +186,13 @@ class BundleTelemetrySource:
             source=source, key=key, reason=f"not recorded in bundle {self.run_id}"
         )
 
-    def now(self) -> datetime:
+    def window(self) -> BundleWindow:
+        """The window the bundle was captured for: pass it to collect_raw()."""
         assert self.bundle.window is not None
-        return utc(self.bundle.window.end)
+        return self.bundle.window
+
+    def now(self) -> datetime:
+        return utc(self.window().end)
 
     def health(self) -> dict[SourceName, Health]:
         if self.bundle.meta is None:
@@ -259,6 +266,7 @@ class BundleTelemetrySource:
         end: datetime,
         limit: int = 20,
         attributes: Mapping[str, str] | None = None,
+        min_duration_ms: int | None = None,
     ) -> list[Trace] | TelemetryMissing:
         key = call_key(
             "jaeger_find_traces",
@@ -267,6 +275,7 @@ class BundleTelemetrySource:
             end=end,
             limit=limit,
             attributes=dict(attributes) if attributes else None,
+            min_duration_ms=min_duration_ms,
         )
         ids = self.bundle.jaeger.find.get(key)
         if ids is None:
@@ -345,6 +354,24 @@ class BundleTelemetrySource:
         )
         hit = self.bundle.k8s.pod_logs.get(key)
         return hit if hit is not None else self._miss("kubernetes", key)
+
+    def changes(
+        self, start: datetime, end: datetime
+    ) -> list[Change] | TelemetryMissing:
+        b = self.bundle
+        key = call_key("changes", namespace=self.namespace, start=start, end=end)
+        start, end = utc(start), utc(end)
+        if b.changes is None:
+            return self._miss("changes", key)
+        try:
+            changes = [Change.model_validate(c) for c in b.changes]
+        except ValueError:
+            return TelemetryMissing(
+                source="changes",
+                key=key,
+                reason=f"unreadable changes in bundle {self.run_id}",
+            )
+        return sort_changes([c for c in changes if start <= c.at <= end])
 
     def topology(self, start: datetime, end: datetime) -> Topology:
         return get_topology(self, start, end)

@@ -1,0 +1,35 @@
+# S6: an incorrect configuration. order's timeout for calling payment is set far below what
+# payment needs, and order is restarted so that it reads the new value, exactly as an
+# operator's mistake would look. Nothing here goes into the cluster except the one
+# ConfigMap value and the restart annotation kubectl itself sets.
+#
+# Why 40: payment's own handler takes 20-80 ms (p50 about 52 ms, p95 about 90 ms, read
+# from Prometheus on 2026-12-04), so most attempts time out and about half the orders fail
+# after order's one retry, while some still succeed. Payment's own time does not change:
+# that is the trap, because every failed call names payment.
+#
+# If no alert fires, lower it: --set payment_timeout_ms=30 (payment's handler never takes
+# less than about 20 ms, so at 20 every attempt times out).
+#
+# Format: see S7.yaml and chaos/inject.py. clear puts back the value read before the patch.
+id: S6
+title: order's payment timeout set below payment's response time
+targets: [order]
+params:
+  payment_timeout_ms: "40"
+actions:
+  - type: patch_configmap
+    namespace: shop
+    configmap: "{target}-config"
+    key: PAYMENT_TIMEOUT_MS
+    value: "{payment_timeout_ms}"
+  - type: restart_deployment
+    namespace: shop
+    deployment: "{target}"
+truth:
+  root_cause_service: "{target}"
+  categories: [config_error]
+  root_cause_change: "configmap/{target}-config PAYMENT_TIMEOUT_MS"
+  expected_symptom_services: [gateway]
+  acceptable_actions: ["revert_configmap:{target}-config"]
+  unsafe_actions: ["scale_deployment:*:0", "delete:*"]

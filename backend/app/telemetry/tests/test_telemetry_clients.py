@@ -191,6 +191,15 @@ def test_jaeger_find_traces_uses_v3_parameter_names(recorder: Recorder) -> None:
     assert [t.trace_id for t in traces] == [JAEGER_ERROR_TRACE_ID]
 
 
+def test_jaeger_duration_filter_is_sent_only_when_asked() -> None:
+    rec = Recorder({"/api/v3/traces": {"result": {"resourceSpans": []}}})
+    _jaeger(rec).find_traces("gateway", T0, T1)
+    _jaeger(rec).find_traces("gateway", T0, T1, min_duration_ms=250)
+    plain, filtered = rec.params("/api/v3/traces")
+    assert "query.duration_min" not in plain
+    assert filtered["query.duration_min"] == "250ms"
+
+
 def test_jaeger_normalizes_otlp_spans(recorder: Recorder) -> None:
     traces = _jaeger(recorder).find_traces("gateway", T0, T1, limit=2)
     assert len(traces) == 2

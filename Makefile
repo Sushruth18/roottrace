@@ -224,3 +224,9 @@ telemetry-test: ## Telemetry client tests (unit; live-marked ones skip when the 
 
 telemetry-probe: ## Per-source health and a summary of the last MINUTES (default 10): make telemetry-probe [MINUTES=10]
 	$(RT_UV) python -m app.telemetry.probe --minutes $(MINUTES)
+
+# ---------------------------------------------------------------- change watcher (Dec 4, SK)
+.PHONY: rt-watcher
+
+rt-watcher: ## Change watcher in the foreground (reader kubeconfig; writes change_events and k8s alerts)
+	cd backend && exec uv run python -m app.ingest.change_watcher

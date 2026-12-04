@@ -6,6 +6,7 @@ One Python package (`app`), several processes from the same code. All state is i
 |---|---|---|
 | api | `make rt-api` | HTTP under `/api` on `127.0.0.1:8000` (the Vite proxy target). Reads Postgres and enqueues jobs. Never calls Kubernetes or Gemini. |
 | worker | `make rt-worker CONCURRENCY=3` | Claims jobs and runs their handlers. |
+| change watcher | `make rt-watcher` | Watches namespace `shop` (read-only) and writes `change_events` and `k8s` alerts. `docs/change-watcher.md`. |
 | executor | not built yet | The only thing allowed to write to Kubernetes (`backend/executor/`, SK). |
 
 Status: health, the job queue, the schema, alert intake with grouping, the Prometheus alert poller
@@ -50,7 +51,8 @@ app/config.py        settings (RT_*). AI settings are NOT here: app/ai/llm_confi
 app/main.py          create_app() and the API entry point
 app/api/             one router per area; errors are {"error": {"code", "message"}}
 app/core/            allowed values for enum-like columns, logging
-app/ingest/          alert intake, grouping, Prometheus poller (alerts.py, grouping.py, alert_poller.py)
+app/ingest/          alert intake, grouping, Prometheus poller (alerts.py, grouping.py, alert_poller.py);
+                     change watcher and platform alerts (change_watcher.py, platform_alerts.py)
 app/db/              models, session, migrations, seed, local container helper
 app/workers/         enqueue (jobs.py), the loop (loop.py), handlers (handlers.py)
 tests/               run against a throwaway database; skip if Postgres is unreachable
@@ -63,7 +65,7 @@ See `.github/CODEOWNERS`. Do not edit another area without its owner on the PR.
 | Folder | Owner |
 |---|---|
 | `app/ai/`, `app/rca/` | TG |
-| `app/telemetry/`, `app/ingest/change_watcher.py`, `executor/` | SK |
+| `app/telemetry/`, `app/ingest/change_watcher.py` (and `platform_alerts.py`), `executor/` | SK |
 | everything else in `backend/` | MS |
 
 ## Database
@@ -232,7 +234,7 @@ Handlers are wired up in **`register_handlers()`** in `app/workers/handlers.py`:
 
 ```python
 registry.add("investigate", investigate)  # one-off jobs
-registry.add("watch_changes", watch_changes, every_s=5)  # repeats
+registry.add("poll_alerts", poll_alerts, every_s=10)  # repeats
 ```
 
 With `every_s`, the worker keeps one job of that kind going under the dedupe key
@@ -243,7 +245,7 @@ adds about 8,600 a day).
 | Kind | What | Who, when |
 |---|---|---|
 | `poll_alerts` | Prometheus alerts into incidents, every 10 s | done |
-| `watch_changes` | watch Kubernetes, write `change_events` | SK, Dec 4 |
+| `watch_changes` | unused: the change watcher is its own process (`make rt-watcher`) | stub to remove (MS) |
 | `investigate` | collect, score, pack, Gemini, verify | TG, Dec 4 (MS: API and SSE, Dec 4) |
 | `retry_degraded` | once, 2 min after a degraded investigation | TG, Dec 4-7 |
 | `verify_action` | every 30 s for up to 5 min after execution | SK, Dec 8 |
@@ -252,8 +254,8 @@ adds about 8,600 a day).
 - Delivery is **at least once**. A job runs again if its worker dies or it runs longer than
   `RT_JOB_LOCK_TIMEOUT_S` (300 s). There is no heartbeat, so handlers must be safe to repeat and
   must finish within that time.
-- **`watch_changes` is described as long-running, which a handler cannot be.** SK: watch for a
-  bounded time and register it with a small `every_s`, or run the watcher outside the queue.
+- **The change watcher is not a job:** a watch has no end, and a job running past the lock timeout is
+  run again. It is `python -m app.ingest.change_watcher`.
 - A handler that raises is retried with exponential backoff, up to `max_attempts`, then `failed`.
   This includes the `NotImplementedError` stubs.
 - `error` stores the exception message: never put secrets in exception messages.
@@ -283,7 +285,14 @@ Read-only clients for Prometheus, Loki, Jaeger and Kubernetes behind the `Teleme
 Kubernetes is read as `roottrace-reader` (`make rbac-up`; `docs/rbac.md`). Details, retention limits
 and the probe: `app/telemetry/README.md`. Tests: `make telemetry-test`.
 
-Settings: `RT_PROMETHEUS_URL`, `RT_LOKI_URL`, `RT_JAEGER_URL`, `RT_TELEMETRY_SOURCE`, `RT_BUNDLE_DIR`,
+An investigation reads everything with one call: `collect_raw(src, window_for_incident(first_alert_at,
+src.now()))` live, `collect_raw(src, src.window())` on a bundle. Capture a bundle with
+`python -m app.telemetry.capture` (`eval/bundles/README.md`).
+
+`source.changes(start, end)` returns the change watcher's rows as typed `Change`s (live: this
+database; bundle: `changes[]`), with adapters for `rca` and the evidence pack.
+
+Settings: `RT_WATCH_NAMESPACE` (`shop`), `RT_WATCH_TIMEOUT_S` (300), `RT_PROMETHEUS_URL`, `RT_LOKI_URL`, `RT_JAEGER_URL`, `RT_TELEMETRY_SOURCE`, `RT_BUNDLE_DIR`,
 `RT_K8S_KUBECONFIG` (default `secrets/roottrace-reader.kubeconfig`), `RT_K8S_NAMESPACE` (`shop`),
 `RT_TELEMETRY_TIMEOUT_S` (10).
 

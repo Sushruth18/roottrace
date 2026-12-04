@@ -50,11 +50,26 @@ class ReadOnlyHTTP:
         params: Params | None = None,
         *,
         ok_statuses: tuple[int, ...] = (200,),
+        stream: bool = False,
+        read_timeout_s: float | None = None,
     ) -> httpx.Response:
-        """GET `path`. Statuses outside `ok_statuses` raise TelemetryUnavailable."""
-        request = self._client.build_request("GET", path, params=dict(params or {}))
+        """GET `path`. Statuses outside `ok_statuses` raise TelemetryUnavailable.
+
+        `stream=True` returns before the body is read (the Kubernetes watch): the
+        caller iterates it and must close it. `read_timeout_s` replaces the read
+        timeout for this one request.
+        """
+        timeout = self._client.timeout
+        if read_timeout_s is not None:
+            timeout = httpx.Timeout(timeout.connect, read=read_timeout_s)
+        request = self._client.build_request(
+            "GET", path, params=dict(params or {}), timeout=timeout
+        )
         try:
-            response = self._client.send(request)
+            response = self._client.send(request, stream=stream)
+            if stream and response.status_code not in ok_statuses:
+                response.read()  # for the error message
+                response.close()
         except httpx.TimeoutException:
             raise TelemetryUnavailable(self.source, f"timeout on GET {path}") from None
         except httpx.HTTPError as exc:
@@ -65,6 +80,7 @@ class ReadOnlyHTTP:
             raise TelemetryUnavailable(
                 self.source,
                 f"HTTP {response.status_code} on GET {path}: {_short_error(response)}",
+                status=response.status_code,
             )
         return response
 

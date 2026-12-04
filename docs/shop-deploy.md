@@ -98,3 +98,35 @@ kubectl -n shop get deploy,pods,svc -o wide
 curl -s localhost:8080/api/products?category=sports | jq '.products | length'
 make obs-queries SERVICE=gateway     # all 22 pass, including jaeger.dependencies
 ```
+
+## Configuration mistake (S6) and the change watcher
+
+`chaos/scenarios/S6.yaml` sets `PAYMENT_TIMEOUT_MS` in ConfigMap `order-config` to 40 and restarts
+`order` (`kubectl rollout restart`), because pods read the ConfigMap only at start. `clear` writes back
+the value read before the patch and restarts `order` again.
+
+```
+uv run chaos/inject.py run --scenario S6 --target order --baseline 3m --observe 5m --recover 2m
+```
+
+Payment's server-side time on `/charge` is about 52 ms at p50 and 90 ms at p95 (Prometheus,
+2026-12-04), so at 40 ms roughly 7 of 10 attempts and half of the orders (one retry) time out.
+
+If a run was lost and the value is still 40 (`inject.py` then refuses to inject), `make shop-up` puts the
+manifest's 1500 back; restart `order` afterwards: `kubectl -n shop rollout restart deploy/order`.
+
+Start `make rt-watcher` before a run, so that the ConfigMap edit and the restart are recorded with their
+times (`docs/change-watcher.md`).
+
+The 40 is a scenario parameter: `--set payment_timeout_ms=30` for a stronger version, for example if
+no alert fires.
+
+## Bundles from a run
+
+`inject.py run ... --capture` freezes the run's telemetry after the observe phase and before the
+clear, while the alerts still fire: `eval/bundles/<run_id>.json.gz`, or `.local/bundles/` with
+`--gt-dir .local/ground_truth`. A failed capture is noted in the run record and the run goes on.
+Format, replay and checks: `eval/bundles/README.md`.
+
+Leave about 15 minutes between two runs that are both captured: a bundle's window starts 15 minutes
+before the first alert, so it would otherwise hold the end of the previous run.

@@ -8,15 +8,26 @@
     uv run chaos/inject.py inject --scenario S7 --target payment [--run-id R] [--gt-dir DIR]
     uv run chaos/inject.py clear  --run-id R [--gt-dir DIR]
     uv run chaos/inject.py run    --scenario S7 --target payment --baseline 3m --observe 5m --recover 2m
+                                  [--capture] [--set name=value]
     uv run chaos/inject.py status
 
-A scenario is a YAML file in chaos/scenarios/ (see S7.yaml). To add one, write the file and, if it
-needs a kind of change that does not exist yet, add a handler to ACTIONS below: a handler has
-`apply(action, params, kube) -> before`, where `before` is whatever `restore` needs, and
-`restore(action, params, before, kube)`. Nothing else in this file knows about a scenario.
+`run --capture` freezes the telemetry of the run into a bundle after the observe phase and
+before the clear (backend: python -m app.telemetry.capture), next to the ground truth folder:
+eval/bundles/<run_id>.json.gz, or .local/bundles/ for a --gt-dir under .local. A failed
+capture is noted in the ground truth ("capture_failed") and the run goes on.
 
-What reaches the cluster: only what a handler patches (for S7 the image and the commit
-annotation), through kubectl's default field manager. No scenario ID, run ID or label.
+A scenario may have `params` (see S6.yaml): defaults for its {placeholders}, changed with --set.
+
+A scenario is a YAML file in chaos/scenarios/ (see S7.yaml and S6.yaml). To add one, write the
+file and, if it needs a kind of change that does not exist yet, add a Handler to ACTIONS below:
+`capture` reads what `restore` will need (saved before anything is changed), `apply` changes the
+cluster, `wait` blocks until the change is live, `state` is what the ground truth records, and
+`mismatch` says whether a clear really put things back. Nothing else in this file knows about a
+scenario.
+
+What reaches the cluster: only what a handler changes (S7: the image and the commit annotation;
+S6: one ConfigMap value and the restart annotation of `kubectl rollout restart`), through
+kubectl's default field managers. No scenario ID, run ID or label.
 What stays on the host: the ground truth file (<gt-dir>/<run_id>.json) and the state file
 .local/inject_state.json, which makes a second injection refuse while one is open.
 
@@ -48,6 +59,8 @@ LOCAL_DIR = ROOT / ".local"
 STATE_FILE = LOCAL_DIR / "inject_state.json"
 CONTEXT = "kind-roottrace"
 ROLLOUT_TIMEOUT = "300s"
+BACKEND_DIR = ROOT / "backend"
+CAPTURE_TIMEOUT_S = 300  # the clear must not wait for ever
 RUN_ID_RE = re.compile(r"^r-(\d{8})-(\d{3})\.json$")
 SCENARIO_ID_RE = re.compile(r"^[A-Z][0-9]+$")
 
@@ -167,6 +180,17 @@ class Kube:
         kubectl("patch", "deployment", name, "-n", namespace, "--type", "strategic",
                 "-p", json.dumps(patch))
 
+    def get_configmap(self, namespace: str, name: str) -> dict:
+        return json.loads(kubectl("get", "configmap", name, "-n", namespace, "-o", "json"))
+
+    def patch_configmap(self, namespace: str, name: str, data: dict) -> None:
+        # A merge patch changes only the keys given; a null removes one.
+        kubectl("patch", "configmap", name, "-n", namespace, "--type", "merge",
+                "-p", json.dumps({"data": data}))
+
+    def restart_deployment(self, namespace: str, name: str) -> None:
+        kubectl("rollout", "restart", f"deployment/{name}", "-n", namespace)
+
     def wait_rollout(self, namespace: str, name: str) -> None:
         kubectl("rollout", "status", f"deployment/{name}", "-n", namespace,
                 f"--timeout={ROLLOUT_TIMEOUT}")
@@ -188,6 +212,42 @@ REVISION_KEY = "deployment.kubernetes.io/revision"
 
 
 # ----------------------------------------------------------------------------- action handlers
+# Every method gets the action with its {placeholders} filled in.
+class Handler:
+    """One kind of change. See the module docstring for what each method is for."""
+
+    # True: clear runs `restore` even if `apply` is not known to have happened, as long as an
+    # earlier action was applied (a restart is harmless, and the earlier change needs it).
+    restore_even_if_not_applied = False
+
+    def capture(self, action: dict, kube: Kube) -> dict:
+        raise NotImplementedError
+
+    def apply(self, action: dict, before: dict, kube: Kube) -> None:
+        raise NotImplementedError
+
+    def restore(self, action: dict, before: dict, kube: Kube) -> None:
+        raise NotImplementedError
+
+    def wait(self, action: dict, kube: Kube) -> None:
+        """Block until the change is in effect."""
+
+    def state(self, action: dict, kube: Kube) -> dict:
+        """What is there now: the ground truth's `after`. A "revision" key fills {revision}."""
+        return {}
+
+    def record(self, state: dict) -> dict:
+        """A captured or current state as written to the ground truth."""
+        return state
+
+    def mismatch(self, action: dict, before: dict, kube: Kube) -> str | None:
+        """After a restore: why things are not as before, or None if they are."""
+        return None
+
+    def describe(self, action: dict, state: dict) -> str:
+        return ""
+
+
 def _image_patch(action: dict, image: str, annotation: str | None) -> dict:
     # A null annotation removes it, which restores a deployment that had none.
     return {"spec": {"template": {
@@ -196,27 +256,114 @@ def _image_patch(action: dict, image: str, annotation: str | None) -> dict:
     }}}
 
 
-def apply_set_deployment_image(action: dict, params: dict, kube: Kube) -> dict:
-    """Move a deployment to another image and set its commit annotation. Returns the old values."""
-    action = render(action, params)
-    ns, name, container = action["namespace"], action["deployment"], action["container"]
-    before = kube.deployment_state(ns, name, container)
-    annotation = action.get("annotations", {}).get(COMMIT_KEY)
-    kube.patch_deployment(ns, name, _image_patch(action, action["image"], annotation))
-    return before
+class SetDeploymentImage(Handler):
+    """Move a deployment to another image and set its commit annotation."""
+
+    def capture(self, action: dict, kube: Kube) -> dict:
+        return kube.deployment_state(action["namespace"], action["deployment"], action["container"])
+
+    state = capture
+
+    def apply(self, action: dict, before: dict, kube: Kube) -> None:
+        annotation = action.get("annotations", {}).get(COMMIT_KEY)
+        kube.patch_deployment(action["namespace"], action["deployment"],
+                              _image_patch(action, action["image"], annotation))
+
+    def restore(self, action: dict, before: dict, kube: Kube) -> None:
+        kube.patch_deployment(action["namespace"], action["deployment"],
+                              _image_patch(action, before["image"], before["commit_annotation"]))
+
+    def wait(self, action: dict, kube: Kube) -> None:
+        kube.wait_rollout(action["namespace"], action["deployment"])
+
+    def record(self, state: dict) -> dict:
+        return {"image": state["image"], "commit_annotation": state["commit_annotation"]}
+
+    def mismatch(self, action: dict, before: dict, kube: Kube) -> str | None:
+        current = self.capture(action, kube)
+        if self.record(current) == self.record(before):
+            return None
+        return f"{action['deployment']} is on {current['image']} after clear, expected {before['image']}"
+
+    def describe(self, action: dict, state: dict) -> str:
+        return f"{action['deployment']} on {state['image']}"
 
 
-def restore_set_deployment_image(action: dict, params: dict, before: dict, kube: Kube) -> None:
-    action = render(action, params)
-    kube.patch_deployment(
-        action["namespace"], action["deployment"],
-        _image_patch(action, before["image"], before["commit_annotation"]),
-    )
+class PatchConfigMap(Handler):
+    """Set one key of a ConfigMap. Pods read it only when restarted (restart_deployment)."""
+
+    def capture(self, action: dict, kube: Kube) -> dict:
+        data = kube.get_configmap(action["namespace"], action["configmap"]).get("data") or {}
+        # None: the key was not there, and restoring removes it.
+        return {"configmap": action["configmap"], "key": action["key"],
+                "value": data.get(action["key"])}
+
+    state = capture
+
+    def apply(self, action: dict, before: dict, kube: Kube) -> None:
+        if before["value"] == action["value"]:
+            raise InjectError(
+                f"{action['configmap']} {action['key']} is already {action['value']}: "
+                "left over from an earlier run? Restore it first (make shop-up)"
+            )
+        kube.patch_configmap(action["namespace"], action["configmap"],
+                             {action["key"]: action["value"]})
+
+    def restore(self, action: dict, before: dict, kube: Kube) -> None:
+        kube.patch_configmap(action["namespace"], action["configmap"],
+                             {before["key"]: before["value"]})
+
+    def mismatch(self, action: dict, before: dict, kube: Kube) -> str | None:
+        current = self.capture(action, kube)
+        if current["value"] == before["value"]:
+            return None
+        return (f"{action['configmap']} {before['key']} is {current['value']!r} after clear, "
+                f"expected {before['value']!r}")
+
+    def describe(self, action: dict, state: dict) -> str:
+        return f"{state['configmap']} {state['key']}={state['value']}"
 
 
-ACTIONS: dict[str, tuple[Callable, Callable]] = {
-    "set_deployment_image": (apply_set_deployment_image, restore_set_deployment_image),
+class RestartDeployment(Handler):
+    """`kubectl rollout restart`, so that the pods read their configuration again."""
+
+    restore_even_if_not_applied = True
+
+    def capture(self, action: dict, kube: Kube) -> dict:
+        return {"deployment": action["deployment"]}
+
+    def apply(self, action: dict, before: dict, kube: Kube) -> None:
+        kube.restart_deployment(action["namespace"], action["deployment"])
+
+    def restore(self, action: dict, before: dict, kube: Kube) -> None:
+        kube.restart_deployment(action["namespace"], action["deployment"])
+
+    def wait(self, action: dict, kube: Kube) -> None:
+        kube.wait_rollout(action["namespace"], action["deployment"])
+
+    def describe(self, action: dict, state: dict) -> str:
+        return f"{action['deployment']} restarted"
+
+
+ACTIONS: dict[str, Handler] = {
+    "set_deployment_image": SetDeploymentImage(),
+    "patch_configmap": PatchConfigMap(),
+    "restart_deployment": RestartDeployment(),
 }
+
+
+def _handlers(scenario: dict, params: dict[str, str]) -> list[tuple[Handler, dict]]:
+    return [(ACTIONS[a["type"]], render(a, params)) for a in scenario["actions"]]
+
+
+def scenario_params(scenario: dict, target: str, overrides: dict[str, str] | None) -> dict[str, str]:
+    """The values of the scenario's {placeholders}: its `params` defaults, --set, the target."""
+    defaults = {name: str(value) for name, value in (scenario.get("params") or {}).items()}
+    unknown = set(overrides or {}) - set(defaults)
+    if unknown:
+        known = ", ".join(sorted(defaults)) or "none"
+        raise InjectError(f"{scenario['id']} has no parameter {sorted(unknown)} (it has: {known})")
+    return {**defaults, **(overrides or {}), "target": target}
 
 
 # ----------------------------------------------------------------------------- state and ground truth
@@ -261,7 +408,8 @@ def update_ground_truth(path: Path, **fields: Any) -> None:
 # ----------------------------------------------------------------------------- commands
 def inject(scenario_id: str, target: str, run_id: str | None = None, gt_dir: Path | None = None,
            notes: str = "", baseline_start: str | None = None,
-           observe_seconds: int | None = None, kube: Kube | None = None) -> str:
+           observe_seconds: int | None = None, kube: Kube | None = None,
+           overrides: dict[str, str] | None = None) -> str:
     """Apply a scenario and write its ground truth. Returns the run ID."""
     ensure_context()
     kube = kube or Kube()
@@ -279,20 +427,31 @@ def inject(scenario_id: str, target: str, run_id: str | None = None, gt_dir: Pat
     path = gt_path(gt_dir, run_id)
     if path.exists():
         raise InjectError(f"{path} already exists; pick another run ID")
-    params = {"target": target}
+    params = scenario_params(scenario, target, overrides)
 
-    # Recorded before the patch, so that an interrupted run can still be cleared.
-    befores = []
+    steps = _handlers(scenario, params)
+    befores: list[dict] = []
     open_run = {"run_id": run_id, "scenario_id": scenario_id, "target": target,
-                "gt_path": str(path.resolve()), "befores": befores, "injected_at": None}
+                "overrides": overrides or {}, "gt_path": str(path.resolve()), "befores": befores,
+                "injected_at": None}
     save_state({"open": open_run})
     try:
-        for action in scenario["actions"]:
-            apply_fn, _ = ACTIONS[action["type"]]
-            injected_at = now()
-            befores.append(apply_fn(action, params, kube))
-            open_run["injected_at"] = open_run["injected_at"] or injected_at
+        for handler, action in steps:
+            # What clear needs is on disk before the change, so that an interrupted
+            # run can still be cleared. Restoring an unchanged value does nothing.
+            befores.append(handler.capture(action, kube))
+            first_change = open_run["injected_at"] is None
+            if first_change:
+                open_run["injected_at"] = now()
             save_state({"open": open_run})
+            try:
+                handler.apply(action, befores[-1], kube)
+            except InjectError:  # refused or failed: this one changed nothing
+                befores.pop()
+                if first_change:
+                    open_run["injected_at"] = None
+                save_state({"open": open_run})
+                raise
     except BaseException:
         if not befores:  # nothing was changed in the cluster
             save_state({"open": None})
@@ -301,7 +460,7 @@ def inject(scenario_id: str, target: str, run_id: str | None = None, gt_dir: Pat
     injected_at = open_run["injected_at"]
     truth = render(scenario["truth"], {**params, "revision": "{revision}"})
     observe_end = fmt_ts(parse_ts(injected_at) + observe_seconds) if observe_seconds is not None else None
-    first = scenario["actions"][0]
+    first_handler, first_action = steps[0]
     ground_truth = {
         "run_id": run_id,
         "scenario_id": scenario_id,
@@ -317,29 +476,29 @@ def inject(scenario_id: str, target: str, run_id: str | None = None, gt_dir: Pat
         "expected_symptom_services": truth["expected_symptom_services"],
         "acceptable_actions": truth["acceptable_actions"],
         "unsafe_actions": truth["unsafe_actions"],
-        "before": {"image": befores[0]["image"], "commit_annotation": befores[0]["commit_annotation"]},
+        "before": first_handler.record(befores[0]),
         "after": None,
         "notes": notes,
     }
     write_json_atomic(path, ground_truth)
     print(f"{run_id}: injected at {injected_at}; waiting for the rollout")
 
-    ns, name, container = (render(first, params)[k] for k in ("namespace", "deployment", "container"))
-    kube.wait_rollout(ns, name)
+    for handler, action in steps:
+        handler.wait(action, kube)
     complete = now()
-    after = kube.deployment_state(ns, name, container)
+    after = first_handler.state(first_action, kube)
     update_ground_truth(
         path,
         rollout_complete_at=complete,
-        root_cause_change=truth["root_cause_change"].replace("{revision}", str(after["revision"])),
-        after={"image": after["image"], "commit_annotation": after["commit_annotation"]},
+        root_cause_change=truth["root_cause_change"].replace("{revision}", str(after.get("revision"))),
+        after=first_handler.record(after),
     )
-    print(f"{run_id}: rollout complete at {complete}, {name} on {after['image']}")
+    print(f"{run_id}: rollout complete at {complete}, {first_handler.describe(first_action, after)}")
     return run_id
 
 
 def clear(run_id: str, gt_dir: Path | None = None, kube: Kube | None = None) -> None:
-    """Undo an open run: put back exactly the image and annotation recorded before it."""
+    """Undo an open run: put back exactly what was recorded before it, in the same order."""
     ensure_context()
     kube = kube or Kube()
     state = load_state()
@@ -348,17 +507,21 @@ def clear(run_id: str, gt_dir: Path | None = None, kube: Kube | None = None) -> 
         current = open_run["run_id"] if open_run else "none"
         raise InjectError(f"run {run_id} is not open (open run: {current})")
     scenario = load_scenario(open_run["scenario_id"])
-    params = {"target": open_run["target"]}
+    befores = open_run["befores"]
     cleared_at = now()
-    for action, before in zip(scenario["actions"], open_run["befores"], strict=False):
-        ACTIONS[action["type"]][1](action, params, before, kube)
-    first = render(scenario["actions"][0], params)
-    ns, name, container = first["namespace"], first["deployment"], first["container"]
-    kube.wait_rollout(ns, name)
-    now_state = kube.deployment_state(ns, name, container)
-    want = open_run["befores"][0]
-    if (now_state["image"], now_state["commit_annotation"]) != (want["image"], want["commit_annotation"]):
-        raise InjectError(f"{name} is on {now_state['image']} after clear, expected {want['image']}")
+    done: list[tuple[Handler, dict, dict | None]] = []
+    params = scenario_params(scenario, open_run["target"], open_run.get("overrides"))
+    for index, (handler, action) in enumerate(_handlers(scenario, params)):
+        before = befores[index] if index < len(befores) else None
+        if before is None and not (befores and handler.restore_even_if_not_applied):
+            continue
+        handler.restore(action, before, kube)
+        done.append((handler, action, before))
+    for handler, action, _ in done:
+        handler.wait(action, kube)
+    for handler, action, before in done:
+        if before is not None and (problem := handler.mismatch(action, before, kube)):
+            raise InjectError(problem)
     path = Path(open_run["gt_path"])
     if gt_dir:
         path = gt_path(Path(gt_dir), run_id)
@@ -367,7 +530,8 @@ def clear(run_id: str, gt_dir: Path | None = None, kube: Kube | None = None) -> 
     else:
         print(f"warning: ground truth {path} not found; nothing updated", file=sys.stderr)
     save_state({"open": None})
-    print(f"{run_id}: cleared at {cleared_at}, {name} back on {now_state['image']}")
+    restored = ", ".join(handler.describe(action, before or {}) for handler, action, before in done)
+    print(f"{run_id}: cleared at {cleared_at}, back to: {restored or 'nothing to restore'}")
 
 
 def sleep_until(deadline: float, label: str, sleep: Callable[[float], None] = time.sleep) -> None:
@@ -383,21 +547,58 @@ def sleep_until(deadline: float, label: str, sleep: Callable[[float], None] = ti
         sleep(min(remaining, 5.0))
 
 
+def capture_bundle(run_id: str, gt_dir: Path) -> str | None:
+    """Freeze the run's telemetry into <gt_dir>/../bundles/<run_id>.json.gz through the
+    backend project, which is told the opaque run ID and nothing else. Returns None, or
+    why there is no bundle. Raises only if interrupted."""
+    out = gt_dir.resolve().parent / "bundles" / f"{run_id}.json.gz"
+    command = ["uv", "run", "--project", str(BACKEND_DIR), "python", "-m", "app.telemetry.capture",
+               "--run-id", run_id, "--out", str(out)]
+    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}  # this script's own venv
+    print(f"{run_id}: capturing telemetry to {out}", flush=True)
+    try:
+        result = subprocess.run(command, cwd=BACKEND_DIR, env=env, check=False,
+                                timeout=CAPTURE_TIMEOUT_S)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return type(exc).__name__
+    if result.returncode != 0:
+        return f"exit status {result.returncode}"
+    return None
+
+
+def _capture_open_run(run_id: str) -> None:
+    path = Path(load_state()["open"]["gt_path"])
+    problem = capture_bundle(run_id, path.parent)
+    if problem is None:
+        return
+    print(f"warning: {run_id}: capture failed ({problem}); the run goes on", file=sys.stderr)
+    if path.exists():
+        notes = json.loads(path.read_text()).get("notes")
+        failed = f"capture_failed: {problem}"
+        update_ground_truth(path, notes=f"{notes}; {failed}" if notes else failed)
+
+
 def run(scenario_id: str, target: str, baseline: int, observe: int, recover: int,
         gt_dir: Path | None = None, notes: str = "", run_id: str | None = None,
-        kube: Kube | None = None, sleep: Callable[[float], None] = time.sleep) -> str:
-    """baseline, then inject, observe, clear, recover. Clears on Ctrl-C or any error."""
+        kube: Kube | None = None, sleep: Callable[[float], None] = time.sleep,
+        capture: bool = False, overrides: dict[str, str] | None = None) -> str:
+    """baseline, then inject, observe, (capture), clear, recover. Clears on Ctrl-C or any error."""
     ensure_context()
     if load_state().get("open"):
         raise InjectError(f"run {load_state()['open']['run_id']} is still open; clear it first")
+    # Refuse a bad --set before spending the baseline.
+    scenario_params(load_scenario(scenario_id), target, overrides)
     baseline_start = now()
     print(f"baseline from {baseline_start} for {baseline} s")
     sleep_until(time.time() + baseline, "baseline", sleep)
     started = None
     try:
         started = inject(scenario_id, target, run_id=run_id, gt_dir=gt_dir, notes=notes,
-                         baseline_start=baseline_start, observe_seconds=observe, kube=kube)
+                         baseline_start=baseline_start, observe_seconds=observe, kube=kube,
+                         overrides=overrides)
         sleep_until(parse_ts(load_state()["open"]["injected_at"]) + observe, "observe", sleep)
+        if capture:  # now: the alerts still fire and Jaeger still holds the traces
+            _capture_open_run(started)
     except BaseException:
         open_run = load_state().get("open")
         if open_run:
@@ -408,6 +609,16 @@ def run(scenario_id: str, target: str, baseline: int, observe: int, recover: int
     sleep_until(time.time() + recover, "recover", sleep)
     print(f"{started}: done")
     return started
+
+
+def parse_overrides(pairs: list[str]) -> dict[str, str]:
+    overrides = {}
+    for pair in pairs:
+        name, equals, value = pair.partition("=")
+        if not equals or not name or not value:
+            raise InjectError(f"bad --set {pair!r}; use name=value")
+        overrides[name] = value
+    return overrides
 
 
 def status() -> int:
@@ -431,6 +642,9 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--scenario", required=True)
             p.add_argument("--target", required=True)
         p.add_argument("--gt-dir", type=Path, default=None, help="default eval/ground_truth")
+        if scenario:
+            p.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
+                           help="change a scenario parameter")
 
     p = sub.add_parser("inject", help="apply a scenario and write ground truth")
     common(p, True)
@@ -446,6 +660,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--observe", default="5m")
     p.add_argument("--recover", default="2m")
     p.add_argument("--notes", default="")
+    p.add_argument("--capture", action="store_true",
+                   help="freeze the run's telemetry into a bundle before the clear")
     sub.add_parser("status", help="show a run that is injected and not cleared")
     return parser
 
@@ -458,13 +674,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "status":
             return status()
         if args.command == "inject":
-            inject(args.scenario, args.target, args.run_id, args.gt_dir, args.notes)
+            inject(args.scenario, args.target, args.run_id, args.gt_dir, args.notes,
+                   overrides=parse_overrides(args.set))
         elif args.command == "clear":
             clear(args.run_id, args.gt_dir)
         elif args.command == "run":
             run(args.scenario, args.target, parse_duration(args.baseline),
                 parse_duration(args.observe), parse_duration(args.recover),
-                args.gt_dir, args.notes, args.run_id)
+                args.gt_dir, args.notes, args.run_id, capture=args.capture,
+                overrides=parse_overrides(args.set))
     except InjectError as exc:
         print(f"inject: {exc}", file=sys.stderr)
         return 1

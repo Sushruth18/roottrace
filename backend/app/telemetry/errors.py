@@ -6,7 +6,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-SourceName = Literal["prometheus", "loki", "jaeger", "kubernetes"]
+# "changes" is RootTrace's own change_events table (TelemetrySource.changes). It is not
+# a telemetry store, so it is not in SOURCES and health() does not report it.
+SourceName = Literal["prometheus", "loki", "jaeger", "kubernetes", "changes"]
 SOURCES: tuple[SourceName, ...] = ("prometheus", "loki", "jaeger", "kubernetes")
 
 
@@ -17,9 +19,10 @@ class TelemetryUnavailable(Exception):
     never a full URL (base URLs or kubeconfigs may carry credentials) and never a token.
     """
 
-    def __init__(self, source: str, reason: str) -> None:
+    def __init__(self, source: str, reason: str, status: int | None = None) -> None:
         self.source = source
         self.reason = reason
+        self.status = status  # the HTTP status, when the store answered with one
         super().__init__(f"{source}: {reason}")
 
 

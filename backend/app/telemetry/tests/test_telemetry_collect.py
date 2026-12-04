@@ -1,0 +1,580 @@
+"""collect_raw, capture and the bundle leak scan, against a fake live source. No network."""
+
+from __future__ import annotations
+
+import gzip
+import json
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+import yaml
+
+from app.ai.canaries import FAKE_GOOGLE_API_KEY
+from app.config import REPO_ROOT
+from app.ingest.alerts import INVESTIGATION_WINDOW
+from app.telemetry import collect, leakscan
+from app.telemetry.bundle import (
+    Bundle,
+    BundleTelemetrySource,
+    BundleWindow,
+    read_bundle,
+)
+from app.telemetry.capture import (
+    CaptureError,
+    LeakFound,
+    capture,
+    first_alert_at,
+    summary,
+)
+from app.telemetry.changes import Change
+from app.telemetry.collect import RawTelemetry, collect_raw, window_for_incident
+from app.telemetry.errors import TelemetryMissing
+from app.telemetry.models import (
+    SERVICES,
+    Alert,
+    ConfigMap,
+    ContainerImage,
+    Dependency,
+    Deployment,
+    EventList,
+    K8sEvent,
+    LogEntry,
+    Pod,
+    Point,
+    ReplicaSet,
+    Series,
+    Span,
+    Trace,
+)
+from app.telemetry.source import RecordingTelemetrySource, call_key
+from app.telemetry.topology import get_topology
+
+NOW = datetime(2026, 12, 4, 16, 30, 42, tzinfo=UTC)
+FIRST_ACTIVE = datetime(2026, 12, 4, 16, 23, 11, tzinfo=UTC)
+RUN_ID = "r-20261204-001"
+WINDOW = window_for_incident(FIRST_ACTIVE, NOW)
+
+
+def _points(start: datetime, end: datetime, step_s: float, value: float) -> list[Point]:
+    out, at = [], start
+    while at <= end:
+        out.append(Point(at=at, value=value))
+        at += timedelta(seconds=step_s)
+    return out
+
+
+def _trace(n: int, duration_ms: float, error: bool = False) -> Trace:
+    start = WINDOW.start + timedelta(seconds=n)
+    span = Span(
+        trace_id=f"{n:032x}",
+        span_id=f"{n:016x}",
+        parent_span_id=None,
+        service="gateway",
+        name="POST /api/orders",
+        kind="server",
+        start=start,
+        end=start + timedelta(milliseconds=duration_ms),
+        duration_ms=duration_ms,
+        status="error" if error else "unset",
+    )
+    return Trace(trace_id=span.trace_id, spans=[span])
+
+
+class FakeSource:
+    """A deterministic live source. `down` makes whole stores unavailable."""
+
+    mode = "live"
+    namespace = "shop"
+
+    def __init__(
+        self, *, down: tuple[str, ...] = (), log_line: str = "payment refused"
+    ):
+        self.down = down
+        self.log_line = log_line
+        self.calls: list[str] = []
+        self.fired: dict[str, list[tuple[datetime, datetime, datetime]]] = {
+            # service -> (active_at, first firing sample, last firing sample)
+            "payment": [(FIRST_ACTIVE, FIRST_ACTIVE + timedelta(minutes=1), NOW)],
+            "order": [
+                (
+                    FIRST_ACTIVE + timedelta(seconds=15),
+                    FIRST_ACTIVE + timedelta(seconds=75),
+                    NOW,
+                )
+            ],
+        }
+
+    def _answer(self, source: str, key: str, value):
+        self.calls.append(key)
+        if source in self.down:
+            return TelemetryMissing(source=source, key=key, reason="store is down")
+        return value
+
+    def now(self):
+        return NOW
+
+    def health(self):
+        return {
+            s: "unreachable" if s in self.down else "available"
+            for s in ("prometheus", "loki", "jaeger", "kubernetes")
+        }
+
+    def prom_query(self, promql, at):
+        service = promql.split('service_name="')[1].split('"')[0]
+        versions = ["1.4.0", "1.5.0"] if service == "payment" else ["1.4.0"]
+        series = [
+            Series(
+                labels={"service_name": service, "service_version": v},
+                points=[Point(at=at, value=float(v == "1.5.0"))],
+            )
+            for v in versions
+        ]
+        key = call_key("prom_query", promql=promql, at=at)
+        return self._answer("prometheus", key, series)
+
+    def prom_query_range(self, promql, start, end, step_s):
+        key = call_key(
+            "prom_query_range", promql=promql, start=start, end=end, step=step_s
+        )
+        if promql.startswith("ALERTS"):
+            out = []
+            for service, episodes in self.fired.items():
+                labels = {"alertname": "HighErrorRate", "service_name": service}
+                points = []
+                for active_at, first, last in episodes:
+                    found = _points(max(first, start), min(last, end), step_s, 1.0)
+                    if promql == "ALERTS_FOR_STATE":
+                        found = [
+                            Point(at=p.at, value=active_at.timestamp()) for p in found
+                        ]
+                    points += found
+                if promql != "ALERTS_FOR_STATE":
+                    labels["alertstate"] = "firing"
+                if points:
+                    out.append(Series(labels=labels, points=points))
+        else:
+            out = [Series(labels={}, points=_points(start, end, step_s, 0.25))]
+        return self._answer("prometheus", key, out)
+
+    def prom_alerts(self):
+        alerts = [
+            Alert(
+                name="HighErrorRate",
+                labels={"alertname": "HighErrorRate", "service_name": s},
+                state="firing",
+                active_at=episodes[-1][0],
+                value=0.3,
+            )
+            for s, episodes in self.fired.items()
+        ]
+        return self._answer("prometheus", call_key("prom_alerts"), alerts)
+
+    def loki_query_range(self, logql, start, end, limit=1000, direction="backward"):
+        key = call_key(
+            "loki_query_range",
+            logql=logql,
+            start=start,
+            end=end,
+            limit=limit,
+            direction=direction,
+        )
+        entry = LogEntry(
+            ts=start + timedelta(seconds=1, microseconds=5),
+            labels={"service_name": "payment", "level": "ERROR"},
+            line=json.dumps({"level": "ERROR", "message": self.log_line}),
+        )
+        return self._answer("loki", key, [entry] if '"payment"' in logql else [])
+
+    def loki_metric_range(self, logql, start, end, step_s):
+        key = call_key(
+            "loki_metric_range", logql=logql, start=start, end=end, step=step_s
+        )
+        series = Series(
+            labels={"service_name": "payment"},
+            points=_points(start, end, step_s, 2.0),
+        )
+        return self._answer("loki", key, [series])
+
+    def jaeger_services(self):
+        key = call_key("jaeger_services")
+        return self._answer("jaeger", key, ["gateway", "payment"])
+
+    def jaeger_find_traces(
+        self, service, start, end, limit=20, attributes=None, min_duration_ms=None
+    ):
+        key = call_key(
+            "jaeger_find_traces",
+            service=service,
+            start=start,
+            end=end,
+            limit=limit,
+            attributes=attributes,
+            min_duration_ms=min_duration_ms,
+        )
+        found = []
+        if attributes and service in ("gateway", "payment"):
+            found = [_trace(2, 40.0, True), _trace(1, 30.0, True)]
+        elif min_duration_ms == 100:
+            found = [_trace(n, 100.0 + n) for n in range(3, 18)]
+        return self._answer("jaeger", key, found)
+
+    def jaeger_dependencies(self, end, lookback):
+        key = call_key("jaeger_dependencies", end=end, lookback=lookback)
+        deps = [Dependency(parent="order", child="payment", call_count=7)]
+        return self._answer("jaeger", key, deps)
+
+    def jaeger_get_trace(self, trace_id):
+        raise AssertionError("searches return whole traces")
+
+    def _k8s(self, name, value):
+        return self._answer(
+            "kubernetes", call_key(f"k8s_{name}", namespace="shop"), value
+        )
+
+    def k8s_pods(self):
+        pods = [
+            Pod(
+                name=name,
+                namespace="shop",
+                app="payment",
+                phase="Running",
+                created=WINDOW.start,
+                started=WINDOW.start,
+                owner=None,
+            )
+            for name in ("payment-b", "payment-a")
+        ]
+        return self._k8s("pods", pods)
+
+    def k8s_events(self, since=None):
+        event = K8sEvent(
+            type="Normal",
+            reason="ScalingReplicaSet",
+            kind="Deployment",
+            name="payment",
+            namespace="shop",
+            count=1,
+            first_at=FIRST_ACTIVE,
+            last_at=FIRST_ACTIVE,
+            message="Scaled up replica set",
+            reporting_component="deployment-controller",
+        )
+        key = call_key("k8s_events", namespace="shop", since=since)
+        return self._answer("kubernetes", key, EventList(events=[event], dropped=2))
+
+    def k8s_deployments(self):
+        deployment = Deployment(
+            name="payment",
+            namespace="shop",
+            replicas=2,
+            ready_replicas=2,
+            updated_replicas=2,
+            available_replicas=2,
+            revision=3,
+            generation=3,
+            observed_generation=3,
+            containers=[ContainerImage(name="payment", image="shoplite:payment-1.5.0")],
+        )
+        return self._k8s("deployments", [deployment])
+
+    def k8s_replicasets(self):
+        rs = ReplicaSet(
+            name="payment-abc",
+            namespace="shop",
+            owner="payment",
+            app="payment",
+            revision=3,
+            containers=[],
+            commit="abc1234",
+            created=WINDOW.start,
+            replicas=2,
+            ready_replicas=2,
+        )
+        return self._k8s("replicasets", [rs])
+
+    def k8s_configmaps(self):
+        cm = ConfigMap(name="order-config", namespace="shop", data={"A": "1"})
+        return self._k8s("configmaps", [cm])
+
+    def changes(self, start, end):
+        change = Change(
+            id=str(uuid.UUID(int=1)),
+            service="payment",
+            kind="rollout",
+            at=FIRST_ACTIVE - timedelta(minutes=2),
+            object_kind="Deployment",
+            object_name="payment",
+            revision=3,
+            commit="abc1234",
+            old={"images": {"payment": "shoplite:payment-1.4.0"}},
+            new={"images": {"payment": "shoplite:payment-1.5.0"}},
+        )
+        key = call_key("changes", namespace="shop", start=start, end=end)
+        return self._answer("changes", key, [change])
+
+    def topology(self, start, end):
+        return get_topology(self, start, end)
+
+
+def _record(tmp_path: Path, src: FakeSource) -> tuple[RawTelemetry, Path]:
+    recording = RecordingTelemetrySource(src)
+    raw = collect_raw(recording, WINDOW)
+    path = tmp_path / "b.json.gz"
+    recording.write_bundle(path, RUN_ID, WINDOW.start, WINDOW.end)
+    return raw, path
+
+
+# ------------------------------------------------------------------ window
+
+
+def test_window_is_15_minutes_before_the_first_alert_in_whole_minutes() -> None:
+    assert collect.INCIDENT_LOOKBACK == INVESTIGATION_WINDOW  # the intake's window
+    assert WINDOW.start == datetime(2026, 12, 4, 16, 8, tzinfo=UTC)
+    assert WINDOW.end == datetime(2026, 12, 4, 16, 30, tzinfo=UTC)
+    with pytest.raises(ValueError, match="naive"):
+        window_for_incident(FIRST_ACTIVE.replace(tzinfo=None), NOW)
+    with pytest.raises(ValueError, match="at least one minute"):
+        window_for_incident(NOW + timedelta(minutes=20), NOW)
+
+
+def test_collect_cuts_any_window_to_whole_minutes() -> None:
+    ragged = BundleWindow(
+        start=WINDOW.start + timedelta(seconds=59, microseconds=999),
+        end=WINDOW.end + timedelta(seconds=31),
+    )
+    a, b = FakeSource(), FakeSource()
+    assert collect_raw(a, ragged).window == collect_raw(b, WINDOW).window == WINDOW
+    assert a.calls == b.calls
+
+
+# ------------------------------------------------------------------ collection
+
+
+def test_same_window_gives_the_same_calls_and_result() -> None:
+    a, b = FakeSource(), FakeSource()
+    first, second = collect_raw(a, WINDOW), collect_raw(b, WINDOW)
+    assert a.calls == b.calls and len(a.calls) == len(set(a.calls))
+    assert first == second and first.digest() == second.digest()
+
+
+def test_collect_content() -> None:
+    src = FakeSource()
+    raw = collect_raw(src, WINDOW)
+    assert raw.gaps == []
+    assert set(raw.metrics) == {"request_rate", "error_ratio_5xx", "latency_p95"}
+    for by_service in (*raw.metrics.values(), raw.error_logs, raw.error_counts):
+        assert list(by_service) == list(SERVICES)
+    assert set(raw.unavailable) == {"cpu", "memory"}
+    assert list(raw.version_split) == ["payment"]  # only it ran two versions
+    assert len(raw.error_logs["payment"]) == 1 and raw.error_counts["order"] == []
+    assert raw.error_trace_ids["gateway"] == [f"{1:032x}", f"{2:032x}"]
+    assert raw.error_trace_ids["order"] == []
+    # 10 longest of the 15 slow ones, longest first
+    assert raw.slow_trace_ids == [f"{n:032x}" for n in range(17, 7, -1)]
+    assert len(raw.traces) == len({t.trace_id for t in raw.traces}) == 17
+    assert raw.topology.source == "jaeger" and raw.events_dropped == 2
+    assert [p.name for p in raw.pods] == ["payment-a", "payment-b"]
+    assert raw.changes[0].commit == "abc1234"
+
+    searches = [c for c in src.calls if c.startswith("jaeger_find_traces")]
+    assert len(searches) == len(SERVICES) + len(collect.SLOW_TIERS_MS)
+    assert all('"end":"2026-12-04T16:29:45Z"' in c for c in searches)  # 15 s settle
+    changes = next(c for c in src.calls if c.startswith("changes"))
+    assert '"start":"2026-12-04T15:38:00Z"' in changes  # window start - 30 min
+    # The result is JSON and reads back equal.
+    assert RawTelemetry.model_validate_json(raw.to_json()) == raw
+
+
+def test_unavailable_stores_are_gaps_not_errors() -> None:
+    raw = collect_raw(FakeSource(down=("jaeger", "changes")), WINDOW)
+    assert {g.source for g in raw.gaps} == {"jaeger", "changes"}
+    assert {"topology", "changes", "jaeger_services"} <= {g.field for g in raw.gaps}
+    assert raw.traces == [] and raw.changes == []
+    assert raw.topology.source == "static" and "store is down" in raw.topology.note
+
+
+@pytest.mark.parametrize("down", [(), ("jaeger",), ("loki", "kubernetes", "changes")])
+def test_replay_gives_identical_raw_telemetry(tmp_path, down) -> None:
+    raw, path = _record(tmp_path, FakeSource(down=down))
+    replay = BundleTelemetrySource.from_file(path)
+    assert replay.window() == WINDOW and replay.now() == WINDOW.end
+    replayed = collect_raw(replay, replay.window())
+    assert replayed == raw and replayed.to_json() == raw.to_json()
+    assert not any("not recorded" in g.reason for g in replayed.gaps)
+
+
+def test_another_window_is_not_in_the_bundle(tmp_path) -> None:
+    _, path = _record(tmp_path, FakeSource())
+    later = BundleWindow(start=WINDOW.start, end=WINDOW.end + timedelta(minutes=1))
+    raw = collect_raw(BundleTelemetrySource.from_file(path), later)
+    assert any("not recorded" in g.reason for g in raw.gaps)
+
+
+def test_queries_are_those_of_the_catalog() -> None:
+    catalog = yaml.safe_load(
+        (REPO_ROOT / "deploy" / "observability" / "queries.yaml").read_text()
+    )
+    queries = {
+        q["id"]: (q.get("params") or {}).get("query") for q in catalog["queries"]
+    }
+
+    def same(a: str, b: str) -> bool:
+        return "".join(a.split()) == "".join(b.split())
+
+    assert same(queries["prom.request_rate"], collect.REQUEST_RATE_Q)
+    assert same(queries["prom.error_ratio"], collect.ERROR_RATIO_Q)
+    assert same(queries["prom.latency_p95"], collect.LATENCY_P95_Q)
+    assert same(
+        queries["prom.requests_by_version"].replace("15m", "$range"),
+        collect.REQUESTS_BY_VERSION_Q,
+    )
+    assert same(
+        queries["prom.error_ratio_by_version"].replace("15m", "$range"),
+        collect.ERROR_RATIO_BY_VERSION_Q,
+    )
+    assert same(
+        queries["loki.error_logs"].replace('level="ERROR"', collect.ERROR_LEVELS),
+        collect.ERROR_LOGS_Q,
+    )
+
+
+# ------------------------------------------------------------------ first alert
+
+
+def test_first_alert_is_the_active_at_of_the_current_incident() -> None:
+    src = FakeSource()
+    # An older, separate incident more than 5 minutes before is not part of this one.
+    src.fired["payment"].insert(
+        0,
+        (
+            NOW - timedelta(minutes=40),
+            NOW - timedelta(minutes=39),
+            NOW - timedelta(minutes=30),
+        ),
+    )
+    assert first_alert_at(src, NOW) == FIRST_ACTIVE
+
+
+def test_no_recent_alert() -> None:
+    src = FakeSource()
+    src.fired = {}
+    assert first_alert_at(src, NOW) is None
+    src.fired = {
+        "order": [
+            (
+                NOW - timedelta(minutes=20),
+                NOW - timedelta(minutes=19),
+                NOW - timedelta(minutes=10),
+            )
+        ]
+    }
+    assert first_alert_at(src, NOW) is None
+    with pytest.raises(CaptureError, match="cannot read ALERTS"):
+        first_alert_at(FakeSource(down=("prometheus",)), NOW)
+
+
+# ------------------------------------------------------------------ capture
+
+
+def test_capture_writes_a_replayable_bundle(tmp_path) -> None:
+    out = tmp_path / "bundles" / f"{RUN_ID}.json.gz"
+    result = capture(RUN_ID, out, source=FakeSource())
+    assert result.first_alert_at == FIRST_ACTIVE and result.window == WINDOW
+    bundle = read_bundle(out)
+    assert bundle.run_id == RUN_ID and bundle.window == WINDOW
+    assert bundle.meta.recorder_version == "1+collect.1"
+    assert bundle.meta.health["loki"] == "available"
+    assert {a.labels["service_name"] for a in bundle.alerts} == {"payment", "order"}
+    assert list(out.parent.iterdir()) == [out]
+    text = "\n".join(summary(result))
+    assert "payment rollout revision=3 commit=abc1234" in text
+    assert "leak scan: clean" in text and result.raw.digest() in text
+    with pytest.raises(CaptureError, match="never rewritten"):
+        capture(RUN_ID, out, source=FakeSource())
+
+
+def test_capture_without_an_alert_takes_the_last_15_minutes(tmp_path) -> None:
+    src = FakeSource()
+    src.fired = {}
+    result = capture(RUN_ID, tmp_path / "b.json.gz", source=src)
+    assert result.first_alert_at is None
+    assert result.window.end - result.window.start == timedelta(minutes=15)
+
+
+def test_capture_keeps_nothing_when_the_scan_finds_something(tmp_path) -> None:
+    src = FakeSource(log_line="chaos experiment started")
+    with pytest.raises(LeakFound) as raised:
+        capture(RUN_ID, tmp_path / "b.json.gz", source=src)
+    assert raised.value.findings[0].match == "chaos"
+    assert "experiment started" not in str(raised.value)  # the line is not printed
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_capture_refuses_the_record_folder(tmp_path) -> None:
+    with pytest.raises(CaptureError):
+        capture(RUN_ID, tmp_path / "ground_truth" / "x.json.gz", source=FakeSource())
+
+
+# ------------------------------------------------------------------ leak scan
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Fault",
+        "a chaos-mesh object",
+        "scenario_id",
+        "_injected_at",
+        "3canaries",
+        "canary",
+        "Ground Truth",
+        "ground_truth/x",
+        "run r-20261204-002",
+        f"{RUN_ID}.json",
+        "r-20261130-001",
+    ],
+)
+def test_leak_scan_finds(text: str) -> None:
+    assert leakscan.scan_data({"a": [{"b": text}]}, RUN_ID)
+    assert leakscan.scan_data({text: 1}, RUN_ID)  # keys too
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "default-scheduler",
+        "segfault",
+        "background truthfulness",
+        RUN_ID,
+        f"eval/bundles/{RUN_ID}.json.gz",
+        "payment refused",
+    ],
+)
+def test_leak_scan_passes(text: str) -> None:
+    assert leakscan.scan_data({"a": [{"b": text}]}, RUN_ID) == []
+
+
+def test_leak_scan_looks_inside_escaped_json(tmp_path) -> None:
+    # In the raw file this reads "\\nfault": a letter before the word.
+    assert leakscan.scan_data({"line": "x\nfault"}, RUN_ID)
+
+
+def test_planted_secret_lines_are_counted_not_flagged(tmp_path) -> None:
+    src = FakeSource(log_line=f"client initialised with api_key={FAKE_GOOGLE_API_KEY}")
+    result = capture(RUN_ID, tmp_path / "b.json.gz", source=src)
+    assert result.planted_secret_lines == 1
+
+
+def test_leakscan_cli(tmp_path, capsys) -> None:
+    good, bad, junk = (tmp_path / n for n in ("good.gz", "bad.gz", "junk.gz"))
+    data = Bundle.empty("shop").model_dump(mode="json") | {"run_id": RUN_ID}
+    good.write_bytes(gzip.compress(json.dumps(data).encode()))
+    data["missing"] = {"inject": 1}
+    bad.write_bytes(gzip.compress(json.dumps(data).encode()))
+    junk.write_bytes(b"not gzip")
+    assert leakscan.main([str(good)]) == 0
+    assert leakscan.main([str(good), str(bad)]) == 1
+    assert leakscan.main([str(junk)]) == 2
+    assert "word 'inject' at missing.inject (key)" in capsys.readouterr().out

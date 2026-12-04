@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import yaml
 
 from app.telemetry.errors import TelemetryMissing
-from app.telemetry.models import SERVICES, Edge, Topology, utc
+from app.telemetry.models import SERVICES, Dependency, Edge, Topology, utc
 
 if TYPE_CHECKING:
     from app.telemetry.source import TelemetrySource
@@ -37,7 +37,11 @@ def static_edges() -> tuple[Edge, ...]:
 def get_topology(source: TelemetrySource, start: datetime, end: datetime) -> Topology:
     """Jaeger's dependencies for [start, end] when it has any (edges between known
     services only), else the static topology. `source` says which was used."""
-    deps = source.jaeger_dependencies(end, utc(end) - utc(start))
+    return topology_from(source.jaeger_dependencies(end, utc(end) - utc(start)))
+
+
+def topology_from(deps: list[Dependency] | TelemetryMissing) -> Topology:
+    """The same rule for dependencies already asked for."""
     if not isinstance(deps, TelemetryMissing):
         edges = sorted(
             {

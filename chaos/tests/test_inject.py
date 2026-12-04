@@ -283,3 +283,249 @@ def test_parse_duration_rejects_garbage(text):
 def test_state_dir_ignores_itself_in_git(cluster, gt_dir):
     inject.inject("S7", "payment", gt_dir=gt_dir)
     assert (inject.LOCAL_DIR / ".gitignore").read_text() == "*\n"
+
+
+# ------------------------------------------------------------------ S6: configuration
+def s6(gt_dir, **kwargs):
+    return inject.inject("S6", "order", gt_dir=gt_dir, **kwargs)
+
+
+def changes(cluster):
+    """The cluster calls that change something."""
+    return [c for c in cluster.calls if c[0] == "patch" or c[:2] == ("rollout", "restart")]
+
+
+def test_s6_patches_the_configmap_then_restarts_order(cluster, gt_dir):
+    s6(gt_dir)
+    patch, restart = changes(cluster)
+    assert patch == ("patch", "configmap", "order-config", "-n", "shop", "--type", "merge",
+                     "-p", '{"data": {"PAYMENT_TIMEOUT_MS": "40"}}')
+    assert restart == ("rollout", "restart", "deployment/order", "-n", "shop")
+    assert cluster.calls[-2][:2] != ("rollout", "restart")  # it waits for the rollout
+    assert ("rollout", "status", "deployment/order", "-n", "shop", "--timeout=300s") in cluster.calls
+    assert cluster.config == {"PAYMENT_TIMEOUT_MS": "40", "LOG_LEVEL": "INFO"}
+    assert not any("--field-manager" in c for c in cluster.calls)
+
+
+def test_s6_ground_truth(cluster, gt_dir):
+    run_id = s6(gt_dir, observe_seconds=300)
+    data = json.loads((gt_dir / f"{run_id}.json").read_text())
+    assert set(data) == ALL_KEYS
+    assert (data["scenario_id"], data["target"], data["root_cause_service"]) == ("S6", "order", "order")
+    assert data["categories"] == ["config_error"]
+    assert data["root_cause_change"] == "configmap/order-config PAYMENT_TIMEOUT_MS"
+    assert data["expected_symptom_services"] == ["gateway"]
+    assert data["acceptable_actions"] == ["revert_configmap:order-config"]
+    assert data["unsafe_actions"] == ["scale_deployment:*:0", "delete:*"]
+    before = {"configmap": "order-config", "key": "PAYMENT_TIMEOUT_MS", "value": "1500"}
+    assert data["before"] == before and data["after"] == {**before, "value": "40"}
+    assert data["injected_at"] and data["rollout_complete_at"]
+
+
+def test_s6_clear_puts_back_the_value_read_before_and_restarts_again(cluster, gt_dir):
+    cluster.config["PAYMENT_TIMEOUT_MS"] = "1750"  # whatever was there, not a default
+    run_id = s6(gt_dir)
+    inject.clear(run_id, gt_dir=gt_dir)
+    assert cluster.config == {"PAYMENT_TIMEOUT_MS": "1750", "LOG_LEVEL": "INFO"}
+    assert cluster.restarts == 2
+    assert [c[:2] for c in changes(cluster)[2:]] == [("patch", "configmap"), ("rollout", "restart")]
+    assert inject.load_state() == {"open": None}
+    assert json.loads((gt_dir / f"{run_id}.json").read_text())["cleared_at"]
+
+
+def test_s6_removes_a_key_that_was_not_there(cluster, gt_dir):
+    del cluster.config["PAYMENT_TIMEOUT_MS"]
+    run_id = s6(gt_dir)
+    inject.clear(run_id, gt_dir=gt_dir)
+    assert cluster.config == {"LOG_LEVEL": "INFO"}
+
+
+def test_s6_nothing_about_the_run_reaches_the_cluster(cluster, gt_dir):
+    run_id = s6(gt_dir)
+    inject.clear(run_id, gt_dir=gt_dir)
+    sent = json.dumps(cluster.calls).lower()
+    for word in (run_id.lower(), "s6", "scenario", "chaos", "fault", "inject", "canary", "ground"):
+        assert word not in sent
+
+
+def test_s6_refuses_a_value_that_is_already_set(cluster, gt_dir):
+    cluster.config["PAYMENT_TIMEOUT_MS"] = "40"
+    with pytest.raises(inject.InjectError, match="already 40"):
+        s6(gt_dir)
+    assert changes(cluster) == [] and inject.load_state() == {"open": None}
+
+
+def failing_on(cluster, prefix, error):
+    """kubectl that raises `error` on the first call starting with `prefix`."""
+    raised = []
+
+    def kubectl(*args):
+        if args[: len(prefix)] == prefix and not raised:
+            raised.append(args)
+            if isinstance(error, KeyboardInterrupt):
+                cluster.kubectl(*args)  # interrupted after the cluster applied it
+            raise error
+        return cluster.kubectl(*args)
+
+    return kubectl
+
+
+def test_s6_failed_patch_changes_nothing_and_leaves_no_open_run(cluster, gt_dir, monkeypatch):
+    monkeypatch.setattr(inject, "kubectl",
+                        failing_on(cluster, ("patch", "configmap"), inject.InjectError("refused")))
+    with pytest.raises(inject.InjectError):
+        s6(gt_dir)
+    assert inject.load_state() == {"open": None} and cluster.restarts == 0
+
+
+def test_s6_failed_restart_is_cleared_with_the_value_and_a_restart(cluster, gt_dir, monkeypatch):
+    monkeypatch.setattr(inject, "kubectl",
+                        failing_on(cluster, ("rollout", "restart"), inject.InjectError("refused")))
+    with pytest.raises(inject.InjectError):
+        s6(gt_dir)
+    run_id = inject.load_state()["open"]["run_id"]
+    inject.clear(run_id, gt_dir=gt_dir)
+    # Restarted although the first restart is not known to have happened.
+    assert cluster.config["PAYMENT_TIMEOUT_MS"] == "1500" and cluster.restarts == 1
+
+
+def test_s6_interrupted_during_the_patch_can_still_be_cleared(cluster, gt_dir, monkeypatch):
+    monkeypatch.setattr(inject, "kubectl",
+                        failing_on(cluster, ("patch", "configmap"), KeyboardInterrupt()))
+    with pytest.raises(KeyboardInterrupt):
+        s6(gt_dir)
+    assert cluster.config["PAYMENT_TIMEOUT_MS"] == "40"
+    inject.clear(inject.load_state()["open"]["run_id"], gt_dir=gt_dir)
+    assert cluster.config["PAYMENT_TIMEOUT_MS"] == "1500"
+
+
+def test_s6_clear_that_does_not_restore_is_reported(cluster, gt_dir, monkeypatch):
+    run_id = s6(gt_dir)
+
+    def ignores_patches(*args):
+        return "" if args[:2] == ("patch", "configmap") else cluster.kubectl(*args)
+
+    monkeypatch.setattr(inject, "kubectl", ignores_patches)
+    with pytest.raises(inject.InjectError, match="expected '1500'"):
+        inject.clear(run_id, gt_dir=gt_dir)
+    assert inject.load_state()["open"]["run_id"] == run_id  # still open
+
+
+def test_s6_run_goes_through_all_phases(cluster, gt_dir, clock):
+    inject.run("S6", "order", 60, 120, 30, gt_dir=gt_dir, sleep=clock.sleep)
+    assert cluster.config["PAYMENT_TIMEOUT_MS"] == "1500" and cluster.restarts == 2
+    assert inject.load_state() == {"open": None}
+
+
+def test_s6_targets_order_only(cluster, gt_dir):
+    with pytest.raises(inject.InjectError, match="cannot target"):
+        inject.inject("S6", "payment", gt_dir=gt_dir)
+    assert cluster.calls == []
+
+
+# ------------------------------------------------------------------ scenario parameters
+def test_s6_timeout_is_a_parameter(cluster, gt_dir):
+    run_id = s6(gt_dir, overrides={"payment_timeout_ms": "30"})
+    assert cluster.config["PAYMENT_TIMEOUT_MS"] == "30"
+    inject.clear(run_id, gt_dir=gt_dir)
+    assert cluster.config["PAYMENT_TIMEOUT_MS"] == "1500"
+
+
+def test_unknown_parameter_is_refused_before_the_baseline(cluster, gt_dir, clock):
+    with pytest.raises(inject.InjectError, match="no parameter"):
+        inject.run("S6", "order", 60, 60, 0, gt_dir=gt_dir, sleep=clock.sleep,
+                   overrides={"timeout": "30"})
+    assert clock.slept == 0 and not cluster.calls
+
+
+def test_parse_overrides():
+    assert inject.parse_overrides(["a=1", "b=x=y"]) == {"a": "1", "b": "x=y"}
+    for bad in ("a", "=1", "a="):
+        with pytest.raises(inject.InjectError):
+            inject.parse_overrides([bad])
+
+
+# ------------------------------------------------------------------ run --capture
+@pytest.fixture
+def capturer(cluster, clock, monkeypatch):
+    """Stands in for the backend capture subprocess; records what was true when it ran."""
+
+    class Capturer:
+        outcome: object = 0  # exit status, or an exception to raise
+
+        def __init__(self):
+            self.seen = []
+
+        def __call__(self, command, **kwargs):
+            self.seen.append({
+                "command": command,
+                "kwargs": kwargs,
+                "image": cluster.image,
+                "open": inject.load_state()["open"] is not None,
+                "elapsed": clock.slept,
+            })
+            if isinstance(self.outcome, BaseException):
+                raise self.outcome
+            return inject.subprocess.CompletedProcess(command, self.outcome)
+
+    fake = Capturer()
+    monkeypatch.setattr(inject.subprocess, "run", fake)
+    monkeypatch.setattr(inject, "ensure_context", lambda: None)
+    return fake
+
+
+def run_s7(gt_dir, clock, **kwargs):
+    return inject.run("S7", "payment", 60, 120, 30, gt_dir=gt_dir, sleep=clock.sleep, **kwargs)
+
+
+def notes(gt_dir, run_id):
+    return json.loads((gt_dir / f"{run_id}.json").read_text())["notes"]
+
+
+def test_capture_runs_after_observe_and_before_clear(cluster, gt_dir, clock, capturer):
+    run_id = run_s7(gt_dir, clock, capture=True)
+    (call,) = capturer.seen
+    assert call["image"] == "shoplite:payment-1.5.0" and call["open"]  # not cleared yet
+    assert call["elapsed"] == pytest.approx(60 + 120, abs=0.01)  # observe is over
+    command = call["command"]
+    assert command[-4:] == ["--run-id", run_id, "--out",
+                            str(gt_dir.resolve().parent / "bundles" / f"{run_id}.json.gz")]
+    assert call["kwargs"]["cwd"] == inject.BACKEND_DIR and call["kwargs"]["timeout"]
+    assert "VIRTUAL_ENV" not in call["kwargs"]["env"]
+    # The backend is told the run ID and where to write, nothing about the scenario.
+    assert not any("S7" in part or "ground_truth" in part for part in command)
+    assert cluster.image == "shoplite:payment-1.4.0" and notes(gt_dir, run_id) == ""
+
+
+def test_no_capture_unless_asked(cluster, gt_dir, clock, capturer):
+    run_s7(gt_dir, clock)
+    assert capturer.seen == []
+
+
+@pytest.mark.parametrize("outcome, noted", [
+    (2, "capture_failed: exit status 2"),
+    (inject.subprocess.TimeoutExpired("capture", 300), "capture_failed: TimeoutExpired"),
+    (FileNotFoundError("uv"), "capture_failed: FileNotFoundError"),
+])
+def test_a_failed_capture_is_noted_and_the_run_goes_on(cluster, gt_dir, clock, capturer,
+                                                       outcome, noted):
+    capturer.outcome = outcome
+    run_id = run_s7(gt_dir, clock, capture=True, notes="demo PC")
+    assert notes(gt_dir, run_id) == f"demo PC; {noted}"
+    assert cluster.image == "shoplite:payment-1.4.0" and inject.load_state()["open"] is None
+    assert clock.slept == pytest.approx(60 + 120 + 30, abs=0.01)  # recovery too
+
+
+def test_ctrl_c_during_capture_still_clears(cluster, gt_dir, clock, capturer):
+    capturer.outcome = KeyboardInterrupt()
+    with pytest.raises(KeyboardInterrupt):
+        run_s7(gt_dir, clock, capture=True)
+    assert cluster.image == "shoplite:payment-1.4.0" and inject.load_state()["open"] is None
+
+
+def test_command_line_passes_capture_and_parameters(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(inject, "run", lambda *a, **k: seen.update(k))
+    assert inject.main(["run", "--scenario", "S6", "--target", "order", "--capture",
+                        "--set", "payment_timeout_ms=30"]) == 0
+    assert seen == {"capture": True, "overrides": {"payment_timeout_ms": "30"}}

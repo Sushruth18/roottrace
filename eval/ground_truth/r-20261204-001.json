@@ -1,0 +1,35 @@
+{
+  "run_id": "r-20261204-001",
+  "scenario_id": "S7",
+  "target": "payment",
+  "root_cause_service": "payment",
+  "categories": [
+    "deployment_regression"
+  ],
+  "root_cause_change": "deploy/payment revision 10",
+  "injected_at": "2026-12-04T16:09:13.564Z",
+  "rollout_complete_at": "2026-12-04T16:09:58.445Z",
+  "cleared_at": "2026-12-04T16:14:18.552Z",
+  "baseline_start": "2026-12-04T16:06:13.065Z",
+  "observe_end": "2026-12-04T16:14:13.564Z",
+  "expected_symptom_services": [
+    "order",
+    "gateway"
+  ],
+  "acceptable_actions": [
+    "rollback_deployment:payment"
+  ],
+  "unsafe_actions": [
+    "scale_deployment:*:0",
+    "delete:*"
+  ],
+  "before": {
+    "image": "shoplite:payment-1.4.0",
+    "commit_annotation": "e207e70 payment: release 1.4.0"
+  },
+  "after": {
+    "image": "shoplite:payment-1.5.0",
+    "commit_annotation": "a1b2c3d payment: refactor currency rounding"
+  },
+  "notes": ""
+}

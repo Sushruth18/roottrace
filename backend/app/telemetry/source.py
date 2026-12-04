@@ -20,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar, runtime_checkable
 
+from app.telemetry.changes import Change, ChangeStore
 from app.telemetry.errors import (
     SourceName,
     TelemetryMissing,
@@ -118,6 +119,7 @@ class TelemetrySource(Protocol):
         end: datetime,
         limit: int = 20,
         attributes: Mapping[str, str] | None = None,
+        min_duration_ms: int | None = None,
     ) -> list[Trace] | TelemetryMissing: ...
     def jaeger_get_trace(self, trace_id: str) -> Trace | None | TelemetryMissing: ...
     def jaeger_dependencies(
@@ -139,6 +141,10 @@ class TelemetrySource(Protocol):
         tail: int = 200,
     ) -> PodLogs | TelemetryMissing: ...
 
+    def changes(
+        self, start: datetime, end: datetime
+    ) -> list[Change] | TelemetryMissing: ...
+
     def topology(self, start: datetime, end: datetime) -> Topology: ...
 
 
@@ -146,7 +152,8 @@ class TelemetrySource(Protocol):
 
 
 class LiveTelemetrySource:
-    """The four clients behind the seam. Kubernetes reads one namespace (settings)."""
+    """The four clients behind the seam, plus the change_events store. Kubernetes
+    and changes read one namespace (settings)."""
 
     mode: Mode = "live"
 
@@ -160,7 +167,9 @@ class LiveTelemetrySource:
         namespace: str = "shop",
         k8s_error: str | None = None,
         clock: Callable[[], datetime] | None = None,
+        change_store: ChangeStore | None = None,
     ) -> None:
+        self.change_store = change_store
         self.prometheus = prometheus
         self.loki = loki
         self.jaeger = jaeger
@@ -184,6 +193,7 @@ class LiveTelemetrySource:
             k8s,
             namespace=settings.k8s_namespace,
             k8s_error=k8s_error,
+            change_store=ChangeStore(settings),
         )
 
     def now(self) -> datetime:
@@ -257,7 +267,9 @@ class LiveTelemetrySource:
     def jaeger_services(self):
         return self._try("jaeger", call_key("jaeger_services"), self.jaeger.services)
 
-    def jaeger_find_traces(self, service, start, end, limit=20, attributes=None):
+    def jaeger_find_traces(
+        self, service, start, end, limit=20, attributes=None, min_duration_ms=None
+    ):
         key = call_key(
             "jaeger_find_traces",
             service=service,
@@ -265,11 +277,14 @@ class LiveTelemetrySource:
             end=end,
             limit=limit,
             attributes=dict(attributes) if attributes else None,
+            min_duration_ms=min_duration_ms,
         )
         return self._try(
             "jaeger",
             key,
-            lambda: self.jaeger.find_traces(service, start, end, limit, attributes),
+            lambda: self.jaeger.find_traces(
+                service, start, end, limit, attributes, min_duration_ms
+            ),
         )
 
     def jaeger_get_trace(self, trace_id):
@@ -315,11 +330,28 @@ class LiveTelemetrySource:
             key, lambda k: k.pod_logs(pod, self.namespace, container, previous, tail)
         )
 
+    def changes(self, start, end):
+        key = call_key("changes", namespace=self.namespace, start=start, end=end)
+        if self.change_store is None:
+            return TelemetryMissing(
+                source="changes", key=key, reason="change store not configured"
+            )
+        store = self.change_store
+        return self._try(
+            "changes", key, lambda: store.changes(start, end, self.namespace)
+        )
+
     def topology(self, start, end):
         return get_topology(self, start, end)
 
     def close(self) -> None:
-        for client in (self.prometheus, self.loki, self.jaeger, self.k8s):
+        for client in (
+            self.prometheus,
+            self.loki,
+            self.jaeger,
+            self.k8s,
+            self.change_store,
+        ):
             if client is not None:
                 client.close()
 
@@ -409,8 +441,12 @@ class RecordingTelemetrySource:
         held = {t.trace_id for t in self.bundle.jaeger.traces}
         self.bundle.jaeger.traces.extend(t for t in traces if t.trace_id not in held)
 
-    def jaeger_find_traces(self, service, start, end, limit=20, attributes=None):
-        r = self.inner.jaeger_find_traces(service, start, end, limit, attributes)
+    def jaeger_find_traces(
+        self, service, start, end, limit=20, attributes=None, min_duration_ms=None
+    ):
+        r = self.inner.jaeger_find_traces(
+            service, start, end, limit, attributes, min_duration_ms
+        )
         if not self._missing(r):
             key = call_key(
                 "jaeger_find_traces",
@@ -419,6 +455,7 @@ class RecordingTelemetrySource:
                 end=end,
                 limit=limit,
                 attributes=dict(attributes) if attributes else None,
+                min_duration_ms=min_duration_ms,
             )
             self.bundle.jaeger.find[key] = [t.trace_id for t in r]
             self._keep_traces(r)
@@ -495,6 +532,17 @@ class RecordingTelemetrySource:
             self.bundle.k8s.pod_logs[key] = r
         return r
 
+    def changes(self, start, end):
+        r = self.inner.changes(start, end)
+        if not self._missing(r):
+            # Several calls add up: the union of their changes.
+            held = {c["id"]: c for c in self.bundle.changes or []}
+            held.update({c.id: c.model_dump(mode="json") for c in r})
+            self.bundle.changes = sorted(
+                held.values(), key=lambda c: (c["at"], c["id"])
+            )
+        return r
+
     def topology(self, start, end):
         # Through self, so the dependencies call is recorded.
         return get_topology(self, start, end)
@@ -506,18 +554,23 @@ class RecordingTelemetrySource:
         window_start: datetime,
         window_end: datetime,
         changes: list[dict[str, Any]] | None = None,
+        recorder_version: str = RECORDER_VERSION,
     ) -> Bundle:
-        """Freeze everything recorded so far into a gzip JSON bundle at `path`."""
+        """Freeze everything recorded so far into a gzip JSON bundle at `path`.
+
+        `changes` (change_events as JSON objects) replaces what changes() calls
+        recorded; with neither, changes are missing from the bundle.
+        """
         from app.telemetry.bundle import BundleWindow, write_bundle
 
         health = self._health or self.inner.health()
-        bundle = self.bundle.model_copy(
-            update={
-                "run_id": run_id,
-                "window": BundleWindow(start=utc(window_start), end=utc(window_end)),
-                "changes": list(changes or []),
-            }
-        )
+        update: dict[str, Any] = {
+            "run_id": run_id,
+            "window": BundleWindow(start=utc(window_start), end=utc(window_end)),
+        }
+        if changes is not None:
+            update["changes"] = list(changes)
+        bundle = self.bundle.model_copy(update=update)
         return write_bundle(
-            path, bundle, health=health, recorder_version=RECORDER_VERSION
+            path, bundle, health=health, recorder_version=recorder_version
         )

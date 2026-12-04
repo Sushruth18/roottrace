@@ -69,6 +69,11 @@ class Settings(BaseSettings):
     # Per-request timeout for Prometheus, Loki, Jaeger and the Kubernetes API.
     telemetry_timeout_s: float = Field(default=10.0, gt=0, le=120)
 
+    # The change watcher (python -m app.ingest.change_watcher), its own process.
+    watch_namespace: str = "shop"
+    # The API server closes each watch after this many seconds; the watcher reconnects.
+    watch_timeout_s: int = Field(default=300, ge=5, le=3600)
+
     # Required in prod. In dev/test a random value is generated per process, so two
     # processes do NOT share it: set both in .env once the executor verifies tokens.
     session_secret: SecretStr | None = None

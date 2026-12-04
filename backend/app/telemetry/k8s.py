@@ -5,18 +5,24 @@ files `make rbac-up` writes to secrets/. Client-certificate, exec and auth-provi
 kubeconfigs are refused: RootTrace must run as roottrace-reader, never as the admin.
 
 `K8sClient` sends GETs only, through ReadOnlyHTTP (which has no other method). Even
-with a token that could write, nothing here can.
+with a token that could write, nothing here can. `watch()` is the same GET with
+?watch=1, read line by line.
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
+import json
+import logging
 import ssl
+import threading
+import time
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 import yaml
@@ -37,6 +43,8 @@ from app.telemetry.models import (
     utc,
 )
 
+logger = logging.getLogger(__name__)
+
 SOURCE = "kubernetes"
 COMMIT_ANNOTATION = "roottrace.io/commit"
 REVISION_ANNOTATION = "deployment.kubernetes.io/revision"
@@ -47,6 +55,19 @@ _TOOLING_API_GROUP = "chaos-mesh.org"
 _TOOLING_COMPONENT = "chaos-mesh"
 _TOOLING_NAMESPACE = "chaos-testing"
 _PAGE = 500
+
+# What watch() and list_raw() accept: resource -> API group path.
+WATCH_RESOURCES = {
+    "deployments": "/apis/apps/v1",
+    "replicasets": "/apis/apps/v1",
+    "configmaps": "/api/v1",
+    "pods": "/api/v1",
+    "events": "/api/v1",
+}
+WATCH_TIMEOUT_S = 300  # the server ends each connection after this; we reconnect
+_READ_MARGIN_S = 15.0  # silence this long past the server timeout: a dead connection
+_BACKOFF_MIN_S = 1.0
+_BACKOFF_MAX_S = 30.0
 
 
 class KubeConfigError(ValueError):
@@ -371,6 +392,41 @@ def parse_configmap(item: dict[str, Any]) -> ConfigMap:
     )
 
 
+# ------------------------------------------------------------------ watch
+
+
+@dataclass(frozen=True)
+class WatchEvent:
+    """One thing a watch reports.
+
+    ADDED, MODIFIED, DELETED   `object` is the raw API object
+    RELIST                     `items` is a full listing (first connection without a
+                               resource version, or after 410 Gone): compare it with
+                               what you knew, changes may have been missed
+    BOOKMARK                   nothing changed; only `resource_version` moved on
+    """
+
+    type: Literal["ADDED", "MODIFIED", "DELETED", "RELIST", "BOOKMARK"]
+    resource: str
+    at: datetime  # when it was received (UTC)
+    resource_version: str | None = None
+    object: dict[str, Any] = field(default_factory=dict)
+    items: list[dict[str, Any]] = field(default_factory=list)
+
+
+class _Gone(Exception):
+    """410: the resource version is too old, list again."""
+
+
+def _hidden(resource: str, item: dict[str, Any]) -> bool:
+    """Objects RootTrace never sees: tooling events, and the cluster's CA ConfigMap."""
+    if resource == "events":
+        return is_tooling_event(item)
+    if resource == "configmaps":
+        return (item.get("metadata") or {}).get("name") in IGNORED_CONFIGMAPS
+    return False
+
+
 # ------------------------------------------------------------------ client
 
 
@@ -400,15 +456,137 @@ class K8sClient:
         return cls(KubeConfig.load(path), timeout_s, **kw)
 
     def _list(self, path: str) -> list[dict[str, Any]]:
+        return self._list_versioned(path)[0]
+
+    def _list_versioned(self, path: str) -> tuple[list[dict[str, Any]], str | None]:
         items: list[dict[str, Any]] = []
         params: dict[str, str | int] = {"limit": _PAGE}
         while True:
             _, body = self.http.get_json(path, params)
             items.extend(body.get("items") or [])
-            cont = (body.get("metadata") or {}).get("continue")
+            meta = body.get("metadata") or {}
+            cont = meta.get("continue")
             if not cont:
-                return items
+                return items, meta.get("resourceVersion")
             params = {"limit": _PAGE, "continue": cont}
+
+    def _resource_path(self, resource: str, namespace: str | None) -> str:
+        if resource not in WATCH_RESOURCES:
+            raise ValueError(f"cannot watch {resource!r}")
+        return (
+            f"{WATCH_RESOURCES[resource]}/namespaces/{self._ns(namespace)}/{resource}"
+        )
+
+    def list_raw(
+        self, resource: str, namespace: str | None = None
+    ) -> tuple[list[dict[str, Any]], str | None]:
+        """The raw objects of one resource and the list's resourceVersion, from which
+        a watch continues without a gap."""
+        items, version = self._list_versioned(self._resource_path(resource, namespace))
+        return [i for i in items if not _hidden(resource, i)], version
+
+    def watch(
+        self,
+        resource: str,
+        namespace: str | None = None,
+        resource_version: str | None = None,
+        *,
+        timeout_s: int = WATCH_TIMEOUT_S,
+        stop: threading.Event | None = None,
+        sleep: Callable[[float], object] | None = None,
+    ) -> Iterator[WatchEvent]:
+        """Watch one resource until `stop` is set. A streaming GET, nothing else.
+
+        - Without a resource_version it lists first and yields RELIST.
+        - The server closes the stream after `timeout_s`; we reconnect from the last
+          resourceVersion seen (bookmarks keep it fresh).
+        - 410 Gone (as an HTTP status or an ERROR event): list again, yield RELIST.
+        - Network errors and 5xx: retry with backoff, 1 s doubling to 30 s.
+        - 401 and 403 raise TelemetryUnavailable: waiting will not help, the caller
+          has to load a new token.
+        """
+        path = self._resource_path(resource, namespace)
+        stop = stop or threading.Event()
+        pause = sleep or stop.wait
+        version = resource_version
+        backoff = _BACKOFF_MIN_S
+
+        def now() -> datetime:
+            return datetime.now(UTC)
+
+        while not stop.is_set():
+            try:
+                if version is None:
+                    items, version = self.list_raw(resource, namespace)
+                    yield WatchEvent("RELIST", resource, now(), version, items=items)
+                    continue
+                started, received = time.monotonic(), 0
+                for line in self._stream(path, version, timeout_s):
+                    if stop.is_set():
+                        return
+                    kind, item = line.get("type"), line.get("object") or {}
+                    if kind == "ERROR":
+                        if item.get("code") == 410:
+                            raise _Gone
+                        raise TelemetryUnavailable(
+                            SOURCE, f"watch error {item.get('code')} on {resource}"
+                        )
+                    received += 1
+                    backoff = _BACKOFF_MIN_S
+                    version = (item.get("metadata") or {}).get(
+                        "resourceVersion"
+                    ) or version
+                    if kind == "BOOKMARK":
+                        yield WatchEvent("BOOKMARK", resource, now(), version)
+                    elif kind in ("ADDED", "MODIFIED", "DELETED") and not _hidden(
+                        resource, item
+                    ):
+                        yield WatchEvent(kind, resource, now(), version, item)
+                # A normal end. If the server hangs up at once, do not spin.
+                quick = not received and time.monotonic() - started < 1.0
+                if quick and not stop.is_set():
+                    pause(backoff)
+                    backoff = min(backoff * 2, _BACKOFF_MAX_S)
+            except _Gone:
+                logger.info("watch %s: resource version expired; listing again", path)
+                version = None
+            except TelemetryUnavailable as exc:
+                if exc.status in (401, 403):
+                    raise
+                if exc.status == 410:
+                    version = None
+                    continue
+                logger.warning(
+                    "watch %s: %s; retry in %.0f s", path, exc.reason, backoff
+                )
+                pause(backoff)
+                backoff = min(backoff * 2, _BACKOFF_MAX_S)
+
+    def _stream(
+        self, path: str, version: str, timeout_s: int
+    ) -> Iterator[dict[str, Any]]:
+        """One watch connection: each line of the response, parsed."""
+        response = self.http.get(
+            path,
+            {
+                "watch": 1,
+                "allowWatchBookmarks": "true",
+                "resourceVersion": version,
+                "timeoutSeconds": timeout_s,
+            },
+            stream=True,
+            read_timeout_s=timeout_s + _READ_MARGIN_S,
+        )
+        try:
+            for line in response.iter_lines():
+                if line.strip():
+                    yield json.loads(line)
+        except (httpx.HTTPError, ValueError) as exc:
+            raise TelemetryUnavailable(
+                SOURCE, f"{type(exc).__name__} watching {path}"
+            ) from None
+        finally:
+            response.close()
 
     def _ns(self, namespace: str | None) -> str:
         return namespace or self.default_namespace

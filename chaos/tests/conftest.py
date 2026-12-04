@@ -11,7 +11,8 @@ import inject  # noqa: E402
 
 
 class FakeCluster:
-    """Just enough of kubectl for inject.py: get / patch / rollout status of one deployment."""
+    """Just enough of kubectl for inject.py: one deployment (get / patch / rollout) and one
+    ConfigMap (get / merge patch)."""
 
     def __init__(self):
         self.calls: list[tuple[str, ...]] = []
@@ -19,9 +20,24 @@ class FakeCluster:
         self.annotation = "e207e70 payment: release 1.4.0"
         self.revision = 1
         self.fail_rollout = False
+        self.config = {"PAYMENT_TIMEOUT_MS": "1500", "LOG_LEVEL": "INFO"}
+        self.restarts = 0
 
     def kubectl(self, *args: str) -> str:
         self.calls.append(args)
+        if args[:2] == ("get", "configmap"):
+            return json.dumps({"data": dict(self.config)})
+        if args[:2] == ("patch", "configmap"):
+            for key, value in json.loads(args[args.index("-p") + 1])["data"].items():
+                if value is None:
+                    self.config.pop(key, None)
+                else:
+                    self.config[key] = value
+            return ""
+        if args[:2] == ("rollout", "restart"):
+            self.restarts += 1
+            self.revision += 1
+            return ""
         if args[0] == "get":
             return json.dumps({
                 "metadata": {"annotations": {"deployment.kubernetes.io/revision": str(self.revision)}},

@@ -59,12 +59,17 @@ make shop-down      # remove workloads, keep DB data and Secret; PURGE=1 removes
 make shop-status    # pods with image, commit annotation, restarts
 make loadgen-stop   # scale the load generator to 0 (loadgen-start: back to 1)
 uv run chaos/inject.py run --scenario S7 --target payment --baseline 3m --observe 5m --recover 2m
+uv run chaos/inject.py run --scenario S6 --target order --baseline 3m --observe 5m --recover 2m
+#   add --capture for a bundle (eval/bundles/ or .local/bundles/); --set payment_timeout_ms=30 (S6)
+cd backend && uv run python -m app.telemetry.capture --run-id <id> --out eval/bundles/<id>.json.gz  # while the alerts fire
+cd backend && uv run python -m app.telemetry.leakscan eval/bundles/<id>.json.gz
 make rt-db          # RootTrace Postgres (container roottrace-pg, 127.0.0.1:5434); fills RT_DATABASE_URL in .env
 make rt-db-stop     # stop it (data kept)
 make rt-migrate     # alembic upgrade head (backend/)
 make rt-seed        # seed the services table (alert grouping needs it); safe to rerun
 make rt-api         # RootTrace API on 127.0.0.1:8000 (what the Vite proxy expects)
 make rt-worker      # job worker; CONCURRENCY=3 for three threads
+make rt-watcher     # change watcher: change_events + k8s platform alerts (reader kubeconfig; docs/change-watcher.md)
 uv run scripts/record_prom_alerts.py --seconds 660 --out alerts.json  # record Prometheus alert replies
 make rt-test        # backend tests (throwaway database on roottrace-pg) plus the app/ai tests
 make rt-pack        # offline: build the evidence pack from the S7-shaped test input, print tokens and IDs

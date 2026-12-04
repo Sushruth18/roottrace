@@ -31,6 +31,13 @@ from app.db.session import (
 )
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers",
+        "live: needs the kind cluster and host ports; skipped when unreachable",
+    )
+
+
 def alembic_config(database_url: str) -> Config:
     config = Config(str(BACKEND_DIR / "alembic.ini"))
     config.attributes["database_url"] = database_url

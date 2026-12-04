@@ -233,7 +233,7 @@ session.commit()  # enqueue does not commit
 Handlers are wired up in **`register_handlers()`** in `app/workers/handlers.py`:
 
 ```python
-registry.add("investigate", investigate)  # one-off jobs
+registry.add("investigate", investigate_handler(settings))  # one-off jobs
 registry.add("poll_alerts", poll_alerts, every_s=10)  # repeats
 ```
 
@@ -265,11 +265,18 @@ adds about 8,600 a day).
 
 ## Where MS picks up
 
-1. **Investigations API:** `POST /api/incidents/{id}/investigations`, `GET /api/investigations/{id}`
-   and `latest_investigation` in the incident detail.
-2. **SSE:** `GET /api/incidents/{id}/stream`, and publishing the internal events (log lines today).
-3. Once TG's `investigate` handler exists, set `RT_AUTO_INVESTIGATE=true`.
-4. **Open:** nothing resolves an incident yet, even when all its alerts have resolved.
+1. **Investigations lifecycle & API (`app/investigations/`, `app/api/investigations.py`, `app/core/events.py`):**
+   - `POST /api/incidents/{id}/investigations` (`202` `{investigation_id, status: "queued"}`, `409` `investigation_running` if active, `404` if incident unknown).
+   - `GET /api/investigations/{id}` (full result with `hypotheses[]`, `citations[]`, `considered_changes[]`, `llm_calls[]`).
+   - `GET /api/incidents/{id}` (`latest_investigation` summary) and `GET /api/incidents/{id}/investigations` (newest first).
+   - Dev fixture loader: `RT_DEV_FIXTURES=true make rt-dev-investigation INCIDENT=INC-0001`.
+2. **SSE (`app/core/events.py`, `app/api/incidents.py`):**
+   - `GET /api/incidents/{id}/stream` (`text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`): one PG `LISTEN rt_events` sync connection per API process on a daemon thread fanning out via `loop.call_soon_threadsafe` to bounded client `asyncio.Queue`s; sends an initial `investigation.step` catch-up event on connect and `: ping` every 15 s.
+3. **Evidence & LLM Calls (`app/api/evidence.py`, `app/api/llm_calls.py`):**
+   - `GET /api/evidence?investigation_id=&type=&service=` and `GET /api/evidence/{id}?investigation_id=` (`400` without `investigation_id`), returning items with `verification` status.
+   - `GET /api/llm-calls?investigation_id=` returning `llm_calls[]` and `totals` (`calls`, `input_tokens`, `output_tokens`, `thinking_tokens`, `est_cost_usd`).
+4. Once TG's `app/ai/investigator.py` lands, set `RT_AUTO_INVESTIGATE=true`.
+5. **Open:** nothing resolves an incident yet, even when all its alerts have resolved.
 
 Later (MS): review endpoint, Dec 5; action
 catalog, policy engine, approve/block/cancel and the HMAC token, Dec 6; hash-chained audit log,

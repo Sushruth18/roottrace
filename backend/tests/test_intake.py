@@ -310,8 +310,16 @@ def test_auto_investigate_enqueues_one_job_per_incident(ingest, db, make_setting
     ingest(alert_in("order"), 15, on)  # duplicate
     other = ingest(alert_in("auth", name="B"), 400, on)
     jobs = investigate_jobs(db)
+    with db() as session:
+        invs = {
+            row.incident_id: str(row.id)
+            for row in session.scalars(select(Investigation))
+        }
     assert [(j.dedupe_key, j.payload) for j in jobs] == [
-        (f"investigate:{r.incident.id}", {"incident_id": r.incident.id})
+        (
+            f"investigate:{r.incident.id}",
+            {"incident_id": r.incident.id, "investigation_id": invs[r.incident.id]},
+        )
         for r in (first, other)
     ]
 
@@ -322,7 +330,10 @@ def test_join_reinvestigates_only_after_two_minutes(ingest, db, make_settings):
     with db.begin() as session:
         job = session.scalars(select(Job)).one()
         job.status = "done"
-        session.add(Investigation(incident_id=first.incident.id, created_at=at(0)))
+        inv = session.scalars(
+            select(Investigation).where(Investigation.incident_id == first.incident.id)
+        ).one()
+        inv.status = "done"
     ingest(alert_in("payment"), 120, on)
     assert len(investigate_jobs(db)) == 1
     ingest(alert_in("gateway"), 121, on)

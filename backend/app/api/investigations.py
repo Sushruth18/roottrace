@@ -1,14 +1,101 @@
 """Investigations. Starting one only enqueues a job.
 
-    POST /api/incidents/{id}/investigations
-        body {reason?}. Builds: MS, Dec 4.
-    GET  /api/investigations/{id}
-        Builds: MS, Dec 4.
-
-At most one running investigation per incident: enqueue "investigate" with
-dedupe_key="investigate:<incident_id>".
+POST /api/incidents/{incident_id}/investigations
+    body {reason?}. 202 {investigation_id, status: "queued"} or 409 if active.
+GET  /api/incidents/{incident_id}/investigations
+    list of {id, status, mode, started_at, finished_at}, newest first.
+GET  /api/investigations/{investigation_id}
+    full investigation detail (hypotheses, citations, considered_changes, llm_calls).
 """
 
-from fastapi import APIRouter
+from __future__ import annotations
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy.orm import Session
+
+from app.api.errors import error_response
+from app.db.models import Incident
+from app.db.session import get_session
+from app.investigations.schemas import (
+    InvestigationDetailOut,
+    InvestigationSummaryOut,
+    StartInvestigationRequest,
+    StartInvestigationResponse,
+)
+from app.investigations.service import (
+    IncidentNotFoundError,
+    get_investigation_detail,
+    list_incident_investigations,
+    start_investigation,
+)
 
 router = APIRouter(tags=["investigations"])
+
+SessionDep = Annotated[Session, Depends(get_session)]
+
+
+# TODO(auth): require the `responder` role once login exists (users.role).
+@router.post(
+    "/incidents/{incident_id}/investigations",
+    status_code=202,
+    response_model=StartInvestigationResponse,
+)
+def post_incident_investigation(
+    incident_id: str,
+    request: Request,
+    session: SessionDep,
+    body: StartInvestigationRequest | None = None,
+) -> StartInvestigationResponse | JSONResponse:
+    reason = body.reason if body is not None else None
+    try:
+        investigation, created = start_investigation(
+            session,
+            incident_id,
+            reason=reason,
+            trigger="manual",
+            settings=request.app.state.settings,
+        )
+    except IncidentNotFoundError:
+        raise HTTPException(404, "incident not found") from None
+
+    if not created:
+        session.rollback()
+        return error_response(
+            409,
+            "investigation_running",
+            f"investigation {investigation.id} is already {investigation.status}",
+        )
+
+    session.commit()
+    return StartInvestigationResponse(
+        investigation_id=str(investigation.id),
+        status="queued",
+    )
+
+
+@router.get("/incidents/{incident_id}/investigations")
+def get_incident_investigations(
+    incident_id: str, session: SessionDep
+) -> list[InvestigationSummaryOut]:
+    if session.get(Incident, incident_id) is None:
+        raise HTTPException(404, "incident not found")
+    return list_incident_investigations(session, incident_id)
+
+
+@router.get("/investigations/{investigation_id}")
+def get_investigation(
+    investigation_id: str, session: SessionDep
+) -> InvestigationDetailOut:
+    try:
+        inv_uuid = uuid.UUID(investigation_id)
+    except ValueError:
+        raise HTTPException(404, "investigation not found") from None
+
+    detail = get_investigation_detail(session, inv_uuid)
+    if detail is None:
+        raise HTTPException(404, "investigation not found")
+    return detail

@@ -46,7 +46,7 @@ from app.db.models import (
     Service,
 )
 from app.ingest.grouping import IncidentState, build_graph, choose_incident
-from app.workers.jobs import enqueue
+from app.investigations.service import start_investigation
 
 logger = logging.getLogger(__name__)
 
@@ -428,11 +428,11 @@ def _maybe_investigate(
         )
         if last is not None and now - last <= REINVESTIGATE_AFTER:
             return
-    # The dedupe key keeps one queued or running investigation per incident.
-    enqueue(
+    start_investigation(
         session,
-        "investigate",
-        {"incident_id": incident_id},
-        dedupe_key=f"investigate:{incident_id}",
-        max_attempts=settings.job_max_attempts,
+        incident_id,
+        reason=None,
+        trigger="auto",
+        settings=settings,
+        now=now,
     )

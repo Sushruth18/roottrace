@@ -104,31 +104,17 @@ def poll_alerts_handler(poller: AlertPoller) -> Handler:
 # ------------------------------------------------------------------ stubs
 
 
-def watch_changes(ctx: JobContext) -> None:
-    """Watch Kubernetes and write change_events (rollout, configmap, scale, restart).
+def investigate_handler(settings: Settings) -> Handler:
+    """Investigate one incident via TG's investigator (when available)."""
 
-    Who: SK (backend/app/ingest/change_watcher.py). When: Dec 4.
+    def investigate(ctx: JobContext) -> None:
+        from app.investigations.runner import run_investigate_job
 
-    The roadmap calls this long-running, but a handler must not run forever here:
-    it would be re-run as stale after RT_JOB_LOCK_TIMEOUT_S (two watchers), keep
-    a worker thread busy and block shutdown. Either watch for a bounded time
-    (below the lock timeout), return, and register it with a small `every_s`; or
-    run the watcher outside the job queue.
-    """
-    raise NotImplementedError("watch_changes: SK, Dec 4")
+        run_investigate_job(
+            ctx.sessions, ctx.payload, job_id=ctx.job_id, settings=settings
+        )
 
-
-def investigate(ctx: JobContext) -> None:
-    """Investigate one incident: collect, score, pack, Gemini, verify.
-
-    Who: TG (backend/app/ai, backend/app/rca). When: Dec 4; MS wires the
-    incidents/investigations API and SSE the same day.
-    Enqueue with dedupe_key="investigate:<incident_id>": at most one running
-    investigation per incident. Move investigations.status through collecting,
-    scoring, gemini, verifying, then done, degraded or failed, and publish
-    investigation.step. Telemetry is read only through SK's TelemetrySource.
-    """
-    raise NotImplementedError("investigate: TG, Dec 4")
+    return investigate
 
 
 def retry_degraded(ctx: JobContext) -> None:
@@ -170,8 +156,7 @@ def register_handlers(settings: Settings | None = None) -> Registry:
         poll_alerts_handler(AlertPoller(settings)),
         every_s=settings.poll_alerts_every_s if settings.poll_alerts_enabled else None,
     )
-    registry.add("watch_changes", watch_changes)
-    registry.add("investigate", investigate)
+    registry.add("investigate", investigate_handler(settings))
     registry.add("retry_degraded", retry_degraded)
     registry.add("verify_action", verify_action)
     return registry

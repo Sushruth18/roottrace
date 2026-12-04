@@ -240,12 +240,15 @@ def test_registered_kinds_and_stubs(sessions, make_settings):
     settings = make_settings(poll_alerts_enabled=True, poll_alerts_every_s=10)
     registry = register_handlers(settings)
     stubs = {
-        "watch_changes",
-        "investigate",
         "retry_degraded",
         "verify_action",
     }
-    assert set(registry.handlers) == stubs | {"poll_alerts", "noop", "sleep"}
+    assert set(registry.handlers) == stubs | {
+        "investigate",
+        "poll_alerts",
+        "noop",
+        "sleep",
+    }
     assert registry.recurring == {"poll_alerts": 10}
     off = register_handlers(make_settings(poll_alerts_enabled=False))
     assert off.recurring == {}

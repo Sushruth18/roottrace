@@ -20,19 +20,26 @@ GET  /api/incidents/{id}/timeline
 
 from __future__ import annotations
 
+import asyncio
+import json
 import re
-from datetime import datetime, timedelta
-from typing import Annotated, Literal
+import threading
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.alerts import AlertOut
-from app.core import domain
-from app.db.models import Alert, Incident
+from app.core import domain, events
+from app.db.models import Alert, Incident, Investigation
 from app.db.session import get_session
+from app.investigations.schemas import InvestigationSummaryOut
+from app.investigations.service import get_latest_investigation_summary
 
 router = APIRouter(tags=["incidents"])
 
@@ -40,6 +47,61 @@ SessionDep = Annotated[Session, Depends(get_session)]
 Status = Literal[domain.INCIDENT_STATUSES]
 _INCIDENT_ID = re.compile(r"INC-\d{1,12}")
 LAST_HOUR = timedelta(hours=1)
+_HUB_LOCK = threading.Lock()
+DEFAULT_SSE_PING_S = 15.0
+DEFAULT_SSE_QUEUE_MAXSIZE = 64
+
+
+def _get_event_hub(request: Request) -> events.EventHub:
+    hub: events.EventHub | None = getattr(request.app.state, "event_hub", None)
+    if hub is not None:
+        return hub
+    with _HUB_LOCK:
+        hub = getattr(request.app.state, "event_hub", None)
+        if hub is None:
+            hub = events.EventHub(
+                request.app.state.settings.database_url.get_secret_value()
+            )
+            hub.start()
+            request.app.state.event_hub = hub
+        return hub
+
+
+def _format_sse(envelope: dict[str, Any]) -> str:
+    data = json.dumps(envelope, sort_keys=True, separators=(",", ":"), default=str)
+    return f"id: {envelope['id']}\nevent: {envelope['event']}\ndata: {data}\n\n"
+
+
+def _latest_step_snapshot(
+    factory: sessionmaker[Session], incident_id: str
+) -> dict[str, Any] | None:
+    with factory() as session:
+        inv = session.scalars(
+            select(Investigation)
+            .where(Investigation.incident_id == incident_id)
+            .order_by(Investigation.created_at.desc(), Investigation.id.desc())
+            .limit(1)
+        ).first()
+        if inv is None:
+            return None
+        at = inv.finished_at or inv.started_at or inv.created_at
+        detail = (
+            {"reason": inv.error}
+            if inv.status == "failed" and inv.error is not None
+            else None
+        )
+        return {
+            "id": f"snapshot:{inv.id}:{inv.status}",
+            "incident_id": inv.incident_id,
+            "event": events.INVESTIGATION_STEP,
+            "data": {
+                "investigation_id": str(inv.id),
+                "step": inv.status,
+                "status": inv.status,
+                "detail": detail,
+            },
+            "at": at.astimezone(UTC).isoformat().replace("+00:00", "Z"),
+        }
 
 
 class IncidentSummary(BaseModel):
@@ -58,7 +120,7 @@ class IncidentSummary(BaseModel):
 class IncidentDetail(BaseModel):
     incident: IncidentSummary
     alerts: list[AlertOut]
-    latest_investigation: None = None  # TODO(MS, Dec 4)
+    latest_investigation: InvestigationSummaryOut | None = None
 
 
 class Stats(BaseModel):
@@ -134,6 +196,61 @@ def get_incident(incident_id: str, session: SessionDep) -> IncidentDetail:
     return IncidentDetail(
         incident=_summaries(session, [incident])[0],
         alerts=[AlertOut.model_validate(alert) for alert in alerts],
+        latest_investigation=get_latest_investigation_summary(session, incident.id),
+    )
+
+
+@router.get("/incidents/{incident_id}/stream")
+async def stream_incident_events(
+    incident_id: str, request: Request
+) -> StreamingResponse:
+    factory: sessionmaker[Session] = request.app.state.session_factory
+    incident = None
+    if _INCIDENT_ID.fullmatch(incident_id):
+        with factory() as session:
+            incident = session.get(Incident, incident_id)
+    if incident is None:
+        raise HTTPException(404, "incident not found")
+    ping_s: float = getattr(
+        request.app.state, "sse_ping_interval_s", DEFAULT_SSE_PING_S
+    )
+    maxsize: int = getattr(
+        request.app.state, "sse_queue_maxsize", DEFAULT_SSE_QUEUE_MAXSIZE
+    )
+    hub = _get_event_hub(request)
+    loop = asyncio.get_running_loop()
+    sub = hub.subscribe(incident.id, loop, maxsize=maxsize)
+
+    async def event_stream() -> AsyncIterator[str]:
+        try:
+            snapshot = _latest_step_snapshot(factory, incident.id)
+            if snapshot is not None:
+                yield _format_sse(snapshot)
+
+            while True:
+                try:
+                    item = await asyncio.wait_for(sub.queue.get(), timeout=ping_s)
+                except TimeoutError:
+                    yield ": ping\n\n"
+                    continue
+                if item is None:
+                    break
+                if item.get("_reconnect"):
+                    refreshed = _latest_step_snapshot(factory, incident.id)
+                    if refreshed is not None:
+                        yield _format_sse(refreshed)
+                    continue
+                yield _format_sse(item)
+        finally:
+            hub.unsubscribe(sub)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 

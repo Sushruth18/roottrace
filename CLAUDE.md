@@ -74,6 +74,7 @@ uv run scripts/record_prom_alerts.py --seconds 660 --out alerts.json  # record P
 make rt-test        # backend tests (throwaway database on roottrace-pg) plus the app/ai tests
 make rt-pack        # offline: build the evidence pack from the S7-shaped test input, print tokens and IDs
 make ai-smoke       # ONE Gemini call (ROLE=light|investigate) on the live pack fixture; logged to .cache/llm_calls.jsonl
+RT_DEV_FIXTURES=true make rt-dev-investigation INCIDENT=INC-0001  # dev-only: load a fixture InvestigationResult
 make rbac-up        # roottrace-reader + roottrace-executor (ns shop) and their 24 h kubeconfigs in secrets/
 make rbac-check     # kubectl auth can-i matrix vs expected; writes docs/can-i-matrix.md, exit 1 on mismatch
 make rbac-tokens    # regenerate the 24 h tokens (secrets/roottrace-*.kubeconfig)

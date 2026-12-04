@@ -248,6 +248,9 @@ class Investigation(Base):
     # extra
     telemetry_source: Mapped[str] = mapped_column(String(128), server_default="live")
     model: Mapped[str | None] = mapped_column(String(128))  # from config, per run
+    reason: Mapped[str | None] = mapped_column(Text)
+    trigger: Mapped[str | None] = mapped_column(String(16))
+    candidates: Mapped[list[Any]] = json_array()
     window_start: Mapped[datetime | None]
     window_end: Mapped[datetime | None]
     summary: Mapped[str | None] = mapped_column(Text)

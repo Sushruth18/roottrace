@@ -62,8 +62,10 @@ uv run chaos/inject.py run --scenario S7 --target payment --baseline 3m --observ
 make rt-db          # RootTrace Postgres (container roottrace-pg, 127.0.0.1:5434); fills RT_DATABASE_URL in .env
 make rt-db-stop     # stop it (data kept)
 make rt-migrate     # alembic upgrade head (backend/)
+make rt-seed        # seed the services table (alert grouping needs it); safe to rerun
 make rt-api         # RootTrace API on 127.0.0.1:8000 (what the Vite proxy expects)
 make rt-worker      # job worker; CONCURRENCY=3 for three threads
+uv run scripts/record_prom_alerts.py --seconds 660 --out alerts.json  # record Prometheus alert replies
 make rt-test        # backend tests (throwaway database on roottrace-pg) plus the app/ai tests
 make rt-pack        # offline: build the evidence pack from the S7-shaped test input, print tokens and IDs
 make ai-smoke       # ONE Gemini call (ROLE=light|investigate) on the live pack fixture; logged to .cache/llm_calls.jsonl

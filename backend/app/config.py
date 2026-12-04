@@ -82,6 +82,19 @@ class Settings(BaseSettings):
     job_backoff_base_s: float = Field(default=2.0, ge=0)
     job_backoff_max_s: float = Field(default=60.0, ge=0)
 
+    # Alert grouping (app/ingest/alerts.py): a new alert joins an unresolved incident
+    # that received an alert within the window and has a service within this many hops.
+    group_window_s: float = Field(default=300.0, gt=0)
+    group_max_hops: int = Field(default=2, ge=0)
+    # Enqueue "investigate" jobs from alert intake. Off until the handler exists.
+    auto_investigate: bool = False
+
+    # The worker's recurring "poll_alerts" job (app/ingest/alert_poller.py).
+    poll_alerts_enabled: bool = True
+    poll_alerts_every_s: float = Field(default=10.0, gt=0)
+    # For a Prometheus alert whose severity label is missing or not one of these.
+    alert_default_severity: Literal["info", "warning", "critical"] = "warning"
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:

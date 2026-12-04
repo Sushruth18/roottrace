@@ -15,10 +15,14 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from sqlalchemy import update
+
+from app.config import Settings, get_settings
+from app.db.models import Job
 from app.db.session import SessionFactory
+from app.ingest.alert_poller import AlertPoller
 
 MAX_SLEEP_S = 60.0
-POLL_ALERTS_EVERY_S = 10.0
 
 
 @dataclass(frozen=True)
@@ -69,18 +73,35 @@ def testing_only_sleep(ctx: JobContext) -> None:
     time.sleep(min(max(seconds, 0.0), MAX_SLEEP_S))
 
 
-# ------------------------------------------------------------------ stubs
+# ------------------------------------------------------------------ alert polling
 
 
-def poll_alerts(ctx: JobContext) -> None:
-    """Every 10 s: read firing alerts, store them and group them into incidents.
+def poll_alerts_handler(poller: AlertPoller) -> Handler:
+    """The recurring "poll_alerts" job (MS). See app/ingest/alert_poller.py.
 
-    Who: MS. When: Dec 3, with POST /api/alerts and grouping (alerts within a
-    5-minute window and 2 hops of each other in the dependency graph, taken as
-    undirected). To schedule it, see `register_handlers()`.
-    Events: alert.received, incident.created.
+    An unreachable Prometheus is not a failure: the job ends "done". A live poll
+    leaves {"prometheus": "ok" | "unreachable"} in its own job's payload, which is
+    how GET /api/health, in another process, learns about it.
     """
-    raise NotImplementedError("poll_alerts: MS, Dec 3")
+
+    def poll_alerts(ctx: JobContext) -> None:
+        if not poller.settings.poll_alerts_enabled:  # a job left from an earlier run
+            return
+        result = poller.poll(ctx.sessions)
+        if result is None or poller.source.mode != "live":
+            return
+        status = "ok" if result.unavailable is None else "unreachable"
+        with ctx.sessions.begin() as session:
+            session.execute(
+                update(Job)
+                .where(Job.id == ctx.job_id)
+                .values(payload={"prometheus": status})
+            )
+
+    return poll_alerts
+
+
+# ------------------------------------------------------------------ stubs
 
 
 def watch_changes(ctx: JobContext) -> None:
@@ -133,16 +154,22 @@ def verify_action(ctx: JobContext) -> None:
 # ------------------------------------------------------------------ wiring
 
 
-def register_handlers() -> Registry:
+def register_handlers(settings: Settings | None = None) -> Registry:
     """THE PLACE to wire up job kinds. `python -m app.workers` calls it once.
 
     Replace a stub by importing the real handler here (or by filling it in above).
+    A recurring kind gets its first job when the worker starts, under the dedupe key
+    "recurring:<kind>", so only one is ever queued or running.
     """
+    settings = settings or get_settings()
     registry = Registry()
     registry.add("noop", testing_only_noop)
     registry.add("sleep", testing_only_sleep)
-    # MS: when poll_alerts is implemented, add every_s=POLL_ALERTS_EVERY_S here.
-    registry.add("poll_alerts", poll_alerts)
+    registry.add(
+        "poll_alerts",
+        poll_alerts_handler(AlertPoller(settings)),
+        every_s=settings.poll_alerts_every_s if settings.poll_alerts_enabled else None,
+    )
     registry.add("watch_changes", watch_changes)
     registry.add("investigate", investigate)
     registry.add("retry_degraded", retry_degraded)

@@ -236,17 +236,19 @@ def test_concurrent_enqueues_with_one_key_create_one_job(sessions):
     assert _count(sessions, "queued") == 1
 
 
-def test_registered_kinds_and_stubs(sessions, settings):
-    registry = register_handlers()
+def test_registered_kinds_and_stubs(sessions, make_settings):
+    settings = make_settings(poll_alerts_enabled=True, poll_alerts_every_s=10)
+    registry = register_handlers(settings)
     stubs = {
-        "poll_alerts",
         "watch_changes",
         "investigate",
         "retry_degraded",
         "verify_action",
     }
-    assert set(registry.handlers) == stubs | {"noop", "sleep"}
-    assert registry.recurring == {}  # nothing is scheduled until it is implemented
+    assert set(registry.handlers) == stubs | {"poll_alerts", "noop", "sleep"}
+    assert registry.recurring == {"poll_alerts": 10}
+    off = register_handlers(make_settings(poll_alerts_enabled=False))
+    assert off.recurring == {}
     for kind in stubs:
         job_id = _add(sessions, kind, max_attempts=1)
         run_job(sessions, claim_job(sessions, "test:w1"), settings, registry)
@@ -381,6 +383,7 @@ def test_worker_process_finishes_the_current_job_before_stopping(
         "RT_ENV": "test",
         "RT_DATABASE_URL": database_url,
         "RT_JOB_POLL_INTERVAL_S": "0.05",
+        "RT_POLL_ALERTS_ENABLED": "false",  # no calls to a real Prometheus
     }
     process = subprocess.Popen(
         [sys.executable, "-m", "app.workers", "--concurrency", "2"],

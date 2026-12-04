@@ -174,7 +174,7 @@ loadgen-start: ## Start the load generator (scale to 1)
 # ---------------------------------------------------------------- RootTrace backend (Dec 2)
 CONCURRENCY ?= 1
 RT_UV       := cd backend && uv run
-.PHONY: rt-db rt-db-stop rt-migrate rt-api rt-worker rt-test rt-pack ai-smoke
+.PHONY: rt-db rt-db-stop rt-migrate rt-seed rt-api rt-worker rt-test rt-pack ai-smoke
 
 rt-db: ## Start RootTrace's Postgres (container roottrace-pg, 127.0.0.1:5434); creates or completes .env
 	@$(RT_UV) python -m app.db.devdb start
@@ -184,6 +184,9 @@ rt-db-stop: ## Stop roottrace-pg (data is kept)
 
 rt-migrate: ## Apply database migrations (alembic upgrade head)
 	$(RT_UV) alembic upgrade head
+
+rt-seed: ## Seed the services table (alert grouping reads its dependency graph); safe to rerun
+	$(RT_UV) python -m app.db.seed
 
 rt-api: ## RootTrace API in the foreground (RT_API_HOST/RT_API_PORT, default 127.0.0.1:8000)
 	$(RT_UV) python -m app.main

@@ -8,7 +8,8 @@ One Python package (`app`), several processes from the same code. All state is i
 | worker | `make rt-worker CONCURRENCY=3` | Claims jobs and runs their handlers. |
 | executor | not built yet | The only thing allowed to write to Kubernetes (`backend/executor/`, SK). |
 
-Status: scaffold. Health, the job queue and the schema work; no product feature is implemented.
+Status: health, the job queue, the schema, alert intake with grouping, the Prometheus alert poller
+and the alerts, incidents and stats APIs work. No investigation yet.
 
 ## Run it
 
@@ -17,7 +18,7 @@ Needs Python 3.12 and [uv](https://docs.astral.sh/uv/). Run `make` from the repo
 ```bash
 make rt-db        # Postgres 16 in container roottrace-pg, 127.0.0.1:5434 (needs Docker)
 make rt-migrate   # alembic upgrade head
-(cd backend && uv run python -m app.db.seed)   # the seven services; safe to rerun
+make rt-seed      # the seven services; safe to rerun
 make rt-api
 make rt-worker CONCURRENCY=3                   # in a second terminal
 make rt-test
@@ -49,6 +50,7 @@ app/config.py        settings (RT_*). AI settings are NOT here: app/ai/llm_confi
 app/main.py          create_app() and the API entry point
 app/api/             one router per area; errors are {"error": {"code", "message"}}
 app/core/            allowed values for enum-like columns, logging
+app/ingest/          alert intake, grouping, Prometheus poller (alerts.py, grouping.py, alert_poller.py)
 app/db/              models, session, migrations, seed, local container helper
 app/workers/         enqueue (jobs.py), the loop (loop.py), handlers (handlers.py)
 tests/               run against a throwaway database; skip if Postgres is unreachable
@@ -116,8 +118,8 @@ The `services` seed already matched the blueprint topology (payment has no datab
 - `actions.status`: proposed, dry_run_done, approved, blocked, cancelled, executing, executed,
   failed, verified, verification_failed (derived from the audit events).
 - `alerts.status`: firing, resolved.
-- `alerts.severity` and `incidents.severity`: free text, no constraint. The Prometheus rules use
-  critical and warning.
+- `alerts.severity` and `incidents.severity`: free text, no constraint in the database. Intake
+  accepts info, warning and critical (`ALERT_SEVERITIES`).
 
 ### Choices where the blueprint is silent
 
@@ -140,6 +142,78 @@ The `services` seed already matched the blueprint topology (payment has no datab
 | Who may block or cancel an action? | MS |
 | `frontend/src/types/domain.ts` and its mock still use the old incident statuses. | SU |
 
+## Alert intake (`app/ingest/`)
+
+Every source goes through one function. It does not commit; commit at once, because it holds an
+advisory lock that makes all other intake wait.
+
+```python
+from app.ingest.alerts import AlertIn, fingerprint, ingest_alert, resolve_alert
+
+alert_in = AlertIn(
+    name="HighErrorRate",
+    service="payment",
+    severity="critical",
+    source="prometheus",
+    starts_at=active_at,
+    labels=labels,  # unknown label keys are dropped
+)
+with sessions.begin() as session:
+    # result: .alert .incident .created_incident .duplicate
+    result = ingest_alert(session, alert_in)
+with sessions.begin() as session:
+    resolve_alert(session, fingerprint(alert_in), at)  # later, when it stops firing
+```
+
+- **Duplicates:** a prometheus or k8s alert whose fingerprint (name, service, labels without `pod`,
+  `instance`, `value`) is already firing is not inserted again. The same firing (same `starts_at`)
+  reported after it was resolved reopens the row. Manual alerts are always new.
+- **Grouping:** a new alert joins an unresolved incident (any status but `resolved`) that
+  *received* an alert in the last `RT_GROUP_WINDOW_S` (300) seconds and has a service within
+  `RT_GROUP_MAX_HOPS` (2) of the alert's, in `services.depends_on` taken as undirected. Of several:
+  newest alert, then lowest id. The window uses arrival time, not `starts_at`. Needs `make rt-seed`.
+- Because **any** service in the incident counts, incidents widen: `catalog` is 3 hops from
+  `payment` but 1 from `gateway`, so it joins a cascade that has reached `gateway`. This is a
+  documented limitation: the blueprint grouping rule is kept as written.
+- A new incident gets `window_start = starts_at - 15 min` from its first alert, and the highest
+  severity of its alerts. Resolving alerts does not resolve it.
+- **Investigations:** with `RT_AUTO_INVESTIGATE=true` (default false) a new incident, or a join
+  more than 2 minutes after the last `investigations` row, enqueues `investigate`.
+- **Events:** `alert.received` and `incident.created` are log lines, written after commit.
+  Duplicates that change nothing are not logged.
+
+API (no authentication yet; POST will need the `responder` role):
+
+| Endpoint | Returns |
+|---|---|
+| `POST /api/alerts` | `{alert, incident_id}` |
+| `GET /api/alerts?since=&status=&incident_id=&limit=` | alerts, newest first |
+| `GET /api/incidents?status=&limit=` | `{id, title, status, severity, window_start, window_end, alert_count, services, first_alert_at, last_alert_at}`, newest first |
+| `GET /api/incidents/{id}` | `{incident, alerts, latest_investigation}` (the last is null for now) |
+| `GET /api/stats` | `{alerts_last_hour, incidents_last_hour, open_incidents, noise_reduction}` |
+
+`noise_reduction` is `1 - incidents_last_hour / alerts_last_hour`, null without alerts.
+
+### Prometheus poller (`app/ingest/alert_poller.py`)
+
+The worker runs `poll_alerts` every `RT_POLL_ALERTS_EVERY_S` (10) seconds after the previous poll,
+under the dedupe key `recurring:poll_alerts`; a database lock also stops two polls overlapping.
+`RT_POLL_ALERTS_ENABLED=false` turns it off. Run the worker with `CONCURRENCY=2` or more so that a
+long job does not delay polling.
+
+- Alerts come from `TelemetrySource.prom_alerts()`, so `RT_TELEMETRY_SOURCE=bundle:<run_id>` replays.
+- `firing` only. `alertname` is the name, `service_name` the service (others are skipped and logged
+  once), `annotations.summary` the description, `activeAt` the `starts_at`. That is when the alert
+  went *pending*; it fires `for` later (1 or 2 minutes with the standard rules).
+- `severity`: the rules set `critical` (HighErrorRate) and `warning` (LatencyP95High). A missing or
+  unknown value becomes `RT_ALERT_DEFAULT_SEVERITY` (`warning`).
+- A firing prometheus alert that is missing from the answer is resolved. No answer resolves
+  nothing, is logged once per outage, and shows as `prometheus: "unreachable"` in `/api/health`.
+- If a worker is killed mid-poll (not stopped with SIGINT or SIGTERM), polling pauses until the
+  job is recovered as stale, up to `RT_JOB_LOCK_TIMEOUT_S` (300 s).
+
+Record real replies for tests: `uv run scripts/record_prom_alerts.py --seconds 660 --out f.json`.
+
 ## Jobs
 
 ```python
@@ -158,17 +232,17 @@ Handlers are wired up in **`register_handlers()`** in `app/workers/handlers.py`:
 
 ```python
 registry.add("investigate", investigate)  # one-off jobs
-registry.add("poll_alerts", poll_alerts, every_s=POLL_ALERTS_EVERY_S)  # repeats
+registry.add("watch_changes", watch_changes, every_s=5)  # repeats
 ```
 
 With `every_s`, the worker keeps one job of that kind going under the dedupe key
 `recurring:<kind>`. The next run is queued `every_s` seconds after the previous one finishes,
-done or failed. Nothing is registered as recurring yet. Finished rows are not cleaned up (a
-10-second job adds about 8,600 a day).
+done or failed. Only `poll_alerts` repeats. Finished rows are not cleaned up (a 10-second job
+adds about 8,600 a day).
 
 | Kind | What | Who, when |
 |---|---|---|
-| `poll_alerts` | every 10 s | MS, Dec 3 |
+| `poll_alerts` | Prometheus alerts into incidents, every 10 s | done |
 | `watch_changes` | watch Kubernetes, write `change_events` | SK, Dec 4 |
 | `investigate` | collect, score, pack, Gemini, verify | TG, Dec 4 (MS: API and SSE, Dec 4) |
 | `retry_degraded` | once, 2 min after a degraded investigation | TG, Dec 4-7 |
@@ -187,21 +261,15 @@ done or failed. Nothing is registered as recurring yet. Finished rows are not cl
 - Internal event names for jobs and SSE are in `app/core/domain.py` (`EVENT_NAMES`). Nothing
   publishes them yet.
 
-## Where MS picks up (Dec 3)
+## Where MS picks up
 
-1. **Alert poller:** implement `poll_alerts`, then add `every_s=POLL_ALERTS_EVERY_S` in
-   `register_handlers()`. Run the worker with `CONCURRENCY=2` or more so a long job does not delay
-   polling. Take the Prometheus URL from `get_settings()`, and go through SK's `TelemetrySource`
-   (`app/telemetry/bundle.py`) if it covers alerts.
-2. **`POST /api/alerts`** in `app/api/alerts.py`: body `{name, service, severity, description,
-   starts_at?}`, returns `{alert, incident_id}`. Description at most 2000 characters,
-   `source="manual"`. `(fingerprint, starts_at)` is unique, so upsert on it. Use
-   `Depends(get_session)` as `app/api/internal.py` does.
-3. **Grouping:** alerts within a 5-minute window and 2 hops of each other in the dependency graph
-   (`services.depends_on`, taken as undirected) join one incident (`alerts.incident_id`). Once
-   TG's handler exists, enqueue `investigate` with the dedupe key above.
+1. **Investigations API:** `POST /api/incidents/{id}/investigations`, `GET /api/investigations/{id}`
+   and `latest_investigation` in the incident detail.
+2. **SSE:** `GET /api/incidents/{id}/stream`, and publishing the internal events (log lines today).
+3. Once TG's `investigate` handler exists, set `RT_AUTO_INVESTIGATE=true`.
+4. **Open:** nothing resolves an incident yet, even when all its alerts have resolved.
 
-Later (MS): incidents and investigations API with SSE, Dec 4; review endpoint, Dec 5; action
+Later (MS): review endpoint, Dec 5; action
 catalog, policy engine, approve/block/cancel and the HMAC token, Dec 6; hash-chained audit log,
 health checks and rate limits (60 requests a minute per user), Dec 7; dry-run to executor wiring
 with SK, Dec 8. Roles: viewer reads, responder reviews and requests dry runs, approver approves.

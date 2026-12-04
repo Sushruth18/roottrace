@@ -40,8 +40,10 @@ USER_ROLES = ("viewer", "responder", "approver")
 # ---- alerts
 ALERT_SOURCES = ("prometheus", "manual", "k8s")
 ALERT_STATUSES = ("firing", "resolved")  # PROPOSED
-# PROPOSED: alert and incident severity are free text (no CHECK constraint). The
-# Prometheus rules in deploy/observability use "critical" and "warning".
+# PROPOSED: alert and incident severity are free text (no CHECK constraint). Intake
+# (app/ingest/alerts.py) accepts only these, lowest first; the Prometheus rules in
+# deploy/observability use "critical" and "warning", the frontend adds "info".
+ALERT_SEVERITIES = ("info", "warning", "critical")
 
 # ---- incidents, changes, investigations
 INCIDENT_STATUSES = ("open", "investigating", "diagnosed", "mitigating", "resolved")

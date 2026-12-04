@@ -1,0 +1,207 @@
+[
+ {
+  "polled_at": "2026-12-04T10:01:00Z",
+  "status": "success",
+  "data": {
+   "alerts": []
+  }
+ },
+ {
+  "polled_at": "2026-12-04T10:01:10Z",
+  "status": "success",
+  "data": {
+   "alerts": [
+    {
+     "labels": {
+      "alertname": "HighErrorRate",
+      "service_name": "gateway",
+      "severity": "critical"
+     },
+     "annotations": {
+      "summary": "gateway 5xx ratio 7.9% > 5% for 1m"
+     },
+     "state": "pending",
+     "activeAt": "2026-12-04T10:00:07.253861907Z",
+     "value": "7.900000e-02"
+    }
+   ]
+  }
+ },
+ {
+  "polled_at": "2026-12-04T10:01:20Z",
+  "status": "success",
+  "data": {
+   "alerts": [
+    {
+     "labels": {
+      "alertname": "HighErrorRate",
+      "service_name": "gateway",
+      "severity": "critical"
+     },
+     "annotations": {
+      "summary": "gateway 5xx ratio 7.9% > 5% for 1m"
+     },
+     "state": "firing",
+     "activeAt": "2026-12-04T10:00:07.253861907Z",
+     "value": "7.900000e-02"
+    }
+   ]
+  }
+ },
+ {
+  "polled_at": "2026-12-04T10:01:30Z",
+  "status": "success",
+  "data": {
+   "alerts": [
+    {
+     "labels": {
+      "alertname": "HighErrorRate",
+      "service_name": "gateway",
+      "severity": "critical"
+     },
+     "annotations": {
+      "summary": "gateway 5xx ratio 7.9% > 5% for 1m"
+     },
+     "state": "firing",
+     "activeAt": "2026-12-04T10:00:07.253861907Z",
+     "value": "7.900000e-02"
+    },
+    {
+     "labels": {
+      "alertname": "HighErrorRate",
+      "service_name": "order",
+      "severity": "critical"
+     },
+     "annotations": {
+      "summary": "order 5xx ratio 15.8% > 5% for 1m"
+     },
+     "state": "firing",
+     "activeAt": "2026-12-04T10:00:17.253861907Z",
+     "value": "1.580000e-01"
+    }
+   ]
+  }
+ },
+ {
+  "polled_at": "2026-12-04T10:01:40Z",
+  "status": "success",
+  "data": {
+   "alerts": [
+    {
+     "labels": {
+      "alertname": "HighErrorRate",
+      "service_name": "gateway",
+      "severity": "critical"
+     },
+     "annotations": {
+      "summary": "gateway 5xx ratio 7.9% > 5% for 1m"
+     },
+     "state": "firing",
+     "activeAt": "2026-12-04T10:00:07.253861907Z",
+     "value": "7.900000e-02"
+    },
+    {
+     "labels": {
+      "alertname": "HighErrorRate",
+      "service_name": "order",
+      "severity": "critical"
+     },
+     "annotations": {
+      "summary": "order 5xx ratio 15.8% > 5% for 1m"
+     },
+     "state": "firing",
+     "activeAt": "2026-12-04T10:00:17.253861907Z",
+     "value": "1.580000e-01"
+    },
+    {
+     "labels": {
+      "alertname": "HighErrorRate",
+      "service_name": "payment",
+      "severity": "critical"
+     },
+     "annotations": {
+      "summary": "payment 5xx ratio 18.4% > 5% for 1m"
+     },
+     "state": "firing",
+     "activeAt": "2026-12-04T10:00:27.253861907Z",
+     "value": "1.840000e-01"
+    }
+   ]
+  }
+ },
+ {
+  "polled_at": "2026-12-04T10:01:50Z",
+  "status": "success",
+  "data": {
+   "alerts": [
+    {
+     "labels": {
+      "alertname": "HighErrorRate",
+      "service_name": "gateway",
+      "severity": "critical"
+     },
+     "annotations": {
+      "summary": "gateway 5xx ratio 7.9% > 5% for 1m"
+     },
+     "state": "firing",
+     "activeAt": "2026-12-04T10:00:07.253861907Z",
+     "value": "7.900000e-02"
+    },
+    {
+     "labels": {
+      "alertname": "HighErrorRate",
+      "service_name": "order",
+      "severity": "critical"
+     },
+     "annotations": {
+      "summary": "order 5xx ratio 15.8% > 5% for 1m"
+     },
+     "state": "firing",
+     "activeAt": "2026-12-04T10:00:17.253861907Z",
+     "value": "1.580000e-01"
+    },
+    {
+     "labels": {
+      "alertname": "HighErrorRate",
+      "service_name": "payment",
+      "severity": "critical"
+     },
+     "annotations": {
+      "summary": "payment 5xx ratio 18.4% > 5% for 1m"
+     },
+     "state": "firing",
+     "activeAt": "2026-12-04T10:00:27.253861907Z",
+     "value": "1.840000e-01"
+    }
+   ]
+  }
+ },
+ {
+  "polled_at": "2026-12-04T10:02:00Z",
+  "status": "success",
+  "data": {
+   "alerts": [
+    {
+     "labels": {
+      "alertname": "HighErrorRate",
+      "service_name": "payment",
+      "severity": "critical"
+     },
+     "annotations": {
+      "summary": "payment 5xx ratio 18.4% > 5% for 1m"
+     },
+     "state": "firing",
+     "activeAt": "2026-12-04T10:00:27.253861907Z",
+     "value": "1.840000e-01"
+    }
+   ]
+  }
+ },
+ {
+  "polled_at": "2026-12-04T10:02:10Z",
+  "status": "success",
+  "data": {
+   "alerts": []
+  }
+ }
+]

@@ -30,6 +30,10 @@ def test_defaults():
     assert settings.cors_origins == ["http://localhost:5173"]
     assert settings.telemetry_source == "live"
     assert settings.bundle_dir == REPO_ROOT / "eval" / "bundles"
+    assert (settings.group_window_s, settings.group_max_hops) == (300, 2)
+    assert settings.auto_investigate is False
+    assert (settings.poll_alerts_enabled, settings.poll_alerts_every_s) == (True, 10)
+    assert settings.alert_default_severity == "warning"
 
 
 def test_dev_generates_secrets_with_a_warning(caplog):
@@ -65,6 +69,10 @@ def test_environment_variables(monkeypatch):
         {"telemetry_source": "bundle:../x"},
         {"telemetry_source": "replay"},
         {"cors_origins": "*"},
+        {"group_window_s": 0},
+        {"group_max_hops": -1},
+        {"poll_alerts_every_s": 0},
+        {"alert_default_severity": "page"},
         {"bundle_dir": "eval/ground_truth"},
         {"bundle_dir": "eval/bundles/../ground_truth"},
     ],

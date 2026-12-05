@@ -1,7 +1,9 @@
 import json
+import math
 import os
 import re
 from datetime import UTC, datetime
+from pathlib import Path
 
 import inject
 import pytest
@@ -817,7 +819,89 @@ def baseline_record(gt_dir, run_id):
 
 def test_quiet_window_is_the_bundles_window_before_the_injection():
     end = inject.parse_ts("2026-12-06T22:15:07.300Z")
-    assert inject.fmt_ts(inject.quiet_window_start(end)) == "2026-12-06T22:00:00.000Z"
+    assert inject.fmt_ts(inject.quiet_window_start(end)) == "2026-12-06T21:30:00.000Z"
+
+
+def test_the_quiet_lookback_is_the_collectors_window_before_the_first_alert():
+    source = (Path(__file__).resolve().parents[2]
+              / "backend" / "app" / "telemetry" / "collect.py").read_text()
+    minutes = {name: int(value) for name, value in re.findall(
+        r"^(INCIDENT_LOOKBACK|BASELINE_LOOKBACK) = timedelta\(minutes=(\d+)\)",
+        source, re.MULTILINE)}
+    assert minutes == {"INCIDENT_LOOKBACK": inject.INCIDENT_LOOKBACK_S // 60,
+                       "BASELINE_LOOKBACK": inject.BASELINE_LOOKBACK_S // 60}
+    assert "WINDOW_LOOKBACK = INCIDENT_LOOKBACK + BASELINE_LOOKBACK" in source
+    assert inject.QUIET_LOOKBACK_S == 45 * 60
+
+
+@pytest.mark.parametrize("age_min", [16, 30, 44])  # all outside the old 15-minute lookback
+@pytest.mark.parametrize("kind", ["5xx", "alert"])
+def test_noise_inside_the_45_minutes_refuses_a_capture_run(cluster, gt_dir, clock, telemetry,
+                                                           kind, age_min):
+    end, _start = check_time(clock)
+    at = end - age_min * 60
+    if kind == "5xx":
+        telemetry.counters = [counter("order", 500, [1], at)]
+    else:
+        telemetry.alerts = [{"metric": {"alertname": "HighErrorRate", "alertstate": "firing",
+                                        "service_name": "order"}, "values": [[at, "1"]]}]
+    with pytest.raises(inject.InjectError) as refused:
+        inject.run("S4", "payment", 60, 120, 30, gt_dir=gt_dir, sleep=clock.sleep, capture=True)
+    message = str(refused.value)
+    wait = math.ceil((inject.quiet_again_at(at) - end) / 60)
+    assert "45 minutes of quiet are required before the injection" in message
+    assert "(30 of baseline + 15 of incident window)" in message
+    assert f"latest finding at {inject._hms(at)}: wait at least {wait} min" in message
+    assert f"(until {inject._hms(inject.quiet_again_at(at))})" in message
+    assert cluster.chaos == {} and not list(gt_dir.glob("*.json"))
+
+
+def test_the_wait_runs_from_the_latest_of_several_findings(cluster, gt_dir, clock, telemetry):
+    end, _start = check_time(clock)
+    telemetry.counters = [counter("order", 500, [1], end - 40 * 60)]
+    telemetry.traces = {"order": error_trace("order", "cd" * 16, end - 20 * 60)}
+    with pytest.raises(inject.InjectError, match=f"latest finding at {inject._hms(end - 20 * 60)}"):
+        inject.run("S4", "payment", 60, 120, 30, gt_dir=gt_dir, sleep=clock.sleep, capture=True)
+
+
+def test_a_store_that_is_down_gives_no_waiting_time(cluster, gt_dir, clock, telemetry):
+    telemetry.down = {"prometheus"}
+    with pytest.raises(inject.InjectError) as refused:
+        inject.run("S4", "payment", 60, 120, 30, gt_dir=gt_dir, sleep=clock.sleep, capture=True)
+    assert "the store must answer first" in str(refused.value)
+    assert "wait at least" not in str(refused.value)
+
+
+def test_noise_older_than_the_45_minutes_is_quiet(cluster, gt_dir, clock, telemetry, capturer,
+                                                  capsys):
+    _end, start = check_time(clock)
+    telemetry.counters = [counter("order", 500, [1] * 400, start - 300)]  # appeared before it
+    telemetry.counters[0]["values"][0][0] = start - 240
+    run_id = inject.run("S4", "payment", 60, 120, 30, gt_dir=gt_dir, sleep=clock.sleep,
+                        capture=True)
+    assert baseline_record(gt_dir, run_id)["quiet"] is True
+    assert "45 minutes without 5xx, alerts or error traces" in capsys.readouterr().out
+
+
+def test_quiet_again_at_is_the_first_time_the_window_starts_after_the_finding():
+    for last in (1_796_000_000.0, 1_796_000_039.9, 1_796_000_040.0):
+        again = inject.quiet_again_at(last)
+        assert inject.quiet_window_start(again) > last
+        assert inject.quiet_window_start(again - 1) <= last
+
+
+def test_allow_noisy_records_a_finding_that_only_the_45_minutes_see(cluster, gt_dir, clock,
+                                                                    telemetry, capturer, capsys):
+    end, start = check_time(clock)
+    telemetry.counters = [counter("order", 500, [1], end - 30 * 60)]
+    run_id = inject.run("S4", "payment", 60, 120, 30, gt_dir=gt_dir, sleep=clock.sleep,
+                        capture=True, allow_noisy_baseline=True)
+    assert baseline_record(gt_dir, run_id) == {
+        "window_start": inject.fmt_ts(start), "window_end": inject.fmt_ts(end),
+        "namespaces": ["shop"], "quiet": False,
+        "findings": [f"order: 1 HTTP 500 answer(s) (5xx) at {inject._hms(end - 30 * 60)}"],
+        "unchecked": [], "allowed_noisy": True}
+    assert "wait at least" in capsys.readouterr().err and len(capturer.seen) == 1
 
 
 def test_a_quiet_baseline_is_checked_and_recorded(cluster, gt_dir, clock, telemetry):

@@ -19,11 +19,12 @@ eval/bundles/<run_id>.json.gz, or .local/bundles/ for a --gt-dir under .local. A
 capture is noted in the ground truth ("capture_failed") and the run goes on.
 
 Quiet baseline: right before injecting, `run` asks Prometheus (and Jaeger) whether the app's
-namespace had any 5xx, any pending or firing alert, or any error trace in the last 15 minutes
-(the part of the bundle's window before the injection: capture starts it 15 minutes before
-the first alert, cut to the minute). With --capture a noisy baseline refuses the run, unless
---allow-noisy-baseline; without --capture it only warns. The result goes into the ground
-truth as `baseline_check`.
+namespace had any 5xx, any pending or firing alert, or any error trace in the last 45 minutes
+(the part of the bundle's window before the injection: capture starts it 45 minutes before the
+first alert, cut to the minute: 30 minutes of scorer baseline plus 15 of incident window). With
+--capture a noisy baseline refuses the run, unless --allow-noisy-baseline; without --capture it
+only warns. Both say how long to wait. The result goes into the ground truth as
+`baseline_check`.
 
 `cleanup` deletes PodNetworkChaos objects with an empty spec that Chaos Mesh leaves in the
 app's namespace after a NetworkChaos is gone (a clear does the same by itself).
@@ -57,6 +58,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import signal
@@ -91,7 +93,11 @@ POD_NETWORK_CHAOS = "podnetworkchaos.chaos-mesh.org"  # Chaos Mesh's per-pod rec
 # Quiet-baseline check. Same host ports and RT_ variable names as the backend's settings.
 PROMETHEUS_URL = os.environ.get("RT_PROMETHEUS_URL", "http://localhost:9090").rstrip("/")
 JAEGER_URL = os.environ.get("RT_JAEGER_URL", "http://localhost:16686").rstrip("/")
-QUIET_LOOKBACK_S = 15 * 60  # capture: window starts 15 min before the first alert (INCIDENT_LOOKBACK)
+# The bundle's window before its first alert, as backend/app/telemetry/collect.py has it (this
+# script does not import the backend; a test compares them).
+INCIDENT_LOOKBACK_S = 15 * 60
+BASELINE_LOOKBACK_S = 30 * 60
+QUIET_LOOKBACK_S = INCIDENT_LOOKBACK_S + BASELINE_LOOKBACK_S  # quiet needed before injecting
 QUIET_STEP_S = 15  # the alert rules' evaluation interval
 QUIET_TRACE_LIMIT = 20  # error traces asked for per service; one is enough to refuse
 HTTP_TIMEOUT_S = 10
@@ -647,7 +653,10 @@ def _span(first: float, last: float) -> str:
 SERVER_COUNT = "http_server_request_duration_seconds_count"  # what HighErrorRate counts
 
 
-def _server_5xx(namespace: str, start: float, end: float) -> list[str]:
+Finding = tuple[str, float]  # what was seen, and when it was last seen (epoch seconds)
+
+
+def _server_5xx(namespace: str, start: float, end: float) -> list[Finding]:
     """5xx answers counted by the services in `namespace` in [start, end].
 
     Reads the raw counters, not rate(): a counter that moves (or a series that first appears,
@@ -671,11 +680,11 @@ def _server_5xx(namespace: str, start: float, end: float) -> list[str]:
                 hit[0] += more
                 hit[2] = at
             previous = value
-    return [f"{service}: {count:g} HTTP {code} answer(s) (5xx) at {_span(first, last)}"
+    return [(f"{service}: {count:g} HTTP {code} answer(s) (5xx) at {_span(first, last)}", last)
             for (service, code), (count, first, last) in sorted(hits.items())]
 
 
-def _alerts(start: float, end: float) -> list[str]:
+def _alerts(start: float, end: float) -> list[Finding]:
     """Every pending or firing alert in Prometheus in [start, end]."""
     result = _prom("/api/v1/query_range", {"query": 'ALERTS{alertstate=~"pending|firing"}',
                                            "start": start, "end": end, "step": QUIET_STEP_S})
@@ -684,14 +693,15 @@ def _alerts(start: float, end: float) -> list[str]:
         labels = series.get("metric") or {}
         times = [float(t) for t, _ in series.get("values") or []]
         if times:
-            found.append(f"{labels.get('service_name') or labels.get('job') or '-'}: alert "
-                         f"{labels.get('alertname', '?')} {labels.get('alertstate', '?')} at "
-                         f"{_span(times[0], times[-1])}")
+            text = (f"{labels.get('service_name') or labels.get('job') or '-'}: alert "
+                    f"{labels.get('alertname', '?')} {labels.get('alertstate', '?')} at "
+                    f"{_span(times[0], times[-1])}")
+            found.append((text, times[-1]))
     return sorted(found)
 
 
 def _services(namespace: str, end: float) -> list[str]:
-    """The services that reported HTTP metrics from `namespace` in the last 15 minutes."""
+    """The services that reported HTTP metrics from `namespace` in the quiet lookback."""
     result = _prom("/api/v1/query", {"query": f'count by (service_name) (last_over_time('
                                               f'{SERVER_COUNT}{{k8s_namespace_name="{namespace}"}}'
                                               f'[{QUIET_LOOKBACK_S}s]))', "time": end})
@@ -702,7 +712,7 @@ def _rfc3339(epoch: float) -> str:
     return datetime.fromtimestamp(epoch, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _error_traces(services: list[str], start: float, end: float) -> list[str]:
+def _error_traces(services: list[str], start: float, end: float) -> list[Finding]:
     """Traces in Jaeger (v3 API, as backend/app/telemetry/jaeger.py) with an error span of one
     of `services` starting in [start, end]. Named by the service that has the error span."""
     errors: dict[str, dict[str, float]] = {}  # service -> trace ID -> first error span start
@@ -730,22 +740,30 @@ def _error_traces(services: list[str], start: float, end: float) -> list[str]:
                     at = int(span.get("startTimeUnixNano") or 0) / 1e9
                     traces = errors.setdefault(owner, {})
                     traces[span["traceId"]] = min(at, traces.get(span["traceId"], at))
-    return [f"{service}: {len(traces)} error trace(s) in Jaeger at "
-            f"{_span(min(traces.values()), max(traces.values()))}"
+    return [((f"{service}: {len(traces)} error trace(s) in Jaeger at "
+              f"{_span(min(traces.values()), max(traces.values()))}"), max(traces.values()))
             for service, traces in sorted(errors.items())]
 
 
 def quiet_window_start(end: float) -> float:
-    """Where the bundle of a run injected at `end` starts at the earliest: 15 min before,
-    cut to the whole minute (capture's window_for_incident with the first alert at `end`)."""
+    """Where the bundle of a run injected at `end` starts at the earliest: QUIET_LOOKBACK_S
+    before, cut to the whole minute (capture's window_for_incident with the first alert at
+    `end`)."""
     return (end - QUIET_LOOKBACK_S) // 60 * 60
+
+
+def quiet_again_at(last: float) -> float:
+    """The earliest time to inject at which something last seen at `last` is outside the
+    window (quiet_window_start is then after it)."""
+    return last // 60 * 60 + 60 + QUIET_LOOKBACK_S
 
 
 def quiet_baseline(namespace: str, end: float) -> dict:
     """What, in `namespace`, would put unrelated evidence into the bundle of a run injected
-    at `end`: findings (5xx, alerts, error traces) and checks that could not be made."""
+    at `end`: findings (5xx, alerts, error traces), when the latest of them was seen, and
+    checks that could not be made."""
     start = quiet_window_start(end)
-    findings: list[str] = []
+    findings: list[Finding] = []
     unchecked: list[str] = []
     services: list[str] = []
     for label, check in (("5xx", lambda: _server_5xx(namespace, start, end)),
@@ -768,7 +786,9 @@ def quiet_baseline(namespace: str, end: float) -> dict:
     elif not any(u.startswith("services") for u in unchecked):
         unchecked.append(f"error traces: no service in {namespace} reported HTTP metrics")
     return {"namespace": namespace, "window_start": fmt_ts(start), "window_end": fmt_ts(end),
-            "quiet": not findings and not unchecked, "findings": findings, "unchecked": unchecked}
+            "quiet": not findings and not unchecked,
+            "findings": [text for text, _ in findings], "unchecked": unchecked,
+            "last_finding": max((at for _, at in findings), default=None)}
 
 
 def _app_namespaces(scenario: dict, target: str) -> list[str]:
@@ -780,6 +800,25 @@ def _app_namespaces(scenario: dict, target: str) -> list[str]:
             names += _selected_namespaces(action["manifest"])
         found += [ns for ns in names if ns not in found]
     return found
+
+
+def _quiet_needed() -> str:
+    return (f"{QUIET_LOOKBACK_S // 60} minutes of quiet are required before the injection "
+            f"({BASELINE_LOOKBACK_S // 60} of baseline + {INCIDENT_LOOKBACK_S // 60} of incident "
+            "window)")
+
+
+def _how_long(end: float, last: float | None, unchecked: bool) -> str:
+    """What to do about a baseline that is not quiet at `end`."""
+    parts = []
+    if last is not None:
+        again = quiet_again_at(last)
+        minutes = max(1, math.ceil((again - end) / 60))
+        parts.append(f"latest finding at {_hms(last)}: wait at least {minutes} min (until "
+                     f"{_hms(again)}), longer if anything new happens")
+    if unchecked:
+        parts.append("a check could not be made: the store must answer first")
+    return f"{_quiet_needed()}; {'; '.join(parts)}"
 
 
 def check_baseline(scenario: dict, target: str, capture: bool, allow_noisy: bool) -> dict:
@@ -796,15 +835,18 @@ def check_baseline(scenario: dict, target: str, capture: bool, allow_noisy: bool
               "allowed_noisy": False}
     if record["quiet"]:
         print(f"baseline quiet in {', '.join(record['namespaces'])} from "
-              f"{record['window_start']} (no 5xx, alerts or error traces)")
+              f"{record['window_start']}: {QUIET_LOOKBACK_S // 60} minutes without 5xx, alerts "
+              "or error traces")
         return record
+    last = max((c["last_finding"] for c in checks if c["last_finding"] is not None), default=None)
+    advice = _how_long(end, last, bool(record["unchecked"]))
     lines = [*record["findings"], *(f"cannot check {u}" for u in record["unchecked"])]
     what = (f"baseline not quiet in {', '.join(record['namespaces'])} between "
             f"{record['window_start']} and {record['window_end']} (the bundle's window before "
-            "the injection):\n" + "\n".join(f"  {line}" for line in lines))
+            "the injection):\n" + "\n".join(f"  {line}" for line in lines) + f"\n{advice}")
     if capture and not allow_noisy:
         raise InjectError(f"{what}\nnot injecting: this would be unrelated evidence in the "
-                          "bundle. Wait until it is quiet, or pass --allow-noisy-baseline")
+                          "bundle. Wait, or pass --allow-noisy-baseline")
     if capture:
         record["allowed_noisy"] = True
         print(f"warning: {what}\ngoing on: --allow-noisy-baseline (recorded in the ground "

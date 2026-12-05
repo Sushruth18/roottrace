@@ -11,7 +11,9 @@ For one window the calls and their parameters are always the same (the version s
 depends on which versions the data shows, which replay gives back unchanged).
 
 Changing any query, limit or step makes bundles captured before the change answer
-"missing" for it: bump COLLECTOR_VERSION and capture again.
+"missing" for it: bump COLLECTOR_VERSION and capture again. How long a window is
+(`window_for_incident`) is not such a change: a bundle carries its own window, and
+`collect_raw` asks about exactly the window it is given.
 
 The PromQL and LogQL are those of deploy/observability/queries.yaml (a test compares
 them), with the version split over the whole window instead of 15 minutes.
@@ -53,7 +55,13 @@ COLLECTOR_VERSION = "1"
 
 # ------------------------------------------------------------------ fixed parameters
 
-INCIDENT_LOOKBACK = timedelta(minutes=15)  # window start: first alert minus this
+# The two parts of a new window before the first alert:
+# the incident part, and before it the pre-onset data the scorer takes as its baseline
+# (rca's BASELINE). chaos/inject.py mirrors both for its quiet-baseline check.
+INCIDENT_LOOKBACK = timedelta(minutes=15)
+BASELINE_LOOKBACK = timedelta(minutes=30)
+# A new window starts this long before the first alert:
+WINDOW_LOOKBACK = INCIDENT_LOOKBACK + BASELINE_LOOKBACK
 CHANGE_LOOKBACK = timedelta(minutes=30)  # changes from window start minus this
 TRACE_SETTLE = timedelta(seconds=15)  # spans arrive late: searches end this early
 METRIC_STEP_S = 60
@@ -141,10 +149,10 @@ def _rounded(start: datetime, end: datetime) -> BundleWindow:
 
 
 def window_for_incident(first_alert_at: datetime, end: datetime) -> BundleWindow:
-    """Live investigations: from 15 minutes before the first alert (its `starts_at`,
-    when it went pending) to `end`, both cut to whole minutes. In bundle mode use
-    `src.window()` instead."""
-    return _rounded(utc(first_alert_at) - INCIDENT_LOOKBACK, end)
+    """Live investigations and capture: from WINDOW_LOOKBACK (45 minutes) before the
+    first alert (its `starts_at`, when it went pending) to `end`, both cut to whole
+    minutes. In bundle mode use `src.window()` instead."""
+    return _rounded(utc(first_alert_at) - WINDOW_LOOKBACK, end)
 
 
 # ------------------------------------------------------------------ result

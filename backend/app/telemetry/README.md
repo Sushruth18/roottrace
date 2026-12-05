@@ -95,11 +95,17 @@ else:
 raw = collect_raw(src, window)
 ```
 
-`window_for_incident` is first alert minus 15 minutes to `end`, both cut to whole minutes. Pass the
+`window_for_incident` is first alert minus `WINDOW_LOOKBACK` (45 minutes = `INCIDENT_LOOKBACK` 15
++ `BASELINE_LOOKBACK` 30) to `end`, both cut to whole minutes. The extra 30 minutes are the scorer's
+baseline. Bundles captured before 2026-12-05 start 15 minutes before their first alert; they replay
+unchanged, with the "short baseline" gap. Pass the
 incident's earliest `alerts.starts_at`. Capture takes the earliest **Prometheus** alert
 (`ALERTS_FOR_STATE`), so when a platform alert (source `k8s`) came first, a live window starts a
-little earlier than the bundle's. Replay is not affected: it uses `src.window()`. A bundle's
-`alerts` are Prometheus' only; platform alerts are not in it.
+little earlier than the bundle's. Replay collects the same data either way: it uses `src.window()`.
+A bundle's `alerts` are Prometheus' only; platform alerts are not in it. But when a replayed
+investigation's earliest alert is a platform alert from an earlier minute, the bundle does not reach
+45 minutes before it: `choose_baseline` then starts scoring 5 minutes before that alert (or just
+before a change), not 15, so a replay can score differently from the live run, with no gap saying so.
 
 `RawTelemetry` (frozen, JSON via `to_json()`, same order every time, `digest()`):
 
@@ -114,12 +120,13 @@ little earlier than the bundle's. Replay is not affected: it uses `src.window()`
 | `jaeger_services`, `traces`, `error_trace_ids[service]`, `slow_trace_ids` | whole traces, each once (`traces_by_id()`); 20 error traces through gateway, 10 per other service; the 10 longest among duration tiers 2000/800/250/100 ms; all end 15 s before the window's end |
 | `topology` | Jaeger dependencies, or `source="static"` with the reason in `note` |
 | `pods`, `events`, `events_dropped`, `deployments`, `replicasets`, `configmaps` | events since the window start; objects as they were when asked |
-| `changes` | `list[Change]`, window start minus 30 minutes to window end |
+| `changes` | `list[Change]`, window start minus 30 minutes to window end (75 minutes before the first alert; the pack keeps those from 30 minutes before it) |
 | `gaps` | `[(field, source, key, reason)]`: what could not be answered. An empty field with no gap means "nothing there" |
 
 Dicts keyed by service have all seven services. Two things to expect: an error trace can exist with no
-incident (a retried timeout, a client's 4xx), and there is no data before the window start, so a
-baseline has to come from the 15 minutes before the first alert.
+incident (a retried timeout, a client's 4xx), and there is no data before the window start. Metrics
+and logs of a 45-minute window hold a baseline; traces mostly do not, because the searches return
+the most recent matches.
 
 ## Capturing a bundle (`capture.py`, `leakscan.py`)
 

@@ -24,15 +24,18 @@ Tests (no cluster): `cd chaos && uv run --no-project --with pytest --with pyyaml
 
 ## Quiet baseline (`run`)
 
-Why: a bundle's window starts 15 minutes before its first alert (capture's
-`window_for_incident`, cut to the whole minute), so it reaches back before the injection.
-Errors that happen in that part of the window and have nothing to do with the run become
+Why: a bundle's window starts 45 minutes before its first alert (capture's
+`window_for_incident`, cut to the whole minute): 30 minutes of baseline for the scorer
+(`BASELINE_LOOKBACK`) plus 15 of incident window (`INCIDENT_LOOKBACK`). It reaches back before
+the injection. Errors that happen in that part of the window and have nothing to do with the run become
 evidence on replay. The S4 dev run's bundle had a gateway 504 and order -> payment timeouts
 from 08:14:36, 14 minutes before the injection (see "S4 dev run" below).
 
 What: after the baseline and right before injecting, `run` asks for the app's namespaces (the
 `namespace` of a scenario's actions, or a Chaos Mesh object's selector and target: `shop`)
-over [injection time - 15 min, cut to the minute; injection time]:
+over [injection time - 45 min, cut to the minute; injection time] (`QUIET_LOOKBACK_S` =
+`INCIDENT_LOOKBACK_S` + `BASELINE_LOOKBACK_S` in `inject.py`; a test keeps them equal to the
+collector's):
 
 - Prometheus, 5xx: the raw `http_server_request_duration_seconds_count` counters with
   `http_response_status_code=~"5.."` and `k8s_namespace_name=<ns>`. A counter that moves, a
@@ -47,16 +50,41 @@ URLs: `RT_PROMETHEUS_URL` and `RT_JAEGER_URL` from the environment (the backend'
 `.env` file is not read), else `localhost:9090` and `localhost:16686`.
 
 With `--capture`, anything found refuses the run before anything is changed: exit status 1,
-and one line per finding with the service, the signal and the times. A store that does not
+and one line per finding with the service, the signal and the times, then how many minutes of
+quiet are required and how long to wait (from the latest finding). A store that does not
 answer refuses too (the baseline cannot be shown to be quiet). `--allow-noisy-baseline`
 injects anyway and says so on stderr. Without `--capture` it only warns. Every `run` writes
 the result into the ground truth as `baseline_check` (`quiet`, `findings`, `unchecked`,
 `allowed_noisy`, window); a plain `inject` writes `null` there.
 
-Back-to-back runs: a run's own symptoms (its alerts, and the 1-2 timeouts S4 can cause at the
-clear) are inside the next run's 15 minutes unless the next injection is at least about
-16 minutes after the clear. For the unattended runs use for example `--recover 2m
---baseline 15m`. With `--recover 2m --baseline 3m` every run after the first is refused.
+### Back-to-back runs
+
+A run's own symptoms must be out of the next run's 45 minutes. They last until about 2 minutes
+after the clear (S7 on Dec 5: cleared 14:32:37, last `HighErrorRate` resolved 14:34:20; S4 can add
+1-2 timeouts at the clear).
+
+| Part | Minutes | From |
+|---|---|---|
+| quiet needed before the injection | 45 | `QUIET_LOOKBACK_S` |
+| symptoms after the clear | about 2 | observed |
+| the window start is cut to the whole minute | up to 1 | `quiet_window_start` |
+| **minimum, clear -> next injection** | **48** | |
+| observe (injection -> clear) | 5 | `--observe 5m` |
+| **minimum, injection -> next injection** | **about 53** | plus capture and rollout time |
+
+Clear -> next injection is the previous run's `--recover` plus the next run's `--baseline`, so use
+`--recover 2m --baseline 47m` (49 minutes plus the clear's rollout, a small margin). One run then
+takes about 47 + 5 + 2 = 54 minutes, plus about 1 minute of rollouts and capture.
+
+**12 runs: about 11 hours** (12 x 54 = 10 h 48 min, plus overhead). If the cluster has already been
+quiet for 45 minutes, the first run can use `--baseline 3m`: about 10 h 15 min. With a baseline
+that is too short every run after the first is refused, and an unattended batch does not retry.
+
+The check sees 5xx, alerts and error traces, not changes. A bundle's `changes[]` reaches 75 minutes
+before its first alert, so it holds the previous run's rollout and rollback; the evidence pack
+drops changes older than 30 minutes before the first alert. Jaeger keeps about 65 minutes at the
+demo load and the window needs about 50 at capture time: do not raise the load or restart Jaeger
+during a batch.
 
 ## S4: network delay with Chaos Mesh
 

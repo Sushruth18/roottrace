@@ -128,5 +128,6 @@ clear, while the alerts still fire: `eval/bundles/<run_id>.json.gz`, or `.local/
 `--gt-dir .local/ground_truth`. A failed capture is noted in the run record and the run goes on.
 Format, replay and checks: `eval/bundles/README.md`.
 
-Leave about 15 minutes between two runs that are both captured: a bundle's window starts 15 minutes
-before the first alert, so it would otherwise hold the end of the previous run.
+Leave about 48 minutes between the clear of one captured run and the injection of the next: a
+bundle's window starts 45 minutes before the first alert, so it would otherwise hold the end of the
+previous run (`chaos/README.md`, "Quiet baseline").

@@ -11,9 +11,13 @@ from pathlib import Path
 import pytest
 import yaml
 
+from app.ai import investigator
 from app.ai.canaries import FAKE_GOOGLE_API_KEY
+from app.ai.pack_inputs import AlertInfo
+from app.ai.rca_adapter import choose_baseline
 from app.config import REPO_ROOT
 from app.ingest.alerts import INVESTIGATION_WINDOW
+from app.rca import config as rca_config
 from app.telemetry import collect, leakscan
 from app.telemetry.bundle import (
     Bundle,
@@ -329,14 +333,16 @@ def _record(tmp_path: Path, src: FakeSource) -> tuple[RawTelemetry, Path]:
 # ------------------------------------------------------------------ window
 
 
-def test_window_is_15_minutes_before_the_first_alert_in_whole_minutes() -> None:
+def test_window_is_45_minutes_before_the_first_alert_in_whole_minutes() -> None:
     assert collect.INCIDENT_LOOKBACK == INVESTIGATION_WINDOW  # the intake's window
-    assert WINDOW.start == datetime(2026, 12, 4, 16, 8, tzinfo=UTC)
+    assert collect.BASELINE_LOOKBACK == rca_config.BASELINE  # what the scorer wants
+    assert collect.WINDOW_LOOKBACK == timedelta(minutes=45)
+    assert WINDOW.start == datetime(2026, 12, 4, 15, 38, tzinfo=UTC)
     assert WINDOW.end == datetime(2026, 12, 4, 16, 30, tzinfo=UTC)
     with pytest.raises(ValueError, match="naive"):
         window_for_incident(FIRST_ACTIVE.replace(tzinfo=None), NOW)
     with pytest.raises(ValueError, match="at least one minute"):
-        window_for_incident(NOW + timedelta(minutes=20), NOW)
+        window_for_incident(NOW + timedelta(minutes=50), NOW)
 
 
 def test_collect_cuts_any_window_to_whole_minutes() -> None:
@@ -382,7 +388,7 @@ def test_collect_content() -> None:
     assert len(searches) == len(SERVICES) + len(collect.SLOW_TIERS_MS)
     assert all('"end":"2026-12-04T16:29:45Z"' in c for c in searches)  # 15 s settle
     changes = next(c for c in src.calls if c.startswith("changes"))
-    assert '"start":"2026-12-04T15:38:00Z"' in changes  # window start - 30 min
+    assert '"start":"2026-12-04T15:08:00Z"' in changes  # window start - 30 min
     # The result is JSON and reads back equal.
     assert RawTelemetry.model_validate_json(raw.to_json()) == raw
 
@@ -495,12 +501,68 @@ def test_capture_writes_a_replayable_bundle(tmp_path) -> None:
         capture(RUN_ID, out, source=FakeSource())
 
 
-def test_capture_without_an_alert_takes_the_last_15_minutes(tmp_path) -> None:
+def test_capture_without_an_alert_takes_the_last_45_minutes(tmp_path) -> None:
     src = FakeSource()
     src.fired = {}
     result = capture(RUN_ID, tmp_path / "b.json.gz", source=src)
     assert result.first_alert_at is None
-    assert result.window.end - result.window.start == timedelta(minutes=15)
+    assert result.window.end - result.window.start == timedelta(minutes=45)
+    assert "the window is the last 45 minutes" in "\n".join(summary(result))
+
+
+def _alert(first_fired_at: datetime) -> AlertInfo:
+    return AlertInfo(
+        name="HighErrorRate",
+        service="payment",
+        severity="critical",
+        first_fired_at=first_fired_at,
+    )
+
+
+def test_live_investigation_and_capture_use_the_same_window(tmp_path) -> None:
+    live_src = FakeSource()
+    live = investigator._collect(live_src, [_alert(FIRST_ACTIVE)])
+    captured = capture(RUN_ID, tmp_path / "b.json.gz", source=FakeSource())
+    assert live.window == captured.window == WINDOW
+    assert live == captured.raw
+    replay = BundleTelemetrySource.from_file(captured.path)
+    replayed = investigator._collect(replay, [_alert(FIRST_ACTIVE)])
+    assert replayed.window == WINDOW and replayed.digest() == live.digest()
+
+
+def test_a_new_window_gives_the_scorer_its_full_baseline() -> None:
+    raw = collect_raw(FakeSource(), WINDOW)
+    baseline = choose_baseline(raw, FIRST_ACTIVE)
+    assert baseline.full and baseline.minutes == 30 and baseline.gap is None
+    old = BundleWindow(start=WINDOW.start + collect.BASELINE_LOOKBACK, end=WINDOW.end)
+    short = choose_baseline(collect_raw(FakeSource(), old), FIRST_ACTIVE)
+    assert short.gap and short.gap.startswith("short baseline")
+
+
+def test_a_bundle_with_the_old_15_minute_window_replays_unchanged(tmp_path) -> None:
+    old = BundleWindow(start=WINDOW.start + collect.BASELINE_LOOKBACK, end=WINDOW.end)
+    recording = RecordingTelemetrySource(FakeSource())
+    raw = collect_raw(recording, old)
+    path = tmp_path / "old.json.gz"
+    recording.write_bundle(path, RUN_ID, old.start, old.end)
+    replay = BundleTelemetrySource.from_file(path)
+    replayed = investigator._collect(replay, [_alert(FIRST_ACTIVE)])
+    assert replayed.window == old and replayed.digest() == raw.digest()
+    assert replayed.gaps == []
+
+
+@pytest.mark.parametrize(
+    "name", ["eval/bundles/r-20261204-001", ".local/bundles/r-20261205-003"]
+)
+def test_bundles_captured_before_the_longer_window_still_load(name) -> None:
+    path = REPO_ROOT / f"{name}.json.gz"
+    if not path.exists():
+        pytest.skip(f"{path.name} is not on this machine")
+    src = BundleTelemetrySource.from_file(path)
+    raw = collect_raw(src, src.window())
+    assert raw.window == src.window() and raw.gaps == []  # every call was recorded
+    assert raw.window.end - raw.window.start < collect.WINDOW_LOOKBACK
+    assert raw.traces and raw.changes
 
 
 def test_capture_keeps_nothing_when_the_scan_finds_something(tmp_path) -> None:

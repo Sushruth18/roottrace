@@ -8,7 +8,8 @@ and writes the bundle. `--out` is relative to the repo root. It is always live,
 whatever RT_TELEMETRY_SOURCE says, and knows nothing about why the alert fired.
 
 The bundle is only kept if the leak scan finds nothing and replaying it gives the same
-RawTelemetry. Capture soon: Jaeger keeps about an hour, Kubernetes events too.
+RawTelemetry. Capture soon: Jaeger keeps about an hour, Kubernetes events too, and the
+window starts WINDOW_LOOKBACK (45 minutes) before the first alert.
 
 Exit 0 written, 1 not written (error), 2 not written (the leak scan found something).
 """
@@ -26,6 +27,7 @@ from app.telemetry import leakscan
 from app.telemetry.bundle import RUN_ID_RE, BundleTelemetrySource, BundleWindow
 from app.telemetry.collect import (
     COLLECTOR_VERSION,
+    WINDOW_LOOKBACK,
     RawTelemetry,
     collect_raw,
     window_for_incident,
@@ -197,7 +199,8 @@ def summary(result: Captured) -> list[str]:
     first = (
         _t(result.first_alert_at)
         if result.first_alert_at
-        else "none (nothing fired: the window is the last 15 minutes)"
+        else "none (nothing fired: the window is the last "
+        f"{int(WINDOW_LOOKBACK.total_seconds() // 60)} minutes)"
     )
     out = [
         f"bundle: {shown} ({result.size} bytes)",

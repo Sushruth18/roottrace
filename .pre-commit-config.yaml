@@ -4,6 +4,16 @@ repos:
     rev: v8.24.2
     hooks:
       - id: gitleaks
+  # The hook above does not look inside .gz files. This one uses the installed gitleaks
+  # (--max-archive-depth needs 8.27 or newer) and scans every bundle in eval/bundles.
+  - repo: local
+    hooks:
+      - id: gitleaks-bundles
+        name: gitleaks inside eval bundles
+        entry: gitleaks dir eval/bundles --config .gitleaks.toml --redact --max-archive-depth 3 --no-banner
+        language: system
+        files: ^eval/bundles/.*\.json\.gz$
+        pass_filenames: false
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
     hooks:

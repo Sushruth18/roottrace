@@ -246,3 +246,11 @@ chaos-mesh-status: ## Chaos Mesh release, pods, and experiment objects left in c
 	@helm --kube-context $(KUBECTX) -n chaos-mesh list
 	@kubectl --context $(KUBECTX) -n chaos-mesh get pods -o wide
 	@kubectl --context $(KUBECTX) -n chaos-testing get networkchaos 2>/dev/null || true
+
+# ---------------------------------------------------------------- bundle leak checks (Dec 5, SK)
+.PHONY: leak-scan-bundles
+
+leak-scan-bundles: ## Check eval/bundles: gitleaks inside the .gz, leakscan, ground-truth grep
+	gitleaks dir eval/bundles --config .gitleaks.toml --redact --max-archive-depth 3 --no-banner
+	$(RT_UV) python -m app.telemetry.leakscan ../eval/bundles/*.json.gz
+	bash scripts/leak_grep_bundles.sh eval/bundles

@@ -11,9 +11,9 @@ import pytest
 from app.ai.canaries import CANARIES, scan_for_canaries
 from app.ai.evidence_pack import build_pack, canonical_json
 from app.ai.pack_inputs import PackInputs
+from app.ai.prompting import CONTRACT_WORDS
 from app.ai.redaction import TAG_RE
 from app.ai.scripts.build_fixture_from_live import _span_path, template_of
-from app.ai.scripts.investigate_live import CONTRACT_WORDS
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"

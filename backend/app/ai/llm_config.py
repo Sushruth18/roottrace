@@ -53,6 +53,8 @@ class GeminiSettings:
     max_output_tokens: int = 4096
     thinking_level: str = "low"  # gemini-3.8-flash rejects "minimal"
     call_log_path: Path = DEFAULT_CALL_LOG
+    # One call on model_light when the primary model is unavailable (investigator).
+    fallback_enabled: bool = False
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> GeminiSettings:
@@ -87,6 +89,8 @@ class GeminiSettings:
             thinking_level=env.get("RT_GEMINI_THINKING_LEVEL", "").strip().lower()
             or "low",
             call_log_path=Path(log_path) if log_path else DEFAULT_CALL_LOG,
+            fallback_enabled=env.get("RT_GEMINI_FALLBACK", "").strip().lower()
+            == "true",
         )
 
     def model_for(self, role: str) -> str:

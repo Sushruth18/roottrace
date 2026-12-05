@@ -9,8 +9,176 @@ See `backend/README.md` ("TG's AI code") for dependencies, settings and tests.
 | `llm_config.py`, `llm_policy.py`, `llm_calls.py` | Settings (env + repo-root `.env`), limits/prices, policy, call records |
 | `redaction.py`, `canaries.py` | Secret redaction; planted fake secrets and `scan_for_canaries()` |
 | `pack_inputs.py`, `evidence_pack.py` | Typed collector/scorer inputs and `build_pack()` |
+| `prompting.py` | `PROMPT_VERSION`, `load_prompt()`, `CONTENTS_PREFIX`, `payload_problems()` (canaries, leak words, run IDs) |
+| `verifier.py` | Rules V1-V6 on a Gemini answer: `verify(result, pack, rca_output)`. Pure |
+| `confidence.py` | Final confidence with frozen weights: `compute()`. Pure |
+| `investigator.py` | `investigate()`: collect -> score -> pack -> Gemini -> verify, called by MS's runner |
+| `rca_adapter.py`, `pack_collect.py` | `RawTelemetry` -> scorer inputs (and the baseline rule), pack inputs, coverage, data gaps |
+| `llm_db_sink.py` | `llm_calls` rows, combined with the JSONL log |
 | `prompts/investigate_v0.md` | System instruction v0 (blueprint rules; TG tunes it on Dec 5) |
 | `scripts/` | Dev tools: `show_pack`, `build_fixture_from_live`, `investigate_live`, older live checks |
+
+## Evidence pack rules (`build_pack`)
+
+`build_pack` never fails on size. Tokens are estimated as characters / 2.3
+(`CHARS_PER_TOKEN`; Dec 3: real input tokens were 1.71-1.73 times the old chars/4 estimate).
+
+| When | What goes, in order |
+|---|---|
+| above ~12,000 (samples only) | log examples 2 -> 1; slow traces; log examples 1 -> 0; error traces beyond 2 per error-origin service (the deepest error span; the root's service if none) |
+| still above 24,000 | whole metric, log, trace, k8s event items: lowest score, then oldest. Kept: the strongest of each type per service, and k8s events about a rollout, OOMKilled, CrashLoopBackOff or a config change |
+| still above 24,000 | returned with `over_budget=True` and `data_gaps: ["evidence trimmed; pack still over the 24K budget"]` |
+
+Never trimmed: alerts, changes, coverage, candidates, version splits, notes. `trimmed`
+counts dropped items per type, plus `log_examples` for cut lines. The investigator must
+add `data_gaps` to its own.
+
+- Changes older than 30 min before the first alert are left out and counted in a note,
+  "N older changes omitted" ("1 older change omitted").
+- Span errors follow telemetry `Span.is_error`: `SpanStep.is_error` true (own status ERROR)
+  or HTTP status >= 500. 4xx spans are not errors for that reason; they are counted in
+  the trace item's `client_errors`. A collector that leaves `is_error` unset loses
+  ERROR spans whose HTTP code is below 500.
+- Redaction covers evidence, incident, notes, candidate label and note, and queries.
+  `suspicious_items` holds flagged evidence IDs; `suspicious_sections` names other
+  flagged pack sections. `suspicious_sections` and `data_gaps` appear only when non-empty.
+- Ties are broken by item content, so input order never changes the bytes. `notes` keep
+  the order given.
+
+## Investigator (decisions)
+
+`investigate(*, investigation_id, incident_id, source, report_step, sessions,
+settings) -> None`. Never add a `session` parameter: the runner would hold one
+transaction open around the whole run. Steps: collecting, scoring (also builds the
+pack), gemini, verifying, then done or degraded. Anything unrecoverable raises and the
+runner records `failed`. Every write is its own short session.
+
+- **`RT_ENV=test` never reaches Gemini:** with the real client the investigator raises
+  before doing anything. Tests install a fake client.
+- **Window:** live, 15 min before the first alert to now; replay, the bundle's window.
+- **Baseline (deviation from the blueprint, until the collector reads further back):**
+  scoring starts at min(first alert - 5 min, earliest change in the window - 1 min) and
+  the earlier points are the baseline; the data gap says "short baseline: N min
+  (target 30)". If metric data reaches 30 min before the incident window, the real
+  30 min are used. Fewer than 5 earlier traces: no baseline traces.
+- **Degraded:** `gemini <code> after N attempts`, `gemini timeout after N attempts`,
+  `circuit open` (nothing sent), `quota`, `invalid output`, `gemini rejected the
+  request (<code>)`. Evidence and candidates are kept; no hypotheses.
+- **Fallback:** off unless `RT_GEMINI_FALLBACK=true`. One call on `RT_MODEL_LIGHT`
+  after the primary's attempts fail, through its own circuit breaker (the shared one is
+  open by then), and only if the step stays under 240 s. Not on circuit open at the
+  start, quota or invalid output.
+- **Prompt check:** a canary or run ID in the exact payload fails the investigation
+  before anything is sent or stored; a leak word only logs a warning.
+- **Replay changes** are inserted into `change_events` with the bundle's IDs and
+  `namespace="replay"`, so the watcher and live reads ignore them.
+- **`investigations.result`** is not the answer "as received": it is the cleaned
+  answer (`VerifiedResult.result`) plus `prompt_version` and a `verifier` section
+  (per rank: rules, contradictions, `confidence_breakdown`, blocked-action reason;
+  `hallucinated_dropped` = unique invented IDs anywhere, `dropped_unique` = those from
+  citation fields). Degraded: `{"degraded_reason": ...}`. No raw response and no
+  invented ID is stored; the JSONL log holds counts and timings only.
+- Columns named `hallucinated_dropped`, `degraded_reason` (investigations) and
+  `confidence_breakdown` (hypotheses) are written as soon as the models have them.
+
+### Gemini health
+
+`gemini_client.circuit_state(now=None)` -> `{"state": "closed" | "open" |
+"half_open", "open_until": ...}`. The breaker is per process: calls run in the worker,
+so the same function in the API process always says closed.
+
+## Verifier and confidence (decisions)
+
+`verify(result, pack, rca_output, *, catalog=None, policy=None)` returns a
+`VerifiedResult`. No I/O, no database, no clock. "Verified" means the evidence exists
+and is consistent with the claim, not that the claim is true. It never sets a human or
+remediation state, and executes nothing.
+
+### Rules
+
+| Rule | Check | On failure |
+|---|---|---|
+| V1 | Every ID is in the pack (exact match) | Dropped, counted once in `hallucinated_dropped`, removed from free text as `[removed ID]` |
+| V2 | The claim type fits the category (table below) | Unsupported |
+| V3 | Cause onset <= symptom onset + 60 s | Contradiction, Unsupported |
+| V4 | The service has an anomaly of its own: A > 0.3 (z > 3), O > 0, self-time rose or K; for `network_latency` also the client-server gap | Contradiction, Unsupported |
+| V5 | `deployment_regression` with both versions: new error share >= 2x old (or old <= 0.5% and new above it) | Contradiction, Unsupported. On success the V item is added as support |
+| V6 | Rank-1 action: in the catalog, targets the suspected service, passes policy | Action blocked; status unchanged |
+
+A hypothesis is `unsupported` when no supporting citation survives V1, or V2, V3, V4
+or V5 fails; otherwise `evidence_verified`. A rule that cannot be judged returns
+`None` (not applicable). Contradictions the model lists count when the item belongs to
+the suspected service or a symptom service; they lower the score but do not change the
+status.
+
+### V2 table
+
+V2 rules for categories the blueprint doesn't name are ours. An item belongs to a
+service when its `service` is that service; a trace also does when any span is. Only
+supporting citations that passed V1 count.
+
+| Category | Passes when | Whose rule |
+|---|---|---|
+| `deployment_regression` | C rollout with a changed image, or a K `ScalingReplicaSet`/rollout event, of the service | blueprint |
+| `memory_exhaustion` | K OOMKilled event, or a memory M item with z > 3 (the pack has no limits, so saturation means abnormal growth) | blueprint |
+| `config_error` | C ConfigMap change, or an L template with a `CONFIG_LOG_KEYWORDS` word | blueprint |
+| `network_latency` | rca: client-server gap into the service rose by max(5 ms, 20%) and its added self-time is 0. A T item alone has no baseline | blueprint |
+| `pod_failure` | K CrashLoopBackOff, BackOff or restart event | blueprint |
+| `cpu_saturation` | CPU M item with z > 3 | ours |
+| `dependency_unavailable` | K failure event, scale to 0, or a direct caller's L item naming the service as refused, unavailable or unknown host (the one exception to "belongs") | ours |
+| `database_connectivity` | L connection error of the service; for `postgres` also a direct caller's database connection error, or a K failure event | ours |
+| `database_slow_query` | L slow-query or statement-timeout item, or a T item whose largest self-time is a database span of the service | ours |
+| `no_clear_fault` | not applicable (V3, V4, V5 neither) | ours |
+| `unknown` | not applicable (V3 and V4 still run) | ours |
+
+`CONFIG_LOG_KEYWORDS`: timeout(s), timed out, config, configuration, env, environment
+variable, setting(s), invalid value, missing value. Whole words; `_` and digits are
+boundaries.
+
+### Choices
+
+- Onsets (V3): changes use their time; events too, unless first seen before the window
+  start (a repeated event keeps its first timestamp); metrics `onset`; log templates
+  `first_seen` only when new. Traces and version splits have none. Symptom onset is the
+  earliest among M, L, K items of the other symptom services, else the first alert.
+- V5 versions come from the pack's version split, else rca's. "New" is the last rollout
+  before the symptoms (so a later rollback is not new), else rca's. Under 5 requests on
+  a side: not applicable.
+- No catalog module exists yet: `DEFAULT_CATALOG` has the blueprint's four actions,
+  only `rollback_deployment` supported. delete and scale to 0 are refused whatever the
+  catalog says. An action on an unsupported rank-1 hypothesis is blocked. `policy` is
+  the hook for MS: `(ActionRequest) -> reason | None`, it can only block.
+- Every change in the pack gets one verdict. The enum has no "not assessed", so a
+  missing one is `insufficient_evidence` and listed in `not_assessed`.
+- The model's ranking is kept (ranks renumbered 1..n); confidence never reorders.
+
+### Confidence
+
+`c = 0.45 s + 0.25 a + 0.15 k + 0.15 g - 0.30 [verified contradiction]`, frozen before
+the evaluation; clamped to [0, 1], rounded half-up to 3 decimals. Low below 0.45,
+medium 0.45-0.70, high above 0.70.
+
+- `s` (`verified_share`): supporting IDs that pass V1 / unique supporting IDs cited; 0
+  when V2 fails (V2 judges the hypothesis, not single citations). Verifier-added
+  support is not counted.
+- `a` (`scorer_agreement`): 1 top candidate, 0.5 top 3, else 0.
+- `k` (`coverage`): mean over metrics, logs, traces, events; available 1, partial 0.5,
+  missing 0.
+- `g` (`model_label` stores the word): low 0.2, medium 0.6, high 0.9.
+- `contradiction_penalty`: 0 or 0.3, once.
+
+### For the investigator and MS
+
+- Store `VerifiedResult.result` (cleaned) rather than the raw answer in anything shown.
+- `hypotheses`: `status`, `confidence.score` -> `final_score`, `confidence.level` ->
+  `final_level`, `confidence.as_dict()["breakdown"]` -> `confidence_breakdown`,
+  `llm_confidence`, `missing_evidence`.
+- `citations` -> `hypothesis_evidence` (unique per ID and relation). `dropped_ids` and
+  `hallucinated_ids` are never stored there or shown. A V4 contradiction can have no
+  evidence ID, so it has no row.
+- `action` -> `actions` with `status` `proposed` or `blocked`; its `reason` has no
+  column of its own. An action ID outside the four cannot be stored (CHECK
+  constraint); the Gemini schema already prevents one.
 
 ## Fixtures
 

@@ -260,7 +260,7 @@ def test_handler_missing_investigator_marks_failed_without_retry(
     with sessions.begin() as session:
         inv, _ = start_investigation(session, incident_id, settings=settings)
 
-    monkeypatch.delitem(sys.modules, "app.ai.investigator", raising=False)
+    monkeypatch.setitem(sys.modules, "app.ai.investigator", None)
     registry = register_handlers(settings)
     claimed = claim_job(sessions, "test:w1")
     run_job(sessions, claimed, settings, registry)

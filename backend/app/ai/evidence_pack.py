@@ -2,7 +2,8 @@
 
 build_pack(PackInputs) returns an EvidencePack with
 - pack: sections incident, topology, coverage, candidates ("heuristic prior",
-  top 5), evidence, suspicious_items, trimmed, and notes when the inputs have any;
+  top 5), evidence, suspicious_items, trimmed; and, only when non-empty, notes,
+  suspicious_sections and data_gaps;
 - canonical_json: sorted keys, compact separators, floats rounded to 4 places,
   no "now" timestamps. The same input gives byte-identical output;
 - index: evidence ID -> the evidence_items row fields (id, type, service,
@@ -12,21 +13,31 @@ build_pack(PackInputs) returns an EvidencePack with
 Evidence items follow fixtures/s7_minimal_pack.json: id, type, service, at (for
 change, k8s_event and trace), summary, data, plus suspicious_content: true when
 flagged. IDs are E-<letter>-NNN, numbered per type from 001 in rank order
-(score desc, then service, then time, then a stable key).
+(score desc, then service, then time, then a stable key). The last tie-break is
+the item's own content, so input order never matters.
 
-Redaction is always on: every evidence item, alert and query passes through
+Redaction is always on: every evidence item, alert, note, candidate label and
+query passes through
 redaction.redact_obj / redact before it enters the pack or the index. Telemetry
 text only ever appears inside JSON string values (dict keys taken from telemetry,
 such as version labels and ConfigMap keys, are redacted too). ConfigMap values are
 replaced by a [REDACTED:config_value:<hash>] tag unless the key is in
 CHANGE_VALUE_ALLOWLIST.
 
-Token budget: estimate_tokens() is len(canonical JSON) / 4, rounded up (no local
-Gemini tokenizer; JSON with IDs and numbers runs close to 4 chars per token).
-Above TOKEN_TARGET the lowest-ranked evidence is dropped, tier by tier: slow
-traces, log templates, metrics, error traces, k8s events. Changes, version splits
-and the candidates table are never dropped. If the pack is still above
-TOKEN_HARD_CAP, PackTooLargeError is raised.
+Suspicious text: evidence items are flagged one by one (suspicious_items holds
+evidence IDs only); the other sections are scanned too and named in
+suspicious_sections.
+
+Token budget: estimate_tokens() is len(canonical JSON) / CHARS_PER_TOKEN, rounded
+up (no local Gemini tokenizer). build_pack never fails on size:
+1. above TOKEN_TARGET only samples go: log examples 2 -> 1, slow traces, log
+   examples 1 -> 0, error traces beyond 2 per error-origin service;
+2. still above TOKEN_HARD_CAP, whole metric, log, trace and k8s event items go,
+   lowest score first, then oldest. The strongest item of each type per service
+   stays, and so does every k8s event about a rollout, OOMKilled, CrashLoopBackOff
+   or a config change;
+3. still above it, the pack is returned with over_budget=True and a data gap.
+Alerts, changes, coverage, candidates, version splits and notes are never trimmed.
 
 This module reads no files: never eval/, .local/ or ground truth.
 """
@@ -59,7 +70,9 @@ from app.ai.redaction import redact, redact_obj
 
 TOKEN_TARGET = 12_000
 TOKEN_HARD_CAP = 24_000
-CHARS_PER_TOKEN = 4
+# Measured Dec 3 on two real calls: actual input tokens were 1.71-1.73 times the old
+# estimate of 4 characters per token, i.e. about 2.3 characters per token.
+CHARS_PER_TOKEN = 2.3
 FLOAT_DIGITS = 4
 
 CANDIDATES_SHOWN = 5
@@ -75,6 +88,8 @@ LOG_EXAMPLES = 2
 ERROR_TRACES = 5
 SLOW_TRACES = 3
 CHANGE_LOOKBACK = timedelta(minutes=30)  # before the first alert
+ERROR_TRACES_KEPT = 2  # per service, when samples are trimmed
+OVER_BUDGET_GAP = "evidence trimmed; pack still over the 24K budget"
 
 # Change values shown as-is. Everything else becomes [REDACTED:config_value:<hash>].
 # Matched on the last "."-separated part of the key, case-insensitively, so
@@ -143,18 +158,12 @@ TRIMMABLE_TYPES = ("trace", "log_cluster", "metric", "k8s_event")
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
-
-class PackTooLargeError(ValueError):
-    """Even with every trimmable item dropped, the pack exceeds TOKEN_HARD_CAP."""
-
-    def __init__(self, tokens: int, cap: int = TOKEN_HARD_CAP) -> None:
-        self.tokens = tokens
-        self.cap = cap
-        super().__init__(
-            f"evidence pack needs about {tokens} tokens after trimming everything "
-            f"allowed (changes, version splits, candidates and incident are kept); "
-            f"hard cap is {cap}"
-        )
+# k8s events that are never dropped (matched on reason, object and messages).
+_KEEP_EVENT_RE = re.compile(
+    r"ScalingReplicaSet|rollout|rollback|OOMKill|CrashLoopBackOff"
+    r"|back-?off restarting failed container|ConfigMap|config(uration)? ?chang",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -165,18 +174,23 @@ class EvidencePack:
     index: dict[str, dict[str, Any]]
     # estimated tokens per pack section, plus "total" (the whole JSON)
     tokens: dict[str, int]
-    # items dropped by the token budget, per type (also in pack["trimmed"])
+    # items dropped by the token budget, per type, plus "log_examples" when example
+    # lines were cut (also in pack["trimmed"])
     trimmed: dict[str, int]
     # items left out by the per-type caps, the change window or event merging
     capped: dict[str, int]
     suspicious_items: list[str]
+    # pack sections other than evidence with suspicious text, e.g. "candidates"
+    suspicious_sections: list[str]
+    over_budget: bool  # still above TOKEN_HARD_CAP after all allowed trimming
+    data_gaps: list[str]  # for the investigator to add to its own data gaps
 
 
 # ------------------------------------------------------------------ helpers
 
 
 def estimate_tokens(text: str) -> int:
-    """Local estimate: characters / 4, rounded up. See the module docstring."""
+    """Local estimate: characters / CHARS_PER_TOKEN, rounded up."""
     return math.ceil(len(text) / CHARS_PER_TOKEN)
 
 
@@ -259,11 +273,28 @@ def is_suspicious(obj: Any) -> bool:
     return any(_SUSPICIOUS_RE.search(s) for s in _strings(obj))
 
 
-def _is_error_status(status: int | str) -> bool:
+def _http_status(status: int | str) -> int | None:
     if isinstance(status, int):
-        return status >= 500
-    s = status.strip().lower()
-    return (s.isdigit() and int(s) >= 500) or s in {"error", "err", "fail", "failed"}
+        return status
+    s = status.strip()
+    return int(s) if s.isdigit() else None
+
+
+def _status_says_error(status: int | str) -> bool:
+    code = _http_status(status)
+    if code is not None:
+        return code >= 500
+    return str(status).strip().lower() in {"error", "err", "fail", "failed"}
+
+
+def _is_error_span(s: SpanStep) -> bool:
+    """As telemetry Span.is_error: own status ERROR, or HTTP status >= 500."""
+    return s.is_error is True or _status_says_error(s.status)
+
+
+def _is_client_error(s: SpanStep) -> bool:
+    code = _http_status(s.status)
+    return code is not None and 400 <= code < 500
 
 
 # ------------------------------------------------------------------ drafts
@@ -276,17 +307,30 @@ class _Draft:
     type: str
     item: dict[str, Any]  # redacted pack item without "id"
     rank: tuple  # sort key: smaller is stronger
-    trim_tier: int | None  # None: never trimmed
     service: str | None
     ts_start: datetime | None
     ts_end: datetime | None
     query: str
     source_url: str | None
     rank_score: float
+    keep: bool = False  # never dropped, even above the hard cap
+    origin: str | None = None  # traces: error-origin service, else the root's
     suspicious: bool = field(init=False)
 
     def __post_init__(self) -> None:
         self.suspicious = is_suspicious(self.item)
+        # Last tie-break: the item's own content, never the input order.
+        content = canonical_json(
+            [
+                self.item,
+                self.query,
+                self.source_url,
+                self.rank_score,
+                None if self.ts_start is None else self.ts_start.isoformat(),
+                None if self.ts_end is None else self.ts_end.isoformat(),
+            ]
+        )
+        self.rank = (*self.rank, content)
 
 
 def _draft(
@@ -297,12 +341,13 @@ def _draft(
     data: dict[str, Any] | None,
     at: datetime | None,
     rank: tuple,
-    trim_tier: int | None,
     ts_start: datetime | None,
     ts_end: datetime | None,
     query: str,
     source_url: str | None,
     rank_score: float,
+    keep: bool = False,
+    origin: str | None = None,
 ) -> _Draft:
     item: dict[str, Any] = {"type": type_, "summary": summary}
     if service is not None:
@@ -315,33 +360,35 @@ def _draft(
         type=type_,
         item=redact_obj(item),
         rank=rank,
-        trim_tier=trim_tier,
         service=service,
         ts_start=None if ts_start is None else _utc(ts_start),
         ts_end=None if ts_end is None else _utc(ts_end),
         query=_red(query),
         source_url=None if source_url is None else _red(source_url),
         rank_score=rank_score,
+        keep=keep,
+        origin=origin,
     )
 
 
-# Trim tiers: lower tiers go first.
-_TIER_SLOW_TRACE, _TIER_LOG, _TIER_METRIC, _TIER_ERROR_TRACE, _TIER_EVENT = range(5)
-
-
-def _top_per_service(items: list, key: Callable, n: int) -> tuple[list, int]:
-    kept: list = []
-    per_service: Counter[str] = Counter()
-    for it in sorted(items, key=key):
-        if per_service[it.service] < n:
-            per_service[it.service] += 1
-            kept.append(it)
-    return kept, len(items) - len(kept)
+def _top_per_service(drafts: list[_Draft], n: int) -> tuple[list[_Draft], int]:
+    kept: list[_Draft] = []
+    per_service: Counter[str | None] = Counter()
+    for d in sorted(drafts, key=lambda d: d.rank):
+        if per_service[d.service] < n:
+            per_service[d.service] += 1
+            kept.append(d)
+    return kept, len(drafts) - len(kept)
 
 
 def _series(m: MetricCandidate) -> list[tuple[datetime, float]]:
     by_minute: dict[datetime, float] = {}
-    for p in sorted(m.points, key=lambda p: _utc(p.at)):
+
+    def order(p: Any) -> tuple:
+        finite = math.isfinite(p.value)
+        return (_utc(p.at), finite, p.value if finite else 0.0)
+
+    for p in sorted(m.points, key=order):
         by_minute[_utc(p.at).replace(second=0, microsecond=0)] = p.value
     points = sorted(by_minute.items())
     if len(points) <= SERIES_POINTS:
@@ -364,9 +411,8 @@ def _metric_drafts(
     def key(m: MetricCandidate) -> tuple:
         return (-m.rank_score, m.service, _time_key(m.onset), m.signal)
 
-    kept, capped = _top_per_service(metrics, key, METRICS_PER_SERVICE)
     drafts = []
-    for m in kept:
+    for m in metrics:
         series = _series(m)
         drafts.append(
             _draft(
@@ -383,7 +429,6 @@ def _metric_drafts(
                 },
                 at=None,
                 rank=key(m),
-                trim_tier=_TIER_METRIC,
                 ts_start=series[0][0] if series else window[0],
                 ts_end=series[-1][0] if series else window[1],
                 query=m.query,
@@ -391,7 +436,7 @@ def _metric_drafts(
                 rank_score=m.rank_score,
             )
         )
-    return drafts, capped
+    return _top_per_service(drafts, METRICS_PER_SERVICE)
 
 
 def _log_drafts(
@@ -407,11 +452,16 @@ def _log_drafts(
             lg.template,
         )
 
-    kept, capped = _top_per_service(logs, key, LOGS_PER_SERVICE)
     drafts = []
-    for lg in kept:
+    for lg in logs:
         examples = sorted(
-            lg.examples, key=lambda e: (e.trace_id is None, _time_key(e.at), e.line)
+            lg.examples,
+            key=lambda e: (
+                e.trace_id is None,
+                _time_key(e.at),
+                e.line,
+                e.trace_id or "",
+            ),
         )[:LOG_EXAMPLES]
         prefix = "New template" if lg.is_new else "Template"
         drafts.append(
@@ -432,7 +482,6 @@ def _log_drafts(
                 },
                 at=None,
                 rank=key(lg),
-                trim_tier=_TIER_LOG,
                 ts_start=lg.first_seen or window[0],
                 ts_end=lg.last_seen or window[1],
                 query=lg.query,
@@ -440,23 +489,30 @@ def _log_drafts(
                 rank_score=lg.rank_score,
             )
         )
-    return drafts, capped
+    return _top_per_service(drafts, LOGS_PER_SERVICE)
 
 
 def _span(s: SpanStep) -> list[Any]:
     attrs = _drop_none(
         {"duration_ms": s.duration_ms, "self_ms": s.self_ms, "version": s.version}
     )
+    if s.is_error and not _status_says_error(s.status):
+        attrs["error"] = True  # the status shown does not say so
     return [s.service, s.operation, s.status, attrs]
+
+
+def _origin_step(t: TraceCandidate) -> SpanStep | None:
+    """The deepest error span. spans run root -> error origin (telemetry span_path),
+    so it is the last error span; None when no span is an error."""
+    return next((s for s in reversed(t.spans) if _is_error_span(s)), None)
 
 
 def _trace_summary(t: TraceCandidate) -> str:
     root = t.spans[0]
     head = f"{root.operation} {root.status} in {root.duration_ms:g}ms"
     if t.kind == "error":
-        errors = [s for s in t.spans if _is_error_status(s.status)]
-        if errors:
-            deepest = errors[-1]
+        deepest = _origin_step(t)
+        if deepest is not None:
             return (
                 f"{head}; deepest error span is {deepest.service}.{deepest.operation}"
             )
@@ -467,17 +523,21 @@ def _trace_summary(t: TraceCandidate) -> str:
     )
 
 
+def _trace_kind(d: _Draft) -> str:
+    return d.item["data"]["kind"]
+
+
 def _trace_drafts(
     traces: list[TraceCandidate], window: tuple[datetime, datetime]
 ) -> tuple[list[_Draft], int]:
     def key(t: TraceCandidate) -> tuple:
         return (-t.rank_score, t.spans[0].service, _time_key(t.at), t.trace_id)
 
-    errors = sorted((t for t in traces if t.kind == "error"), key=key)[:ERROR_TRACES]
-    slow = sorted((t for t in traces if t.kind == "slow"), key=key)[:SLOW_TRACES]
     drafts = []
-    for t in sorted(errors + slow, key=key):
+    for t in traces:
         root = t.spans[0]
+        client_errors = sum(_is_client_error(s) for s in t.spans)
+        origin = _origin_step(t)
         start = t.at or window[0]
         drafts.append(
             _draft(
@@ -488,10 +548,11 @@ def _trace_drafts(
                     "trace_id": t.trace_id,
                     "kind": t.kind,
                     "spans": [_span(s) for s in t.spans],
+                    "client_errors": client_errors or None,
                 },
                 at=t.at,
                 rank=key(t),
-                trim_tier=_TIER_ERROR_TRACE if t.kind == "error" else _TIER_SLOW_TRACE,
+                origin=(origin or root).service,
                 ts_start=start,
                 ts_end=start + timedelta(milliseconds=root.duration_ms)
                 if t.at
@@ -501,7 +562,10 @@ def _trace_drafts(
                 rank_score=t.rank_score,
             )
         )
-    return drafts, len(traces) - len(drafts)
+    drafts.sort(key=lambda d: d.rank)
+    errors = [d for d in drafts if _trace_kind(d) == "error"][:ERROR_TRACES]
+    slow = [d for d in drafts if _trace_kind(d) == "slow"][:SLOW_TRACES]
+    return errors + slow, len(traces) - len(errors) - len(slow)
 
 
 @dataclass(frozen=True)
@@ -520,11 +584,11 @@ def _merge_events(events: list[K8sEventCandidate]) -> list[_MergedEvent]:
     for (_reason, _obj), group in sorted(groups.items()):
         first = min(group, key=lambda e: (_time_key(e.first_at), e.message))
         latest = max(group, key=lambda e: (_time_key(e.last_at), e.message))
-        best = max(group, key=lambda e: (e.rank_score, e.query))
+        best = max(group, key=lambda e: (e.rank_score, e.query, e.source_url or ""))
         event = latest.model_copy(
             update={
-                "service": next(
-                    (e.service for e in group if e.service is not None), None
+                "service": min(
+                    (e.service for e in group if e.service is not None), default=None
                 ),
                 "count": sum(e.count for e in group),
                 "first_at": min(_utc(e.first_at) for e in group),
@@ -570,12 +634,16 @@ def _event_drafts(events: list[K8sEventCandidate]) -> tuple[list[_Draft], int]:
                 },
                 at=e.first_at,
                 rank=key(m),
-                trim_tier=_TIER_EVENT,
                 ts_start=e.first_at,
                 ts_end=e.last_at,
                 query=e.query,
                 source_url=e.source_url,
                 rank_score=e.rank_score,
+                keep=bool(
+                    _KEEP_EVENT_RE.search(
+                        f"{e.reason} {e.object} {m.first_message} {m.last_message}"
+                    )
+                ),
             )
         )
     return drafts, len(events) - len(merged)
@@ -619,7 +687,9 @@ def _change_drafts(
                     "to": _change_value(k.key, k.new),
                 }
             )
-            for k in sorted(c.changed_keys, key=lambda k: k.key)
+            for k in sorted(
+                c.changed_keys, key=lambda k: (k.key, k.old or "", k.new or "")
+            )
         }
         drafts.append(
             _draft(
@@ -637,7 +707,6 @@ def _change_drafts(
                 },
                 at=c.at,
                 rank=key(c),
-                trim_tier=None,
                 ts_start=c.at,
                 ts_end=c.at,
                 query=c.query,
@@ -660,7 +729,15 @@ def _version_split_drafts(
             _red(s.version): _drop_none(
                 {"requests": s.requests, "ratio_5xx": s.error_ratio, "p95_ms": s.p95_ms}
             )
-            for s in sorted(v.versions, key=lambda s: s.version)
+            for s in sorted(
+                v.versions,
+                key=lambda s: (
+                    s.version,
+                    s.requests,
+                    s.error_ratio,
+                    -1.0 if s.p95_ms is None else s.p95_ms,
+                ),
+            )
         }
         drafts.append(
             _draft(
@@ -670,7 +747,6 @@ def _version_split_drafts(
                 data=data,
                 at=None,
                 rank=key(v),
-                trim_tier=None,
                 ts_start=v.window_start or window[0],
                 ts_end=v.window_end or window[1],
                 query=v.query,
@@ -684,10 +760,11 @@ def _version_split_drafts(
 # ------------------------------------------------------------------ sections
 
 
-def _fixed_sections(inputs: PackInputs) -> dict[str, Any]:
+def _fixed_sections(inputs: PackInputs, notes: list[str]) -> dict[str, Any]:
     inc = inputs.incident
     alerts = sorted(
-        inc.alerts, key=lambda a: (_time_key(a.first_fired_at), a.service, a.name)
+        inc.alerts,
+        key=lambda a: (_time_key(a.first_fired_at), a.service, a.name, a.severity),
     )
     incident = redact_obj(
         {
@@ -706,10 +783,13 @@ def _fixed_sections(inputs: PackInputs) -> dict[str, Any]:
     )
     topology = sorted({(e.caller, e.callee) for e in inputs.topology})
     coverage = {svc: cov.model_dump() for svc, cov in inputs.coverage.items()}
-    rows = sorted(inputs.candidates, key=lambda c: (-c.score, c.service))
+    rows = sorted(
+        inputs.candidates,
+        key=lambda c: (-c.score, c.service, c.model_dump_json()),
+    )
     candidates = {
-        "label": inputs.candidates_label or CANDIDATES_LABEL,
-        "note": inputs.candidates_note or CANDIDATES_NOTE,
+        "label": _red(inputs.candidates_label or CANDIDATES_LABEL),
+        "note": _red(inputs.candidates_note or CANDIDATES_NOTE),
         "top": [
             _drop_none(
                 {
@@ -730,8 +810,11 @@ def _fixed_sections(inputs: PackInputs) -> dict[str, Any]:
         "coverage": coverage,
         "candidates": candidates,
     }
-    if inputs.notes:
-        fixed["notes"] = redact_obj(list(inputs.notes))
+    if notes:
+        fixed["notes"] = redact_obj(notes)
+    suspicious = sorted(name for name, value in fixed.items() if is_suspicious(value))
+    if suspicious:
+        fixed["suspicious_sections"] = suspicious
     return fixed
 
 
@@ -790,21 +873,100 @@ def _index_entry(eid: str, d: _Draft, item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# ------------------------------------------------------------------ trimming
+
+
+def _weakest_first(drafts: Iterable[_Draft]) -> list[_Draft]:
+    return sorted(drafts, key=lambda d: d.rank, reverse=True)
+
+
+def _drop_order(drafts: list[_Draft]) -> list[_Draft]:
+    """Lowest score first, then oldest; then the weaker rank within a type."""
+    by_rank = [
+        d
+        for type_ in TRIMMABLE_TYPES  # ranks only compare within one type
+        for d in _weakest_first(x for x in drafts if x.type == type_)
+    ]
+    # Stable sort: ties keep the order above.
+    return sorted(by_rank, key=lambda d: (d.rank_score, _time_key(d.ts_start)))
+
+
+def _cut_examples(d: _Draft, n: int) -> int:
+    """Keep the first n example lines of a log item; returns how many went.
+    The suspicious flag stays: the cluster did contain that text."""
+    examples = d.item["data"].get("examples", [])
+    cut = max(0, len(examples) - n)
+    if cut:
+        d.item = {**d.item, "data": {**d.item["data"], "examples": examples[:n]}}
+    return cut
+
+
+def _sample_steps(
+    kept: list[_Draft], trimmed: dict[str, int]
+) -> Iterable[Callable[[], bool]]:
+    """Sample-only trims in order. Each step returns False if it changed nothing."""
+
+    def examples(d: _Draft, n: int) -> Callable[[], bool]:
+        def step() -> bool:
+            cut = _cut_examples(d, n)
+            if cut:
+                trimmed["log_examples"] = trimmed.get("log_examples", 0) + cut
+            return cut > 0
+
+        return step
+
+    def drop(d: _Draft) -> Callable[[], bool]:
+        def step() -> bool:
+            kept.remove(d)
+            trimmed[d.type] += 1
+            return True
+
+        return step
+
+    logs = _weakest_first(d for d in kept if d.type == "log_cluster")
+    traces = [d for d in kept if d.type == "trace"]
+    slow = _weakest_first(d for d in traces if _trace_kind(d) == "slow")
+    errors = sorted(
+        (d for d in traces if _trace_kind(d) == "error"), key=lambda d: d.rank
+    )
+    extra_errors = []
+    per_service: Counter[str | None] = Counter()
+    for d in errors:  # strongest first
+        per_service[d.origin] += 1
+        if per_service[d.origin] > ERROR_TRACES_KEPT:
+            extra_errors.append(d)
+
+    yield from (examples(d, 1) for d in logs)
+    yield from (drop(d) for d in slow)
+    yield from (examples(d, 0) for d in logs)
+    yield from (drop(d) for d in reversed(extra_errors))
+
+
+def _droppable_items(kept: list[_Draft]) -> list[_Draft]:
+    """Items that may go above the hard cap, in the order they go."""
+    candidates = _drop_order(kept)
+    strongest: dict[tuple[str, str | None], _Draft] = {}
+    for d in candidates:  # the last one per (type, service) is the strongest
+        strongest[(d.type, d.service)] = d
+    protected = {id(d) for d in strongest.values()}
+    return [d for d in candidates if id(d) not in protected and not d.keep]
+
+
 # ------------------------------------------------------------------ build
 
 
 def build_pack(inputs: PackInputs) -> EvidencePack:
+    """Never raises on size: see the module docstring for the trim order."""
     inc = inputs.incident
     window = (_utc(inc.window_start), _utc(inc.window_end))
     first_alert = min((_utc(a.first_fired_at) for a in inc.alerts), default=window[0])
+    since = first_alert - CHANGE_LOOKBACK
 
     metric_d, metric_cap = _metric_drafts(inputs.metrics, window)
     log_d, log_cap = _log_drafts(inputs.logs, window)
     trace_d, trace_cap = _trace_drafts(inputs.traces, window)
     event_d, event_merged = _event_drafts(inputs.events)
-    change_d, change_out = _change_drafts(
-        inputs.changes, first_alert - CHANGE_LOOKBACK, window[1]
-    )
+    change_d, change_out = _change_drafts(inputs.changes, since, window[1])
     split_d = _version_split_drafts(inputs.version_splits, window)
     capped = {
         "metric": metric_cap,
@@ -814,33 +976,35 @@ def build_pack(inputs: PackInputs) -> EvidencePack:
         "change": change_out,
     }
 
-    fixed = _fixed_sections(inputs)
+    notes = list(inputs.notes)
+    older = sum(_utc(c.at) < since for c in inputs.changes)
+    if older:
+        notes.append(f"{older} older change{'' if older == 1 else 's'} omitted")
+
+    fixed = _fixed_sections(inputs, notes)
     kept = [*change_d, *event_d, *metric_d, *log_d, *trace_d, *split_d]
     trimmed = dict.fromkeys(TRIMMABLE_TYPES, 0)
 
-    # Drop order: lowest tier first, weakest item first within a tier.
-    tiers = sorted({d.trim_tier for d in kept if d.trim_tier is not None})
-    drop_order = [
-        d
-        for tier in tiers
-        for d in sorted(
-            (x for x in kept if x.trim_tier == tier),
-            key=lambda x: x.rank,
-            reverse=True,
-        )
-    ]
+    def size() -> int:
+        pack, _ = _render(fixed, kept, trimmed)
+        return estimate_tokens(canonical_json(pack))
 
-    pack, _ = _render(fixed, kept, trimmed)
-    total = estimate_tokens(canonical_json(pack))
-    for drop in drop_order:
+    total = size()
+    for step in _sample_steps(kept, trimmed):
         if total <= TOKEN_TARGET:
             break
-        kept.remove(drop)
-        trimmed[drop.type] += 1
-        pack, _ = _render(fixed, kept, trimmed)
-        total = estimate_tokens(canonical_json(pack))
-    if total > TOKEN_HARD_CAP:
-        raise PackTooLargeError(total)
+        if step():
+            total = size()
+    for d in _droppable_items(kept):
+        if total <= TOKEN_HARD_CAP:
+            break
+        kept.remove(d)
+        trimmed[d.type] += 1
+        total = size()
+    over_budget = total > TOKEN_HARD_CAP
+    data_gaps = [OVER_BUDGET_GAP] if over_budget else []
+    if data_gaps:
+        fixed["data_gaps"] = data_gaps
 
     pack, numbered = _render(fixed, kept, trimmed)
     text = canonical_json(pack)
@@ -859,4 +1023,7 @@ def build_pack(inputs: PackInputs) -> EvidencePack:
         trimmed=dict(trimmed),
         capped=capped,
         suspicious_items=list(pack["suspicious_items"]),
+        suspicious_sections=list(pack.get("suspicious_sections", [])),
+        over_budget=over_budget,
+        data_gaps=data_gaps,
     )

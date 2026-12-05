@@ -157,6 +157,9 @@ class SpanStep(_Input):
     duration_ms: float
     self_ms: float
     version: str | None = None
+    # app.telemetry Span.is_error when the collector has it. `status` carries the HTTP
+    # code when there is one, which hides a span marked ERROR with a code below 500.
+    is_error: bool | None = None
 
 
 class TraceCandidate(_Evidence):

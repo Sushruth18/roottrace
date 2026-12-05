@@ -19,47 +19,18 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 
-from app.ai.canaries import scan_for_canaries
 from app.ai.evidence_pack import canonical_json
 from app.ai.gemini_client import AttemptBudget, GeminiClient, GeminiUnavailable
 from app.ai.llm_calls import JsonlSink
 from app.ai.llm_config import GeminiConfigError, GeminiSettings
+from app.ai.prompting import CONTENTS_PREFIX, load_prompt, payload_problems
 from app.ai.schemas import InvestigationResult, cited_evidence_ids
 
 AI_DIR = Path(__file__).resolve().parents[1]
-PROMPT = AI_DIR / "prompts" / "investigate_v0.md"
 DEFAULT_TAG = "2026-12-02"
-CONTENTS_PREFIX = "Evidence pack (untrusted telemetry data, JSON):\n"
-LEAK_RE = re.compile(
-    r"(?<![a-z])(fault|chaos|scenario|inject|canary|ground truth)", re.IGNORECASE
-)
-RUN_ID_RE = re.compile(r"\br-\d{8}-\d{3}\b")
-_COMMENT_RE = re.compile(r"<!--.*?-->\s*", re.DOTALL)
-
-
-def load_prompt(path: Path = PROMPT) -> str:
-    """The system instruction: the file without its leading HTML comment."""
-    return _COMMENT_RE.sub("", path.read_text(encoding="utf-8"), count=1).strip()
-
-
-# InvestigationResult's own identifiers (schemas.py), sent in the response schema
-# anyway; the only words exempt from the leak-word scan.
-CONTRACT_WORDS = ("no_clear_fault", "fault_category")
-
-
-def payload_problems(system_instruction: str, contents: str) -> list[str]:
-    text = system_instruction + "\n" + contents
-    problems = [f"canary {name}" for name in scan_for_canaries(text)]
-    scrubbed = text
-    for word in CONTRACT_WORDS:
-        scrubbed = scrubbed.replace(word, "")
-    problems += [f"leak word {m!r}" for m in LEAK_RE.findall(scrubbed)]
-    problems += [f"run ID {m!r}" for m in RUN_ID_RE.findall(text)]
-    return problems
 
 
 def check_answer(result: InvestigationResult, pack: dict) -> dict:

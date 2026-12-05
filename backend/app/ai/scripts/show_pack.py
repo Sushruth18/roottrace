@@ -15,7 +15,7 @@ import json
 import sys
 from pathlib import Path
 
-from app.ai.evidence_pack import PackTooLargeError, build_pack
+from app.ai.evidence_pack import CHARS_PER_TOKEN, build_pack
 from app.ai.pack_inputs import PackInputs
 
 DEFAULT_INPUT = Path(__file__).resolve().parents[1] / "fixtures" / "s7_pack_input.json"
@@ -28,13 +28,9 @@ def main() -> int:
     args = parser.parse_args()
 
     inputs = PackInputs.model_validate_json(args.path.read_text(encoding="utf-8"))
-    try:
-        result = build_pack(inputs)
-    except PackTooLargeError as err:
-        print(f"pack too large: {err}", file=sys.stderr)
-        return 1
+    result = build_pack(inputs)
 
-    print("estimated tokens (chars/4):")
+    print(f"estimated tokens (chars/{CHARS_PER_TOKEN}):")
     for name, tokens in sorted(result.tokens.items(), key=lambda kv: kv[0] == "total"):
         print(f"  {name:<17}{tokens:>6}")
     print(f"canonical JSON:    {len(result.canonical_json)} chars")
@@ -45,6 +41,8 @@ def main() -> int:
     print(f"trimmed:           {result.trimmed}")
     print(f"capped:            {result.capped}")
     print(f"suspicious_items:  {result.suspicious_items}")
+    print(f"suspicious_secs:   {result.suspicious_sections}")
+    print(f"over_budget:       {result.over_budget} {result.data_gaps}")
     print(f"--- first {args.lines} lines of the pack (indented) ---")
     pretty = json.dumps(result.pack, indent=2, sort_keys=True, ensure_ascii=False)
     print("\n".join(pretty.splitlines()[: args.lines]))

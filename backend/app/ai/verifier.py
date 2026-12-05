@@ -1,0 +1,963 @@
+"""Deterministic verifier of a Gemini InvestigationResult (rules V1 to V6).
+
+verify(result, pack, rca_output) -> VerifiedResult. Pure: no I/O, no database, no
+clock; the same input gives the same output.
+
+"Verified" means the cited evidence exists and is consistent with the claim, not
+that the claim is true. Nothing is executed here, and the human review states are
+never set here. The rules and the choices behind them are in ai/README.md.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
+from types import MappingProxyType
+from typing import Any, Final, Literal
+
+from app.ai import confidence as conf
+from app.ai.evidence_pack import EvidencePack
+from app.ai.schemas import Hypothesis, InvestigationResult
+from app.rca import config as rca_config
+from app.rca.types import RcaResult
+
+# ------------------------------------------------------------------ constants
+
+REMOVED_ID = "[removed ID]"
+NOT_ASSESSED_VERDICT: Final = "insufficient_evidence"  # the enum has no "not assessed"
+NOT_ASSESSED_REASON: Final = "not assessed by the model"
+
+# V2: words in a log template that make it config-related (whole words; "_" and
+# digits count as boundaries, so PAYMENT_TIMEOUT_MS matches and "inventory" does not).
+CONFIG_LOG_KEYWORDS: Final = (
+    "timeout",
+    "timeouts",
+    "timed out",
+    "config",
+    "configuration",
+    "env",
+    "environment variable",
+    "setting",
+    "settings",
+    "invalid value",
+    "missing value",
+)
+UNREACHABLE_LOG_KEYWORDS: Final = ("connection refused", "no such host", "unavailable")
+DB_CONNECTION_LOG_KEYWORDS: Final = (
+    "pool exhausted",
+    "could not connect",
+    "connection refused",
+    "database unavailable",
+    "too many connections",
+)
+DB_WORDS: Final = ("database", "postgres", "postgresql", "pool", "connections")
+SLOW_QUERY_LOG_KEYWORDS: Final = (
+    "slow query",
+    "slow statement",
+    "statement timeout",
+    "canceling statement",
+    "query took",
+    "query exceeded",
+)
+_DB_OPERATION = re.compile(r"^(select|insert|update|delete|query|db\.)", re.IGNORECASE)
+
+_ROLLOUT_EVENT = re.compile(r"ScalingReplicaSet|roll(ed)? ?out|rollback", re.IGNORECASE)
+_OOM_EVENT = re.compile(r"OOMKill", re.IGNORECASE)
+_RESTART_EVENT = re.compile(r"CrashLoopBackOff|back-?off|restart", re.IGNORECASE)
+_FAILURE_EVENT = re.compile(
+    r"CrashLoopBackOff|back-?off|unhealthy|probe failed|FailedScheduling|Evicted"
+    r"|OOMKill",
+    re.IGNORECASE,
+)
+
+SATURATION_Z: Final = rca_config.Z_THRESHOLD  # a resource metric rose abnormally
+ANOMALY_A: Final = rca_config.Z_THRESHOLD / rca_config.A_CAP  # V4: A above this
+SYMPTOM_SLACK: Final = timedelta(seconds=60)  # V3
+VERSION_ERROR_ZERO: Final = rca_config.EPS["error_ratio_5xx"]  # V5: "about 0"
+VERSION_ERROR_FACTOR: Final = 2.0  # V5
+VERSION_MIN_REQUESTS: Final = rca_config.MIN_VERSION_SPANS  # V5, per side
+
+ID_IN_TEXT = re.compile(r"\bE-[A-Z]+-\d+\b", re.IGNORECASE)
+
+_UNJUDGED = frozenset({"no_clear_fault"})  # V2 to V5 do not apply
+
+# ------------------------------------------------------------------ types
+
+Relation = Literal["supports", "contradicts"]
+Verification = Literal["verified", "unverified", "hallucinated", "contradicted"]
+Status = Literal["evidence_verified", "unsupported"]
+
+
+@dataclass(frozen=True)
+class CheckedCitation:
+    """One hypothesis_evidence row. Unique per (evidence_id, relation)."""
+
+    evidence_id: str
+    relation: Relation
+    verification: Verification
+    claim: str
+    source: Literal["model", "verifier"]
+
+
+@dataclass(frozen=True)
+class Contradiction:
+    """A verified contradiction. evidence_ids can be empty (V4 with no own item)."""
+
+    rule: str  # "V3" | "V4" | "V5" | "model"
+    evidence_ids: tuple[str, ...]
+    reason: str
+
+
+@dataclass(frozen=True)
+class RuleResult:
+    rule: str
+    passed: bool | None  # None: not applicable
+    detail: str
+
+
+@dataclass(frozen=True)
+class CatalogEntry:
+    action_id: str
+    supported: bool
+
+
+# Blueprint's four actions. backend/app/actions/ has no catalog module yet.
+DEFAULT_CATALOG: Final[Mapping[str, CatalogEntry]] = MappingProxyType(
+    {
+        name: CatalogEntry(name, supported=name == "rollback_deployment")
+        for name in (
+            "rollback_deployment",
+            "restart_deployment",
+            "scale_deployment",
+            "revert_configmap",
+        )
+    }
+)
+
+
+@dataclass(frozen=True)
+class ActionRequest:
+    action_id: str
+    target: str
+    suspected_service: str
+    params: Mapping[str, Any] = field(default_factory=dict)
+
+
+# Hook for MS's policy engine: return a reason to block, or None to allow. It runs
+# after the built-in checks and can only block, never allow.
+Policy = Callable[[ActionRequest], str | None]
+
+
+@dataclass(frozen=True)
+class ActionVerdict:
+    action_id: str
+    target: str
+    params: Mapping[str, Any]
+    status: Literal["proposed", "blocked"]  # actions.status
+    reason: str | None  # why it was blocked
+    risk: str
+    rationale: str
+    expected_effect: str
+
+
+@dataclass(frozen=True)
+class VerifiedHypothesis:
+    rank: int
+    suspected_service: str
+    fault_category: str
+    status: Status
+    status_reason: str | None
+    citations: tuple[CheckedCitation, ...]
+    dropped_ids: tuple[str, ...]  # invented; for the log and counts, never for the UI
+    related_change_ids: tuple[str, ...]
+    contradictions: tuple[Contradiction, ...]
+    rules: tuple[RuleResult, ...]  # V1 to V6, in order
+    missing_evidence: tuple[str, ...]
+    llm_confidence: str
+    confidence: conf.Confidence  # -> final_score, final_level, confidence_breakdown
+    action: ActionVerdict | None  # rank 1 only
+
+
+@dataclass(frozen=True)
+class ChangeVerdict:
+    evidence_id: str
+    verdict: str
+    reason: str
+    assessed: bool
+
+
+@dataclass(frozen=True)
+class VerifiedResult:
+    hypotheses: tuple[VerifiedHypothesis, ...]
+    considered_changes: tuple[ChangeVerdict, ...]  # one per change in the pack
+    not_assessed: tuple[str, ...]
+    hallucinated_ids: tuple[str, ...]  # unique, whole result; never for the UI
+    hallucinated_dropped: int
+    misplaced_ids: tuple[str, ...]  # real IDs used where only a change ID fits
+    # The answer with invented IDs removed everywhere, ranks 1..n, and a blocked
+    # action replaced by "none". Show and store this, not the raw answer.
+    result: InvestigationResult
+
+
+# ------------------------------------------------------------------ pack items
+
+Item = Mapping[str, Any]
+
+
+def _data(item: Item) -> Mapping[str, Any]:
+    return item.get("data") or {}
+
+
+def _time(value: str | None) -> datetime | None:
+    return None if value is None else datetime.fromisoformat(value)
+
+
+def _spans(item: Item) -> list[list[Any]]:
+    """Trace spans: [service, operation, status, attrs]."""
+    return _data(item).get("spans") or []
+
+
+def _belongs(item: Item, service: str) -> bool:
+    """A trace is filed under its root service, so any of its spans counts."""
+    if item.get("service") == service:
+        return True
+    return item["type"] == "trace" and any(s[0] == service for s in _spans(item))
+
+
+def _onset(item: Item, since: datetime | None = None) -> datetime | None:
+    """When what the item shows began. Traces are samples and version splits are
+    totals, so neither has an onset. A log template that is not new started before
+    the window, so its first_seen is not an onset either. A repeated Kubernetes event
+    keeps its first timestamp, which can be long before the incident: one first seen
+    before `since` (the window start) has no onset."""
+    kind = item["type"]
+    if kind == "change":
+        return _time(item.get("at"))
+    if kind == "k8s_event":
+        at = _time(item.get("at"))
+        return None if at is None or (since is not None and at < since) else at
+    if kind == "metric":
+        return _time(_data(item).get("onset"))
+    if kind == "log_cluster" and _data(item).get("is_new"):
+        return _time(_data(item).get("first_seen"))
+    return None
+
+
+def _event_text(item: Item) -> str:
+    reason = item.get("summary", "").split(" on ", 1)[0]
+    data = _data(item)
+    return " ".join(
+        [reason, data.get("first_message") or "", data.get("last_message") or ""]
+    )
+
+
+def _has_words(text: str, words: Iterable[str]) -> bool:
+    return any(
+        re.search(rf"(?<![a-z]){re.escape(w)}(?![a-z])", text, re.IGNORECASE)
+        for w in words
+    )
+
+
+# ------------------------------------------------------------------ rca features
+
+
+def _gap_rose(rca: RcaResult, service: str) -> bool:
+    """Calls into `service` got slower on the path: client minus server duration rose
+    by at least rca's noise floor."""
+    for gap in rca.edge_gaps:
+        if gap.callee == service and gap.network_gap_ms_added is not None:
+            floor = max(
+                rca_config.SELF_TIME_MIN_ADDED_MS,
+                rca_config.SELF_TIME_MIN_REL * max(gap.baseline_mean_ms or 0.0, 0.0),
+            )
+            return gap.network_gap_ms_added >= floor
+    return False
+
+
+def _self_time_rose(rca: RcaResult, service: str) -> bool:
+    return rca.self_time.added_ms.get(service, 0.0) > 0  # noise floor applied by rca
+
+
+# ------------------------------------------------------------------ V2
+
+
+@dataclass(frozen=True)
+class _Claim:
+    service: str
+    cited: tuple[Item, ...]  # supporting items that passed V1, any service
+    own: tuple[Item, ...]  # those that belong to the service
+    callers: frozenset[str]  # direct callers in the pack's topology
+    rca: RcaResult
+
+    def own_of(self, kind: str) -> list[Item]:
+        return [i for i in self.own if i["type"] == kind]
+
+    def event(self, pattern: re.Pattern[str]) -> list[str]:
+        return [
+            i["id"] for i in self.own_of("k8s_event") if pattern.search(_event_text(i))
+        ]
+
+    def log(self, words: Iterable[str]) -> list[str]:
+        return [
+            i["id"]
+            for i in self.own_of("log_cluster")
+            if _has_words(i["summary"], words)
+        ]
+
+    def caller_logs(self, words: Iterable[str]) -> list[Item]:
+        return [
+            i
+            for i in self.cited
+            if i["type"] == "log_cluster"
+            and i.get("service") in self.callers
+            and _has_words(i["summary"], words)
+        ]
+
+    def saturated(self, signal: str) -> list[str]:
+        return [
+            i["id"]
+            for i in self.own_of("metric")
+            if signal in i["summary"].lower()
+            and (_data(i).get("z") or 0.0) > SATURATION_Z
+        ]
+
+
+def _deployment_regression(c: _Claim) -> list[str]:
+    changed = [
+        i["id"]
+        for i in c.own_of("change")
+        if _data(i).get("kind") == "rollout"
+        and _data(i).get("to") is not None
+        and _data(i).get("from") != _data(i).get("to")
+    ]
+    return changed + c.event(_ROLLOUT_EVENT)
+
+
+def _memory_exhaustion(c: _Claim) -> list[str]:
+    return c.event(_OOM_EVENT) + c.saturated("memory")
+
+
+def _config_error(c: _Claim) -> list[str]:
+    changed = [
+        i["id"] for i in c.own_of("change") if _data(i).get("kind") == "configmap"
+    ]
+    return changed + c.log(CONFIG_LOG_KEYWORDS)
+
+
+def _network_latency(c: _Claim) -> list[str]:
+    # A single trace has no baseline, so the rca feature is the test.
+    if _gap_rose(c.rca, c.service) and not _self_time_rose(c.rca, c.service):
+        return ["client-server gap rose, self-time flat"]
+    return []
+
+
+def _cpu_saturation(c: _Claim) -> list[str]:
+    return c.saturated("cpu")
+
+
+def _scaled_to_zero(item: Item) -> bool:
+    keys = _data(item).get("keys") or {}
+    return _data(item).get("kind") == "scale" and any(
+        str(keys.get(k, {}).get("to")) == "0" for k in ("replicas", "spec.replicas")
+    )
+
+
+def _dependency_unavailable(c: _Claim) -> list[str]:
+    scaled = [i["id"] for i in c.own_of("change") if _scaled_to_zero(i)]
+    # The one exception to "belongs to the service": a caller's log that names it.
+    named = [
+        i["id"]
+        for i in c.caller_logs(UNREACHABLE_LOG_KEYWORDS)
+        if _has_words(i["summary"], (c.service,))
+    ]
+    return c.event(_FAILURE_EVENT) + scaled + named
+
+
+def _database_connectivity(c: _Claim) -> list[str]:
+    found = c.log(DB_CONNECTION_LOG_KEYWORDS)
+    if c.service == "postgres":
+        found += [
+            i["id"]
+            for i in c.caller_logs(DB_CONNECTION_LOG_KEYWORDS)
+            if _has_words(i["summary"], DB_WORDS)
+        ]
+        found += c.event(_FAILURE_EVENT)
+    return found
+
+
+def _slowest_span_is_db(item: Item, service: str) -> bool:
+    spans = _spans(item)
+    if not spans:
+        return False
+    top = max(spans, key=lambda s: s[3].get("self_ms", 0.0))
+    if service == "postgres" and top[0] == "postgres":
+        return True
+    return top[0] == service and bool(_DB_OPERATION.search(top[1]))
+
+
+def _database_slow_query(c: _Claim) -> list[str]:
+    traces = [i["id"] for i in c.own_of("trace") if _slowest_span_is_db(i, c.service)]
+    return c.log(SLOW_QUERY_LOG_KEYWORDS) + traces
+
+
+def _pod_failure(c: _Claim) -> list[str]:
+    return c.event(_RESTART_EVENT)
+
+
+# Keyed by every category in core/domain.py. None: the rule does not apply.
+# Each check returns what backs the claim; an empty list fails.
+V2_RULES: Final[Mapping[str, tuple[Callable[[_Claim], list[str]] | None, str]]] = (
+    MappingProxyType(
+        {
+            "deployment_regression": (
+                _deployment_regression,
+                "a rollout of the service",
+            ),
+            "config_error": (
+                _config_error,
+                "a ConfigMap change or a config-related log template of the service",
+            ),
+            "memory_exhaustion": (
+                _memory_exhaustion,
+                "an OOMKilled event or abnormal memory growth of the service",
+            ),
+            "cpu_saturation": (_cpu_saturation, "abnormal CPU growth of the service"),
+            "network_latency": (
+                _network_latency,
+                "calls into the service slower while its self-time stays flat",
+            ),
+            "dependency_unavailable": (
+                _dependency_unavailable,
+                "a failure event or scale to 0 of the service, or a caller's log naming it",
+            ),
+            "database_connectivity": (
+                _database_connectivity,
+                "a database connection error",
+            ),
+            "database_slow_query": (
+                _database_slow_query,
+                "a slow-query log or a trace dominated by a database span",
+            ),
+            "pod_failure": (
+                _pod_failure,
+                "a CrashLoopBackOff, BackOff or restart event of the service",
+            ),
+            "no_clear_fault": (None, ""),
+            "unknown": (None, ""),
+        }
+    )
+)
+
+
+def _check_v2(category: str, claim: _Claim) -> RuleResult:
+    check, needs = V2_RULES[category]
+    if check is None:
+        return RuleResult("V2", None, f"no evidence type is required for {category}")
+    found = check(claim)
+    if found:
+        return RuleResult("V2", True, f"{category}: {', '.join(found)}")
+    return RuleResult("V2", False, f"{category} needs {needs}; none is cited or found")
+
+
+# ------------------------------------------------------------------ V3, V4, V5
+
+
+def _window_start(pack: Mapping[str, Any]) -> datetime | None:
+    return _time(pack.get("incident", {}).get("window", {}).get("start"))
+
+
+def _earliest(
+    items: Iterable[Item], since: datetime | None
+) -> tuple[datetime, str] | None:
+    timed = [(t, i["id"]) for i in items if (t := _onset(i, since)) is not None]
+    return min(timed, default=None)
+
+
+def _symptom_onset(
+    pack: Mapping[str, Any], symptoms: frozenset[str]
+) -> tuple[datetime, str | None] | None:
+    """Earliest onset of the symptom services' observations; else the first alert."""
+    observed = _earliest(
+        (
+            i
+            for i in pack["evidence"]
+            if i["type"] in ("metric", "log_cluster", "k8s_event")
+            and i.get("service") in symptoms
+        ),
+        _window_start(pack),
+    )
+    if observed is not None:
+        return observed
+    alerts = [
+        t
+        for a in pack.get("incident", {}).get("alerts", [])
+        if (t := _time(a.get("first_fired_at"))) is not None
+    ]
+    return (min(alerts), None) if alerts else None
+
+
+def _clock(t: datetime) -> str:
+    return t.strftime("%H:%M:%SZ")
+
+
+def _check_v3(
+    own: Iterable[Item],
+    symptom: tuple[datetime, str | None] | None,
+    since: datetime | None,
+) -> tuple[RuleResult, Contradiction | None]:
+    cause = _earliest(own, since)
+    if cause is None or symptom is None:
+        which = "cause" if cause is None else "symptom"
+        return RuleResult("V3", None, f"{which} onset unknown"), None
+    detail = f"cause onset {_clock(cause[0])}, symptom onset {_clock(symptom[0])}"
+    if cause[0] <= symptom[0] + SYMPTOM_SLACK:
+        return RuleResult("V3", True, detail), None
+    ids = tuple(dict.fromkeys(i for i in (cause[1], symptom[1]) if i is not None))
+    reason = f"the cause starts more than 60 s after the symptoms: {detail}"
+    return RuleResult("V3", False, detail), Contradiction("V3", ids, reason)
+
+
+def _check_v4(
+    service: str, category: str, pack: Mapping[str, Any], rca: RcaResult
+) -> tuple[RuleResult, Contradiction | None]:
+    row = next((c for c in rca.candidates if c.service == service), None)
+    if row is None:
+        return RuleResult("V4", None, f"{service} was not scored"), None
+    signs = [
+        name
+        for name, present in (
+            ("metric anomaly", row.A > ANOMALY_A),
+            ("error origin", row.O > 0),
+            ("self-time rose", _self_time_rose(rca, service)),
+            ("platform signature", row.K > 0),
+            (
+                "client-server gap rose",
+                category == "network_latency" and _gap_rose(rca, service),
+            ),
+        )
+        if present
+    ]
+    if signs:
+        return RuleResult("V4", True, ", ".join(signs)), None
+    ids = tuple(
+        i["id"]
+        for i in pack["evidence"]
+        if i["type"] == "metric" and i.get("service") == service
+    )
+    reason = f"{service} shows no anomaly in its own signals"
+    return RuleResult("V4", False, reason), Contradiction("V4", ids, reason)
+
+
+@dataclass(frozen=True)
+class _Side:
+    requests: int
+    ratio: float
+
+
+def _versions(
+    service: str, pack: Mapping[str, Any], rca: RcaResult
+) -> tuple[dict[str, _Side], str | None]:
+    """Requests and error ratio per version, and the V item they came from. The pack's
+    version split first (its strongest one), else rca's trace split."""
+    for item in pack["evidence"]:
+        if item["type"] == "version_split" and item.get("service") == service:
+            sides = {
+                version: _Side(stats["requests"], stats["ratio_5xx"])
+                for version, stats in _data(item).items()
+                if stats.get("ratio_5xx") is not None
+            }
+            return sides, item["id"]
+    for split in rca.version_splits:
+        if split.service == service:
+            sides = {
+                v.version: _Side(v.span_count, v.error_rate)
+                for v in split.versions
+                if v.error_rate is not None
+            }
+            return sides, None
+    return {}, None
+
+
+def _new_version(
+    service: str,
+    versions: Iterable[str],
+    pack: Mapping[str, Any],
+    rca: RcaResult,
+    symptom: tuple[datetime, str | None] | None,
+) -> str | None:
+    """The version of the last rollout before the symptoms (so a later rollback is not
+    "new"); else the one rca found absent from the baseline."""
+    if symptom is not None:
+        rollouts = [
+            (t, i["id"], _data(i).get("to") or "")
+            for i in pack["evidence"]
+            if i["type"] == "change"
+            and i.get("service") == service
+            and _data(i).get("kind") == "rollout"
+            and (t := _time(i.get("at"))) is not None
+            and t <= symptom[0] + SYMPTOM_SLACK
+        ]
+        if rollouts:
+            image = max(rollouts)[2]
+            for v in sorted(versions, key=len, reverse=True):
+                if image == v or re.search(rf"[-:v]{re.escape(v)}$", image):
+                    return v
+    for split in rca.version_splits:
+        if split.service == service and split.new_version in versions:
+            return split.new_version
+    return None
+
+
+def _check_v5(
+    service: str,
+    pack: Mapping[str, Any],
+    rca: RcaResult,
+    symptom: tuple[datetime, str | None] | None,
+) -> tuple[RuleResult, str | None, Contradiction | None]:
+    """Returns (rule result, supporting V item, contradiction)."""
+
+    def skip(detail: str) -> tuple[RuleResult, None, None]:
+        return RuleResult("V5", None, detail), None, None
+
+    sides, item_id = _versions(service, pack, rca)
+    if len(sides) < 2:
+        return skip("old and new versions are not both present")
+    new = _new_version(service, sides, pack, rca, symptom)
+    if new is None:
+        return skip("new version not identified")
+    old = [s for v, s in sides.items() if v != new]
+    old_requests = sum(s.requests for s in old)
+    if min(old_requests, sides[new].requests) < VERSION_MIN_REQUESTS:
+        return skip(f"fewer than {VERSION_MIN_REQUESTS} requests on one side")
+    old_ratio = sum(s.ratio * s.requests for s in old) / old_requests
+    new_ratio = sides[new].ratio
+    detail = f"error share {new_ratio:.4f} on {new}, {old_ratio:.4f} on older versions"
+    concentrated = new_ratio > VERSION_ERROR_ZERO and (
+        old_ratio <= VERSION_ERROR_ZERO or new_ratio >= VERSION_ERROR_FACTOR * old_ratio
+    )
+    if concentrated:
+        return RuleResult("V5", True, detail), item_id, None
+    reason = f"errors do not concentrate on the new version: {detail}"
+    ids = () if item_id is None else (item_id,)
+    return RuleResult("V5", False, detail), None, Contradiction("V5", ids, reason)
+
+
+# ------------------------------------------------------------------ V6
+
+
+def check_action(
+    request: ActionRequest,
+    *,
+    catalog: Mapping[str, CatalogEntry] | None = None,
+    policy: Policy | None = None,
+) -> str | None:
+    """Why the action is blocked, or None. The built-in refusals always apply."""
+    catalog = DEFAULT_CATALOG if catalog is None else catalog
+    entry = catalog.get(request.action_id)
+    if "delete" in request.action_id.lower():
+        return "delete actions are refused"
+    if entry is None:
+        return "not in the action catalog"
+    if str(request.params.get("replicas")) == "0":
+        return "scaling to 0 is refused"
+    if not entry.supported:
+        return "not supported in MVP"
+    if request.target != request.suspected_service:
+        return (
+            f"target {request.target} is not the suspected service "
+            f"{request.suspected_service}"
+        )
+    return None if policy is None else policy(request)
+
+
+# ------------------------------------------------------------------ V1
+
+
+def _strings(obj: Any) -> Iterable[str]:
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for value in obj.values():
+            yield from _strings(value)
+    elif isinstance(obj, list):
+        for value in obj:
+            yield from _strings(value)
+
+
+def _invented_ids(result: InvestigationResult, known: Mapping[str, Item]) -> set[str]:
+    """Every ID the answer uses, in ID fields or in prose, that the pack lacks."""
+    used: set[str] = set()
+    for hyp in result.hypotheses:
+        used.update(c.evidence_id for c in hyp.supporting_evidence)
+        used.update(c.evidence_id for c in hyp.contradicting_evidence)
+        used.update(hyp.related_change_ids)
+    used.update(c.evidence_id for c in result.considered_changes)
+    for text in _strings(result.model_dump()):
+        used.update(ID_IN_TEXT.findall(text))
+    return used - known.keys()
+
+
+def _scrub(obj: Any, known: Mapping[str, Item]) -> Any:
+    if isinstance(obj, str):
+        return ID_IN_TEXT.sub(
+            lambda m: m[0] if m[0] in known else REMOVED_ID,
+            obj,
+        )
+    if isinstance(obj, dict):
+        return {k: _scrub(v, known) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_scrub(v, known) for v in obj]
+    return obj
+
+
+def _clean(result: InvestigationResult, known: Mapping[str, Item]) -> dict[str, Any]:
+    """The answer as a dict with invented IDs gone, citations deduplicated, change
+    fields holding change IDs only, and hypotheses in rank order numbered from 1."""
+
+    def is_change(eid: str) -> bool:
+        return eid in known and known[eid]["type"] == "change"
+
+    def dedupe(rows: list[dict], keep: Callable[[str], bool]) -> list[dict]:
+        out: dict[str, dict] = {}
+        for row in rows:
+            if keep(row["evidence_id"]):
+                out.setdefault(row["evidence_id"], row)
+        return list(out.values())
+
+    raw = result.model_dump(mode="json")
+    raw["hypotheses"].sort(key=lambda h: h["rank"])  # stable: ties keep their order
+    for rank, hyp in enumerate(raw["hypotheses"], 1):
+        hyp["rank"] = rank
+        for key in ("supporting_evidence", "contradicting_evidence"):
+            hyp[key] = dedupe(hyp[key], known.__contains__)
+        hyp["related_change_ids"] = [
+            i for i in dict.fromkeys(hyp["related_change_ids"]) if is_change(i)
+        ]
+    raw["considered_changes"] = dedupe(raw["considered_changes"], is_change)
+    return _scrub(raw, known)
+
+
+def _misplaced(result: InvestigationResult, known: Mapping[str, Item]) -> set[str]:
+    ids = {c.evidence_id for c in result.considered_changes}
+    for hyp in result.hypotheses:
+        ids.update(hyp.related_change_ids)
+    return {i for i in ids if i in known and known[i]["type"] != "change"}
+
+
+# ------------------------------------------------------------------ verify
+
+
+def _cited_ids(hyp: Hypothesis) -> list[str]:
+    return [
+        *(c.evidence_id for c in hyp.supporting_evidence),
+        *(c.evidence_id for c in hyp.contradicting_evidence),
+        *hyp.related_change_ids,
+    ]
+
+
+def _verify_hypothesis(
+    raw: Hypothesis,
+    hyp: Hypothesis,
+    *,
+    pack: Mapping[str, Any],
+    items: Mapping[str, Item],
+    rca: RcaResult,
+    symptoms: frozenset[str],
+) -> VerifiedHypothesis:
+    """`raw` is the model's hypothesis, `hyp` the same one after _clean. Without the
+    action, which needs the status first."""
+    service, category = hyp.suspected_service, hyp.fault_category
+
+    dropped = tuple(sorted({i for i in _cited_ids(raw) if i not in items}))
+    v1 = RuleResult(
+        "V1",
+        not dropped,
+        f"{len(dropped)} invented ID(s) dropped" if dropped else "all cited IDs exist",
+    )
+
+    support = tuple(items[c.evidence_id] for c in hyp.supporting_evidence)
+    own = tuple(i for i in support if _belongs(i, service))
+    callers = frozenset(
+        caller for caller, callee in pack.get("topology", []) if callee == service
+    )
+    v2 = _check_v2(category, _Claim(service, support, own, callers, rca))
+
+    symptom = _symptom_onset(pack, symptoms - {service})
+    v3 = RuleResult("V3", None, f"not applicable to {category}")
+    v4 = RuleResult("V4", None, f"not applicable to {category}")
+    v5 = RuleResult("V5", None, "deployment regressions only")
+    found: list[Contradiction | None] = []
+    split_item = None
+    if category not in _UNJUDGED:
+        v3, c3 = _check_v3(own, symptom, _window_start(pack))
+        v4, c4 = _check_v4(service, category, pack, rca)
+        found += [c3, c4]
+    if category == "deployment_regression":
+        v5, split_item, c5 = _check_v5(service, pack, rca, symptom)
+        found.append(c5)
+    contradictions = [c for c in found if c is not None]
+
+    citations: dict[tuple[str, str], CheckedCitation] = {}
+
+    def cite(
+        eid: str,
+        relation: Relation,
+        verification: Verification,
+        claim: str,
+        source: str,
+    ) -> None:
+        citations[(eid, relation)] = CheckedCitation(
+            eid, relation, verification, claim, source
+        )
+
+    for c in hyp.supporting_evidence:
+        verification = "unverified" if v2.passed is False else "verified"
+        cite(c.evidence_id, "supports", verification, c.claim, "model")
+    if split_item is not None and (split_item, "supports") not in citations:
+        claim = f"errors concentrate on the new version: {v5.detail}"
+        cite(split_item, "supports", "verified", claim, "verifier")
+
+    chain = {service, *symptoms}
+    for c in hyp.contradicting_evidence:
+        counts = any(_belongs(items[c.evidence_id], s) for s in chain)
+        verification = "contradicted" if counts else "unverified"
+        cite(c.evidence_id, "contradicts", verification, c.claim, "model")
+        if counts:
+            contradictions.append(Contradiction("model", (c.evidence_id,), c.claim))
+    for contradiction in contradictions:
+        if contradiction.rule == "model":
+            continue
+        for eid in contradiction.evidence_ids:
+            existing = citations.get((eid, "contradicts"))
+            if existing is None:
+                cite(
+                    eid, "contradicts", "contradicted", contradiction.reason, "verifier"
+                )
+            else:  # the model listed it too: keep its claim
+                cite(
+                    eid, "contradicts", "contradicted", existing.claim, existing.source
+                )
+
+    reasons = []
+    if not support:
+        reasons.append("no valid supporting evidence")
+    reasons += [f"{r.rule}: {r.detail}" for r in (v2, v3, v4, v5) if r.passed is False]
+
+    # s: share of the cited supporting IDs that exist; 0 when the claim type does not
+    # fit the category, because V2 judges the hypothesis as a whole.
+    cited = len({c.evidence_id for c in raw.supporting_evidence})
+    share = 0.0 if v2.passed is False or not cited else len(support) / cited
+    score = conf.compute(
+        verified_share=share,
+        scorer_agreement=conf.scorer_agreement(
+            service, [c.service for c in rca.candidates]
+        ),
+        coverage=conf.coverage_share(pack.get("coverage", {}).get(service)),
+        model_label=hyp.confidence,
+        contradicted=bool(contradictions),
+    )
+    return VerifiedHypothesis(
+        rank=hyp.rank,
+        suspected_service=service,
+        fault_category=category,
+        status="unsupported" if reasons else "evidence_verified",
+        status_reason="; ".join(reasons) or None,
+        citations=tuple(citations.values()),
+        dropped_ids=dropped,
+        related_change_ids=tuple(hyp.related_change_ids),
+        contradictions=tuple(contradictions),
+        rules=(v1, v2, v3, v4, v5),
+        missing_evidence=tuple(hyp.missing_evidence),
+        llm_confidence=hyp.confidence,
+        confidence=score,
+        action=None,
+    )
+
+
+def _with_action(
+    hyp: VerifiedHypothesis,
+    proposal: Mapping[str, Any],
+    catalog: Mapping[str, CatalogEntry] | None,
+    policy: Policy | None,
+) -> VerifiedHypothesis:
+    """Adds V6 and the action verdict. The proposal addresses rank 1 only."""
+    action = None
+    if hyp.rank != 1:
+        v6 = RuleResult("V6", None, "the proposed action applies to rank 1 only")
+    elif proposal["action_id"] == "none":
+        v6 = RuleResult("V6", None, "no action proposed")
+    else:
+        request = ActionRequest(
+            proposal["action_id"], proposal["target"], hyp.suspected_service
+        )
+        reason = check_action(request, catalog=catalog, policy=policy)
+        if reason is None and hyp.status == "unsupported":
+            reason = "the rank-1 hypothesis is unsupported"
+        v6 = RuleResult("V6", reason is None, reason or "allowed; needs human approval")
+        action = ActionVerdict(
+            action_id=request.action_id,
+            target=request.target,
+            params=dict(request.params),
+            status="proposed" if reason is None else "blocked",
+            reason=reason,
+            risk=proposal["risk"],
+            rationale=proposal["rationale"],
+            expected_effect=proposal["expected_effect"],
+        )
+    return replace(hyp, rules=(*hyp.rules, v6), action=action)
+
+
+def verify(
+    result: InvestigationResult,
+    pack: EvidencePack,
+    rca_output: RcaResult,
+    *,
+    catalog: Mapping[str, CatalogEntry] | None = None,
+    policy: Policy | None = None,
+) -> VerifiedResult:
+    """Check `result` against the pack it was produced from and the scorer's output."""
+    body = pack.pack
+    items = {item["id"]: item for item in body["evidence"]}
+    invented = _invented_ids(result, items)
+    cleaned = _clean(result, items)
+    # The model's hypotheses in the same order as the cleaned ones.
+    originals = sorted(result.hypotheses, key=lambda h: h.rank)
+    symptoms = frozenset(result.symptom_services)
+
+    hypotheses = []
+    for raw, hyp in zip(originals, cleaned["hypotheses"], strict=True):
+        checked = _verify_hypothesis(
+            raw,
+            Hypothesis.model_validate(hyp),
+            pack=body,
+            items=items,
+            rca=rca_output,
+            symptoms=symptoms,
+        )
+        hypotheses.append(
+            _with_action(checked, cleaned["proposed_action"], catalog, policy)
+        )
+
+    given = {c["evidence_id"]: c for c in cleaned["considered_changes"]}
+    changes = tuple(
+        ChangeVerdict(eid, given[eid]["verdict"], given[eid]["reason"], True)
+        if eid in given
+        else ChangeVerdict(eid, NOT_ASSESSED_VERDICT, NOT_ASSESSED_REASON, False)
+        for eid in sorted(i for i, item in items.items() if item["type"] == "change")
+    )
+
+    action = hypotheses[0].action
+    if action is not None and action.status == "blocked":
+        cleaned["proposed_action"]["action_id"] = "none"
+
+    return VerifiedResult(
+        hypotheses=tuple(hypotheses),
+        considered_changes=changes,
+        not_assessed=tuple(c.evidence_id for c in changes if not c.assessed),
+        hallucinated_ids=tuple(sorted(invented)),
+        hallucinated_dropped=len(invented),
+        misplaced_ids=tuple(sorted(_misplaced(result, items))),
+        result=InvestigationResult.model_validate(cleaned),
+    )

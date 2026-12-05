@@ -20,14 +20,20 @@ _CODES = {
     405: "method_not_allowed",
     409: "conflict",
     422: "validation_error",
+    503: "service_unavailable",
 }
 
 
 def error_response(
-    status: int, code: str, message: str, headers: Mapping[str, str] | None = None
+    status: int,
+    code: str,
+    message: str,
+    headers: Mapping[str, str] | None = None,
+    **extra: object,
 ) -> JSONResponse:
+    body: dict[str, object] = {"code": code, "message": message, **extra}
     return JSONResponse(
-        {"error": {"code": code, "message": message}},
+        {"error": body},
         status_code=status,
         headers=headers,
     )

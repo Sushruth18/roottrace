@@ -283,8 +283,10 @@ adds about 8,600 a day).
 3. **Evidence & LLM Calls (`app/api/evidence.py`, `app/api/llm_calls.py`):**
    - `GET /api/evidence?investigation_id=&type=&service=` and `GET /api/evidence/{id}?investigation_id=` (`400` without `investigation_id`), returning items with `verification` status.
    - `GET /api/llm-calls?investigation_id=` returning `llm_calls[]` and `totals` (`calls`, `input_tokens`, `output_tokens`, `thinking_tokens`, `est_cost_usd`).
-4. Once TG's `app/ai/investigator.py` lands, set `RT_AUTO_INVESTIGATE=true`.
-5. **Open:** nothing resolves an incident yet, even when all its alerts have resolved.
+4. **Human Review & Audit (`app/reviews/`, `app/api/reviews.py`, `app/api/deps.py`, `app/core/audit.py`):**
+   - `POST /api/hypotheses/{id}/review` (`confirm`, `correct`, `reject`), enforcing the hypothesis state machine, writing hash-chained `audit_log` rows (`hypothesis.reviewed`), and publishing `hypothesis.updated`. Uses `get_current_user()` from `app/api/deps.py` (`503` if no active `responder`/`approver` exists in `users`).
+5. Once TG's `app/ai/investigator.py` lands, set `RT_AUTO_INVESTIGATE=true`.
+6. **Open:** nothing resolves an incident yet, even when all its alerts have resolved.
 
 Later (MS): review endpoint, Dec 5; action
 catalog, policy engine, approve/block/cancel and the HMAC token, Dec 6; hash-chained audit log,

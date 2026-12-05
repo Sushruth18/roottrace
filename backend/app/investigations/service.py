@@ -19,16 +19,21 @@ from app.db.models import (
     Incident,
     Investigation,
     LlmCall,
+    Review,
+    User,
 )
 from app.investigations.schemas import (
     CitationOut,
     ConfidenceOut,
     ConsideredChangeOut,
     HypothesisOut,
+    HypothesisReviewOut,
     InvestigationDetailOut,
     InvestigationSummaryOut,
     LlmCallOut,
+    ReviewUserOut,
 )
+from app.reviews.service import FINISHED_INVESTIGATION_STATUSES, allowed_verdicts_for
 from app.workers.jobs import enqueue
 
 ACTIVE_INVESTIGATION_STATUSES = (
@@ -270,22 +275,40 @@ def list_incident_investigations(
     return [to_summary(row) for row in rows]
 
 
-def get_investigation_detail(
-    session: Session, investigation_id: uuid.UUID
-) -> InvestigationDetailOut | None:
-    inv = session.get(Investigation, investigation_id)
-    if inv is None:
-        return None
+def _is_reviewable_investigation(session: Session, inv: Investigation) -> bool:
+    if inv.status not in FINISHED_INVESTIGATION_STATUSES:
+        return False
+    latest_finished_id = session.scalar(
+        select(Investigation.id)
+        .where(
+            Investigation.incident_id == inv.incident_id,
+            Investigation.status.in_(FINISHED_INVESTIGATION_STATUSES),
+        )
+        .order_by(
+            Investigation.finished_at.desc().nulls_last(),
+            Investigation.created_at.desc(),
+            Investigation.id.desc(),
+        )
+        .limit(1)
+    )
+    return latest_finished_id == inv.id
 
-    hypotheses_rows = session.scalars(
-        select(Hypothesis)
-        .where(Hypothesis.investigation_id == inv.id)
-        .order_by(Hypothesis.rank)
-    ).all()
 
+def _serialize_hypotheses(
+    session: Session,
+    inv: Investigation,
+    hypotheses_rows: list[Hypothesis],
+) -> list[HypothesisOut]:
+    if not hypotheses_rows:
+        return []
+
+    hyp_ids = [hyp.id for hyp in hypotheses_rows]
     citations_rows = session.scalars(
         select(HypothesisEvidence)
-        .where(HypothesisEvidence.investigation_id == inv.id)
+        .where(
+            HypothesisEvidence.investigation_id == inv.id,
+            HypothesisEvidence.hypothesis_id.in_(hyp_ids),
+        )
         .order_by(
             HypothesisEvidence.hypothesis_id,
             HypothesisEvidence.relation,
@@ -306,7 +329,30 @@ def get_investigation_detail(
             )
         )
 
-    hypotheses_out = [
+    review_rows = session.execute(
+        select(Review, User)
+        .join(User, User.id == Review.user_id)
+        .where(Review.hypothesis_id.in_(hyp_ids))
+        .order_by(Review.created_at.desc(), Review.id.desc())
+    ).all()
+    latest_review_by_hyp: dict[uuid.UUID, HypothesisReviewOut] = {}
+    for rev, user in review_rows:
+        if rev.hypothesis_id in latest_review_by_hyp:
+            continue
+        latest_review_by_hyp[rev.hypothesis_id] = HypothesisReviewOut(
+            verdict=rev.verdict,
+            corrected_service=rev.corrected_service,
+            corrected_category=rev.corrected_category,
+            note=rev.note,
+            user=ReviewUserOut(
+                id=str(user.id),
+                name=user.display_name or user.username,
+            ),
+            at=rev.created_at,
+        )
+
+    is_reviewable = _is_reviewable_investigation(session, inv)
+    return [
         HypothesisOut(
             id=str(hyp.id),
             rank=hyp.rank,
@@ -323,9 +369,40 @@ def get_investigation_detail(
             confidence_breakdown=None,  # stored nowhere yet (open question for TG)
             missing_evidence=list(hyp.missing_evidence),
             citations=citations_by_hyp.get(hyp.id, []),
+            allowed_verdicts=allowed_verdicts_for(
+                hyp.status, is_reviewable_investigation=is_reviewable
+            ),
+            review=latest_review_by_hyp.get(hyp.id),
         )
         for hyp in hypotheses_rows
     ]
+
+
+def serialize_hypothesis(
+    session: Session, hypothesis_id: uuid.UUID
+) -> HypothesisOut | None:
+    hyp = session.get(Hypothesis, hypothesis_id)
+    if hyp is None:
+        return None
+    inv = session.get(Investigation, hyp.investigation_id)
+    if inv is None:
+        return None
+    return _serialize_hypotheses(session, inv, [hyp])[0]
+
+
+def get_investigation_detail(
+    session: Session, investigation_id: uuid.UUID
+) -> InvestigationDetailOut | None:
+    inv = session.get(Investigation, investigation_id)
+    if inv is None:
+        return None
+
+    hypotheses_rows = session.scalars(
+        select(Hypothesis)
+        .where(Hypothesis.investigation_id == inv.id)
+        .order_by(Hypothesis.rank)
+    ).all()
+    hypotheses_out = _serialize_hypotheses(session, inv, list(hypotheses_rows))
 
     cc_rows = session.execute(
         select(ConsideredChange, ChangeEvent)

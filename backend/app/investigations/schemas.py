@@ -41,6 +41,20 @@ class CitationOut(BaseModel):
     verification: str
 
 
+class ReviewUserOut(BaseModel):
+    id: str
+    name: str
+
+
+class HypothesisReviewOut(BaseModel):
+    verdict: str
+    corrected_service: str | None
+    corrected_category: str | None
+    note: str | None
+    user: ReviewUserOut
+    at: datetime
+
+
 class HypothesisOut(BaseModel):
     id: str
     rank: int
@@ -54,6 +68,8 @@ class HypothesisOut(BaseModel):
     confidence_breakdown: dict[str, Any] | None = None
     missing_evidence: list[str]
     citations: list[CitationOut]
+    allowed_verdicts: list[str] = Field(default_factory=list)
+    review: HypothesisReviewOut | None = None
 
 
 class ConsideredChangeOut(BaseModel):

@@ -3,12 +3,13 @@ import contextlib
 import json
 import logging
 import socket
+import time
 
 import httpx
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
-
+from shoplite import admin as admin_module
 from shoplite import runtime_state
 from shoplite.admin import SILENT, admin_config, create_admin_app, run_silently
 from shoplite.config import DEFAULT_VERSIONS, Settings
@@ -16,31 +17,30 @@ from shoplite.main import create_app
 
 # service -> (valid update, state afterwards)
 VALID = {
-    "inventory": (
-        {"crash_on_start": True, "crash_duration_s": 60, "query_delay_s": 0.5},
-        {"crash_on_start": True, "crash_duration_s": 60, "query_delay_s": 0.5},
+    "inventory": ({"query_delay_s": 0.5}, {"query_delay_s": 0.5}),
+    "order": (
+        {"receipt_kb": 512, "receipt_hold_s": 60},
+        {"receipt_kb": 512, "receipt_hold_s": 60},
     ),
-    "order": ({"cache_growth_kb_per_request": 512}, {"cache_growth_kb_per_request": 512}),
     "payment": ({"error_rate": 0.3}, {"error_rate": 0.3}),
 }
 DEFAULTS = {
-    "inventory": {"crash_on_start": False, "crash_duration_s": 300, "query_delay_s": 0.0},
-    "order": {"cache_growth_kb_per_request": 0},
+    "inventory": {"query_delay_s": 0.0},
+    "order": {"receipt_kb": 0, "receipt_hold_s": 600},
     "payment": {"error_rate": 0.0},
 }
 ALL_KEYS = {key: value for update, _ in VALID.values() for key, value in update.items()}
 OUT_OF_RANGE = [
-    ("inventory", {"crash_duration_s": 0}),
-    ("inventory", {"crash_duration_s": 3601}),
-    ("inventory", {"crash_duration_s": 1.5}),
-    ("inventory", {"crash_on_start": "yes"}),
-    ("inventory", {"crash_on_start": 1}),
     ("inventory", {"query_delay_s": -0.1}),
     ("inventory", {"query_delay_s": 10.1}),
     ("inventory", {"query_delay_s": None}),
-    ("order", {"cache_growth_kb_per_request": -1}),
-    ("order", {"cache_growth_kb_per_request": 4097}),
-    ("order", {"cache_growth_kb_per_request": True}),
+    ("order", {"receipt_kb": -1}),
+    ("order", {"receipt_kb": 4097}),
+    ("order", {"receipt_kb": True}),
+    ("order", {"receipt_kb": 1.5}),
+    ("order", {"receipt_hold_s": 0}),
+    ("order", {"receipt_hold_s": 3601}),
+    ("order", {"receipt_hold_s": "60"}),
     ("payment", {"error_rate": -0.01}),
     ("payment", {"error_rate": 1.01}),
     ("payment", {"error_rate": "0.5"}),
@@ -69,13 +69,10 @@ def test_valid_update_is_reflected_and_delete_resets(admin, service):
 
 
 def test_updates_merge(admin):
-    client = admin("inventory")
-    client.post("/state", json={"query_delay_s": 2})
-    client.post("/state", json={"crash_duration_s": 10})
-    assert client.get("/state").json() == DEFAULTS["inventory"] | {
-        "query_delay_s": 2.0,
-        "crash_duration_s": 10,
-    }
+    client = admin("order")
+    client.post("/state", json={"receipt_hold_s": 30})
+    client.post("/state", json={"receipt_kb": 8})
+    assert client.get("/state").json() == {"receipt_kb": 8, "receipt_hold_s": 30}
 
 
 @pytest.mark.parametrize("service", DEFAULT_VERSIONS)
@@ -115,8 +112,9 @@ def test_binds_to_loopback_whatever_bind_host_says(bind_host):
 def test_main_app_does_not_describe_it(start, service):
     client, _ = start(service)
     schema = json.dumps(client.get("/openapi.json").json())
-    assert not [word for word in [*ALL_KEYS, "/state"] if word in schema]
+    assert not [word for word in [*ALL_KEYS, "/state", "/index"] if word in schema]
     assert client.get("/state").status_code == 404
+    assert client.post("/index/reload", json={}).status_code == 404
 
 
 class Capture(logging.Handler):
@@ -172,7 +170,7 @@ async def exercise(config: uvicorn.Config, wrap, requests) -> list[int]:
     return statuses
 
 
-async def test_real_server_writes_nothing(tmp_path, captured):
+async def test_real_server_writes_nothing(tmp_path, captured, exits):
     not_a_directory = tmp_path / "file"
     not_a_directory.write_text("")
     settings = Settings(
@@ -186,7 +184,7 @@ async def test_real_server_writes_nothing(tmp_path, captured):
             ("POST", "/state", {"json": {"query_delay_s": 1}}),
             ("DELETE", "/state", {}),  # 500: STATE_DIR is a file
             ("POST", "/state", {"json": {"unknown": 1}}),
-            ("POST", "/state", {"json": {"crash_on_start": True}}),  # 500
+            ("POST", "/index/reload", {"json": {"hold_s": 5}}),  # 500, and no exit
         ],
     )
     assert statuses == [200, 200, 500, 422, 500]
@@ -224,9 +222,107 @@ async def test_silence_does_not_leak_into_other_tasks(captured):
     assert "outside" in messages and "inside" not in messages
 
 
-def test_reset_releases_the_cache():
-    runtime_state.update(cache_growth_kb_per_request=4)
-    runtime_state.cache_receipt()
-    assert runtime_state.cached_bytes() == 4096
+def test_reset_releases_the_kept_copies():
+    runtime_state.update(receipt_kb=4, receipt_until=time.time() + 60)
+    runtime_state.keep_receipt(b"{}")
+    assert runtime_state.kept_bytes() == 4096
     runtime_state.reset()
-    assert runtime_state.cached_bytes() == 0
+    assert runtime_state.kept_bytes() == 0
+
+
+# ------------------------------------------------------------------ order: receipt copies
+def marker(tmp_path, name):
+    path = tmp_path / name
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def test_receipt_setting_is_saved_with_its_expiry(admin, tmp_path):
+    client = admin("order")
+    before = time.time()
+    assert client.post("/state", json={"receipt_kb": 320, "receipt_hold_s": 120}).status_code == 200
+    saved = marker(tmp_path, runtime_state.RECEIPT_MARKER)
+    assert saved["kb"] == 320
+    assert before + 120 <= saved["expires_at"] <= time.time() + 120
+    assert runtime_state.receipts_active()
+
+
+def test_receipt_kb_zero_or_delete_removes_the_file_and_the_copies(admin, tmp_path):
+    client = admin("order")
+    client.post("/state", json={"receipt_kb": 1})
+    runtime_state.keep_receipt(b"x")
+    assert client.post("/state", json={"receipt_kb": 0}).json()["receipt_kb"] == 0
+    assert marker(tmp_path, runtime_state.RECEIPT_MARKER) is None
+    assert runtime_state.kept_bytes() == 0
+
+    client.post("/state", json={"receipt_kb": 1})
+    runtime_state.keep_receipt(b"x")
+    assert client.delete("/state").json() == DEFAULTS["order"]
+    assert marker(tmp_path, runtime_state.RECEIPT_MARKER) is None
+    assert runtime_state.kept_bytes() == 0
+
+
+def test_receipt_kb_reads_zero_once_the_setting_has_run_out(admin, monkeypatch):
+    client = admin("order")
+    client.post("/state", json={"receipt_kb": 16, "receipt_hold_s": 10})
+    later = time.time() + 11
+    monkeypatch.setattr(runtime_state.time, "time", lambda: later)
+    assert client.get("/state").json() == {"receipt_kb": 0, "receipt_hold_s": 10}
+
+
+def test_a_receipt_file_that_cannot_be_written_changes_nothing(tmp_path):
+    not_a_directory = tmp_path / "file"
+    not_a_directory.write_text("")
+    settings = Settings(service_name="order", state_dir=str(not_a_directory))
+    client = TestClient(create_admin_app(settings), raise_server_exceptions=False)
+    assert client.post("/state", json={"receipt_kb": 8}).status_code == 500
+    assert client.get("/state").json() == DEFAULTS["order"]
+
+
+# ------------------------------------------------------------------ inventory: /index/reload
+@pytest.fixture
+def exits(monkeypatch):
+    """Replaces the process exit; lists the calls."""
+    calls = []
+    monkeypatch.setattr(admin_module, "_exit_process", lambda: calls.append("exit"))
+    monkeypatch.setattr(admin_module, "EXIT_DELAY_S", 0)
+    return calls
+
+
+@pytest.mark.parametrize(("body", "hold_s"), [({}, 300), ({"hold_s": 45}, 45)])
+def test_index_reload_writes_the_marker_then_exits(admin, tmp_path, exits, body, hold_s):
+    before = time.time()
+    response = admin("inventory").post("/index/reload", json=body)
+    assert response.status_code == 202
+    assert response.json()["hold_s"] == hold_s
+    saved = marker(tmp_path, runtime_state.MARKER_NAME)
+    assert before + hold_s <= saved["expires_at"] <= time.time() + hold_s
+    assert runtime_state.marker_active(str(tmp_path))
+    assert exits == ["exit"]  # after the answer was sent
+
+
+def test_index_reload_with_no_body_uses_the_default(admin, tmp_path, exits):
+    assert admin("inventory").post("/index/reload").json()["hold_s"] == 300
+    assert exits == ["exit"]
+
+
+@pytest.mark.parametrize("body", [{"hold_s": 0}, {"hold_s": 3601}, {"hold_s": "60"},
+                                  {"hold_s": 1.5}, {"other": 1}])
+def test_index_reload_refuses_bad_values_and_stays_up(admin, tmp_path, exits, body):
+    assert admin("inventory").post("/index/reload", json=body).status_code == 422
+    assert marker(tmp_path, runtime_state.MARKER_NAME) is None
+    assert exits == []
+
+
+@pytest.mark.parametrize("service", [s for s in DEFAULT_VERSIONS if s != "inventory"])
+def test_index_reload_exists_on_inventory_only(admin, exits, service):
+    assert admin(service).post("/index/reload", json={}).status_code == 404
+    assert exits == []
+
+
+def test_index_reload_that_cannot_write_the_marker_does_not_exit(tmp_path, exits):
+    not_a_directory = tmp_path / "file"
+    not_a_directory.write_text("")
+    settings = Settings(service_name="inventory", state_dir=str(not_a_directory))
+    client = TestClient(create_admin_app(settings), raise_server_exceptions=False)
+    assert client.post("/index/reload", json={"hold_s": 5}).status_code == 500
+    assert exits == []

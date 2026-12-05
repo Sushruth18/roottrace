@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from shoplite import runtime_state
 from shoplite.clients import UpstreamError, UpstreamTimeout, error_detail
+from shoplite.config import Settings
 from shoplite.telemetry import db_span
 
 logger = logging.getLogger("shoplite.order")
@@ -156,6 +157,12 @@ async def create_order(order: OrderRequest, request: Request) -> OrderResponse:
 
     await _charge(request, order_id, amount_cents)
     await _set_status(pool, order_id, "paid")
-    runtime_state.cache_receipt()
+    runtime_state.keep_receipt(order.model_dump_json().encode())
     logger.info("order paid", extra={"order_id": order_id, "amount_cents": amount_cents})
     return OrderResponse(order_id=order_id, status="paid", amount_cents=amount_cents)
+
+
+def preflight(settings: Settings) -> bool:
+    """Take up a receipt setting saved in STATE_DIR before a restart. Never refuses."""
+    runtime_state.restore_receipts(settings.state_dir)
+    return True

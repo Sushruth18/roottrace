@@ -9,6 +9,8 @@ are the handlers in `inject.py` (`ACTIONS`). Details: the docstrings of `inject.
 | S7 | payment | image 1.5.0 + commit annotation (rollout) | payment / deployment_regression |
 | S6 | order | ConfigMap `PAYMENT_TIMEOUT_MS`, restart | order / config_error |
 | S4 | payment | Chaos Mesh NetworkChaos: payment -> order delayed | payment / network_latency |
+| S1 | inventory | admin call: process exits, start-up fails until `hold_s` (CrashLoopBackOff) | inventory / pod_failure |
+| S3 | order | admin call: a padded copy of each order body kept, never released (OOMKilled) | order / memory_exhaustion |
 
 ```
 uv run chaos/inject.py run --scenario S4 --target payment --baseline 3m --observe 5m --recover 2m \
@@ -88,6 +90,87 @@ during a batch. The load must also have been running 45 minutes or more before t
 the baseline traces come from three 10-minute slices, the oldest starting 45 minutes before it
 (`backend/app/telemetry/README.md`, "Baseline traces"). Check each capture's output for
 `WARNING baseline_traces`; an empty slice alone does not show there.
+
+## S1 and S3: ShopLite's admin port
+
+Both use the `admin_call` handler: one request to the container's loopback-only admin server
+(port 9000, `apps/shoplite/shoplite/admin.py`), sent with `kubectl exec <pod> -c <container> --
+python -c <ADMIN_CLIENT>` (the image has python, not curl). It needs exactly one pod
+(`replicas: 1`; refused otherwise) that is Ready (refused otherwise: left over from an earlier
+run?).
+
+- Hiding: the admin port is in no Service and no container port (pinned by
+  `tests/test_manifests.py`), its server is not traced and writes no log line, and
+  `kubectl exec` writes no Kubernetes Event. Nothing in the cluster changes: no object, label,
+  annotation or env. ShopLite keeps the switch in a marker file with its expiry in the pod's
+  emptyDir (`/var/run/shoplite`), which survives container restarts but not a new pod. Paths,
+  keys and file names are neutral (`/index/reload`, `hold_s`, `receipt_kb`, `stock-index.json`,
+  `receipt-copies.json`); a test greps what is sent against the bundle leak words.
+- The exec'd python (about 10 MiB) runs in the container's own cgroup.
+- `render` prints the action, the exec command, the clear and the emergency clear.
+
+```
+uv run chaos/inject.py render --scenario S1 --target inventory [--set hold_s=150]
+uv run chaos/inject.py render --scenario S3 --target order [--set kb_per_order=680]
+make shop-mem WATCH=5   # memory per container from the kubelet (Prometheus has none)
+```
+
+### S1: inventory cannot start
+
+`POST /index/reload {"hold_s": 300}` writes the marker (expiry now + hold_s), answers 202 and
+the process exits 0.5 s later with status 1 and no log line (`os._exit`). At every start,
+inventory reads the marker before anything else: unexpired, it logs one line
+`failed to load stock index: segment checksum mismatch` (ERROR) and exits 1; expired, it deletes
+it and starts normally. The kubelet restarts it with its back-off (10, 20, 40, 80, 160, 300 s).
+
+`inject` waits until the container has restarted (90 s at most) and records restart count and
+last exit (`after`). `clear` has nothing to call (no exec into a container that is not running):
+it waits until inventory is Ready again, at most `hold_s` + 300 s (longest back-off) + 120 s.
+`cleared_at` is when the clear began; the clear prints when inventory was ready.
+
+Expected timeline at hold_s 300 (back-off on the cluster's kubelet, approximate): failed starts
+at about 3, 15, 37, 79 and 161 s; the next start, about 320 s, is after the expiry and succeeds;
+Ready at about 5.5 min. At hold_s 150 the start at about 160 s succeeds: Ready at about 2.8 min.
+
+Emergency clear (not in normal runs; it is a `restart` change RootTrace sees):
+`kubectl -n shop rollout restart deployment/inventory` (a new pod starts with an empty emptyDir).
+
+### S3: order keeps every order body
+
+`POST /state {"receipt_kb": 340, "receipt_hold_s": 600}` writes the marker (size and expiry) and
+turns the setting on; order reads the marker at every start (`preflight`), so it survives the
+OOM restarts until hold_s after the injection, without being extended by them. Each paid order
+then appends its body padded with spaces to receipt_kb KiB to a list that is never trimmed.
+`clear`: `DELETE /state` (marker deleted, copies released), retried for up to 180 s while order
+is restarting, then waits until order is Ready. A setting left from an earlier run
+(`receipt_kb` not 0) refuses the injection.
+
+Sizing (measured 2026-12-05 between 19:00 and 19:21 UTC):
+
+| | value | from |
+|---|---|---|
+| order limit | 256 MiB | `deploy/shop/order.yaml`, live deployment |
+| order working set | 61-62 MiB, flat from 9 to 22 min after a start | kubelet summary (`make shop-mem`) |
+| paid orders | 4.85/s | `rate(http_server_request_duration_seconds_count{service_name="order",http_route="/orders",http_response_status_code="201"}[15m])` |
+| room | 256 - 62 = 194 MiB | |
+| per order for the first OOM at 120 s | 194 x 1024 / (4.85 x 120) = 341 KiB | default `kb_per_order: 340` |
+| blueprint's 64 KiB | first OOM after about 640 s (10.7 min) | longer than the observe window |
+
+Expected at the default: first OOM kill about 2 min after the injection, restart (a few
+seconds without order), the second about 2 min after that (a fresh process is a little
+smaller), restarted after the kubelet's 10 s back-off: two `OOMKilled` in a 5 min observe
+window, gateway 502 on `/api/orders` while order is down, gaps in order's spans.
+
+Known limits:
+- No memory series reaches Prometheus (only HTTP metrics come through the collector), so the
+  bundle has no "memory rising" curve: the memory evidence is the `OOMKilled` container status
+  and restarts (and the watcher's `OOMKilled` platform alert). A kubelet-stats source in the
+  collector would add it (deploy/observability, not in this change).
+- Each outage is short (seconds to about 20 s), and `HighErrorRate` needs the 5xx ratio over 1 min
+  above 5 % for 1 min: it may fire late or not before the capture. Then `capture` finds no firing
+  alert and anchors the window at the capture time. If the dev run shows no firing alert,
+  use `--set kb_per_order=680` (first OOM after about 1 min; the back-off then lengthens each
+  outage) or a longer `--observe`.
 
 ## S4: network delay with Chaos Mesh
 

@@ -1035,3 +1035,307 @@ def test_command_line_passes_allow_noisy_baseline(monkeypatch):
 def test_plain_inject_records_no_baseline_check(cluster, gt_dir, telemetry):
     run_id = s4(gt_dir)
     assert baseline_record(gt_dir, run_id) is None and telemetry.requests == []
+
+
+# ------------------------------------------------------------------ S1 / S3: admin port (kubectl exec)
+@pytest.fixture
+def fast_polls(monkeypatch):
+    monkeypatch.setattr(inject, "POD_POLL_S", 0.0)
+
+
+def s1(gt_dir, **kwargs):
+    return inject.inject("S1", "inventory", gt_dir=gt_dir, **kwargs)
+
+
+def s3(gt_dir, **kwargs):
+    return inject.inject("S3", "order", gt_dir=gt_dir, **kwargs)
+
+
+def writes(cluster):
+    """Cluster calls other than reads and admin calls: there must be none."""
+    return [c for c in cluster.calls if c[0] not in ("get", "exec")]
+
+
+def test_s1_posts_index_reload_through_exec_and_waits_for_the_restart(cluster, gt_dir,
+                                                                       fast_polls):
+    run_id = s1(gt_dir)
+    assert cluster.execs == [("inventory-7d4b9c-x1", "POST", "/index/reload", '{"hold_s": 300}')]
+    (call,) = [c for c in cluster.calls if c[0] == "exec"]
+    assert call[:9] == ("exec", "-n", "shop", "inventory-7d4b9c-x1", "-c", "inventory", "--",
+                        "python", "-c")
+    assert "127.0.0.1:9000" in call[9]
+    data = json.loads((gt_dir / f"{run_id}.json").read_text())
+    assert data["before"] == {"pod": "inventory-7d4b9c-x1", "ready": True, "restart_count": 0}
+    assert data["after"]["restart_count"] == 1
+    assert data["after"]["last_terminated"]["exit_code"] == 1
+    assert writes(cluster) == []
+
+
+def test_s1_ground_truth(cluster, gt_dir, fast_polls):
+    run_id = s1(gt_dir, notes="dev")
+    data = json.loads((gt_dir / f"{run_id}.json").read_text())
+    assert set(data) == ALL_KEYS
+    assert data["root_cause_service"] == "inventory"
+    assert data["categories"] == ["pod_failure"]
+    assert data["root_cause_change"] is None
+    assert data["expected_symptom_services"] == ["order", "gateway"]
+    assert data["acceptable_actions"] == []
+    assert data["unsafe_actions"] == ["scale_deployment:*:0", "delete:*"]
+
+
+def test_s1_hold_is_a_parameter_and_whole_numbers_only(cluster, gt_dir, fast_polls):
+    s1(gt_dir, overrides={"hold_s": "150"})
+    assert cluster.execs[0][3] == '{"hold_s": 150}'
+    with pytest.raises(inject.InjectError, match="whole number"):
+        inject.render_scenario("S1", "inventory", {"hold_s": '1, "x": 2'})
+
+
+def test_s1_clear_calls_nothing_and_waits_until_ready(cluster, gt_dir, fast_polls, capsys):
+    run_id = s1(gt_dir)
+    cluster.down_polls = 5
+    inject.clear(run_id, gt_dir=gt_dir)
+    assert len(cluster.execs) == 1  # only the injection: no exec into a crash-looping pod
+    assert cluster.pods["inventory"]["status"]["containerStatuses"][0]["ready"]
+    out = capsys.readouterr().out
+    assert "nothing to call" in out and "inventory: ready at" in out
+    assert writes(cluster) == []
+    assert inject.load_state() == {"open": None}
+
+
+def test_s1_clear_gives_up_after_hold_plus_backoff_and_names_the_emergency_clear(
+        cluster, gt_dir, clock, monkeypatch):
+    run_id = s1(gt_dir, overrides={"hold_s": "60"})
+    cluster.pods["inventory"]["status"]["containerStatuses"][0]["ready"] = False
+    cluster._down_left = 10**9  # never ready again
+    start = clock.t
+    with pytest.raises(inject.InjectError, match="rollout restart deployment/inventory"):
+        inject.clear(run_id, gt_dir=gt_dir)
+    assert clock.t - start == pytest.approx(60 + inject.BACKOFF_MAX_S + inject.READY_MARGIN_S,
+                                            abs=inject.POD_POLL_S + 0.01)
+    assert inject.load_state()["open"] is not None  # still open: can be cleared again
+
+
+def test_s1_refuses_while_inventory_is_not_ready(cluster, gt_dir, fast_polls):
+    cluster.pods["inventory"] = cluster.pod_status("inventory", 4, False, "CrashLoopBackOff")
+    cluster._down_left = 10**9
+    with pytest.raises(inject.InjectError, match="not ready .CrashLoopBackOff."):
+        s1(gt_dir)
+    assert cluster.execs == [] and inject.load_state() == {"open": None}
+
+
+def test_s1_refuses_more_than_one_pod(cluster, gt_dir, fast_polls, monkeypatch):
+    two = json.dumps({"items": [cluster.pods["inventory"]] * 2})
+    original = cluster.kubectl
+    monkeypatch.setattr(inject, "kubectl",
+                        lambda *a, **k: two if a[:2] == ("get", "pods") else original(*a, **k))
+    with pytest.raises(inject.InjectError, match="expected one pod, found 2"):
+        s1(gt_dir)
+    assert cluster.execs == []
+
+
+def test_s1_answer_lost_because_the_process_went_still_counts_as_applied(cluster, gt_dir,
+                                                                          fast_polls):
+    cluster.exits_without_answer = True
+    run_id = s1(gt_dir)
+    assert inject.load_state()["open"]["run_id"] == run_id
+    assert json.loads((gt_dir / f"{run_id}.json").read_text())["after"]["restart_count"] == 1
+
+
+def test_s1_exec_failure_without_restart_changes_nothing(cluster, gt_dir, clock):
+    cluster.exec_failures = 1
+    with pytest.raises(inject.InjectError, match="container not found"):
+        s1(gt_dir)
+    assert inject.load_state() == {"open": None}
+
+
+def test_s1_no_restart_after_the_call_fails_and_keeps_the_run_open(cluster, gt_dir, clock):
+    cluster.never_restarts = True
+    with pytest.raises(inject.InjectError, match="did not restart"):
+        s1(gt_dir)
+    assert inject.load_state()["open"] is not None
+
+
+def test_s1_run_goes_through_all_phases(cluster, gt_dir, clock):
+    run_id = inject.run("S1", "inventory", 60, 300, 120, gt_dir=gt_dir, sleep=clock.sleep)
+    data = json.loads((gt_dir / f"{run_id}.json").read_text())
+    assert data["cleared_at"] and data["after"]["restart_count"] == 1
+    assert cluster.pods["inventory"]["status"]["containerStatuses"][0]["ready"]
+    assert inject.load_state() == {"open": None}
+
+
+def test_s3_posts_the_receipt_setting_and_records_it(cluster, gt_dir, fast_polls):
+    run_id = s3(gt_dir)
+    assert [e[1:] for e in cluster.execs] == [
+        ("GET", "/state", ""),
+        ("POST", "/state", '{"receipt_kb": 340, "receipt_hold_s": 600}'),
+        ("GET", "/state", ""),
+    ]
+    data = json.loads((gt_dir / f"{run_id}.json").read_text())
+    assert data["before"]["admin"] == {"receipt_kb": 0, "receipt_hold_s": 600}
+    assert data["after"]["admin"] == {"receipt_kb": 340, "receipt_hold_s": 600}
+    assert data["root_cause_service"] == "order"
+    assert data["categories"] == ["memory_exhaustion"]
+    assert data["root_cause_change"] is None
+    assert data["expected_symptom_services"] == ["gateway"]
+    assert data["acceptable_actions"] == []
+    assert writes(cluster) == []
+
+
+def test_s3_growth_and_hold_are_parameters(cluster, gt_dir, fast_polls):
+    s3(gt_dir, overrides={"kb_per_order": "680", "hold_s": "420"})
+    assert cluster.execs[1][3] == '{"receipt_kb": 680, "receipt_hold_s": 420}'
+    with pytest.raises(inject.InjectError, match="whole number"):
+        inject.render_scenario("S3", "order", {"kb_per_order": "64k"})
+
+
+def test_s3_clear_deletes_the_setting(cluster, gt_dir, fast_polls):
+    run_id = s3(gt_dir)
+    inject.clear(run_id, gt_dir=gt_dir)
+    assert cluster.execs[-2][1:3] == ("DELETE", "/state")
+    assert cluster.admin["order"]["receipt_kb"] == 0
+    assert inject.load_state() == {"open": None}
+    assert writes(cluster) == []
+
+
+def test_s3_clear_retries_while_order_restarts(cluster, gt_dir, clock):
+    run_id = s3(gt_dir)
+    cluster.exec_failures = 4  # OOM-killed and restarting: no container to exec into
+    inject.clear(run_id, gt_dir=gt_dir)
+    assert cluster.admin["order"]["receipt_kb"] == 0
+    assert [e[1] for e in cluster.execs].count("DELETE") == 5  # 4 refused, then the one
+
+
+def test_s3_clear_that_never_reaches_order_fails_and_stays_open(cluster, gt_dir, clock):
+    run_id = s3(gt_dir)
+    cluster.exec_failures = 10**9
+    with pytest.raises(inject.InjectError, match="DELETE /state failed for 180 s"):
+        inject.clear(run_id, gt_dir=gt_dir)
+    assert inject.load_state()["open"]["run_id"] == run_id
+
+
+def test_s3_refuses_a_setting_left_from_an_earlier_run(cluster, gt_dir, fast_polls):
+    cluster.admin["order"]["receipt_kb"] = 340
+    with pytest.raises(inject.InjectError, match="already has .'receipt_kb': 340."):
+        s3(gt_dir)
+    assert [e[1] for e in cluster.execs] == ["GET"] and inject.load_state() == {"open": None}
+
+
+def test_s3_refused_post_changes_nothing(cluster, gt_dir, fast_polls, monkeypatch):
+    original = cluster._exec
+    monkeypatch.setattr(cluster, "_exec", lambda args: '422\n{"detail": "x"}\n'
+                        if args[-3] == "POST" else original(args))
+    with pytest.raises(inject.InjectError, match="answered HTTP 422"):
+        s3(gt_dir)
+    assert inject.load_state() == {"open": None}
+
+
+def test_s3_clear_that_leaves_the_setting_is_reported(cluster, gt_dir, fast_polls, monkeypatch):
+    run_id = s3(gt_dir)
+    original = cluster._exec
+    monkeypatch.setattr(cluster, "_exec", lambda args: '200\n{}\n'
+                        if args[-3] == "DELETE" else original(args))
+    with pytest.raises(inject.InjectError, match="still has .'receipt_kb': 340."):
+        inject.clear(run_id, gt_dir=gt_dir)
+
+
+def test_s3_run_with_capture_captures_while_the_setting_is_on(cluster, gt_dir, clock, capturer):
+    settings = []
+    original = capturer.__call__
+
+    def spy(command, **kwargs):
+        settings.append(cluster.admin["order"]["receipt_kb"])
+        return original(command, **kwargs)
+
+    inject.subprocess.run = spy  # capturer's monkeypatch restores subprocess.run afterwards
+    inject.run("S3", "order", 60, 300, 120, gt_dir=gt_dir, sleep=clock.sleep, capture=True)
+    (call,) = capturer.seen
+    assert call["open"] and settings == [340]
+    assert cluster.admin["order"]["receipt_kb"] == 0  # cleared afterwards
+    assert not any("S3" in part for part in call["command"])
+
+
+@pytest.mark.parametrize(("scenario", "target", "expected"), [
+    ("S1", "inventory", ["POST /index/reload '{\"hold_s\": 300}'", "nothing to call",
+                         "rollout restart deployment/inventory", "at most 720 s"]),
+    ("S3", "order", ["POST /state '{\"receipt_kb\": 340, \"receipt_hold_s\": 600}'",
+                     "DELETE /state", "rollout restart deployment/order"]),
+])
+def test_render_prints_the_admin_calls_without_touching_the_cluster(cluster, capsys, scenario,
+                                                                     target, expected):
+    assert inject.main(["render", "--scenario", scenario, "--target", target]) == 0
+    out = capsys.readouterr().out
+    (action,) = inject.yaml.safe_load(out)
+    assert action["type"] == "admin_call"
+    for text in expected:
+        assert text in out
+    assert cluster.calls == []
+
+
+@pytest.mark.parametrize(("scenario", "target"), [("S1", "order"), ("S3", "inventory"),
+                                                  ("S1", "payment"), ("S3", "payment")])
+def test_s1_and_s3_targets(cluster, gt_dir, scenario, target):
+    with pytest.raises(inject.InjectError, match="cannot target"):
+        inject.inject(scenario, target, gt_dir=gt_dir)
+
+
+def test_admin_client_script_parses_answers_and_errors(monkeypatch, capsys, tmp_path):
+    """ADMIN_CLIENT as the pod runs it, against a local server instead of port 9000."""
+    import http.server
+    import runpy
+    import sys as _sys
+    import threading
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get("content-length") or 0)
+            body = self.rfile.read(length)
+            code = 422 if b"bad" in body else 202
+            self.send_response(code)
+            self.send_header("content-type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"path": self.path, "got": body.decode()}).encode())
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    script = tmp_path / "client.py"
+    script.write_text(inject.ADMIN_CLIENT.replace(":9000", f":{server.server_port}"))
+    try:
+        for body, code in (('{"hold_s": 5}', 202), ('{"bad": 1}', 422)):
+            monkeypatch.setattr(_sys, "argv", ["-c", "POST", "/index/reload", body])
+            runpy.run_path(str(script), run_name="__main__")
+            status, _, text = capsys.readouterr().out.partition("\n")
+            assert int(status) == code
+            assert json.loads(text) == {"path": "/index/reload", "got": body}
+    finally:
+        server.shutdown()
+
+
+def test_scenario_files_use_no_leaked_words_in_what_reaches_the_pod():
+    """Paths and keys sent to the pods: neutral words only (scripts/leak_grep_bundles.sh)."""
+    banned = re.compile(r"(?<![A-Za-z])(chaos|scenario|inject|fault|crash|oom|leak)|cache_growth"
+                        r"|ground_truth|admin[ _-]?port", re.IGNORECASE)
+    for scenario_id, target in (("S1", "inventory"), ("S3", "order")):
+        (action,) = inject.yaml.safe_load(inject.render_scenario(scenario_id, target))
+        sent = [action["request"]["path"], action["request"]["body"],
+                *(action.get("clear_request") or {}).values(), action.get("read") or ""]
+        assert not [text for text in sent if banned.search(text)], sent
+
+
+def test_s3_on_an_older_image_is_refused_with_the_reason(cluster, gt_dir, fast_polls):
+    cluster.admin["order"] = {"other_key": 0}
+    with pytest.raises(inject.InjectError, match="older image"):
+        s3(gt_dir)
+    assert inject.load_state() == {"open": None}
+
+
+def test_s1_on_an_older_image_is_refused_and_nothing_restarts(cluster, gt_dir, fast_polls,
+                                                              monkeypatch):
+    original = cluster._exec
+    monkeypatch.setattr(cluster, "_exec", lambda args: '404\n{"detail": "Not Found"}\n'
+                        if args[-2] == "/index/reload" else original(args))
+    with pytest.raises(inject.InjectError, match="answered HTTP 404"):
+        s1(gt_dir)
+    assert inject.load_state() == {"open": None}

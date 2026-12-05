@@ -45,7 +45,12 @@ What reaches the cluster: only what a handler changes (S7: the image and the com
 S6: one ConfigMap value and the restart annotation of `kubectl rollout restart`; S4: one Chaos
 Mesh object in chaos-testing, named exp-{run_tag}, and on clear the deletion of the empty
 PodNetworkChaos objects Chaos Mesh leaves in shop), through kubectl's default field managers.
+S1 and S3 (`admin_call`) change no object: one request to the container's loopback admin port
+through `kubectl exec` (no Event), which ShopLite keeps in a marker file in the pod's emptyDir.
 No scenario ID, run ID or label.
+
+A handler may wait differently after inject and after clear (`wait_applied`, `wait_restored`;
+both default to `wait`): S1's clear has nothing to call and waits until the pod is Ready.
 What stays on the host: the ground truth file (<gt-dir>/<run_id>.json) and the state file
 .local/inject_state.json, which makes a second injection refuse while one is open.
 
@@ -89,6 +94,12 @@ CHAOS_INJECT_TIMEOUT_S = 90  # Chaos Mesh normally reports AllInjected within a 
 CHAOS_DELETE_TIMEOUT = "120s"
 CHAOS_POLL_S = 2.0
 CHAOS_NAMESPACE = "chaos-testing"  # where the Chaos Mesh objects of a scenario live
+ADMIN_PORT = 9000  # ShopLite's loopback-only operator server (apps/shoplite/shoplite/admin.py)
+POD_POLL_S = 5.0
+EXIT_SEEN_TIMEOUT_S = 90  # an admin call that ends the process: its restart shows by then
+ADMIN_RETRY_TIMEOUT_S = 180  # a clear's admin call waits this long for a restarting container
+BACKOFF_MAX_S = 300  # the kubelet's longest CrashLoopBackOff delay
+READY_MARGIN_S = 120  # start-up, probes and slack on top of a wait for Ready
 POD_NETWORK_CHAOS = "podnetworkchaos.chaos-mesh.org"  # Chaos Mesh's per-pod record of a NetworkChaos
 # Quiet-baseline check. Same host ports and RT_ variable names as the backend's settings.
 PROMETHEUS_URL = os.environ.get("RT_PROMETHEUS_URL", "http://localhost:9090").rstrip("/")
@@ -253,6 +264,24 @@ class Kube:
         kubectl("delete", resource, name, "-n", namespace, "--ignore-not-found", "--wait=true",
                 f"--timeout={CHAOS_DELETE_TIMEOUT}")
 
+    def pods(self, namespace: str, app: str) -> list[dict]:
+        """The pods labelled app=<app> that are not being deleted."""
+        items = json.loads(kubectl("get", "pods", "-n", namespace, "-l", f"app={app}",
+                                   "-o", "json"))["items"]
+        return [pod for pod in items if not pod["metadata"].get("deletionTimestamp")]
+
+    def admin_request(self, namespace: str, pod: str, container: str, method: str, path: str,
+                      body: str = "") -> tuple[int, Any]:
+        """One request to the container's loopback admin port, through `kubectl exec` (which
+        writes no Kubernetes Event). Returns (HTTP status, parsed JSON body)."""
+        out = kubectl("exec", "-n", namespace, pod, "-c", container, "--", "python", "-c",
+                      ADMIN_CLIENT, method, path, body)
+        status, _, text = out.partition("\n")
+        try:
+            return int(status), json.loads(text) if text.strip() else None
+        except ValueError:
+            raise InjectError(f"admin call {method} {path} on {pod}: unreadable answer") from None
+
     def deployment_state(self, namespace: str, name: str, container: str) -> dict:
         """The image and commit annotation as they are now, and the revision number."""
         deployment = self.get_deployment(namespace, name)
@@ -267,6 +296,20 @@ class Kube:
 
 COMMIT_KEY = "roottrace.io/commit"
 REVISION_KEY = "deployment.kubernetes.io/revision"
+# Runs inside the container (python is there, curl is not): argv = method, path, JSON body.
+# Prints the status, a newline and the body; HTTP errors are answers too.
+ADMIN_CLIENT = (
+    "import sys, urllib.request as u\n"
+    "m, p, b = sys.argv[1:4]\n"
+    f"r = u.Request('http://127.0.0.1:{ADMIN_PORT}' + p, data=b.encode() or None, method=m,"
+    " headers={'content-type': 'application/json'})\n"
+    "try:\n"
+    "    x = u.urlopen(r, timeout=10)\n"
+    "except u.HTTPError as e:\n"
+    "    x = e\n"
+    "print(x.status if hasattr(x, 'status') else x.code)\n"
+    "print(x.read().decode())\n"
+)
 
 
 # ----------------------------------------------------------------------------- action handlers
@@ -289,6 +332,18 @@ class Handler:
 
     def wait(self, action: dict, kube: Kube) -> None:
         """Block until the change is in effect."""
+
+    def wait_applied(self, action: dict, before: dict, kube: Kube) -> None:
+        """After apply: block until the change is in effect. Default: wait()."""
+        self.wait(action, kube)
+
+    def wait_restored(self, action: dict, before: dict | None, kube: Kube) -> None:
+        """After restore: block until things are back. Default: wait()."""
+        self.wait(action, kube)
+
+    def preview(self, action: dict) -> list[str]:
+        """What `render` prints besides the action: the commands apply and restore would run."""
+        return []
 
     def state(self, action: dict, kube: Kube) -> dict:
         """What is there now: the ground truth's `after`. A "revision" key fills {revision}."""
@@ -540,11 +595,225 @@ class ChaosMeshObject(Handler):
                 f"+-{state.get('jitter')} {state.get('selector')} -> {state.get('target')}")
 
 
+def _container_state(pod: dict, container: str) -> dict:
+    """What the ground truth records about one container of a pod."""
+    status = next((c for c in (pod.get("status") or {}).get("containerStatuses") or []
+                   if c.get("name") == container), {})
+    terminated = (status.get("lastState") or {}).get("terminated")
+    return {
+        "pod": pod["metadata"]["name"],
+        "ready": bool(status.get("ready")),
+        "restart_count": int(status.get("restartCount") or 0),
+        "waiting": ((status.get("state") or {}).get("waiting") or {}).get("reason"),
+        "last_terminated": None if not terminated else {
+            "reason": terminated.get("reason"), "exit_code": terminated.get("exitCode"),
+            "finished_at": terminated.get("finishedAt")},
+    }
+
+
+class AdminCall(Handler):
+    """One request to a ShopLite container's loopback admin port (ADMIN_PORT), sent with
+    `kubectl exec` into the deployment's single pod. Nothing in the cluster changes but the
+    process: no object, label, annotation or Event (kubectl exec writes none).
+
+    Action fields:
+      request        {method, path, body}: body is JSON text, sent as is.
+      lasts_s        the switch ends by itself after this many seconds (ShopLite keeps an
+                     expiry in its emptyDir marker file): bounds the waits.
+      exits          true: the process exits after answering (S1). apply waits until the
+                     container has restarted; restore cannot call it (no exec into a
+                     crash-looping container) and waits until the pod is Ready again, i.e.
+                     until the switch has expired and the kubelet's next start succeeds.
+      read           path whose GET answer is recorded (and compared with `idle`).
+      idle           values `read` must show before apply and after restore.
+      clear_request  {method, path}: what restore sends, retried while the container restarts.
+    """
+
+    def _pod(self, action: dict, kube: Kube) -> dict:
+        pods = kube.pods(action["namespace"], action["deployment"])
+        if len(pods) != 1:
+            raise InjectError(f"{action['deployment']}: expected one pod, found {len(pods)}; "
+                              "the switch is per process (scale it to 1)")
+        return pods[0]
+
+    def _call(self, action: dict, kube: Kube, pod: str, method: str, path: str,
+              body: str = "") -> tuple[int, Any]:
+        return kube.admin_request(action["namespace"], pod, action["container"], method, path,
+                                  body)
+
+    def _read(self, action: dict, kube: Kube, pod: str) -> Any:
+        status, body = self._call(action, kube, pod, "GET", action["read"])
+        if status != 200:
+            raise InjectError(f"{action['deployment']} GET {action['read']} answered HTTP {status}")
+        return body
+
+    def _idle_mismatch(self, action: dict, admin: Any) -> dict:
+        idle = action.get("idle") or {}
+        return {key: (admin or {}).get(key) for key, value in idle.items()
+                if (admin or {}).get(key) != value}
+
+    def capture(self, action: dict, kube: Kube) -> dict:
+        pod = self._pod(action, kube)
+        state = _container_state(pod, action["container"])
+        if not state["ready"]:
+            raise InjectError(f"{action['deployment']} pod {state['pod']} is not ready "
+                              f"({state['waiting'] or 'starting'}): left over from an earlier "
+                              "run? Wait until it is Ready")
+        if action.get("read"):
+            state["admin"] = self._read(action, kube, state["pod"])
+            if missing := set(action.get("idle") or {}) - set(state["admin"] or {}):
+                raise InjectError(f"{action['deployment']} GET {action['read']} has no "
+                                  f"{sorted(missing)}: an older image? Build and load it first")
+            if wrong := self._idle_mismatch(action, state["admin"]):
+                raise InjectError(f"{action['deployment']} already has {wrong}: left over from "
+                                  f"an earlier run? Reset it first ({self._clear_hint(action)})")
+        return state
+
+    def _clear_hint(self, action: dict) -> str:
+        clear = action.get("clear_request")
+        if not clear:
+            return f"kubectl -n {action['namespace']} rollout restart deployment/{action['deployment']}"
+        return (f"kubectl -n {action['namespace']} exec deploy/{action['deployment']} -c "
+                f"{action['container']} -- python -c ... {clear['method']} {clear['path']}")
+
+    def _restarted(self, action: dict, before: dict, kube: Kube, timeout_s: float) -> bool:
+        deadline = time.time() + timeout_s
+        while True:
+            pods = kube.pods(action["namespace"], action["deployment"])
+            if any(_container_state(p, action["container"])["restart_count"]
+                   > before["restart_count"] or p["metadata"]["name"] != before["pod"]
+                   for p in pods):
+                return True
+            if time.time() >= deadline:
+                return False
+            time.sleep(POD_POLL_S)
+
+    def apply(self, action: dict, before: dict, kube: Kube) -> None:
+        request = action["request"]
+        json.loads(request.get("body") or "{}")  # a broken template fails here, not in the pod
+        try:
+            status, body = self._call(action, kube, before["pod"], request["method"],
+                                      request["path"], request.get("body") or "")
+        except InjectError:
+            # The process may have gone before kubectl read the answer: then it did apply.
+            if action.get("exits") and self._restarted(action, before, kube, 15):
+                return
+            raise
+        if not 200 <= status < 300:
+            raise InjectError(f"{action['deployment']} {request['method']} {request['path']} "
+                              f"answered HTTP {status}: {body}")
+
+    def wait_applied(self, action: dict, before: dict, kube: Kube) -> None:
+        if action.get("exits") and not self._restarted(action, before, kube, EXIT_SEEN_TIMEOUT_S):
+            raise InjectError(f"{action['deployment']} did not restart within "
+                              f"{EXIT_SEEN_TIMEOUT_S} s of the admin call")
+
+    def restore(self, action: dict, before: dict, kube: Kube) -> None:
+        clear = action.get("clear_request")
+        if not clear:
+            print(f"{action['deployment']}: nothing to call; it starts normally once the switch "
+                  f"has expired ({action.get('lasts_s')} s after the injection)", flush=True)
+            return
+        deadline = time.time() + ADMIN_RETRY_TIMEOUT_S
+        while True:
+            try:
+                pod = self._pod(action, kube)
+                status, body = self._call(action, kube, pod["metadata"]["name"], clear["method"],
+                                          clear["path"])
+                if 200 <= status < 300:
+                    return
+                problem = f"answered HTTP {status}: {body}"
+            except InjectError as exc:  # restarting: no container to exec into yet
+                problem = str(exc)
+            if time.time() >= deadline:
+                raise InjectError(f"{action['deployment']} {clear['method']} {clear['path']} "
+                                  f"failed for {ADMIN_RETRY_TIMEOUT_S} s: {problem}")
+            time.sleep(POD_POLL_S)
+
+    def wait_restored(self, action: dict, before: dict | None, kube: Kube) -> None:
+        lasts = int(action.get("lasts_s") or 0) if action.get("exits") else 0
+        timeout_s = lasts + BACKOFF_MAX_S + READY_MARGIN_S if lasts else BACKOFF_MAX_S
+        deadline = time.time() + timeout_s
+        next_note = time.time()
+        while True:
+            pods = kube.pods(action["namespace"], action["deployment"])
+            states = [_container_state(p, action["container"]) for p in pods]
+            if len(states) == 1 and states[0]["ready"]:
+                print(f"{action['deployment']}: ready at {now()} "
+                      f"({states[0]['restart_count']} restarts)", flush=True)
+                return
+            if time.time() >= deadline:
+                raise InjectError(f"{action['deployment']} not ready {timeout_s} s after the "
+                                  f"clear: {states}. Emergency: {self._clear_hint({**action, 'clear_request': None})}")
+            if time.time() >= next_note:
+                seen = ", ".join(f"{s['pod']} {s['waiting'] or 'not ready'} "
+                                 f"restarts={s['restart_count']}" for s in states) or "no pod"
+                print(f"{action['deployment']}: waiting until ready ({seen})", flush=True)
+                next_note = time.time() + 30
+            time.sleep(POD_POLL_S)
+
+    def state(self, action: dict, kube: Kube) -> dict:
+        state = _container_state(self._pod(action, kube), action["container"])
+        if action.get("read"):
+            try:
+                state["admin"] = self._read(action, kube, state["pod"])
+            except InjectError:  # restarting
+                state["admin"] = None
+        return state
+
+    def record(self, state: dict) -> dict:
+        return {key: value for key, value in state.items() if value is not None}
+
+    def mismatch(self, action: dict, before: dict, kube: Kube) -> str | None:
+        current = self.state(action, kube)
+        if not current["ready"]:
+            return f"{action['deployment']} pod {current['pod']} is not ready after clear"
+        if action.get("read") and (wrong := self._idle_mismatch(action, current.get("admin"))):
+            return f"{action['deployment']} still has {wrong} after clear"
+        return None
+
+    def describe(self, action: dict, state: dict) -> str:
+        if not state:
+            return action["deployment"]
+        text = (f"{action['deployment']} pod {state.get('pod')} ready={state.get('ready')} "
+                f"restarts={state.get('restart_count')}")
+        if state.get("last_terminated"):
+            last = state["last_terminated"]
+            text += f" last exit {last.get('exit_code')} ({last.get('reason')})"
+        if state.get("admin") is not None:
+            text += f" {state['admin']}"
+        return text
+
+    def preview(self, action: dict) -> list[str]:
+        exec_ = (f"kubectl --context {CONTEXT} -n {action['namespace']} exec <the one pod "
+                 f"app={action['deployment']}> -c {action['container']} -- python -c "
+                 "<ADMIN_CLIENT>")
+        request = action["request"]
+        lines = [(f"apply:   {exec_} {request['method']} {request['path']} "
+                  f"'{request.get('body') or ''}'")]
+        if action.get("exits"):
+            lines.append(f"then:    wait until {action['deployment']} has restarted "
+                         f"(at most {EXIT_SEEN_TIMEOUT_S} s)")
+        clear = action.get("clear_request")
+        if clear:
+            lines.append(f"restore: {exec_} {clear['method']} {clear['path']} ''  "
+                         f"(retried for up to {ADMIN_RETRY_TIMEOUT_S} s)")
+        else:
+            lines.append(f"restore: nothing to call; the switch expires {action.get('lasts_s')} s "
+                         "after apply")
+        lasts = int(action.get("lasts_s") or 0) if action.get("exits") else 0
+        timeout_s = lasts + BACKOFF_MAX_S + READY_MARGIN_S if lasts else BACKOFF_MAX_S
+        lines.append(f"then:    wait until {action['deployment']} is Ready (at most {timeout_s} s)")
+        lines.append(f"emergency clear: {self._clear_hint({**action, 'clear_request': None})}")
+        return lines
+
+
 ACTIONS: dict[str, Handler] = {
     "set_deployment_image": SetDeploymentImage(),
     "patch_configmap": PatchConfigMap(),
     "restart_deployment": RestartDeployment(),
     "chaos_mesh": ChaosMeshObject(),
+    "admin_call": AdminCall(),
 }
 
 
@@ -936,8 +1205,8 @@ def inject(scenario_id: str, target: str, run_id: str | None = None, gt_dir: Pat
     write_json_atomic(path, ground_truth)
     print(f"{run_id}: injected at {injected_at}; waiting for the rollout")
 
-    for handler, action in steps:
-        handler.wait(action, kube)
+    for (handler, action), before in zip(steps, befores, strict=True):
+        handler.wait_applied(action, before, kube)
     complete = now()
     after = first_handler.state(first_action, kube)
     change = truth["root_cause_change"]  # None: nothing RootTrace can see changed (S4)
@@ -973,8 +1242,8 @@ def clear(run_id: str, gt_dir: Path | None = None, kube: Kube | None = None) -> 
             continue
         handler.restore(action, before, kube)
         done.append((handler, action, before))
-    for handler, action, _ in done:
-        handler.wait(action, kube)
+    for handler, action, before in done:
+        handler.wait_restored(action, before, kube)
     for handler, action, before in done:
         if before is not None and (problem := handler.mismatch(action, before, kube)):
             raise InjectError(problem)
@@ -1090,7 +1359,10 @@ def render_scenario(scenario_id: str, target: str, overrides: dict[str, str] | N
     if target not in scenario["targets"]:
         raise InjectError(f"{scenario_id} cannot target {target!r} (allowed: {scenario['targets']})")
     params = scenario_params(scenario, target, overrides, run_id)
-    return yaml.safe_dump([action for _, action in _handlers(scenario, params)], sort_keys=False)
+    steps = _handlers(scenario, params)
+    text = yaml.safe_dump([action for _, action in steps], sort_keys=False)
+    notes = [line for handler, action in steps for line in handler.preview(action)]
+    return text + "".join(f"# {line}\n" for line in notes)
 
 
 def cleanup(namespace: str, kube: Kube | None = None) -> list[str]:

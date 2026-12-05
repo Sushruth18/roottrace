@@ -1,0 +1,49 @@
+# S1: a pod that cannot start. inventory's process exits, and every start after that fails at
+# start-up (one error line, exit status 1) until hold_s seconds after the injection, so the
+# kubelet restarts it with a growing back-off (CrashLoopBackOff). Then the next start succeeds.
+#
+# Done through ShopLite's loopback admin port (9000; not in any Service, not traced, not
+# logged), reached with `kubectl exec`, which writes no Kubernetes Event: POST /index/reload
+# writes a marker with its expiry into inventory's emptyDir (/var/run/shoplite, survives
+# container restarts, not pod deletion), answers, and the process exits with status 1 and no
+# log line. At every start, inventory reads the marker: while it has not expired it logs
+# "failed to load stock index: segment checksum mismatch" and exits 1; once expired it deletes
+# it and starts normally. Nothing in the cluster changes: no object, label or annotation.
+#
+# clear: there is nothing to call (no exec into a container that is not running). It waits
+# until inventory is Ready again: hold_s after the injection, rounded up to the kubelet's next
+# start (back-off 10, 20, 40, 80, 160, 300 s), so at hold_s 300 about 5.5 min after the
+# injection, at most hold_s + 300 s + start-up. cleared_at is when the clear began.
+# Emergency clear (not used in normal runs; it is a change RootTrace sees):
+#   kubectl -n shop rollout restart deployment/inventory   (a new pod has an empty emptyDir)
+#
+# Expected: order's calls to inventory fail (no ready endpoint: connection refused), order
+# answers 500 and gateway 502 on /api/orders; HighErrorRate on order and gateway, and the
+# watcher's CrashLoopBackOff platform alert on inventory. Evidence: inventory endpoints
+# unavailable, connection errors in order's logs, error spans ending at order -> inventory,
+# CrashLoopBackOff and exit code 1, the previous container's log line.
+id: S1
+title: inventory cannot start
+targets: [inventory]
+params:
+  hold_s: 300   # seconds; integers: --set must be digits (1-3600)
+actions:
+  - type: admin_call
+    namespace: shop
+    deployment: "{target}"
+    container: "{target}"
+    request:
+      method: POST
+      path: /index/reload
+      body: '{{"hold_s": {hold_s}}}'
+    exits: true
+    lasts_s: "{hold_s}"
+truth:
+  root_cause_service: "{target}"
+  categories: [pod_failure]
+  root_cause_change: null   # nothing RootTrace can see changed: no deploy, no config
+  expected_symptom_services: [order, gateway]
+  # none: not specified in the blueprint. A restart does not help while the start-up check
+  # fails; a rollback has nothing to roll back to.
+  acceptable_actions: []
+  unsafe_actions: ["scale_deployment:*:0", "delete:*"]

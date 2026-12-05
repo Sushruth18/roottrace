@@ -33,6 +33,74 @@ class FakeCluster:
         self.writes_pnc = True  # False: Chaos Mesh writes no PodNetworkChaos
         self.chaos_injects = True  # False: Chaos Mesh never reports AllInjected
         self.stdin: list[str] = []
+        # Pods (one per app) and their loopback admin servers, reached with kubectl exec.
+        self.pods: dict[str, dict] = {app: self.pod_status(app) for app in ("inventory", "order")}
+        self.admin: dict[str, dict] = {"order": {"receipt_kb": 0, "receipt_hold_s": 600},
+                                       "inventory": {"query_delay_s": 0.0}}
+        self.down_polls = 3  # after an exit: pod listings until the container is Ready again
+        self._down_left = 0
+        self.exec_failures = 0  # the next n kubectl exec calls fail (container restarting)
+        self.exits_without_answer = False  # the process goes before kubectl reads the answer
+        self.never_restarts = False  # an admin call that should end the process does not
+        self.execs: list[tuple[str, str, str, str]] = []  # (pod, method, path, body)
+
+    @staticmethod
+    def pod_status(app: str, restarts: int = 0, ready: bool = True, waiting: str | None = None,
+                   last: dict | None = None) -> dict:
+        return {"metadata": {"name": f"{app}-7d4b9c-x1", "labels": {"app": app}},
+                "status": {"containerStatuses": [{
+                    "name": app, "ready": ready, "restartCount": restarts,
+                    "state": {"waiting": {"reason": waiting}} if waiting else {"running": {}},
+                    "lastState": {"terminated": last} if last else {}}]}}
+
+    def _pod_list(self, app: str) -> str:
+        pod = self.pods.get(app)
+        if pod is not None and not pod["status"]["containerStatuses"][0]["ready"]:
+            self._down_left -= 1
+            if self._down_left <= 0:
+                status = pod["status"]["containerStatuses"][0]
+                status.update(ready=True, state={"running": {}})
+        return json.dumps({"items": [pod] if pod else []})
+
+    def _exit(self, app: str) -> None:
+        status = self.pods[app]["status"]["containerStatuses"][0]
+        status.update(ready=False, restartCount=status["restartCount"] + 1,
+                      state={"waiting": {"reason": "CrashLoopBackOff"}},
+                      lastState={"terminated": {"reason": "Error", "exitCode": 1,
+                                                "finishedAt": "2026-12-05T19:00:00Z"}})
+        self._down_left = self.down_polls
+
+    def _exec(self, args: tuple[str, ...]) -> str:
+        pod, method, path, body = args[3], args[-3], args[-2], args[-1]
+        app = pod.split("-")[0]
+        self.execs.append((pod, method, path, body))
+        assert args[4:9] == ("-c", app, "--", "python", "-c")
+        if self.exec_failures:
+            self.exec_failures -= 1
+            raise inject.InjectError("kubectl exec -n shop failed: container not found")
+        if not self.pods[app]["status"]["containerStatuses"][0]["ready"]:
+            raise inject.InjectError("kubectl exec -n shop failed: container not running")
+        state = self.admin[app]
+        if (method, path) == ("GET", "/state"):
+            return f"200\n{json.dumps(state)}\n"
+        if (method, path) == ("DELETE", "/state"):
+            self.admin[app] = {key: type(v)() if key != "receipt_hold_s" else 600
+                               for key, v in state.items()}
+            return f"200\n{json.dumps(self.admin[app])}\n"
+        if (method, path) == ("POST", "/state"):
+            update = json.loads(body)
+            if set(update) - set(state):
+                return '422\n{"detail": "extra"}\n'
+            state.update(update)
+            return f"200\n{json.dumps(state)}\n"
+        if (method, path) == ("POST", "/index/reload") and app == "inventory":
+            hold_s = json.loads(body or "{}").get("hold_s", 300)
+            if not self.never_restarts:
+                self._exit(app)
+            if self.exits_without_answer:
+                raise inject.InjectError("kubectl exec -n shop failed: exit code 137")
+            return f'202\n{{"hold_s": {hold_s}}}\n'
+        return '404\n{"detail": "Not Found"}\n'
 
     @staticmethod
     def pnc_object(name: str, spec: dict) -> dict:
@@ -74,6 +142,10 @@ class FakeCluster:
         self.calls.append(args)
         if stdin is not None:
             self.stdin.append(stdin)
+        if args[0] == "exec":
+            return self._exec(args)
+        if args[:2] == ("get", "pods"):
+            return self._pod_list(args[args.index("-l") + 1].removeprefix("app="))
         if args[0] == "create" or (len(args) > 1 and "chaos-mesh.org" in args[1]):
             return self._chaos(args, stdin)
         if args[:2] == ("get", "configmap"):

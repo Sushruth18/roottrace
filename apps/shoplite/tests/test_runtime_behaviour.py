@@ -10,11 +10,10 @@ import time
 import httpx
 import pytest
 import respx
-from test_process import environment, free_port, listening
-
 from shoplite import runtime_state
 from shoplite.config import DEFAULT_VERSIONS
 from shoplite.startup_notices import STARTUP_SECRETS
+from test_process import environment, free_port, listening
 
 CHARGE = {"order_id": 9, "amount_cents": 4998, "currency": "USD"}
 ORDER = {"user_id": "u-1001", "sku": "ELE-001", "quantity": 1}
@@ -47,19 +46,67 @@ def test_reserve_sleeps_in_the_database_before_updating(start, delay):
 
 
 @respx.mock
-def test_each_successful_order_grows_the_cache(start):
+def test_each_successful_order_keeps_a_padded_copy_of_its_body(start, tmp_path):
     client, _ = start("order", lambda sql, params: [(1,)])
     respx.post("http://inventory:8000/reserve").respond(200, json={"unit_price_cents": 5})
     charge = respx.post("http://payment:8000/charge").respond(200, json={})
-    runtime_state.update(cache_growth_kb_per_request=16)
+    runtime_state.start_receipts(str(tmp_path), kb=16, hold_s=60)
 
     for count in (1, 2, 3):
         assert client.post("/orders", json=ORDER).status_code == 201
-        assert runtime_state.cached_bytes() == count * 16 * 1024
+        assert runtime_state.kept_bytes() == count * 16 * 1024
+    copy = runtime_state._receipts[0]
+    assert json.loads(copy.rstrip(b" ")) == ORDER and copy.endswith(b" ")
 
     charge.respond(500)
     assert client.post("/orders", json=ORDER).status_code == 502
-    assert runtime_state.cached_bytes() == 3 * 16 * 1024  # failures add nothing
+    assert runtime_state.kept_bytes() == 3 * 16 * 1024  # failures add nothing
+
+
+@respx.mock
+def test_no_copies_by_default(start):
+    client, _ = start("order", lambda sql, params: [(1,)])
+    respx.post("http://inventory:8000/reserve").respond(200, json={"unit_price_cents": 5})
+    respx.post("http://payment:8000/charge").respond(200, json={})
+    assert client.post("/orders", json=ORDER).status_code == 201
+    assert runtime_state.kept_bytes() == 0
+
+
+def test_copies_stop_when_the_setting_runs_out(tmp_path, monkeypatch):
+    runtime_state.start_receipts(str(tmp_path), kb=4, hold_s=30)
+    runtime_state.keep_receipt(b"{}")
+    later = time.time() + 31
+    monkeypatch.setattr(runtime_state.time, "time", lambda: later)
+    runtime_state.keep_receipt(b"{}")
+    assert runtime_state.kept_bytes() == 4096
+
+
+def test_receipt_setting_outlives_a_restart_until_it_expires(tmp_path, monkeypatch):
+    from shoplite.config import Settings
+    from shoplite.services import order
+
+    runtime_state.start_receipts(str(tmp_path), kb=320, hold_s=600)
+    until = runtime_state.current().receipt_until
+    runtime_state.reset()  # a new process: memory gone, the emptyDir file kept
+    assert not runtime_state.receipts_active()
+
+    assert order.preflight(Settings(service_name="order", state_dir=str(tmp_path))) is True
+    assert runtime_state.current().receipt_kb == 320
+    assert runtime_state.current().receipt_until == until  # not extended by the restart
+
+    runtime_state.reset()
+    monkeypatch.setattr(runtime_state.time, "time", lambda: until + 1)
+    assert order.preflight(Settings(service_name="order", state_dir=str(tmp_path))) is True
+    assert not runtime_state.receipts_active()
+    assert not (tmp_path / runtime_state.RECEIPT_MARKER).exists()  # expired: removed
+
+
+@pytest.mark.parametrize("content", ["{not json", '{"expires_at": 9e12}', '{"kb": 5}'])
+def test_an_unreadable_receipt_file_is_dropped(tmp_path, content):
+    (tmp_path / runtime_state.RECEIPT_MARKER).write_text(content)
+    runtime_state.restore_receipts(str(tmp_path))
+    assert not runtime_state.receipts_active()
+    assert not (tmp_path / runtime_state.RECEIPT_MARKER).exists()
 
 
 @pytest.mark.parametrize("service", DEFAULT_VERSIONS)
@@ -124,3 +171,29 @@ def test_starts_normally_after_expiry_or_removal(tmp_path, state):
     assert STARTUP_ERROR not in out
     assert not os.path.exists(tmp_path / runtime_state.MARKER_NAME)
     assert not listening(int(env["PORT"]))
+
+
+def test_index_reload_exits_the_process_and_the_next_start_fails(tmp_path):
+    """The whole S1 path on a real process: the answer, exit 1, then one error line and
+    exit 1 at every start until the marker expires."""
+    env, command = run_inventory(tmp_path)
+    process = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, text=True)
+    try:
+        admin = f"http://127.0.0.1:{env['ADMIN_PORT']}"
+        with httpx.Client(transport=httpx.HTTPTransport(retries=8)) as client:
+            assert client.get(f"http://127.0.0.1:{env['PORT']}/healthz").status_code == 200
+            response = client.post(f"{admin}/index/reload", json={"hold_s": 60})
+        assert response.status_code == 202 and response.json()["hold_s"] == 60
+        assert process.wait(timeout=20) == 1
+        out = process.stdout.read()
+    finally:
+        process.kill()
+    assert STARTUP_ERROR not in out  # the process just stops: nothing is written
+    assert runtime_state.marker_active(str(tmp_path))
+
+    result = subprocess.run(
+        command, env=env, capture_output=True, text=True, timeout=30, check=False
+    )
+    assert result.returncode == 1
+    (line,) = result.stdout.splitlines()
+    assert json.loads(line)["message"] == STARTUP_ERROR

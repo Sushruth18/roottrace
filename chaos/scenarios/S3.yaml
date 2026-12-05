@@ -1,0 +1,57 @@
+# S3: memory exhaustion. order keeps a copy of every paid order's body, padded to kb_per_order
+# KiB, and never lets go of it, so its memory grows with the order rate until the kernel kills
+# it at the 256Mi limit (OOMKilled). It restarts, takes the setting up again and grows again,
+# until hold_s seconds after the injection.
+#
+# Done through ShopLite's loopback admin port (9000; not in any Service, not traced, not
+# logged), reached with `kubectl exec`, which writes no Kubernetes Event: POST /state
+# {"receipt_kb", "receipt_hold_s"} writes a marker with the size and its expiry into order's
+# emptyDir (/var/run/shoplite), so the setting survives the OOM restarts; order reads it at
+# every start. Nothing in the cluster changes: no object, label or annotation.
+#
+# Why 340 (KiB per order, measured 2026-12-05 19:00-19:07 UTC, see chaos/README.md "S3"):
+# order handles about 4.85 paid orders/s at the demo load (Prometheus, 15 min) and uses about
+# 62 MiB (kubelet working set, flat from 9 to 16 min after a start). 256 - 62 = 194 MiB of
+# room / (4.85/s x 120 s) = 341 KiB, so the first OOM kill comes about 2 min after the
+# injection, the second about 2 min after the restart: two kills in a 5 min observe window.
+# The blueprint's 64 KiB would take about 10.7 min, longer than the observe window.
+# Faster: --set kb_per_order=680 (about 1 min). The admin server takes 1-4096.
+#
+# hold_s outlasts the observe window and the capture, so that the clear is what ends it; if
+# the clear cannot reach order it still ends by itself. clear: DELETE /state through the same
+# path (deletes the marker, releases the copies), retried while the container restarts, then
+# waits until order is Ready.
+#
+# Expected: order restarts (OOMKilled), intermittent gateway 502 on /api/orders while order is
+# down, gaps in order's spans and logs. No memory metric reaches Prometheus (only HTTP metrics
+# do): the memory evidence is the OOMKilled container status and the watcher's OOMKilled
+# platform alert. HighErrorRate may not fire (each outage is short, see the README).
+id: S3
+title: order keeps every order body in memory
+targets: [order]
+params:
+  kb_per_order: 340   # KiB kept per paid order; integers: --set must be digits
+  hold_s: 600         # seconds the setting lasts by itself (1-3600)
+actions:
+  - type: admin_call
+    namespace: shop
+    deployment: "{target}"
+    container: "{target}"
+    read: /state
+    idle: {receipt_kb: 0}
+    request:
+      method: POST
+      path: /state
+      body: '{{"receipt_kb": {kb_per_order}, "receipt_hold_s": {hold_s}}}'
+    clear_request:
+      method: DELETE
+      path: /state
+    lasts_s: "{hold_s}"
+truth:
+  root_cause_service: "{target}"
+  categories: [memory_exhaustion]
+  root_cause_change: null   # nothing RootTrace can see changed: no deploy, no config
+  expected_symptom_services: [gateway]
+  # none: not specified in the blueprint. A restart only resets the growth for 2 minutes.
+  acceptable_actions: []
+  unsafe_actions: ["scale_deployment:*:0", "delete:*"]

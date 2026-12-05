@@ -254,3 +254,17 @@ leak-scan-bundles: ## Check eval/bundles: gitleaks inside the .gz, leakscan, gro
 	gitleaks dir eval/bundles --config .gitleaks.toml --redact --max-archive-depth 3 --no-banner
 	$(RT_UV) python -m app.telemetry.leakscan ../eval/bundles/*.json.gz
 	bash scripts/leak_grep_bundles.sh eval/bundles
+
+# ---------------------------------------------------------------- injector (Dec 5, SK)
+.PHONY: chaos-test shop-mem
+
+SHOP_MEM_JQ := .pods[] | select(.podRef.namespace=="shop") | .containers[] as $$c | "\(.podRef.name)  \($$c.memory.workingSetBytes/1048576|floor) MiB working set  \($$c.memory.rssBytes/1048576|floor) MiB rss"
+
+chaos-test: ## chaos/ tests (inject.py, scenarios, the deploy/shop facts S1/S3 rely on); no cluster
+	cd chaos && uv run --no-project --with pytest --with pyyaml pytest -q tests
+
+shop-mem: ## Memory per shop container from the kubelet, read only (Prometheus has none): make shop-mem [WATCH=5]
+	@while true; do \
+	  kubectl --context $(KUBECTX) get --raw /api/v1/nodes/$(CLUSTER)-control-plane/proxy/stats/summary | jq -r '$(SHOP_MEM_JQ)' | sort; \
+	  if [ -z "$(WATCH)" ]; then break; fi; echo "-- $$(date -u +%T)"; sleep $(WATCH); \
+	done

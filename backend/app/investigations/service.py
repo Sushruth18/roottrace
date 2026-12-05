@@ -208,6 +208,15 @@ def report_step(
         msg = _sanitize_error(detail.get("reason") or detail.get("error"))
         if msg is not None:
             investigation.error = msg
+        elif step == "degraded":
+            # app.ai.investigator sends only degraded_reason and keeps it in result,
+            # with error left empty. Store it the same way for any caller.
+            reason = _sanitize_error(detail.get("degraded_reason"))
+            if reason is not None:
+                investigation.result = {
+                    **(investigation.result or {}),
+                    "degraded_reason": reason,
+                }
 
     incident = session.get(Incident, investigation.incident_id)
     if incident is not None and incident.status not in ("mitigating", "resolved"):
@@ -246,8 +255,12 @@ def report_step(
 # ------------------------------------------------------------------ queries / projections
 
 
-def _degraded_reason(investigation: Investigation) -> str | None:
-    return investigation.error if investigation.status == "degraded" else None
+def degraded_reason_of(investigation: Investigation) -> str | None:
+    """Why a degraded investigation has no model answer: error, else the result's."""
+    if investigation.status != "degraded":
+        return None
+    result = investigation.result if isinstance(investigation.result, dict) else {}
+    return investigation.error or _sanitize_error(result.get("degraded_reason"))
 
 
 def _telemetry_info(
@@ -306,7 +319,7 @@ def to_summary(
     return InvestigationSummaryOut(
         id=str(investigation.id),
         status=investigation.status,
-        degraded_reason=_degraded_reason(investigation),
+        degraded_reason=degraded_reason_of(investigation),
         mode=investigation.mode,
         telemetry=_telemetry_info(investigation, settings),
         started_at=investigation.started_at,
@@ -354,6 +367,13 @@ def _is_reviewable_investigation(session: Session, inv: Investigation) -> bool:
         .limit(1)
     )
     return latest_finished_id == inv.id
+
+
+def _verifier_section(inv: Investigation) -> dict[str, Any]:
+    """investigations.result["verifier"] as app.ai.investigator stores it, else empty."""
+    result = inv.result if isinstance(inv.result, dict) else {}
+    section = result.get("verifier")
+    return section if isinstance(section, dict) else {}
 
 
 def _serialize_hypotheses(
@@ -414,6 +434,10 @@ def _serialize_hypotheses(
         )
 
     is_reviewable = _is_reviewable_investigation(session, inv)
+    breakdown_by_rank = {
+        row["rank"]: row.get("confidence_breakdown")
+        for row in _verifier_section(inv).get("hypotheses", [])
+    }
     return [
         HypothesisOut(
             id=str(hyp.id),
@@ -428,7 +452,7 @@ def _serialize_hypotheses(
                 level=hyp.final_level or hyp.llm_confidence,
                 score=hyp.final_score,
             ),
-            confidence_breakdown=None,  # stored nowhere yet (open question for TG)
+            confidence_breakdown=breakdown_by_rank.get(hyp.rank),
             missing_evidence=list(hyp.missing_evidence),
             citations=citations_by_hyp.get(hyp.id, []),
             allowed_verdicts=allowed_verdicts_for(
@@ -523,7 +547,7 @@ def get_investigation_detail(
         id=str(inv.id),
         incident_id=inv.incident_id,
         status=inv.status,  # type: ignore[arg-type]
-        degraded_reason=_degraded_reason(inv),
+        degraded_reason=degraded_reason_of(inv),
         mode=inv.mode,
         reason=inv.reason,
         trigger=inv.trigger,
@@ -544,7 +568,7 @@ def get_investigation_detail(
         considered_changes=considered_changes_out,
         data_gaps=list(inv.data_gaps),
         llm_calls=llm_calls_out,
-        hallucinated_dropped=None,  # stored nowhere yet (open question for TG)
+        hallucinated_dropped=_verifier_section(inv).get("hallucinated_dropped"),
     )
 
 

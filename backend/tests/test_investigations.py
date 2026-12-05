@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.engine import make_url
 
+from app.api.incidents import _latest_step_snapshot
 from app.core import events
 from app.db.models import (
     ChangeEvent,
@@ -563,7 +564,7 @@ def test_api_start_conflict_404_and_full_detail(sessions, make_settings):
         assert detail["trigger"] == "manual"
         assert detail["candidates"] == [{"service": "payment", "score": 0.94}]
         assert detail["data_gaps"] == ["no cpu metric"]
-        assert detail["hallucinated_dropped"] is None
+        assert detail["hallucinated_dropped"] is None  # no stored verifier section
 
         (hyp_out,) = detail["hypotheses"]
         assert hyp_out["service"] == "payment"
@@ -605,6 +606,82 @@ def test_api_start_conflict_404_and_full_detail(sessions, make_settings):
             == 404
         )
         assert client.get("/api/incidents/INC-9999/investigations").status_code == 404
+
+
+def test_api_reads_breakdown_and_dropped_count_from_the_verifier_section(
+    sessions, make_settings
+):
+    """Keys as app.ai.investigator stores them in investigations.result["verifier"]."""
+    settings = make_settings(auto_investigate=False)
+    incident_id = _create_incident(sessions, settings)
+    breakdown = {
+        "verified_share": 1.0,
+        "scorer_agreement": 0.5,
+        "coverage": 0.75,
+        "model_label": "high",
+        "contradiction_penalty": 0.0,
+    }
+    with sessions.begin() as session:
+        inv = Investigation(
+            incident_id=incident_id,
+            status="done",
+            result={
+                "verifier": {
+                    "hallucinated_dropped": 0,  # zero is a value, not "absent"
+                    "hypotheses": [
+                        {"rank": 1, "confidence_breakdown": breakdown},
+                        {"rank": 3, "confidence_breakdown": None},
+                    ],
+                }
+            },
+        )
+        session.add(inv)
+        session.flush()
+        session.add_all(
+            Hypothesis(
+                investigation_id=inv.id,
+                rank=rank,
+                service=service,
+                category="deployment_regression",
+                mechanism="m",
+                status="proposed",
+            )
+            for rank, service in ((1, "payment"), (2, "order"), (3, "gateway"))
+        )
+        inv_id = inv.id
+
+    with TestClient(create_app(settings)) as client:
+        detail = client.get(f"/api/investigations/{inv_id}").json()
+    assert detail["hallucinated_dropped"] == 0
+    assert [h["confidence_breakdown"] for h in detail["hypotheses"]] == [
+        breakdown,
+        None,  # rank 2 has no entry
+        None,
+    ]
+
+
+def test_degraded_step_with_only_degraded_reason_reaches_the_api(
+    sessions, make_settings
+):
+    """app.ai.investigator reports {"degraded_reason": ...} and nothing else."""
+    settings = make_settings(auto_investigate=False)
+    incident_id = _create_incident(sessions, settings)
+    reason = "gemini 504 after 3 attempts"
+    with sessions.begin() as session:
+        inv, _ = start_investigation(session, incident_id, settings=settings)
+        report_step(session, inv.id, "degraded", {"degraded_reason": reason})
+        inv_id = str(inv.id)
+
+    with TestClient(create_app(settings)) as client:
+        detail = client.get(f"/api/investigations/{inv_id}").json()
+        (listed,) = client.get(f"/api/incidents/{incident_id}/investigations").json()
+        latest = client.get(f"/api/incidents/{incident_id}").json()
+    assert detail["degraded_reason"] == reason
+    assert detail["error"] is None
+    assert listed["degraded_reason"] == reason
+    assert latest["latest_investigation"]["degraded_reason"] == reason
+    snapshot = _latest_step_snapshot(sessions, incident_id)
+    assert snapshot["data"]["detail"] == {"reason": reason}
 
 
 # ------------------------------------------------------------------ dev fixture loader

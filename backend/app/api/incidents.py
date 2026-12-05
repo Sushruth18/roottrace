@@ -7,13 +7,19 @@ GET  /api/incidents/{id}
     latest_investigation is null until investigations exist (MS, Dec 4).
 GET  /api/stats
     {alerts_last_hour, incidents_last_hour, open_incidents, noise_reduction}
+GET  /api/incidents/{id}/topology
+    {nodes: [{service, anomaly, role}], edges: [{from, to, error_rate, p95}]},
+    the shape of the UI's IncidentTopology. Nodes and edges (caller -> callee) are
+    the services table. role comes from the latest investigation: its rank-1
+    service is origin, its symptom_services are symptom, the rest healthy (all
+    healthy without one). anomaly is the highest severity (critical, warning) of
+    the incident's alerts on that service, else none. error_rate and p95 are null:
+    the database holds no per-edge metrics.
 
 Not built yet:
 GET  /api/incidents/{id}/stream
     server-sent events: investigation.step, hypothesis.updated,
     action.updated. Builds: MS, Dec 4.
-GET  /api/incidents/{id}/topology
-    service graph. Builds: MS, date not given.
 GET  /api/incidents/{id}/timeline
     alerts, changes, events. Builds: MS, date not given.
 """
@@ -30,16 +36,19 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.alerts import AlertOut
 from app.core import domain, events
-from app.db.models import Alert, Incident, Investigation
+from app.db.models import Alert, Hypothesis, Incident, Investigation, Service
 from app.db.session import get_session
 from app.investigations.schemas import InvestigationSummaryOut
-from app.investigations.service import get_latest_investigation_summary
+from app.investigations.service import (
+    degraded_reason_of,
+    get_latest_investigation_summary,
+)
 
 router = APIRouter(tags=["incidents"])
 
@@ -85,11 +94,8 @@ def _latest_step_snapshot(
         if inv is None:
             return None
         at = inv.finished_at or inv.started_at or inv.created_at
-        detail = (
-            {"reason": inv.error}
-            if inv.status in ("failed", "degraded") and inv.error is not None
-            else None
-        )
+        reason = inv.error if inv.status == "failed" else degraded_reason_of(inv)
+        detail = {"reason": reason} if reason is not None else None
         return {
             "id": f"snapshot:{inv.id}:{inv.status}",
             "incident_id": inv.incident_id,
@@ -128,6 +134,84 @@ class Stats(BaseModel):
     incidents_last_hour: int  # incidents those alerts belong to
     open_incidents: int  # any status but resolved, of any age
     noise_reduction: float | None  # 1 - incidents / alerts; null without alerts
+
+
+class TopologyNode(BaseModel):
+    service: str
+    anomaly: Literal["critical", "warning", "none"]
+    role: Literal["origin", "symptom", "healthy"]
+
+
+class TopologyEdge(BaseModel):
+    from_: str = Field(serialization_alias="from")  # the caller
+    to: str
+    error_rate: float | None = None
+    p95: float | None = None
+
+
+class Topology(BaseModel):
+    nodes: list[TopologyNode]
+    edges: list[TopologyEdge]
+
+
+def _topology(session: Session, incident_id: str) -> Topology:
+    depends_on = {
+        row.name: row.depends_on
+        for row in session.execute(select(Service.name, Service.depends_on))
+    }
+    names = sorted(depends_on, key=domain.SERVICES.index)
+
+    origin: str | None = None
+    symptoms: set[str] = set()
+    latest = session.scalars(
+        select(Investigation)
+        .where(Investigation.incident_id == incident_id)
+        .order_by(Investigation.created_at.desc(), Investigation.id.desc())
+        .limit(1)
+    ).first()
+    if latest is not None:
+        origin = session.scalar(
+            select(Hypothesis.service).where(
+                Hypothesis.investigation_id == latest.id, Hypothesis.rank == 1
+            )
+        )
+        symptoms = set(latest.symptom_services)
+
+    severities = {
+        (row.service, row.severity)
+        for row in session.execute(
+            select(Alert.service, Alert.severity).where(
+                Alert.incident_id == incident_id
+            )
+        )
+    }
+
+    nodes = [
+        TopologyNode(
+            service=name,
+            anomaly=next(
+                (
+                    level
+                    for level in ("critical", "warning")
+                    if (name, level) in severities
+                ),
+                "none",
+            ),
+            role="origin"
+            if name == origin
+            else "symptom"
+            if name in symptoms
+            else "healthy",
+        )
+        for name in names
+    ]
+    edges = [
+        TopologyEdge(from_=name, to=callee)
+        for name in names
+        for callee in depends_on[name]
+        if callee in depends_on
+    ]
+    return Topology(nodes=nodes, edges=edges)
 
 
 def _summaries(session: Session, incidents: list[Incident]) -> list[IncidentSummary]:
@@ -202,6 +286,16 @@ def get_incident(
             session, incident.id, settings=request.app.state.settings
         ),
     )
+
+
+@router.get("/incidents/{incident_id}/topology")
+def get_topology(incident_id: str, session: SessionDep) -> Topology:
+    incident = None
+    if _INCIDENT_ID.fullmatch(incident_id):
+        incident = session.get(Incident, incident_id)
+    if incident is None:
+        raise HTTPException(404, "incident not found")
+    return _topology(session, incident.id)
 
 
 @router.get("/incidents/{incident_id}/stream")

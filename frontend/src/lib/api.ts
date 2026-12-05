@@ -177,6 +177,9 @@ interface RawInvestigationDetailOut {
   started_at: string | null
   finished_at: string | null
   error: string | null
+  summary: string | null
+  uncertainty: string | null
+  symptom_services: string[]
   coverage: CoverageMatrix
   candidates: { service: Service; score: number; onset?: string }[]
   hypotheses: RawHypothesisOut[]
@@ -305,9 +308,9 @@ export async function getInvestigation(id: string): Promise<Investigation> {
     error: raw.error,
     model: lastCallModel,
     degraded: raw.status === 'degraded',
-    summary: null,
-    symptom_services: [],
-    uncertainty: null,
+    summary: raw.summary ?? null,
+    symptom_services: (raw.symptom_services ?? []) as Service[],
+    uncertainty: raw.uncertainty ?? null,
     data_gaps: raw.data_gaps ?? [],
     considered_changes: (raw.considered_changes ?? []).map((cc) => ({
       change_event_id: cc.change_event_id,

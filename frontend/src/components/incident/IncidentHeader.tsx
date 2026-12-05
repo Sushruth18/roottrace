@@ -107,7 +107,9 @@ export function IncidentHeader({
           </div>
           <h1 className="text-xl font-semibold tracking-tight text-foreground">{incident.title}</h1>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span className="font-mono">opened {formatUtcTimestamp(incident.opened_at)}</span>
+            <span className="font-mono">
+              first signal {formatUtcTimestamp(incident.opened_at)}
+            </span>
             <span aria-hidden>·</span>
             <span className="font-mono">{incident.alert_count} alerts</span>
             <span aria-hidden>·</span>

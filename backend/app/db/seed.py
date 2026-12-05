@@ -1,14 +1,16 @@
 """Seed reference data: `uv run python -m app.db.seed` (from backend/). Safe to rerun.
 
-Only services for now; users come with authentication.
+Services, plus one passwordless dev responder so that reviews work before login
+exists. Real accounts come with authentication.
 """
 
 from __future__ import annotations
 
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.db.models import Service
+from app.db.models import Service, User
 from app.db.session import make_engine, make_session_factory
 
 # Who calls whom (blueprint topology; matches apps/shoplite/README.md).
@@ -41,12 +43,52 @@ def seed_services(session: Session) -> int:
     return len(SERVICE_DEPENDENCIES)
 
 
+DEV_RESPONDER = "dev-responder"
+
+
+def seed_dev_responder(session: Session) -> bool:
+    """Add or reactivate dev-responder only when no responder is active (the review
+    endpoint needs one). True if it did. No password hash. Does not commit.
+    """
+    active = session.scalar(
+        select(User.id)
+        .where(User.role == "responder", User.is_active.is_(True))
+        .limit(1)
+    )
+    if active is not None:
+        return False
+    statement = insert(User).values(
+        username=DEV_RESPONDER,
+        role="responder",
+        display_name="Dev responder",
+        password_hash=None,
+        is_active=True,
+    )
+    session.execute(
+        statement.on_conflict_do_update(
+            index_elements=[User.username],
+            set_={
+                "role": statement.excluded.role,
+                "display_name": statement.excluded.display_name,
+                "is_active": statement.excluded.is_active,
+            },
+        )
+    )
+    return True
+
+
 def main() -> None:
     engine = make_engine()
     with make_session_factory(engine).begin() as session:
         count = seed_services(session)
+        added = seed_dev_responder(session)
     engine.dispose()
     print(f"seeded {count} services")
+    print(
+        f"added user {DEV_RESPONDER}"
+        if added
+        else "an active responder exists: users unchanged"
+    )
 
 
 if __name__ == "__main__":

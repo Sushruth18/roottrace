@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from app.db.models import Incident
+from app.db.models import Hypothesis, Incident, Investigation
 from app.db.seed import seed_services
 from app.ingest.alerts import AlertIn, IngestResult, ingest_alert
 from app.main import create_app
@@ -158,3 +158,77 @@ def test_stats(client, ingest):
         "open_incidents": 3,
         "noise_reduction": 0.5,
     }
+
+
+# ------------------------------------------------------------------ topology
+
+EDGES = {
+    ("gateway", "auth"),
+    ("gateway", "catalog"),
+    ("gateway", "order"),
+    ("catalog", "postgres"),
+    ("order", "inventory"),
+    ("order", "payment"),
+    ("order", "postgres"),
+    ("inventory", "postgres"),
+}
+
+
+def test_topology_without_an_investigation_is_all_healthy(client, ingest):
+    incident_id = ingest("order", severity="critical").incident.id
+    body = get(client, f"/api/incidents/{incident_id}/topology")
+
+    assert [node["service"] for node in body["nodes"]] == [
+        "gateway", "auth", "catalog", "order", "payment", "inventory", "postgres",
+    ]  # fmt: skip
+    assert {node["role"] for node in body["nodes"]} == {"healthy"}
+    assert {n["service"]: n["anomaly"] for n in body["nodes"]}["order"] == "critical"
+    assert {(edge["from"], edge["to"]) for edge in body["edges"]} == EDGES
+    assert all(set(e) == {"from", "to", "error_rate", "p95"} for e in body["edges"])
+    assert all(e["error_rate"] is None and e["p95"] is None for e in body["edges"])
+
+
+def test_topology_roles_come_from_the_latest_investigation(client, ingest, sessions):
+    incident_id = ingest("order", severity="critical").incident.id
+    ingest("gateway")
+    now = datetime.now(UTC)
+    with sessions.begin() as session:
+        for age, origin, symptoms in (
+            (10, "auth", ["catalog"]),  # superseded
+            (1, "payment", ["gateway", "order", "payment"]),
+        ):
+            inv = Investigation(
+                incident_id=incident_id,
+                status="done",
+                symptom_services=symptoms,
+                created_at=now - timedelta(minutes=age),
+            )
+            session.add(inv)
+            session.flush()
+            session.add_all(
+                Hypothesis(
+                    investigation_id=inv.id,
+                    rank=rank,
+                    service=service,
+                    category="deployment_regression",
+                    mechanism="m",
+                    status="proposed",
+                )
+                for rank, service in ((1, origin), (2, "inventory"))
+            )
+
+    nodes = get(client, f"/api/incidents/{incident_id}/topology")["nodes"]
+    assert {n["service"]: (n["role"], n["anomaly"]) for n in nodes} == {
+        "gateway": ("symptom", "warning"),
+        "auth": ("healthy", "none"),
+        "catalog": ("healthy", "none"),
+        "order": ("symptom", "critical"),
+        "payment": ("origin", "none"),  # origin wins over symptom
+        "inventory": ("healthy", "none"),  # rank 2 is not the origin
+        "postgres": ("healthy", "none"),
+    }
+
+
+@pytest.mark.parametrize("incident_id", ["INC-9999", "nonsense"])
+def test_topology_of_an_unknown_incident_is_404(client, incident_id):
+    assert client.get(f"/api/incidents/{incident_id}/topology").status_code == 404

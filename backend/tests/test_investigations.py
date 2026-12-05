@@ -10,7 +10,7 @@ from types import ModuleType
 
 import psycopg
 import pytest
-from conftest import BACKEND_DIR
+from conftest import BACKEND_DIR, REPO_ROOT
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.engine import make_url
@@ -342,6 +342,38 @@ def test_handler_raising_investigator_marks_failed_no_retry(
         assert "Traceback line ignored" not in (updated.error or "")
 
 
+def test_handler_silent_return_without_terminal_step_marks_failed(
+    sessions, make_settings, monkeypatch
+):
+    settings = make_settings(auto_investigate=False, job_max_attempts=3)
+    incident_id = _create_incident(sessions, settings)
+    with sessions.begin() as session:
+        inv, _ = start_investigation(session, incident_id, settings=settings)
+
+    fake_mod = ModuleType("app.ai.investigator")
+
+    def incomplete_investigate(report_step):
+        report_step("collecting", None)
+        report_step("scoring", None)
+        # Buggy investigator returns normally without a terminal step
+
+    fake_mod.investigate = incomplete_investigate
+    monkeypatch.setitem(sys.modules, "app.ai.investigator", fake_mod)
+
+    registry = register_handlers(settings)
+    claimed = claim_job(sessions, "test:w1")
+    run_job(sessions, claimed, settings, registry)
+
+    with sessions() as session:
+        job = session.get(Job, claimed.id)
+        updated = session.get(Investigation, inv.id)
+        assert job.status == "done"
+        assert job.attempts == 1
+        assert updated.status == "failed"
+        assert updated.error == "investigator returned without a final step"
+        assert updated.finished_at is not None
+
+
 # ------------------------------------------------------------------ auto trigger
 
 
@@ -605,3 +637,77 @@ def test_dev_load_requires_env_and_loads_fixture(sessions, make_settings, monkey
             )
             == 2
         )
+
+
+def test_investigation_telemetry_and_degraded_fields(sessions, make_settings):
+    bundle_dir = REPO_ROOT / "eval" / "bundles"
+    bundle_settings = make_settings(
+        auto_investigate=False,
+        telemetry_source="bundle:r-20261204-001",
+        bundle_dir=bundle_dir,
+    )
+    incident_id = _create_incident(sessions, bundle_settings)
+
+    with sessions.begin() as session:
+        inv, _ = start_investigation(
+            session,
+            incident_id,
+            trigger="manual",
+            reason="replay check",
+            settings=bundle_settings,
+        )
+        report_step(session, inv.id, "collecting")
+        report_step(session, inv.id, "scoring")
+        report_step(
+            session,
+            inv.id,
+            "degraded",
+            {"reason": "gemini 503 after 3 attempts"},
+        )
+        inv_id = str(inv.id)
+
+    with TestClient(create_app(bundle_settings)) as client:
+        health = client.get("/api/health").json()
+        assert health["telemetry_source"] == "bundle:r-20261204-001"
+        assert health["gemini_circuit"] in {"closed", "open", "half_open", "unknown"}
+
+        detail = client.get(f"/api/investigations/{inv_id}").json()
+        assert detail["status"] == "degraded"
+        assert detail["degraded_reason"] == "gemini 503 after 3 attempts"
+        assert detail["mode"] == "bundle"
+        assert detail["model"] is None
+        assert detail["created_at"] is not None
+        assert detail["evidence_ids"] == []
+        assert detail["telemetry"]["source"] == "bundle"
+        assert detail["telemetry"]["bundle_run_id"] == "r-20261204-001"
+        assert detail["telemetry"]["captured_at"] is not None
+        assert detail["telemetry"]["window_start"] is not None
+        assert detail["telemetry"]["window_end"] is not None
+
+        inc_detail = client.get(f"/api/incidents/{incident_id}").json()
+        latest = inc_detail["latest_investigation"]
+        assert latest["status"] == "degraded"
+        assert latest["degraded_reason"] == "gemini 503 after 3 attempts"
+        assert latest["mode"] == "bundle"
+        assert latest["telemetry"] == detail["telemetry"]
+
+    live_settings = make_settings(auto_investigate=False, telemetry_source="live")
+    with sessions.begin() as session:
+        row = session.get(Investigation, inv.id)
+        row.mode = "live"
+        row.telemetry_source = "live"
+        row.status = "done"
+        row.error = None
+        row.summary = "Rule-free summary"
+        row.symptom_services = ["payment"]
+
+    with TestClient(create_app(live_settings)) as live_client:
+        live_detail = live_client.get(f"/api/investigations/{inv_id}").json()
+        assert live_detail["status"] == "done"
+        assert live_detail["degraded_reason"] is None
+        assert live_detail["mode"] == "live"
+        assert live_detail["summary"] == "Rule-free summary"
+        assert live_detail["symptom_services"] == ["payment"]
+        assert live_detail["telemetry"]["source"] == "live"
+        assert live_detail["telemetry"]["bundle_run_id"] is None
+        assert live_detail["telemetry"]["captured_at"] is None

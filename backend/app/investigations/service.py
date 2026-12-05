@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.core import domain, events
 from app.db.models import (
+    Alert,
     ChangeEvent,
     ConsideredChange,
+    EvidenceItem,
     Hypothesis,
     HypothesisEvidence,
     Incident,
@@ -32,8 +34,10 @@ from app.investigations.schemas import (
     InvestigationSummaryOut,
     LlmCallOut,
     ReviewUserOut,
+    TelemetryInfoOut,
 )
 from app.reviews.service import FINISHED_INVESTIGATION_STATUSES, allowed_verdicts_for
+from app.telemetry import get_telemetry_source
 from app.workers.jobs import enqueue
 
 ACTIVE_INVESTIGATION_STATUSES = (
@@ -200,7 +204,7 @@ def report_step(
     investigation.status = step
     if step in TERMINAL_INVESTIGATION_STATUSES:
         investigation.finished_at = ts
-    if step == "failed" and detail is not None:
+    if step in ("failed", "degraded") and detail is not None:
         msg = _sanitize_error(detail.get("reason") or detail.get("error"))
         if msg is not None:
             investigation.error = msg
@@ -242,18 +246,76 @@ def report_step(
 # ------------------------------------------------------------------ queries / projections
 
 
-def to_summary(investigation: Investigation) -> InvestigationSummaryOut:
+def _degraded_reason(investigation: Investigation) -> str | None:
+    return investigation.error if investigation.status == "degraded" else None
+
+
+def _telemetry_info(
+    investigation: Investigation, settings: Settings | None = None
+) -> TelemetryInfoOut:
+    source_spec = investigation.telemetry_source or ""
+    if source_spec.startswith("bundle:"):
+        run_id = source_spec.removeprefix("bundle:")
+        captured_at = None
+        window_start = investigation.window_start
+        window_end = investigation.window_end
+        base_settings = settings or get_settings()
+        try:
+            effective = (
+                base_settings
+                if base_settings.telemetry_source == source_spec
+                else base_settings.model_copy(update={"telemetry_source": source_spec})
+            )
+            src = get_telemetry_source(effective)
+        except (OSError, ValueError):
+            src = None
+        if src is not None:
+            try:
+                bundle_obj = getattr(src, "bundle", None)
+                meta = getattr(bundle_obj, "meta", None)
+                if meta is not None:
+                    captured_at = getattr(meta, "created_at", None)
+                if window_start is None or window_end is None:
+                    win = src.window()
+                    window_start = window_start or win.start
+                    window_end = window_end or win.end
+            finally:
+                close = getattr(src, "close", None)
+                if callable(close):
+                    close()
+        return TelemetryInfoOut(
+            source="bundle",
+            bundle_run_id=run_id,
+            captured_at=captured_at,
+            window_start=window_start,
+            window_end=window_end,
+        )
+
+    return TelemetryInfoOut(
+        source="live",
+        bundle_run_id=None,
+        captured_at=None,
+        window_start=investigation.window_start,
+        window_end=investigation.window_end,
+    )
+
+
+def to_summary(
+    investigation: Investigation, settings: Settings | None = None
+) -> InvestigationSummaryOut:
     return InvestigationSummaryOut(
         id=str(investigation.id),
         status=investigation.status,
+        degraded_reason=_degraded_reason(investigation),
         mode=investigation.mode,
+        telemetry=_telemetry_info(investigation, settings),
         started_at=investigation.started_at,
         finished_at=investigation.finished_at,
     )
 
 
 def get_latest_investigation_summary(
-    session: Session, incident_id: str
+    session: Session, incident_id: str, settings: Settings | None = None
 ) -> InvestigationSummaryOut | None:
     row = session.scalars(
         select(Investigation)
@@ -261,18 +323,18 @@ def get_latest_investigation_summary(
         .order_by(Investigation.created_at.desc(), Investigation.id.desc())
         .limit(1)
     ).first()
-    return to_summary(row) if row is not None else None
+    return to_summary(row, settings) if row is not None else None
 
 
 def list_incident_investigations(
-    session: Session, incident_id: str
+    session: Session, incident_id: str, settings: Settings | None = None
 ) -> list[InvestigationSummaryOut]:
     rows = session.scalars(
         select(Investigation)
         .where(Investigation.incident_id == incident_id)
         .order_by(Investigation.created_at.desc(), Investigation.id.desc())
     ).all()
-    return [to_summary(row) for row in rows]
+    return [to_summary(row, settings) for row in rows]
 
 
 def _is_reviewable_investigation(session: Session, inv: Investigation) -> bool:
@@ -391,11 +453,21 @@ def serialize_hypothesis(
 
 
 def get_investigation_detail(
-    session: Session, investigation_id: uuid.UUID
+    session: Session,
+    investigation_id: uuid.UUID,
+    settings: Settings | None = None,
 ) -> InvestigationDetailOut | None:
     inv = session.get(Investigation, investigation_id)
     if inv is None:
         return None
+
+    evidence_ids = list(
+        session.scalars(
+            select(EvidenceItem.id)
+            .where(EvidenceItem.investigation_id == inv.id)
+            .order_by(EvidenceItem.id)
+        ).all()
+    )
 
     hypotheses_rows = session.scalars(
         select(Hypothesis)
@@ -451,17 +523,74 @@ def get_investigation_detail(
         id=str(inv.id),
         incident_id=inv.incident_id,
         status=inv.status,  # type: ignore[arg-type]
+        degraded_reason=_degraded_reason(inv),
         mode=inv.mode,
         reason=inv.reason,
         trigger=inv.trigger,
+        model=inv.model,
+        created_at=inv.created_at,
         started_at=inv.started_at,
         finished_at=inv.finished_at,
         error=inv.error,
+        telemetry=_telemetry_info(inv, settings),
+        summary=inv.summary,
+        uncertainty=inv.uncertainty,
+        recommended_next_step=inv.recommended_next_step,
+        symptom_services=list(inv.symptom_services),
         coverage=dict(inv.coverage),
         candidates=list(inv.candidates),
+        evidence_ids=evidence_ids,
         hypotheses=hypotheses_out,
         considered_changes=considered_changes_out,
         data_gaps=list(inv.data_gaps),
         llm_calls=llm_calls_out,
         hallucinated_dropped=None,  # stored nowhere yet (open question for TG)
     )
+
+
+DEFAULT_AUTO_CLOSE_GRACE = timedelta(minutes=10)
+
+
+def close_stale_incidents(
+    session: Session,
+    *,
+    now: datetime | None = None,
+    grace: timedelta = DEFAULT_AUTO_CLOSE_GRACE,
+) -> int:
+    """Resolve non-resolved incidents whose alerts all ended at least ``grace`` ago.
+
+    Publishes no event. Safe to invoke on a recurring worker schedule.
+    """
+    ts = now if now is not None else session.scalar(select(func.now()))
+    if ts is None:
+        return 0
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=UTC)
+    cutoff = ts - grace
+
+    has_any_alert = exists().where(Alert.incident_id == Incident.id)
+    has_recent_or_firing_alert = exists().where(
+        Alert.incident_id == Incident.id,
+        or_(
+            Alert.status == "firing",
+            Alert.ends_at.is_(None),
+            Alert.ends_at > cutoff,
+        ),
+    )
+    has_active_investigation = exists().where(
+        Investigation.incident_id == Incident.id,
+        Investigation.status.in_(ACTIVE_INVESTIGATION_STATUSES),
+    )
+
+    stmt = (
+        update(Incident)
+        .where(
+            Incident.status != "resolved",
+            has_any_alert,
+            ~has_recent_or_firing_alert,
+            ~has_active_investigation,
+        )
+        .values(status="resolved", resolved_at=ts)
+        .returning(Incident.id)
+    )
+    return len(list(session.scalars(stmt)))

@@ -19,7 +19,7 @@ from app.ingest.alerts import AlertIn, ingest_alert
 from app.main import create_app
 from app.telemetry import Bundle, BundleTelemetrySource
 from app.telemetry.bundle import BundleWindow
-from app.workers.handlers import register_handlers
+from app.workers.handlers import Registry, register_handlers
 from app.workers.loop import claim_job, ensure_recurring, run_job
 
 SEQUENCE = load("s7_sequence_handmade.json")
@@ -276,7 +276,14 @@ def test_recurring_job_and_health(db, settings, source, monkeypatch, step, seen)
     monkeypatch.setattr(
         alert_poller.AlertPoller, "source", property(lambda self: source)
     )
-    registry = register_handlers(settings)
+    full_registry = register_handlers(settings)
+    assert "poll_alerts" in full_registry.recurring
+    registry = Registry()
+    registry.add(
+        "poll_alerts",
+        full_registry.handlers["poll_alerts"],
+        every_s=full_registry.recurring["poll_alerts"],
+    )
     assert health(settings) == "unchecked"
 
     # Two workers starting: still one job.
@@ -309,7 +316,8 @@ def test_disabled_polling_does_nothing(db, make_settings, source, monkeypatch):
         alert_poller.AlertPoller, "source", property(lambda self: source)
     )
     registry = register_handlers(settings)
+    assert "poll_alerts" not in registry.recurring
     ensure_recurring(db, registry, settings)
-    assert jobs(db) == []
+    assert [j for j in jobs(db) if j.kind == "poll_alerts"] == []
     registry.handlers["poll_alerts"](None)  # a left-over job returns at once
     assert source.calls == 0

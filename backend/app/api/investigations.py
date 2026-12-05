@@ -79,23 +79,27 @@ def post_incident_investigation(
 
 @router.get("/incidents/{incident_id}/investigations")
 def get_incident_investigations(
-    incident_id: str, session: SessionDep
+    incident_id: str, request: Request, session: SessionDep
 ) -> list[InvestigationSummaryOut]:
     if session.get(Incident, incident_id) is None:
         raise HTTPException(404, "incident not found")
-    return list_incident_investigations(session, incident_id)
+    return list_incident_investigations(
+        session, incident_id, settings=request.app.state.settings
+    )
 
 
 @router.get("/investigations/{investigation_id}")
 def get_investigation(
-    investigation_id: str, session: SessionDep
+    investigation_id: str, request: Request, session: SessionDep
 ) -> InvestigationDetailOut:
     try:
         inv_uuid = uuid.UUID(investigation_id)
     except ValueError:
         raise HTTPException(404, "investigation not found") from None
 
-    detail = get_investigation_detail(session, inv_uuid)
+    detail = get_investigation_detail(
+        session, inv_uuid, settings=request.app.state.settings
+    )
     if detail is None:
         raise HTTPException(404, "investigation not found")
     return detail

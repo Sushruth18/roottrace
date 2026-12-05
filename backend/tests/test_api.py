@@ -30,7 +30,8 @@ def test_health(client):
         "loki": "unchecked",
         "jaeger": "unchecked",
         "k8s": "unchecked",
-        "gemini_circuit": "unchecked",
+        "telemetry_source": "live",
+        "gemini_circuit": "closed",
         "version": __version__,
     }
 

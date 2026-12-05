@@ -254,7 +254,8 @@ adds about 8,600 a day).
 |---|---|---|
 | `poll_alerts` | Prometheus alerts into incidents, every 10 s | done |
 | `watch_changes` | unused: the change watcher is its own process (`make rt-watcher`) | stub to remove (MS) |
-| `investigate` | collect, score, pack, Gemini, verify | TG, Dec 4 (MS: API and SSE, Dec 4) |
+| `investigate` | collect, score, pack, Gemini, verify (`app/investigations/runner.py`) | MS wiring done; awaits `app/ai/investigator.py` (TG) |
+| `close_incidents` | resolve non-resolved incidents 10 min after last alert ends, every 60 s | done |
 | `retry_degraded` | once, 2 min after a degraded investigation | TG, Dec 4-7 |
 | `verify_action` | every 30 s for up to 5 min after execution | SK, Dec 8 |
 | `noop`, `sleep` | testing only | |
@@ -275,18 +276,23 @@ adds about 8,600 a day).
 
 1. **Investigations lifecycle & API (`app/investigations/`, `app/api/investigations.py`, `app/core/events.py`):**
    - `POST /api/incidents/{id}/investigations` (`202` `{investigation_id, status: "queued"}`, `409` `investigation_running` if active, `404` if incident unknown).
-   - `GET /api/investigations/{id}` (full result with `hypotheses[]`, `citations[]`, `considered_changes[]`, `llm_calls[]`).
-   - `GET /api/incidents/{id}` (`latest_investigation` summary) and `GET /api/incidents/{id}/investigations` (newest first).
+   - `GET /api/investigations/{id}` (flat blueprint shape with `status`, `degraded_reason`, `mode`, `telemetry: {source, bundle_run_id, captured_at, window_start, window_end}`, `model`, `created_at`, `summary`, `uncertainty`, `recommended_next_step`, `symptom_services`, `evidence_ids`, `hypotheses[]`, `considered_changes[]`, `llm_calls[]`).
+   - `GET /api/incidents/{id}` (`latest_investigation` summary with `degraded_reason`, `mode`, `telemetry`) and `GET /api/incidents/{id}/investigations` (newest first).
+   - `GET /api/health` includes `telemetry_source` (`live` | `bundle:<run_id>`) and `gemini_circuit` (`closed` | `open` | `half_open` | `unknown`).
+   - **Investigator runner contract for TG (`app/investigations/runner.py`):** imports `app.ai.investigator` and calls `investigate | run_investigation | run` passing matching kwargs `sessions` (also `session_factory`), `investigation_id`, `incident_id`, `source` (also `telemetry_source`), `report_step` (also `on_step`), and `settings`.
+     - **Session rule:** Open short-lived DB sessions from `sessions` (e.g. `with sessions.begin() as session:`) and **never hold a transaction open across `report_step(...)` calls** (which open and commit their own short transactions and touch the job lock).
+     - **Safety net:** If the investigator raises OR returns without transitioning the investigation to a terminal status (`done`, `degraded`, `failed`), the runner marks it `failed` with `"investigator returned without a final step"`.
    - Dev fixture loader: `RT_DEV_FIXTURES=true make rt-dev-investigation INCIDENT=INC-0001`.
 2. **SSE (`app/core/events.py`, `app/api/incidents.py`):**
-   - `GET /api/incidents/{id}/stream` (`text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`): one PG `LISTEN rt_events` sync connection per API process on a daemon thread fanning out via `loop.call_soon_threadsafe` to bounded client `asyncio.Queue`s; sends an initial `investigation.step` catch-up event on connect and `: ping` every 15 s.
+   - `GET /api/incidents/{id}/stream` (`text/event-stream`, `Cache-Control: no-cache`, `Connection: keep-alive`, `X-Accel-Buffering: no`): one PG `LISTEN rt_events` sync connection per API process on a daemon thread fanning out via `loop.call_soon_threadsafe` to bounded client `asyncio.Queue`s; sends an initial `investigation.step` catch-up event on connect (or `: connected` immediately when no investigation exists yet) and `: ping` every 15 s.
 3. **Evidence & LLM Calls (`app/api/evidence.py`, `app/api/llm_calls.py`):**
    - `GET /api/evidence?investigation_id=&type=&service=` and `GET /api/evidence/{id}?investigation_id=` (`400` without `investigation_id`), returning items with `verification` status.
    - `GET /api/llm-calls?investigation_id=` returning `llm_calls[]` and `totals` (`calls`, `input_tokens`, `output_tokens`, `thinking_tokens`, `est_cost_usd`).
 4. **Human Review & Audit (`app/reviews/`, `app/api/reviews.py`, `app/api/deps.py`, `app/core/audit.py`):**
    - `POST /api/hypotheses/{id}/review` (`confirm`, `correct`, `reject`), enforcing the hypothesis state machine, writing hash-chained `audit_log` rows (`hypothesis.reviewed`), and publishing `hypothesis.updated`. Uses `get_current_user()` from `app/api/deps.py` (`503` if no active `responder`/`approver` exists in `users`).
-5. Once TG's `app/ai/investigator.py` lands, set `RT_AUTO_INVESTIGATE=true`.
-6. **Open:** nothing resolves an incident yet, even when all its alerts have resolved.
+5. **Incident auto-close (`close_incidents` worker job every 60 s):**
+   - Resolves non-resolved incidents (`status = "resolved"`, `resolved_at = now`) that have at least one alert, zero `"firing"` alerts, all alert `ends_at <= now - 10 min`, and zero active investigations (publishes no SSE event).
+6. Once TG's `app/ai/investigator.py` lands, set `RT_AUTO_INVESTIGATE=true`.
 
 Later (MS): review endpoint, Dec 5; action
 catalog, policy engine, approve/block/cancel and the HMAC token, Dec 6; hash-chained audit log,

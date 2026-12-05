@@ -211,11 +211,21 @@ async def test_stream_sends_ping_when_idle(live_api, sessions):
     base_url, app = live_api
     inc = _create_incident(sessions, app.state.settings)
 
+    t0 = time.monotonic()
     async with (
         httpx.AsyncClient(timeout=5.0) as client,
         client.stream("GET", f"{base_url}/api/incidents/{inc}/stream") as resp,
     ):
+        assert resp.status_code == 200
+        assert resp.headers["cache-control"] == "no-cache"
+        assert resp.headers["connection"] == "keep-alive"
+        assert resp.headers["x-accel-buffering"] == "no"
+
         stream = _iter_sse(resp)
+        connected = await asyncio.wait_for(anext(stream), timeout=1.0)
+        assert connected == {"comment": ": connected"}
+        assert time.monotonic() - t0 < 1.0
+
         ping = await asyncio.wait_for(anext(stream), timeout=2.0)
         assert ping == {"comment": ": ping"}
 

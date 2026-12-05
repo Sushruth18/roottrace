@@ -21,10 +21,20 @@ class StartInvestigationResponse(BaseModel):
     status: Literal["queued"] = "queued"
 
 
+class TelemetryInfoOut(BaseModel):
+    source: Literal["live", "bundle"]
+    bundle_run_id: str | None = None
+    captured_at: datetime | None = None
+    window_start: datetime | None = None
+    window_end: datetime | None = None
+
+
 class InvestigationSummaryOut(BaseModel):
     id: str
     status: str
+    degraded_reason: str | None = None
     mode: str | None
+    telemetry: TelemetryInfoOut
     started_at: datetime | None
     finished_at: datetime | None
 
@@ -102,14 +112,23 @@ class InvestigationDetailOut(BaseModel):
     id: str
     incident_id: str
     status: Literal[domain.INVESTIGATION_STATUSES]
+    degraded_reason: str | None = None
     mode: str | None
     reason: str | None
     trigger: str | None
+    model: str | None = None
+    created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
     error: str | None = None
+    telemetry: TelemetryInfoOut
+    summary: str | None = None
+    uncertainty: str | None = None
+    recommended_next_step: str | None = None
+    symptom_services: list[str] = Field(default_factory=list)
     coverage: dict[str, Any]
     candidates: list[Any]
+    evidence_ids: list[str] = Field(default_factory=list)
     hypotheses: list[HypothesisOut]
     considered_changes: list[ConsideredChangeOut]
     data_gaps: list[str]

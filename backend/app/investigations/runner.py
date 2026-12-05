@@ -216,3 +216,15 @@ def run_investigate_job(
         )
         detail = f"{type(exc).__name__}: {str(exc).splitlines()[0][:200]}"
         _fail_safely(sessions, investigation_id, detail, job_id=job_id)
+        return
+
+    with sessions() as session:
+        final_inv = session.get(Investigation, investigation_id)
+        if final_inv is None or final_inv.status in TERMINAL_INVESTIGATION_STATUSES:
+            return
+    _fail_safely(
+        sessions,
+        investigation_id,
+        "investigator returned without a final step",
+        job_id=job_id,
+    )

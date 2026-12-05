@@ -87,7 +87,7 @@ def _latest_step_snapshot(
         at = inv.finished_at or inv.started_at or inv.created_at
         detail = (
             {"reason": inv.error}
-            if inv.status == "failed" and inv.error is not None
+            if inv.status in ("failed", "degraded") and inv.error is not None
             else None
         )
         return {
@@ -182,7 +182,9 @@ def list_incidents(
 
 
 @router.get("/incidents/{incident_id}")
-def get_incident(incident_id: str, session: SessionDep) -> IncidentDetail:
+def get_incident(
+    incident_id: str, request: Request, session: SessionDep
+) -> IncidentDetail:
     incident = None
     if _INCIDENT_ID.fullmatch(incident_id):
         incident = session.get(Incident, incident_id)
@@ -196,7 +198,9 @@ def get_incident(incident_id: str, session: SessionDep) -> IncidentDetail:
     return IncidentDetail(
         incident=_summaries(session, [incident])[0],
         alerts=[AlertOut.model_validate(alert) for alert in alerts],
-        latest_investigation=get_latest_investigation_summary(session, incident.id),
+        latest_investigation=get_latest_investigation_summary(
+            session, incident.id, settings=request.app.state.settings
+        ),
     )
 
 
@@ -226,6 +230,10 @@ async def stream_incident_events(
             snapshot = _latest_step_snapshot(factory, incident.id)
             if snapshot is not None:
                 yield _format_sse(snapshot)
+            else:
+                # Flush response headers immediately so reverse proxies do not
+                # buffer an idle stream waiting for the first investigation.
+                yield ": connected\n\n"
 
             while True:
                 try:
@@ -249,6 +257,7 @@ async def stream_incident_events(
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
         },
     )

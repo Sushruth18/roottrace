@@ -117,6 +117,14 @@ def investigate_handler(settings: Settings) -> Handler:
     return investigate
 
 
+def close_incidents(ctx: JobContext) -> None:
+    """Resolve incidents whose alerts all ended >= 10 minutes ago (MS)."""
+    from app.investigations.service import close_stale_incidents
+
+    with ctx.sessions.begin() as session:
+        close_stale_incidents(session)
+
+
 def retry_degraded(ctx: JobContext) -> None:
     """Re-run a degraded investigation, once, 2 minutes after it finished.
 
@@ -157,6 +165,7 @@ def register_handlers(settings: Settings | None = None) -> Registry:
         every_s=settings.poll_alerts_every_s if settings.poll_alerts_enabled else None,
     )
     registry.add("investigate", investigate_handler(settings))
+    registry.add("close_incidents", close_incidents, every_s=60.0)
     registry.add("retry_degraded", retry_degraded)
     registry.add("verify_action", verify_action)
     return registry

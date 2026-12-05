@@ -161,7 +161,7 @@ alert_in = AlertIn(
     labels=labels,  # unknown label keys are dropped
 )
 with sessions.begin() as session:
-    # result: .alert .incident .created_incident .duplicate
+    # result: .alert .incident .created_incident .duplicate .held
     result = ingest_alert(session, alert_in)
 with sessions.begin() as session:
     resolve_alert(session, fingerprint(alert_in), at)  # later, when it stops firing
@@ -181,6 +181,14 @@ with sessions.begin() as session:
   severity of its alerts. Resolving alerts does not resolve it.
 - **Investigations:** with `RT_AUTO_INVESTIGATE=true` (default false) a new incident, or a join
   more than 2 minutes after the last `investigations` row, enqueues `investigate`.
+- **Held k8s warnings:** a `k8s` alert with severity `warning` (ProbeFailing) may join an incident
+  but never opens one and never starts an investigation (not even the 2-minute re-trigger). With
+  nothing to join it is stored with `incident_id` null (`.held`, log line `held: k8s warning
+  cannot open an incident`). When another alert opens an incident, held warnings received in the
+  last `RT_GROUP_WINDOW_S` on a service within `RT_GROUP_MAX_HOPS`, still firing or resolved
+  within that window, are attached under the same lock; they widen `window_start` back, but the
+  title is the opening alert's. Critical k8s alerts (OOMKilled, CrashLoopBackOff) open incidents
+  as before. Held alerts count in `alerts_last_hour`, not in `incidents_last_hour`.
 - **Events:** `alert.received` and `incident.created` are log lines, written after commit.
   Duplicates that change nothing are not logged.
 

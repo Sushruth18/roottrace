@@ -143,13 +143,14 @@ def test_manual_alert_defaults_to_now(db, make_settings):
 
 @pytest.mark.parametrize("source", ["prometheus", "k8s"])
 def test_firing_duplicate_is_not_inserted_again(ingest, db, source):
-    first = ingest(alert_in(source=source))
+    # "info": a k8s warning alone is held, not opened (test_intake_held.py).
+    first = ingest(alert_in(source=source, severity="info"))
     again = ingest(
         alert_in(source=source, starts_at=at(40), severity="critical"), seconds=40
     )
     assert again.duplicate and not again.created_incident
     assert (again.alert.id, again.incident.id) == (first.alert.id, first.incident.id)
-    assert again.incident.severity == "warning"  # nothing changed
+    assert again.incident.severity == "info"  # nothing changed
     assert count(db, Alert) == 1
 
 

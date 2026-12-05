@@ -56,7 +56,9 @@ export function UncertaintyPanel({ investigation, activeHypothesis }: Uncertaint
       <CardContent className="flex flex-col gap-6">
         <div className="space-y-2 rounded-lg border bg-background p-4">
           <p className="text-xs font-medium text-muted-foreground">Key uncertainty</p>
-          <p className="text-sm text-foreground">{investigation.result.uncertainty}</p>
+          <p className="text-sm text-foreground">
+            {investigation.uncertainty ?? 'Not reported by backend'}
+          </p>
         </div>
 
         {topHypothesis ? (
@@ -64,38 +66,44 @@ export function UncertaintyPanel({ investigation, activeHypothesis }: Uncertaint
             <p className="text-xs font-medium text-muted-foreground">
               Confidence breakdown (rank #{topHypothesis.rank} · {topHypothesis.suspected_service})
             </p>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-              <div className="rounded-lg border bg-background p-2">
-                <p className="text-xs text-muted-foreground">Verified share</p>
-                <p className="mt-2 font-mono text-sm font-medium text-foreground">
-                  {Math.round(topHypothesis.confidence_breakdown.verified_share * 100)}%
-                </p>
+            {topHypothesis.confidence_breakdown ? (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                <div className="rounded-lg border bg-background p-2">
+                  <p className="text-xs text-muted-foreground">Verified share</p>
+                  <p className="mt-2 font-mono text-sm font-medium text-foreground">
+                    {Math.round(topHypothesis.confidence_breakdown.verified_share * 100)}%
+                  </p>
+                </div>
+                <div className="rounded-lg border bg-background p-2">
+                  <p className="text-xs text-muted-foreground">Agreement</p>
+                  <p className="mt-2 font-mono text-sm font-medium text-foreground">
+                    {Math.round(topHypothesis.confidence_breakdown.scorer_agreement * 100)}%
+                  </p>
+                </div>
+                <div className="rounded-lg border bg-background p-2">
+                  <p className="text-xs text-muted-foreground">Coverage</p>
+                  <p className="mt-2 font-mono text-sm font-medium text-foreground">
+                    {Math.round(topHypothesis.confidence_breakdown.coverage * 100)}%
+                  </p>
+                </div>
+                <div className="rounded-lg border bg-background p-2">
+                  <p className="text-xs text-muted-foreground">Contradiction</p>
+                  <p className="mt-2 font-mono text-sm font-medium text-foreground">
+                    {Math.round(topHypothesis.confidence_breakdown.contradiction_penalty * 100)}%
+                  </p>
+                </div>
+                <div className="rounded-lg border bg-background p-2">
+                  <p className="text-xs text-muted-foreground">Model label</p>
+                  <p className="mt-2 font-mono text-sm font-medium text-ai">
+                    {topHypothesis.confidence_breakdown.model_label}
+                  </p>
+                </div>
               </div>
-              <div className="rounded-lg border bg-background p-2">
-                <p className="text-xs text-muted-foreground">Agreement</p>
-                <p className="mt-2 font-mono text-sm font-medium text-foreground">
-                  {Math.round(topHypothesis.confidence_breakdown.scorer_agreement * 100)}%
-                </p>
-              </div>
-              <div className="rounded-lg border bg-background p-2">
-                <p className="text-xs text-muted-foreground">Coverage</p>
-                <p className="mt-2 font-mono text-sm font-medium text-foreground">
-                  {Math.round(topHypothesis.confidence_breakdown.coverage * 100)}%
-                </p>
-              </div>
-              <div className="rounded-lg border bg-background p-2">
-                <p className="text-xs text-muted-foreground">Contradiction</p>
-                <p className="mt-2 font-mono text-sm font-medium text-foreground">
-                  {Math.round(topHypothesis.confidence_breakdown.contradiction_penalty * 100)}%
-                </p>
-              </div>
-              <div className="rounded-lg border bg-background p-2">
-                <p className="text-xs text-muted-foreground">Model label</p>
-                <p className="mt-2 font-mono text-sm font-medium text-ai">
-                  {topHypothesis.confidence_breakdown.model_label}
-                </p>
-              </div>
-            </div>
+            ) : (
+              <p className="rounded-lg border bg-background p-4 text-xs text-muted-foreground">
+                Not reported by backend
+              </p>
+            )}
           </div>
         ) : null}
 
@@ -144,13 +152,13 @@ export function UncertaintyPanel({ investigation, activeHypothesis }: Uncertaint
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
             <p className="text-xs font-medium text-muted-foreground">
-              Data gaps ({investigation.result.data_gaps?.length ?? 0})
+              Data gaps ({investigation.data_gaps.length})
             </p>
-            {!investigation.result.data_gaps || investigation.result.data_gaps.length === 0 ? (
+            {investigation.data_gaps.length === 0 ? (
               <p className="text-xs text-muted-foreground">No telemetry data gaps reported.</p>
             ) : (
               <ul className="flex flex-col gap-2 text-sm text-foreground">
-                {investigation.result.data_gaps.map((gap) => (
+                {investigation.data_gaps.map((gap) => (
                   <li key={gap} className="rounded-md border bg-background px-4 py-2">
                     {gap}
                   </li>

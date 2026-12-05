@@ -61,6 +61,7 @@ export function EvidenceDrawer({
   const summaryEntries = item
     ? Object.entries(item.summary).filter(([key]) => key !== 'text')
     : []
+  const displayVerification = verification ?? item?.verification ?? undefined
 
   const handleCopyQuery = async (query: string) => {
     try {
@@ -85,16 +86,16 @@ export function EvidenceDrawer({
                   {item.type}
                 </Badge>
                 <Badge variant="outline" className="font-mono text-xs text-muted-foreground">
-                  {item.service}
+                  {item.service ?? '—'}
                 </Badge>
               </>
             ) : null}
-            {verification ? (
+            {displayVerification ? (
               <Badge
                 variant="outline"
-                className={cn('capitalize', VERIFICATION_STYLES[verification])}
+                className={cn('capitalize', VERIFICATION_STYLES[displayVerification])}
               >
-                {verification}
+                {displayVerification}
               </Badge>
             ) : null}
           </div>
@@ -120,7 +121,9 @@ export function EvidenceDrawer({
             <>
               <div className="space-y-2">
                 <p className="text-xs font-medium text-muted-foreground">Summary</p>
-                <p className="text-sm leading-relaxed text-foreground">{item.summary.text}</p>
+                <p className="text-sm leading-relaxed text-foreground">
+                  {item.summary.text ?? '—'}
+                </p>
               </div>
 
               <div className="grid grid-cols-2 gap-4 rounded-lg border bg-background p-4 text-xs">

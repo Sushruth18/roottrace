@@ -156,6 +156,10 @@ export function ServiceMap({
           <div className="flex h-[460px] items-center justify-center rounded-lg border border-critical/40 bg-critical/5 p-4 text-xs text-critical">
             {error instanceof Error ? error.message : 'Failed to load service topology.'}
           </div>
+        ) : !topology ? (
+          <div className="flex h-[460px] items-center justify-center rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+            Service topology not yet available on backend.
+          </div>
         ) : (
           <div className="h-[460px] w-full overflow-hidden rounded-lg border bg-background">
             <ReactFlow

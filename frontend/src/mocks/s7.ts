@@ -10,6 +10,8 @@ import type {
   IncidentTopology,
   Investigation,
   InvestigationResult,
+  InvestigationSummary,
+  LlmCall,
   Service,
 } from '@/types/api'
 
@@ -408,9 +410,15 @@ export const s7ExampleAnswer: InvestigationResult = {
 }
 
 const s7Hypotheses: HypothesisView[] = s7ExampleAnswer.hypotheses.map((h) => ({
-  ...h,
   id: `HYP-000${h.rank}`,
+  rank: h.rank,
+  suspected_service: h.suspected_service,
+  fault_category: h.fault_category,
+  mechanism: h.mechanism,
+  causality_note: h.causality_note,
+  confirm_by: h.confirm_by,
   status: h.rank === 1 ? 'evidence_verified' : 'proposed',
+  confidence: h.confidence,
   supporting_evidence: h.supporting_evidence.map((c) => ({
     ...c,
     verification: 'verified' as const,
@@ -419,6 +427,8 @@ const s7Hypotheses: HypothesisView[] = s7ExampleAnswer.hypotheses.map((h) => ({
     ...c,
     verification: 'contradicted' as const,
   })),
+  missing_evidence: h.missing_evidence ?? [],
+  related_change_ids: h.related_change_ids ?? [],
   confidence_breakdown:
     h.rank === 1
       ? {
@@ -476,19 +486,54 @@ export const s7Topology: IncidentTopology = {
   ],
 }
 
+export const s7LlmCalls: LlmCall[] = [
+  {
+    id: 'llm-s7-0001',
+    purpose: 'investigate',
+    model: 'gemini-2.5-flash',
+    attempt: 1,
+    status: 'ok',
+    http_code: 200,
+    latency_ms: 1840,
+    input_tokens: 3420,
+    output_tokens: 680,
+    thinking_tokens: 410,
+    est_cost_usd: 0.0012,
+    pack_bytes: 12480,
+    created_at: '2026-11-30T10:11:13Z',
+  },
+]
+
 export const s7Investigation: Investigation = {
   id: s7InvestigationId,
   incident_id: s7IncidentId,
   status: 'done',
-  created_at: '2026-11-30T10:11:15Z',
+  mode: 'bundle',
+  started_at: '2026-11-30T10:11:10Z',
+  finished_at: '2026-11-30T10:11:15Z',
+  created_at: '2026-11-30T10:11:10Z',
+  error: null,
   model: 'gemini-2.5-flash',
   degraded: false,
-  result: s7ExampleAnswer,
+  summary: s7ExampleAnswer.summary,
+  symptom_services: s7ExampleAnswer.symptom_services,
+  uncertainty: s7ExampleAnswer.uncertainty,
+  data_gaps: s7ExampleAnswer.data_gaps ?? [],
+  considered_changes: s7ExampleAnswer.considered_changes ?? [],
   hypotheses: s7Hypotheses,
   evidence_ids: s7EvidenceItems.map((item) => item.id),
   coverage: s7Coverage,
   candidates: s7Candidates,
+  llm_calls: s7LlmCalls,
   hallucinated_dropped: 0,
+}
+
+export const s7InvestigationSummary: InvestigationSummary = {
+  id: s7Investigation.id,
+  status: s7Investigation.status,
+  mode: s7Investigation.mode,
+  started_at: s7Investigation.started_at,
+  finished_at: s7Investigation.finished_at,
 }
 
 export const s7IncidentSummary: IncidentSummary = {
@@ -497,6 +542,8 @@ export const s7IncidentSummary: IncidentSummary = {
   status: 'diagnosed',
   severity: 'critical',
   opened_at: s7PackAlerts[0].started_at,
+  window_start: '2026-11-30T10:00:00Z',
+  window_end: '2026-11-30T10:14:00Z',
   alert_count: s7PackAlerts.length,
   services: ['gateway', 'order', 'payment'],
 }

@@ -1,17 +1,29 @@
-import { AlertTriangleIcon, XIcon } from 'lucide-react'
+import { AlertTriangleIcon, HistoryIcon, XIcon } from 'lucide-react'
 
 import { ConsideredChangesList } from '@/components/incident/ConsideredChangesList'
+import { GeminiCallLog } from '@/components/incident/GeminiCallLog'
 import { HypothesisCard } from '@/components/incident/HypothesisCard'
 import { ReviewBar } from '@/components/incident/ReviewBar'
 import { UncertaintyPanel } from '@/components/incident/UncertaintyPanel'
-import { PlaceholderPanel } from '@/components/layout/PlaceholderPanel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import type { CitationVerification, Investigation, Service } from '@/types/api'
+import type {
+  CitationVerification,
+  IncidentSummary,
+  Investigation,
+  Service,
+} from '@/types/api'
+
+function formatUtcTimestamp(iso: string | null | undefined): string {
+  if (!iso) return 'unknown time'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return date.toISOString().replace('T', ' ').slice(0, 19) + 'Z'
+}
 
 interface DiagnosisTabProps {
-  incidentId: string
+  incident: IncidentSummary
   investigation: Investigation | null
   selectedService: Service | null
   onClearServiceFilter: () => void
@@ -19,7 +31,7 @@ interface DiagnosisTabProps {
 }
 
 export function DiagnosisTab({
-  incidentId,
+  incident,
   investigation,
   selectedService,
   onClearServiceFilter,
@@ -43,7 +55,9 @@ export function DiagnosisTab({
     )
   }
 
-  const isDegraded = investigation.degraded || investigation.status === 'degraded'
+  const isDegraded = investigation.status === 'degraded' || investigation.degraded
+  const isReplay = investigation.mode === 'bundle'
+  const replayTime = formatUtcTimestamp(investigation.started_at ?? incident.window_start)
   const validEvidenceIds = new Set<string>(investigation.evidence_ids)
   const rankedHypotheses = [...investigation.hypotheses].sort((a, b) => a.rank - b.rank)
 
@@ -55,8 +69,6 @@ export function DiagnosisTab({
       )
     : rankedHypotheses
 
-  const consideredChanges = investigation.result.considered_changes ?? []
-
   return (
     <div className="grid gap-4">
       {isDegraded ? (
@@ -66,6 +78,16 @@ export function DiagnosisTab({
         >
           <AlertTriangleIcon className="size-4 shrink-0" aria-hidden />
           <span>Gemini unavailable — ranking below is rule-based only.</span>
+        </div>
+      ) : null}
+
+      {isReplay ? (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-4 py-2 text-xs font-medium text-primary"
+        >
+          <HistoryIcon className="size-4 shrink-0" aria-hidden />
+          <span>Replay of telemetry captured at {replayTime}</span>
         </div>
       ) : null}
 
@@ -85,7 +107,7 @@ export function DiagnosisTab({
             <CardTitle className="text-sm font-medium">Investigation summary</CardTitle>
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="outline" className="border-ai/50 font-mono text-xs text-ai">
-                {investigation.model}
+                {investigation.model ?? '—'}
               </Badge>
               <Badge variant="outline" className="font-mono text-xs text-muted-foreground">
                 status: {investigation.status}
@@ -94,13 +116,15 @@ export function DiagnosisTab({
           </div>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          <p className="text-sm leading-relaxed text-foreground">{investigation.result.summary}</p>
+          <p className="text-sm leading-relaxed text-foreground">
+            {investigation.summary ?? 'Not reported by backend'}
+          </p>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-muted-foreground">Symptom services (downstream):</span>
-            {investigation.result.symptom_services.length === 0 ? (
-              <span className="text-xs text-muted-foreground">None</span>
+            {investigation.symptom_services.length === 0 ? (
+              <span className="text-xs text-muted-foreground">—</span>
             ) : (
-              investigation.result.symptom_services.map((svc) => (
+              investigation.symptom_services.map((svc) => (
                 <Badge
                   key={svc}
                   variant="outline"
@@ -119,11 +143,20 @@ export function DiagnosisTab({
           <Card>
             <CardContent className="flex items-center justify-between gap-4 py-6 text-sm text-muted-foreground">
               <span>
-                No hypotheses target <span className="font-mono text-foreground">{selectedService}</span>.
+                {selectedService ? (
+                  <>
+                    No hypotheses target{' '}
+                    <span className="font-mono text-foreground">{selectedService}</span>.
+                  </>
+                ) : (
+                  'No hypotheses generated yet.'
+                )}
               </span>
-              <Button type="button" variant="outline" size="sm" onClick={onClearServiceFilter}>
-                Show all hypotheses
-              </Button>
+              {selectedService ? (
+                <Button type="button" variant="outline" size="sm" onClick={onClearServiceFilter}>
+                  Show all hypotheses
+                </Button>
+              ) : null}
             </CardContent>
           </Card>
         ) : (
@@ -142,14 +175,18 @@ export function DiagnosisTab({
       <UncertaintyPanel investigation={investigation} activeHypothesis={rankedHypotheses[0]} />
 
       <ConsideredChangesList
-        changes={consideredChanges}
+        changes={investigation.considered_changes}
         validEvidenceIds={validEvidenceIds}
         onSelectEvidence={onSelectEvidence}
       />
 
-      <ReviewBar incidentId={incidentId} hypotheses={rankedHypotheses} />
+      <ReviewBar incidentId={incident.id} hypotheses={rankedHypotheses} />
 
-      <PlaceholderPanel title="Gemini call log" note="GeminiCallLog" />
+      <GeminiCallLog
+        investigationId={investigation.id}
+        fallbackCalls={investigation.llm_calls}
+        hallucinatedDropped={investigation.hallucinated_dropped}
+      />
     </div>
   )
 }

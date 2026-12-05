@@ -19,9 +19,11 @@ import type {
   IncidentTopology,
   Investigation,
   ListAlertsParams,
+  LlmCallsResponse,
   NewAlert,
   PostAlertResponse,
   ReviewVerdict,
+  StartInvestigationResponse,
 } from '@/types/api'
 
 const SEVERITY_RANK: Record<AlertSeverity, number> = {
@@ -30,7 +32,9 @@ const SEVERITY_RANK: Record<AlertSeverity, number> = {
   critical: 2,
 }
 
-let incidentsState: IncidentSummary[] = [{ ...s7IncidentSummary, services: [...s7IncidentSummary.services] }]
+let incidentsState: IncidentSummary[] = [
+  { ...s7IncidentSummary, services: [...s7IncidentSummary.services] },
+]
 let alertsState: Alert[] = s7PackAlerts.map((a) => ({ ...a }))
 const investigationsById = new Map<string, Investigation>([[s7Investigation.id, s7Investigation]])
 const evidenceByKey = new Map<string, EvidenceItem>(
@@ -54,14 +58,22 @@ export async function mockGetIncident(id: string): Promise<IncidentDetail> {
     throw new Error(`Incident ${id} not found`)
   }
   const alerts = alertsState.filter((a) => a.incident_id === id)
-  const latestInvestigation =
+  const latest =
     Array.from(investigationsById.values())
       .filter((inv) => inv.incident_id === id)
       .at(-1) ?? null
   return {
     incident: { ...incident, services: [...incident.services] },
     alerts: alerts.map((a) => ({ ...a })),
-    latest_investigation: latestInvestigation,
+    latest_investigation: latest
+      ? {
+          id: latest.id,
+          status: latest.status,
+          mode: latest.mode,
+          started_at: latest.started_at,
+          finished_at: latest.finished_at,
+        }
+      : null,
   }
 }
 
@@ -82,6 +94,22 @@ export async function mockGetEvidence(
     throw new Error(`Evidence ${evidenceId} not found in investigation ${investigationId}`)
   }
   return item
+}
+
+export async function mockListLlmCalls(investigationId: string): Promise<LlmCallsResponse> {
+  const inv = investigationsById.get(investigationId)
+  const calls = inv?.llm_calls ?? []
+  const costs = calls.map((c) => c.est_cost_usd).filter((v): v is number => v !== null)
+  return {
+    llm_calls: calls,
+    totals: {
+      calls: calls.length,
+      input_tokens: calls.reduce((sum, c) => sum + (c.input_tokens ?? 0), 0),
+      output_tokens: calls.reduce((sum, c) => sum + (c.output_tokens ?? 0), 0),
+      thinking_tokens: calls.reduce((sum, c) => sum + (c.thinking_tokens ?? 0), 0),
+      est_cost_usd: costs.length > 0 ? costs.reduce((sum, c) => sum + c, 0) : null,
+    },
+  }
 }
 
 export async function mockListAlerts(params?: ListAlertsParams): Promise<Alert[]> {
@@ -153,21 +181,19 @@ export async function mockPostAlert(payload: NewAlert): Promise<PostAlertRespons
 export async function mockGetStats(): Promise<InboxStats> {
   const openIncidents = incidentsState.filter((inc) => inc.status !== 'resolved').length
   const totalIncidents = incidentsState.length
-  const firingAlerts = alertsState.filter((a) => a.status === 'firing').length
   const totalAlerts = alertsState.length
-  const awaitingReview = incidentsState.filter((inc) => inc.status === 'diagnosed').length
 
   return {
+    alerts_last_hour: totalAlerts,
+    incidents_last_hour: totalIncidents,
     open_incidents: openIncidents,
-    total_incidents: totalIncidents,
-    firing_alerts: firingAlerts,
-    total_alerts: totalAlerts,
-    awaiting_review: awaitingReview,
-    gemini_calls_today: investigationsById.size,
+    noise_reduction: totalAlerts > 0 ? 1 - totalIncidents / totalAlerts : null,
   }
 }
 
-export async function mockRerunInvestigation(incidentId: string): Promise<Investigation> {
+export async function mockRerunInvestigation(
+  incidentId: string,
+): Promise<StartInvestigationResponse> {
   const incident = incidentsState.find((inc) => inc.id === incidentId)
   if (!incident) {
     throw new Error(`Incident ${incidentId} not found`)
@@ -176,12 +202,15 @@ export async function mockRerunInvestigation(incidentId: string): Promise<Invest
   const existing = Array.from(investigationsById.values())
     .filter((inv) => inv.incident_id === incidentId)
     .at(-1)
+  const nowIso = new Date().toISOString()
 
   if (existing) {
     const cloned: Investigation = {
       ...existing,
       id: nextId,
-      created_at: new Date().toISOString(),
+      started_at: nowIso,
+      finished_at: nowIso,
+      created_at: nowIso,
       status: 'done',
     }
     investigationsById.set(nextId, cloned)
@@ -192,7 +221,7 @@ export async function mockRerunInvestigation(incidentId: string): Promise<Invest
       }
     }
     incident.status = 'diagnosed'
-    return cloned
+    return { investigation_id: nextId, status: 'queued' }
   }
 
   const primaryService = incident.services[0] ?? 'gateway'
@@ -200,51 +229,22 @@ export async function mockRerunInvestigation(incidentId: string): Promise<Invest
     id: nextId,
     incident_id: incidentId,
     status: 'done',
-    created_at: new Date().toISOString(),
+    mode: 'live',
+    started_at: nowIso,
+    finished_at: nowIso,
+    created_at: nowIso,
+    error: null,
     model: 'gemini-2.5-flash',
     degraded: false,
+    summary: `Initial investigation for ${incident.title} on ${primaryService}.`,
+    symptom_services: incident.services.slice(1),
+    uncertainty: 'No supporting telemetry signals exist yet for this synthetic alert.',
+    data_gaps: ['No telemetry pack attached in mock mode for newly submitted alerts.'],
+    considered_changes: [],
     evidence_ids: [],
-    coverage: {
-      gateway: { metrics: 'missing', logs: 'missing', traces: 'missing', events: 'missing' },
-      auth: { metrics: 'missing', logs: 'missing', traces: 'missing', events: 'missing' },
-      catalog: { metrics: 'missing', logs: 'missing', traces: 'missing', events: 'missing' },
-      order: { metrics: 'missing', logs: 'missing', traces: 'missing', events: 'missing' },
-      payment: { metrics: 'missing', logs: 'missing', traces: 'missing', events: 'missing' },
-      inventory: { metrics: 'missing', logs: 'missing', traces: 'missing', events: 'missing' },
-      postgres: { metrics: 'missing', logs: 'missing', traces: 'missing', events: 'missing' },
-    },
+    coverage: {},
+    llm_calls: [],
     hallucinated_dropped: 0,
-    result: {
-      summary: `Initial automated investigation for ${incident.title} on ${primaryService}.`,
-      symptom_services: incident.services.slice(1),
-      hypotheses: [
-        {
-          rank: 1,
-          suspected_service: primaryService,
-          fault_category: 'unknown',
-          mechanism: `Manual alert triggered investigation on ${primaryService}.`,
-          supporting_evidence: [],
-          contradicting_evidence: [],
-          missing_evidence: ['Telemetry pack not yet collected for manual mock incident.'],
-          related_change_ids: [],
-          causality_note: 'No frozen telemetry bundle is attached to this manual alert.',
-          confidence: 'low',
-          confirm_by: `Inspect live metrics and logs for ${primaryService}.`,
-        },
-      ],
-      considered_changes: [],
-      data_gaps: ['No telemetry pack attached in mock mode for newly submitted alerts.'],
-      uncertainty: 'No supporting telemetry signals exist yet for this synthetic alert.',
-      evidence_requests: [],
-      recommended_next_step: `Verify ${primaryService} health before taking action.`,
-      proposed_action: {
-        action_id: 'none',
-        target: primaryService,
-        rationale: 'Insufficient evidence for automated remediation.',
-        expected_effect: 'No cluster changes performed.',
-        risk: 'low',
-      },
-    },
     hypotheses: [
       {
         id: `HYP-${nextId}-1`,
@@ -272,7 +272,7 @@ export async function mockRerunInvestigation(incidentId: string): Promise<Invest
   }
   investigationsById.set(nextId, fallback)
   incident.status = 'diagnosed'
-  return fallback
+  return { investigation_id: nextId, status: 'queued' }
 }
 
 const VERDICT_TO_STATUS: Record<ReviewVerdict, HypothesisStatus> = {

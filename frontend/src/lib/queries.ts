@@ -8,6 +8,7 @@ import {
   getTopology,
   listAlerts,
   listIncidents,
+  listLlmCalls,
   postAlert,
   rerunInvestigation,
   reviewHypothesis,
@@ -26,6 +27,7 @@ export const queryKeys = {
   // Evidence IDs are unique ONLY per investigation; investigationId must be in the key.
   evidence: (investigationId: string, evidenceId: string) =>
     ['evidence', investigationId, evidenceId] as const,
+  llmCalls: (investigationId: string) => ['llm-calls', investigationId] as const,
   alerts: (params?: ListAlertsParams) =>
     ['alerts', params?.since ?? '', params?.status ?? 'all'] as const,
   stats: () => ['stats'] as const,
@@ -63,6 +65,14 @@ export function useEvidence(investigationId: string, evidenceId: string) {
   })
 }
 
+export function useLlmCalls(investigationId: string) {
+  return useQuery({
+    queryKey: queryKeys.llmCalls(investigationId),
+    queryFn: () => listLlmCalls(investigationId),
+    enabled: Boolean(investigationId),
+  })
+}
+
 export function useAlerts(params?: ListAlertsParams) {
   return useQuery({
     queryKey: queryKeys.alerts(params),
@@ -95,9 +105,9 @@ export function useRerunInvestigation(incidentId: string) {
 
   return useMutation({
     mutationFn: (reason?: string) => rerunInvestigation(incidentId, reason),
-    onSuccess: (investigation) => {
+    onSuccess: (res) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.incident(incidentId) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.investigation(investigation.id) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.investigation(res.investigation_id) })
       void queryClient.invalidateQueries({ queryKey: ['incidents'] })
       void queryClient.invalidateQueries({ queryKey: queryKeys.stats() })
     },

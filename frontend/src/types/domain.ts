@@ -72,6 +72,8 @@ export interface IncidentSummary {
   status: IncidentStatus
   severity: AlertSeverity
   opened_at: string
+  window_start?: string | null
+  window_end?: string | null
   alert_count: number
   services: Service[]
 }

@@ -40,7 +40,7 @@ const CONFIDENCE_STYLES: Record<Confidence, string> = {
 
 interface HypothesisCardProps {
   hypothesis: HypothesisView
-  model: string
+  model: string | null
   validEvidenceIds: ReadonlySet<string>
   onSelectEvidence: (evidenceId: string, verification?: CitationVerification) => void
 }
@@ -92,7 +92,7 @@ export function HypothesisCard({
 
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline" className="border-ai/50 font-mono text-xs text-ai">
-              {model}
+              {model ?? '—'}
             </Badge>
             <Badge variant="outline" className={HYPOTHESIS_STATUS_STYLES[hypothesis.status]}>
               {HYPOTHESIS_STATUS_LABELS[hypothesis.status]}
@@ -115,25 +115,39 @@ export function HypothesisCard({
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2 rounded-lg border bg-background p-4">
             <p className="text-xs font-medium text-muted-foreground">Why cause, not correlation</p>
-            <p className="text-sm text-foreground">{hypothesis.causality_note}</p>
+            <p className="text-sm text-foreground">
+              {hypothesis.causality_note ?? 'Not reported by backend'}
+            </p>
           </div>
           <div className="space-y-2 rounded-lg border bg-background p-4">
             <p className="text-xs font-medium text-muted-foreground">Confirm by</p>
-            <p className="text-sm text-foreground">{hypothesis.confirm_by}</p>
+            <p className="text-sm text-foreground">
+              {hypothesis.confirm_by ?? 'Not reported by backend'}
+            </p>
           </div>
         </div>
 
         <div className="flex flex-wrap gap-4 rounded-lg border bg-background px-4 py-2 font-mono text-xs text-muted-foreground">
-          <span>verified: {Math.round(hypothesis.confidence_breakdown.verified_share * 100)}%</span>
-          <span>
-            agreement: {Math.round(hypothesis.confidence_breakdown.scorer_agreement * 100)}%
-          </span>
-          <span>coverage: {Math.round(hypothesis.confidence_breakdown.coverage * 100)}%</span>
-          <span>
-            contradiction penalty:{' '}
-            {Math.round(hypothesis.confidence_breakdown.contradiction_penalty * 100)}%
-          </span>
-          <span>model label: {hypothesis.confidence_breakdown.model_label}</span>
+          {hypothesis.confidence_breakdown ? (
+            <>
+              <span>
+                verified: {Math.round(hypothesis.confidence_breakdown.verified_share * 100)}%
+              </span>
+              <span>
+                agreement: {Math.round(hypothesis.confidence_breakdown.scorer_agreement * 100)}%
+              </span>
+              <span>
+                coverage: {Math.round(hypothesis.confidence_breakdown.coverage * 100)}%
+              </span>
+              <span>
+                contradiction penalty:{' '}
+                {Math.round(hypothesis.confidence_breakdown.contradiction_penalty * 100)}%
+              </span>
+              <span>model label: {hypothesis.confidence_breakdown.model_label}</span>
+            </>
+          ) : (
+            <span>confidence breakdown: Not reported by backend</span>
+          )}
         </div>
 
         {hypothesis.review_note || hypothesis.corrected_service ? (

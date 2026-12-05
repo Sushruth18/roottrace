@@ -2,7 +2,7 @@ import { CitationChip } from '@/components/incident/CitationChip'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
-import type { CitationVerification, ConsideredChange, Verdict } from '@/types/api'
+import type { CitationVerification, ConsideredChangeView, Verdict } from '@/types/api'
 
 const VERDICT_STYLES: Record<Verdict, string> = {
   likely_causal: 'border-critical/50 bg-critical/10 text-critical',
@@ -17,7 +17,7 @@ const VERDICT_LABELS: Record<Verdict, string> = {
 }
 
 interface ConsideredChangesListProps {
-  changes: ConsideredChange[]
+  changes: ConsideredChangeView[]
   validEvidenceIds: ReadonlySet<string>
   onSelectEvidence: (evidenceId: string, verification?: CitationVerification) => void
 }
@@ -41,18 +41,24 @@ export function ConsideredChangesList({
           <p className="text-sm text-muted-foreground">No changes evaluated in this window.</p>
         ) : (
           <ul className="flex flex-col gap-4">
-            {changes.map((change) => (
+            {changes.map((change, index) => (
               <li
-                key={change.evidence_id}
+                key={change.change_event_id ?? change.evidence_id ?? `change-${index}`}
                 className="flex flex-col gap-2 rounded-lg border bg-background p-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <CitationChip
-                    evidenceId={change.evidence_id}
-                    validEvidenceIds={validEvidenceIds}
-                    verification="verified"
-                    onSelect={onSelectEvidence}
-                  />
+                  {change.evidence_id ? (
+                    <CitationChip
+                      evidenceId={change.evidence_id}
+                      validEvidenceIds={validEvidenceIds}
+                      verification="verified"
+                      onSelect={onSelectEvidence}
+                    />
+                  ) : (
+                    <span className="font-mono text-xs text-muted-foreground">
+                      {change.service ?? 'change'}
+                    </span>
+                  )}
                   <Badge variant="outline" className={cn(VERDICT_STYLES[change.verdict])}>
                     {VERDICT_LABELS[change.verdict]}
                   </Badge>

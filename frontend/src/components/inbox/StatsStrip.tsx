@@ -24,31 +24,30 @@ export function StatsStrip({ stats, isLoading, isError }: StatsStripProps) {
     )
   }
 
-  const incidentWord = stats?.total_incidents === 1 ? 'incident' : 'incidents'
-  const alertWord = stats?.total_alerts === 1 ? 'alert' : 'alerts'
-  const noiseRatio = stats
-    ? `${stats.total_alerts} ${alertWord} -> ${stats.total_incidents} ${incidentWord}`
-    : '—'
+  const noiseLabel =
+    stats && stats.noise_reduction !== null
+      ? `${Math.round(stats.noise_reduction * 100)}% (${stats.alerts_last_hour} -> ${stats.incidents_last_hour})`
+      : '—'
 
   const items = [
     {
       label: 'Open incidents',
       value: isError || !stats ? '—' : String(stats.open_incidents),
-      subtext: stats ? `${stats.total_incidents} total` : undefined,
+      subtext: 'unresolved incidents',
     },
     {
-      label: 'Firing alerts',
-      value: isError || !stats ? '—' : String(stats.firing_alerts),
-      subtext: stats ? `${stats.total_alerts} total` : undefined,
+      label: 'Alerts (1h)',
+      value: isError || !stats ? '—' : String(stats.alerts_last_hour),
+      subtext: 'received in last hour',
     },
     {
-      label: 'Diagnosed',
-      value: isError || !stats ? '—' : String(stats.awaiting_review),
-      subtext: 'awaiting human review',
+      label: 'Incidents (1h)',
+      value: isError || !stats ? '—' : String(stats.incidents_last_hour),
+      subtext: 'grouped from recent alerts',
     },
     {
       label: 'Noise reduction',
-      value: isError ? '—' : noiseRatio,
+      value: isError ? '—' : noiseLabel,
       subtext: 'alert grouping ratio',
     },
   ]
@@ -60,9 +59,7 @@ export function StatsStrip({ stats, isLoading, isError }: StatsStripProps) {
           <CardContent className="px-4">
             <p className="text-xs text-muted-foreground">{item.label}</p>
             <p className="mt-2 font-mono text-xl font-medium text-foreground">{item.value}</p>
-            {item.subtext ? (
-              <p className="mt-2 text-xs text-muted-foreground">{item.subtext}</p>
-            ) : null}
+            <p className="mt-2 text-xs text-muted-foreground">{item.subtext}</p>
           </CardContent>
         </Card>
       ))}

@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { ApiError } from '@/lib/api'
 import { useReviewHypothesis } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import type { FaultCategory, HypothesisView, ReviewVerdict, Service } from '@/types/api'
@@ -69,7 +70,11 @@ export function ReviewBar({ incidentId, hypotheses }: ReviewBarProps) {
       )
       setNote('')
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to submit review')
+      if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
+        toast.info('Hypothesis review is not yet available on backend')
+      } else {
+        toast.error(err instanceof Error ? err.message : 'Failed to submit review')
+      }
     }
   }
 

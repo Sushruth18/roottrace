@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useIncident, useInvestigation } from '@/lib/queries'
+import { useIncidentStream } from '@/lib/useIncidentStream'
 import type { CitationVerification, Service } from '@/types/api'
 import { WORKSPACE_TABS, type WorkspaceTab } from '@/types/domain'
 
@@ -42,6 +43,7 @@ export function IncidentWorkspacePage() {
   const incidentQuery = useIncident(id)
   const latestInvestigationId = incidentQuery.data?.latest_investigation?.id ?? ''
   const investigationQuery = useInvestigation(latestInvestigationId)
+  const { liveStepStatus, connectionState } = useIncidentStream(id)
 
   const selectTab = (value: string) => {
     if (!isWorkspaceTab(value)) return
@@ -88,12 +90,17 @@ export function IncidentWorkspacePage() {
     )
   }
 
-  const { incident, latest_investigation } = incidentQuery.data
-  const investigation = investigationQuery.data ?? latest_investigation
+  const { incident } = incidentQuery.data
+  const investigation = latestInvestigationId ? (investigationQuery.data ?? null) : null
 
   return (
     <>
-      <IncidentHeader incident={incident} investigation={investigation} />
+      <IncidentHeader
+        incident={incident}
+        investigation={investigation}
+        liveStepStatus={liveStepStatus}
+        connectionState={connectionState}
+      />
 
       <div className="grid flex-1 gap-6 lg:grid-cols-[320px_1fr]">
         <ServiceMap
@@ -119,7 +126,7 @@ export function IncidentWorkspacePage() {
               </div>
             ) : (
               <DiagnosisTab
-                incidentId={incident.id}
+                incident={incident}
                 investigation={investigation}
                 selectedService={selectedService}
                 onClearServiceFilter={() => setSelectedService(null)}

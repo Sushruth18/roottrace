@@ -5,13 +5,44 @@
  */
 
 /**
- * Two or three sentences: what happened and the likely origin.
+ * ID of a change evidence item (E-C-...) from the pack.
  */
-export type Summary = string;
+export type EvidenceId = string;
 /**
- * Services showing symptoms (alerts, errors) that are not the origin.
+ * Evidence-based reason for the verdict, citing IDs.
  */
-export type SymptomServices = ("gateway" | "auth" | "catalog" | "order" | "payment" | "inventory" | "postgres")[];
+export type Reason = string;
+/**
+ * Whether this change plausibly caused the incident.
+ */
+export type Verdict = "likely_causal" | "coincidental" | "insufficient_evidence";
+/**
+ * A verdict for every change in the pack not already explained by a hypothesis.
+ */
+export type ConsideredChanges = ConsideredChange[];
+/**
+ * Telemetry that was missing or unusable for this investigation.
+ */
+export type DataGaps = string[];
+/**
+ * Up to three follow-up fetches that would most reduce uncertainty.
+ *
+ * @maxItems 3
+ */
+export type EvidenceRequests =
+  [] | [EvidenceRequest] | [EvidenceRequest, EvidenceRequest] | [EvidenceRequest, EvidenceRequest, EvidenceRequest];
+/**
+ * What exactly to fetch and why it would change the ranking.
+ */
+export type Detail = string;
+/**
+ * Service to query.
+ */
+export type Service = "gateway" | "auth" | "catalog" | "order" | "payment" | "inventory" | "postgres";
+/**
+ * Tool that would fetch the missing evidence.
+ */
+export type Tool = "get_logs" | "get_trace" | "get_metric" | "get_k8s_events" | "get_change_diff";
 /**
  * One to three ranked origin hypotheses, most likely first.
  *
@@ -20,13 +51,29 @@ export type SymptomServices = ("gateway" | "auth" | "catalog" | "order" | "payme
  */
 export type Hypotheses = [Hypothesis] | [Hypothesis, Hypothesis] | [Hypothesis, Hypothesis, Hypothesis];
 /**
- * 1 = most likely origin. Ranks are unique and start at 1.
+ * Why this is cause rather than correlation (timing, version split, trace origin).
  */
-export type Rank = number;
+export type CausalityNote = string;
 /**
- * Service where the problem originates (not where symptoms surface).
+ * Confidence in this hypothesis given the evidence.
  */
-export type SuspectedService = "gateway" | "auth" | "catalog" | "order" | "payment" | "inventory" | "postgres";
+export type Confidence = "low" | "medium" | "high";
+/**
+ * One concrete check a human can run to confirm it.
+ */
+export type ConfirmBy = string;
+/**
+ * What this evidence item shows, in one sentence.
+ */
+export type Claim = string;
+/**
+ * ID of an evidence item from the pack, e.g. E-M-004. Never invent IDs.
+ */
+export type EvidenceId1 = string;
+/**
+ * Evidence items that argue against this hypothesis.
+ */
+export type ContradictingEvidence = Citation[];
 /**
  * Best-fitting category for the origin problem.
  */
@@ -47,172 +94,125 @@ export type FaultCategory =
  */
 export type Mechanism = string;
 /**
- * ID of an evidence item from the pack, e.g. E-M-004. Never invent IDs.
- */
-export type EvidenceId = string;
-/**
- * What this evidence item shows, in one sentence.
- */
-export type Claim = string;
-/**
- * Evidence items that support this hypothesis.
- */
-export type SupportingEvidence = Citation[];
-/**
- * Evidence items that argue against this hypothesis.
- */
-export type ContradictingEvidence = Citation[];
-/**
  * Evidence that would confirm or refute this hypothesis but is not in the pack.
  */
 export type MissingEvidence = string[];
+/**
+ * 1 = most likely origin. Ranks are unique and start at 1.
+ */
+export type Rank = number;
 /**
  * IDs of change evidence items (E-C-...) tied to this hypothesis.
  */
 export type RelatedChangeIds = string[];
 /**
- * Why this is cause rather than correlation (timing, version split, trace origin).
+ * Evidence items that support this hypothesis.
  */
-export type CausalityNote = string;
+export type SupportingEvidence = Citation[];
 /**
- * Confidence in this hypothesis given the evidence.
+ * Service where the problem originates (not where symptoms surface).
  */
-export type Confidence = "low" | "medium" | "high";
-/**
- * One concrete check a human can run to confirm it.
- */
-export type ConfirmBy = string;
-/**
- * ID of a change evidence item (E-C-...) from the pack.
- */
-export type EvidenceId1 = string;
-/**
- * Whether this change plausibly caused the incident.
- */
-export type Verdict = "likely_causal" | "coincidental" | "insufficient_evidence";
-/**
- * Evidence-based reason for the verdict, citing IDs.
- */
-export type Reason = string;
-/**
- * A verdict for every change in the pack not already explained by a hypothesis.
- */
-export type ConsideredChanges = ConsideredChange[];
-/**
- * Telemetry that was missing or unusable for this investigation.
- */
-export type DataGaps = string[];
-/**
- * What could make the rank-1 hypothesis wrong.
- */
-export type Uncertainty = string;
-/**
- * Up to three follow-up fetches that would most reduce uncertainty.
- *
- * @maxItems 3
- */
-export type EvidenceRequests =
-  [] | [EvidenceRequest] | [EvidenceRequest, EvidenceRequest] | [EvidenceRequest, EvidenceRequest, EvidenceRequest];
-/**
- * Tool that would fetch the missing evidence.
- */
-export type Tool = "get_logs" | "get_trace" | "get_metric" | "get_k8s_events" | "get_change_diff";
-/**
- * Service to query.
- */
-export type Service = "gateway" | "auth" | "catalog" | "order" | "payment" | "inventory" | "postgres";
-/**
- * What exactly to fetch and why it would change the ranking.
- */
-export type Detail = string;
-/**
- * The single next step for the on-call human.
- */
-export type RecommendedNextStep = string;
+export type SuspectedService = "gateway" | "auth" | "catalog" | "order" | "payment" | "inventory" | "postgres";
 /**
  * Remediation for a human to approve. Use 'none' if unsure.
  */
 export type ActionId = "rollback_deployment" | "restart_deployment" | "scale_deployment" | "revert_configmap" | "none";
 /**
- * Service the action applies to.
+ * Observable change expected if the action works.
  */
-export type Target = "gateway" | "auth" | "catalog" | "order" | "payment" | "inventory" | "postgres";
+export type ExpectedEffect = string;
 /**
  * Why this action addresses the rank-1 hypothesis.
  */
 export type Rationale = string;
 /**
- * Observable change expected if the action works.
- */
-export type ExpectedEffect = string;
-/**
  * Risk of the action to the running system.
  */
 export type Risk = "low" | "medium" | "high";
+/**
+ * Service the action applies to.
+ */
+export type Target = "gateway" | "auth" | "catalog" | "order" | "payment" | "inventory" | "postgres";
+/**
+ * The single next step for the on-call human.
+ */
+export type RecommendedNextStep = string;
+/**
+ * Two or three sentences: what happened and the likely origin.
+ */
+export type Summary = string;
+/**
+ * Services showing symptoms (alerts, errors) that are not the origin.
+ */
+export type SymptomServices = ("gateway" | "auth" | "catalog" | "order" | "payment" | "inventory" | "postgres")[];
+/**
+ * What could make the rank-1 hypothesis wrong.
+ */
+export type Uncertainty = string;
 
 export interface InvestigationResult {
-  summary: Summary;
-  symptom_services: SymptomServices;
-  hypotheses: Hypotheses;
   considered_changes?: ConsideredChanges;
   data_gaps?: DataGaps;
-  uncertainty: Uncertainty;
   evidence_requests?: EvidenceRequests;
-  recommended_next_step: RecommendedNextStep;
+  hypotheses: Hypotheses;
   proposed_action: ProposedAction;
-}
-/**
- * This interface was referenced by `InvestigationResult`'s JSON-Schema
- * via the `definition` "Hypothesis".
- */
-export interface Hypothesis {
-  rank: Rank;
-  suspected_service: SuspectedService;
-  fault_category: FaultCategory;
-  mechanism: Mechanism;
-  supporting_evidence: SupportingEvidence;
-  contradicting_evidence?: ContradictingEvidence;
-  missing_evidence?: MissingEvidence;
-  related_change_ids?: RelatedChangeIds;
-  causality_note: CausalityNote;
-  confidence: Confidence;
-  confirm_by: ConfirmBy;
-}
-/**
- * This interface was referenced by `InvestigationResult`'s JSON-Schema
- * via the `definition` "Citation".
- */
-export interface Citation {
-  evidence_id: EvidenceId;
-  claim: Claim;
+  recommended_next_step: RecommendedNextStep;
+  summary: Summary;
+  symptom_services: SymptomServices;
+  uncertainty: Uncertainty;
 }
 /**
  * This interface was referenced by `InvestigationResult`'s JSON-Schema
  * via the `definition` "ConsideredChange".
  */
 export interface ConsideredChange {
-  evidence_id: EvidenceId1;
-  verdict: Verdict;
+  evidence_id: EvidenceId;
   reason: Reason;
+  verdict: Verdict;
 }
 /**
  * This interface was referenced by `InvestigationResult`'s JSON-Schema
  * via the `definition` "EvidenceRequest".
  */
 export interface EvidenceRequest {
-  tool: Tool;
-  service: Service;
   detail: Detail;
+  service: Service;
+  tool: Tool;
+}
+/**
+ * This interface was referenced by `InvestigationResult`'s JSON-Schema
+ * via the `definition` "Hypothesis".
+ */
+export interface Hypothesis {
+  causality_note: CausalityNote;
+  confidence: Confidence;
+  confirm_by: ConfirmBy;
+  contradicting_evidence?: ContradictingEvidence;
+  fault_category: FaultCategory;
+  mechanism: Mechanism;
+  missing_evidence?: MissingEvidence;
+  rank: Rank;
+  related_change_ids?: RelatedChangeIds;
+  supporting_evidence: SupportingEvidence;
+  suspected_service: SuspectedService;
+}
+/**
+ * This interface was referenced by `InvestigationResult`'s JSON-Schema
+ * via the `definition` "Citation".
+ */
+export interface Citation {
+  claim: Claim;
+  evidence_id: EvidenceId1;
 }
 /**
  * Remediation proposal; a human must approve it.
  */
 export interface ProposedAction {
   action_id: ActionId;
-  target: Target;
-  rationale: Rationale;
   expected_effect: ExpectedEffect;
+  rationale: Rationale;
   risk: Risk;
+  target: Target;
 }
 /**
  * This interface was referenced by `InvestigationResult`'s JSON-Schema
@@ -220,8 +220,8 @@ export interface ProposedAction {
  */
 export interface ProposedAction1 {
   action_id: ActionId;
-  target: Target;
-  rationale: Rationale;
   expected_effect: ExpectedEffect;
+  rationale: Rationale;
   risk: Risk;
+  target: Target;
 }

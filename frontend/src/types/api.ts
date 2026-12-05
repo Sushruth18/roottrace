@@ -58,9 +58,9 @@ export type EvidenceId = `E-${'M' | 'L' | 'T' | 'K' | 'C' | 'V'}-${string}`
 
 export interface Alert {
   id: string
-  incident_id: string
+  incident_id: string | null
   name: string
-  service: Service
+  service: Service | null
   severity: AlertSeverity
   status: AlertStatus
   started_at: string
@@ -68,7 +68,7 @@ export interface Alert {
 }
 
 export interface EvidenceSummary {
-  text: string
+  text?: string
   [key: string]: unknown
 }
 
@@ -76,20 +76,19 @@ export interface EvidenceItem {
   id: EvidenceId
   investigation_id: string
   type: EvidenceType
-  service: Service
+  service: Service | null
   ts_start: string | null
   ts_end: string | null
   summary: EvidenceSummary
   query: string
   source_url: string | null
+  verification?: CitationVerification | null
 }
 
-// PROVISIONAL (confirm with MS)
 export interface VerifiedCitation extends Citation {
   verification: CitationVerification
 }
 
-// PROVISIONAL (confirm with MS)
 export interface ConfidenceBreakdown {
   verified_share: number
   scorer_agreement: number
@@ -98,22 +97,24 @@ export interface ConfidenceBreakdown {
   contradiction_penalty: number
 }
 
-export interface HypothesisView
-  extends Omit<Hypothesis, 'supporting_evidence' | 'contradicting_evidence'> {
-  // PROVISIONAL (confirm with MS)
+export interface HypothesisView {
   id: string
+  rank: number
+  suspected_service: Service
+  fault_category: FaultCategory
+  mechanism: string
+  causality_note: string | null
+  confirm_by: string | null
   status: HypothesisStatus
-  // PROVISIONAL (confirm with MS)
+  confidence: Confidence
+  confidence_score?: number | null
+  confidence_breakdown: ConfidenceBreakdown | null
+  missing_evidence: string[]
   supporting_evidence: VerifiedCitation[]
-  // PROVISIONAL (confirm with MS)
   contradicting_evidence: VerifiedCitation[]
-  // PROVISIONAL (confirm with MS)
-  confidence_breakdown: ConfidenceBreakdown
-  // PROVISIONAL (confirm with MS)
+  related_change_ids?: string[]
   review_note?: string | null
-  // PROVISIONAL (confirm with MS)
   corrected_service?: Service | null
-  // PROVISIONAL (confirm with MS)
   corrected_category?: FaultCategory | null
 }
 
@@ -126,81 +127,96 @@ export interface ServiceCoverage {
   events: CoverageStatus
 }
 
-export type CoverageMatrix = Record<Service, ServiceCoverage>
+export type CoverageMatrix = Partial<Record<Service, ServiceCoverage>>
 
-// PROVISIONAL (confirm with MS)
 export interface CandidatePrior {
   service: Service
   score: number
   onset?: string
 }
 
+export interface ConsideredChangeView {
+  change_event_id?: string
+  evidence_id: string | null
+  service?: string | null
+  kind?: string
+  at?: string
+  verdict: Verdict
+  reason: string
+}
+
+export interface LlmCall {
+  id: string
+  purpose: string
+  model: string
+  attempt: number
+  status: string
+  http_code: number | null
+  latency_ms: number | null
+  input_tokens: number | null
+  output_tokens: number | null
+  thinking_tokens: number | null
+  est_cost_usd: number | null
+  pack_bytes: number
+  created_at: string
+}
+
+export interface LlmCallTotals {
+  calls: number
+  input_tokens: number
+  output_tokens: number
+  thinking_tokens: number
+  est_cost_usd: number | null
+}
+
+export interface LlmCallsResponse {
+  llm_calls: LlmCall[]
+  totals: LlmCallTotals
+}
+
+export interface InvestigationSummary {
+  id: string
+  status: InvestigationStatus
+  mode: string | null
+  started_at: string | null
+  finished_at: string | null
+}
+
 export interface Investigation {
   id: string
   incident_id: string
   status: InvestigationStatus
-  created_at: string
-  model: string
+  mode: string | null
+  started_at: string | null
+  finished_at: string | null
+  created_at: string | null
+  error: string | null
+  model: string | null
   degraded: boolean
-  result: InvestigationResult
+  summary: string | null
+  symptom_services: Service[]
+  uncertainty: string | null
+  data_gaps: string[]
+  considered_changes: ConsideredChangeView[]
   hypotheses: HypothesisView[]
-  // PROVISIONAL (confirm with MS)
   evidence_ids: EvidenceId[]
-  // PROVISIONAL (confirm with MS)
   coverage: CoverageMatrix
-  // PROVISIONAL (confirm with MS)
   candidates?: CandidatePrior[]
-  // PROVISIONAL (confirm with MS)
-  hallucinated_dropped: number
+  llm_calls: LlmCall[]
+  hallucinated_dropped: number | null
 }
 
-export type TopologyNodeRole = 'origin' | 'symptom' | 'healthy' | 'unknown'
-export type TopologyAnomaly = 'critical' | 'warning' | 'none'
-
-// PROVISIONAL (confirm with MS)
-export interface TopologyNode {
-  service: Service
-  anomaly: TopologyAnomaly
-  role: TopologyNodeRole
-}
-
-// PROVISIONAL (confirm with MS)
-export interface TopologyEdge {
-  from: Service
-  to: Service
-  error_rate: number | null
-  p95: number | null
-}
-
-// PROVISIONAL (confirm with MS)
-export interface IncidentTopology {
-  nodes: TopologyNode[]
-  edges: TopologyEdge[]
-}
-
-export type ReviewVerdict = 'confirm' | 'correct' | 'reject'
-
-// PROVISIONAL (confirm with MS)
-export interface HypothesisReviewPayload {
-  verdict: ReviewVerdict
-  corrected_service?: Service
-  corrected_category?: FaultCategory
-  note: string
-}
-
-// PROVISIONAL (confirm with MS)
-export interface HypothesisReviewResponse {
-  hypothesis: HypothesisView
-}
-
-// PROVISIONAL (confirm with MS)
 export interface IncidentDetail {
   incident: IncidentSummary
   alerts: Alert[]
-  latest_investigation: Investigation | null
+  latest_investigation: InvestigationSummary | null
 }
 
-// PROVISIONAL (confirm with MS)
+export interface StartInvestigationResponse {
+  investigation_id: string
+  status: 'queued'
+}
+
 export interface NewAlert {
   name: string
   service: Service
@@ -220,10 +236,47 @@ export interface ListAlertsParams {
 }
 
 export interface InboxStats {
+  alerts_last_hour: number
+  incidents_last_hour: number
   open_incidents: number
-  total_incidents: number
-  firing_alerts: number
-  total_alerts: number
-  awaiting_review: number
-  gemini_calls_today: number
+  noise_reduction: number | null
+}
+
+export type TopologyNodeRole = 'origin' | 'symptom' | 'healthy' | 'unknown'
+export type TopologyAnomaly = 'critical' | 'warning' | 'none'
+
+// PROVISIONAL (confirm with MS — endpoint not yet implemented on backend)
+export interface TopologyNode {
+  service: Service
+  anomaly: TopologyAnomaly
+  role: TopologyNodeRole
+}
+
+// PROVISIONAL (confirm with MS — endpoint not yet implemented on backend)
+export interface TopologyEdge {
+  from: Service
+  to: Service
+  error_rate: number | null
+  p95: number | null
+}
+
+// PROVISIONAL (confirm with MS — endpoint not yet implemented on backend)
+export interface IncidentTopology {
+  nodes: TopologyNode[]
+  edges: TopologyEdge[]
+}
+
+export type ReviewVerdict = 'confirm' | 'correct' | 'reject'
+
+// PROVISIONAL (confirm with MS — endpoint not yet implemented on backend)
+export interface HypothesisReviewPayload {
+  verdict: ReviewVerdict
+  corrected_service?: Service
+  corrected_category?: FaultCategory
+  note: string
+}
+
+// PROVISIONAL (confirm with MS — endpoint not yet implemented on backend)
+export interface HypothesisReviewResponse {
+  hypothesis: HypothesisView
 }

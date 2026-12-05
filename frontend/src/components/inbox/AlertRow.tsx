@@ -27,22 +27,26 @@ export function AlertRow({ alert }: { alert: Alert }) {
           <span className="font-mono text-sm font-medium text-foreground">{alert.name}</span>
         </div>
         <Badge variant="outline" className="font-mono text-xs text-muted-foreground">
-          {alert.service}
+          {alert.service ?? '—'}
         </Badge>
       </div>
 
-      <p className="text-xs text-muted-foreground">{alert.summary}</p>
+      <p className="text-xs text-muted-foreground">{alert.summary || '—'}</p>
 
       <div className="flex items-center justify-between gap-2 text-xs">
         <span className="font-mono text-muted-foreground">
           {formatUtcTimestamp(alert.started_at)}
         </span>
-        <Link
-          to={`/incidents/${alert.incident_id}`}
-          className="font-mono text-primary hover:underline"
-        >
-          {alert.incident_id}
-        </Link>
+        {alert.incident_id ? (
+          <Link
+            to={`/incidents/${alert.incident_id}`}
+            className="font-mono text-primary hover:underline"
+          >
+            {alert.incident_id}
+          </Link>
+        ) : (
+          <span className="font-mono text-muted-foreground">Unassigned</span>
+        )}
       </div>
     </li>
   )

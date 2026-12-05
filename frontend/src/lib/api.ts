@@ -7,34 +7,66 @@ import {
   mockGetTopology,
   mockListAlerts,
   mockListIncidents,
+  mockListLlmCalls,
   mockPostAlert,
   mockRerunInvestigation,
   mockReviewHypothesis,
 } from '@/mocks/store'
 import type {
   Alert,
+  AlertSeverity,
+  AlertStatus,
+  CitationVerification,
+  Confidence,
+  CoverageMatrix,
+  EvidenceId,
   EvidenceItem,
+  FaultCategory,
   HypothesisReviewPayload,
   HypothesisReviewResponse,
+  HypothesisStatus,
+  HypothesisView,
   InboxStats,
   IncidentDetail,
   IncidentStatus,
   IncidentSummary,
   IncidentTopology,
   Investigation,
+  InvestigationStatus,
+  InvestigationSummary,
   ListAlertsParams,
+  LlmCall,
+  LlmCallsResponse,
   NewAlert,
   PostAlertResponse,
+  Service,
+  StartInvestigationResponse,
+  Verdict,
+  VerifiedCitation,
 } from '@/types/api'
 
 export class ApiError extends Error {
   readonly status: number
+  readonly code?: string
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: string) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.code = code
   }
+}
+
+async function parseError(res: Response, method: string, path: string): Promise<ApiError> {
+  try {
+    const body = (await res.json()) as { error?: { code?: string; message?: string } }
+    if (body?.error?.message) {
+      return new ApiError(res.status, body.error.message, body.error.code)
+    }
+  } catch {
+    // ignore non-JSON error body
+  }
+  return new ApiError(res.status, `${method} ${path} failed: ${res.status} ${res.statusText}`)
 }
 
 export async function apiGet<T>(path: string, init?: RequestInit): Promise<T> {
@@ -43,7 +75,7 @@ export async function apiGet<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { Accept: 'application/json', ...init?.headers },
   })
   if (!res.ok) {
-    throw new ApiError(res.status, `GET ${path} failed: ${res.status} ${res.statusText}`)
+    throw await parseError(res, 'GET', path)
   }
   return (await res.json()) as T
 }
@@ -64,25 +96,235 @@ export async function apiPost<TBody, TResponse>(
     body: JSON.stringify(body),
   })
   if (!res.ok) {
-    throw new ApiError(res.status, `POST ${path} failed: ${res.status} ${res.statusText}`)
+    throw await parseError(res, 'POST', path)
   }
   return (await res.json()) as TResponse
+}
+
+interface RawAlertOut {
+  id: string
+  incident_id: string | null
+  name: string
+  service: string | null
+  severity: string | null
+  status: string
+  description: string | null
+  starts_at: string
+}
+
+interface RawIncidentSummary {
+  id: string
+  title: string
+  status: string
+  severity: string | null
+  window_start: string | null
+  window_end: string | null
+  alert_count: number
+  services: string[]
+  first_alert_at: string | null
+  last_alert_at: string | null
+}
+
+interface RawIncidentDetail {
+  incident: RawIncidentSummary
+  alerts: RawAlertOut[]
+  latest_investigation: InvestigationSummary | null
+}
+
+interface RawCitationOut {
+  evidence_id: string
+  role: 'support' | 'contradiction'
+  claim: string | null
+  verification: string
+}
+
+interface RawHypothesisOut {
+  id: string
+  rank: number
+  service: string
+  category: string
+  mechanism: string
+  causality_note: string | null
+  confirm_by: string | null
+  status: string
+  confidence: { level: string | null; score: number | null }
+  confidence_breakdown: {
+    verified_share: number
+    scorer_agreement: number
+    coverage: number
+    model_label: string
+    contradiction_penalty: number
+  } | null
+  missing_evidence: string[]
+  citations: RawCitationOut[]
+}
+
+interface RawConsideredChangeOut {
+  change_event_id: string
+  evidence_id: string | null
+  service: string | null
+  kind: string
+  at: string
+  verdict: string
+  reason: string
+}
+
+interface RawInvestigationDetailOut {
+  id: string
+  incident_id: string
+  status: InvestigationStatus
+  mode: string | null
+  started_at: string | null
+  finished_at: string | null
+  error: string | null
+  coverage: CoverageMatrix
+  candidates: { service: Service; score: number; onset?: string }[]
+  hypotheses: RawHypothesisOut[]
+  considered_changes: RawConsideredChangeOut[]
+  data_gaps: string[]
+  llm_calls: LlmCall[]
+  hallucinated_dropped: number | null
+}
+
+function normalizeAlert(raw: RawAlertOut): Alert {
+  const severity: AlertSeverity =
+    raw.severity === 'critical' || raw.severity === 'warning' || raw.severity === 'info'
+      ? raw.severity
+      : 'warning'
+  const status: AlertStatus = raw.status === 'resolved' ? 'resolved' : 'firing'
+  return {
+    id: raw.id,
+    incident_id: raw.incident_id,
+    name: raw.name,
+    service: raw.service ? (raw.service as Service) : null,
+    severity,
+    status,
+    started_at: raw.starts_at,
+    summary: raw.description ?? '',
+  }
+}
+
+function normalizeIncidentSummary(raw: RawIncidentSummary): IncidentSummary {
+  const severity: AlertSeverity =
+    raw.severity === 'critical' || raw.severity === 'warning' || raw.severity === 'info'
+      ? raw.severity
+      : 'warning'
+  return {
+    id: raw.id,
+    title: raw.title,
+    status: raw.status as IncidentStatus,
+    severity,
+    opened_at: raw.first_alert_at ?? raw.window_start ?? '',
+    window_start: raw.window_start,
+    window_end: raw.window_end,
+    alert_count: raw.alert_count,
+    services: raw.services as Service[],
+  }
+}
+
+function normalizeHypothesis(raw: RawHypothesisOut): HypothesisView {
+  const supporting: VerifiedCitation[] = []
+  const contradicting: VerifiedCitation[] = []
+
+  for (const c of raw.citations ?? []) {
+    const item: VerifiedCitation = {
+      evidence_id: c.evidence_id,
+      claim: c.claim ?? '',
+      verification: c.verification as CitationVerification,
+    }
+    if (c.role === 'contradiction') {
+      contradicting.push(item)
+    } else {
+      supporting.push(item)
+    }
+  }
+
+  const level = raw.confidence?.level
+  const confidence: Confidence =
+    level === 'high' || level === 'medium' || level === 'low' ? level : 'low'
+
+  return {
+    id: raw.id,
+    rank: raw.rank,
+    suspected_service: raw.service as Service,
+    fault_category: raw.category as FaultCategory,
+    mechanism: raw.mechanism,
+    causality_note: raw.causality_note,
+    confirm_by: raw.confirm_by,
+    status: raw.status as HypothesisStatus,
+    confidence,
+    confidence_score: raw.confidence?.score ?? null,
+    confidence_breakdown: raw.confidence_breakdown ?? null,
+    missing_evidence: raw.missing_evidence ?? [],
+    supporting_evidence: supporting,
+    contradicting_evidence: contradicting,
+  }
 }
 
 export async function listIncidents(status?: IncidentStatus): Promise<IncidentSummary[]> {
   if (USE_MOCKS) return mockListIncidents(status)
   const qs = status ? `?status=${encodeURIComponent(status)}` : ''
-  return apiGet<IncidentSummary[]>(`/incidents${qs}`)
+  const rows = await apiGet<RawIncidentSummary[]>(`/incidents${qs}`)
+  return rows.map(normalizeIncidentSummary)
 }
 
 export async function getIncident(id: string): Promise<IncidentDetail> {
   if (USE_MOCKS) return mockGetIncident(id)
-  return apiGet<IncidentDetail>(`/incidents/${encodeURIComponent(id)}`)
+  const raw = await apiGet<RawIncidentDetail>(`/incidents/${encodeURIComponent(id)}`)
+  return {
+    incident: normalizeIncidentSummary(raw.incident),
+    alerts: raw.alerts.map(normalizeAlert),
+    latest_investigation: raw.latest_investigation,
+  }
+}
+
+export async function listEvidence(investigationId: string): Promise<EvidenceItem[]> {
+  const qs = new URLSearchParams({ investigation_id: investigationId }).toString()
+  return apiGet<EvidenceItem[]>(`/evidence?${qs}`)
 }
 
 export async function getInvestigation(id: string): Promise<Investigation> {
   if (USE_MOCKS) return mockGetInvestigation(id)
-  return apiGet<Investigation>(`/investigations/${encodeURIComponent(id)}`)
+  const [raw, evidenceItems] = await Promise.all([
+    apiGet<RawInvestigationDetailOut>(`/investigations/${encodeURIComponent(id)}`),
+    listEvidence(id).catch(() => [] as EvidenceItem[]),
+  ])
+  const lastCallModel =
+    raw.llm_calls && raw.llm_calls.length > 0
+      ? raw.llm_calls[raw.llm_calls.length - 1].model
+      : null
+
+  return {
+    id: raw.id,
+    incident_id: raw.incident_id,
+    status: raw.status,
+    mode: raw.mode,
+    started_at: raw.started_at,
+    finished_at: raw.finished_at,
+    created_at: raw.started_at,
+    error: raw.error,
+    model: lastCallModel,
+    degraded: raw.status === 'degraded',
+    summary: null,
+    symptom_services: [],
+    uncertainty: null,
+    data_gaps: raw.data_gaps ?? [],
+    considered_changes: (raw.considered_changes ?? []).map((cc) => ({
+      change_event_id: cc.change_event_id,
+      evidence_id: cc.evidence_id,
+      service: cc.service,
+      kind: cc.kind,
+      at: cc.at,
+      verdict: cc.verdict as Verdict,
+      reason: cc.reason,
+    })),
+    hypotheses: (raw.hypotheses ?? []).map(normalizeHypothesis),
+    evidence_ids: evidenceItems.map((item) => item.id as EvidenceId),
+    coverage: raw.coverage ?? {},
+    candidates: raw.candidates,
+    llm_calls: raw.llm_calls ?? [],
+    hallucinated_dropped: raw.hallucinated_dropped,
+  }
 }
 
 export async function getEvidence(
@@ -100,12 +342,17 @@ export async function listAlerts(params?: ListAlertsParams): Promise<Alert[]> {
   if (params?.since) search.set('since', params.since)
   if (params?.status) search.set('status', params.status)
   const qs = search.toString()
-  return apiGet<Alert[]>(`/alerts${qs ? `?${qs}` : ''}`)
+  const rows = await apiGet<RawAlertOut[]>(`/alerts${qs ? `?${qs}` : ''}`)
+  return rows.map(normalizeAlert)
 }
 
 export async function postAlert(payload: NewAlert): Promise<PostAlertResponse> {
   if (USE_MOCKS) return mockPostAlert(payload)
-  return apiPost<NewAlert, PostAlertResponse>('/alerts', payload)
+  const raw = await apiPost<NewAlert, { alert: RawAlertOut; incident_id: string }>('/alerts', payload)
+  return {
+    alert: normalizeAlert(raw.alert),
+    incident_id: raw.incident_id,
+  }
 }
 
 export async function getStats(): Promise<InboxStats> {
@@ -116,17 +363,30 @@ export async function getStats(): Promise<InboxStats> {
 export async function rerunInvestigation(
   incidentId: string,
   reason?: string,
-): Promise<Investigation> {
+): Promise<StartInvestigationResponse> {
   if (USE_MOCKS) return mockRerunInvestigation(incidentId)
-  return apiPost<{ reason?: string }, Investigation>(
+  return apiPost<{ reason?: string }, StartInvestigationResponse>(
     `/incidents/${encodeURIComponent(incidentId)}/investigations`,
     reason ? { reason } : {},
   )
 }
 
-export async function getTopology(incidentId: string): Promise<IncidentTopology> {
+export async function listLlmCalls(investigationId: string): Promise<LlmCallsResponse> {
+  if (USE_MOCKS) return mockListLlmCalls(investigationId)
+  const qs = new URLSearchParams({ investigation_id: investigationId }).toString()
+  return apiGet<LlmCallsResponse>(`/llm-calls?${qs}`)
+}
+
+export async function getTopology(incidentId: string): Promise<IncidentTopology | null> {
   if (USE_MOCKS) return mockGetTopology(incidentId)
-  return apiGet<IncidentTopology>(`/incidents/${encodeURIComponent(incidentId)}/topology`)
+  try {
+    return await apiGet<IncidentTopology>(`/incidents/${encodeURIComponent(incidentId)}/topology`)
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
+      return null
+    }
+    throw err
+  }
 }
 
 export async function reviewHypothesis(

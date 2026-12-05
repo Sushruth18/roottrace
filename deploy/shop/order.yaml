@@ -12,7 +12,7 @@ data:
   DB_POOL_TIMEOUT_MS: "1000"
   DB_PORT: "5432"
   DB_USER: "shoplite_order"
-  INVENTORY_TIMEOUT_MS: "500"
+  INVENTORY_TIMEOUT_MS: "1500"
   INVENTORY_URL: "http://inventory:8000"
   LOG_LEVEL: "INFO"
   OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector.observability:4317"

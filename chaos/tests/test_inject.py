@@ -1,15 +1,16 @@
 import json
 import os
+import re
 from datetime import UTC, datetime
 
-import pytest
-
 import inject
+import pytest
 
 ALL_KEYS = {
     "run_id", "scenario_id", "target", "root_cause_service", "categories", "root_cause_change",
     "injected_at", "rollout_complete_at", "cleared_at", "baseline_start", "observe_end",
-    "expected_symptom_services", "acceptable_actions", "unsafe_actions", "before", "after", "notes",
+    "expected_symptom_services", "acceptable_actions", "unsafe_actions", "before", "after",
+    "baseline_check", "notes",
 }
 
 
@@ -528,4 +529,425 @@ def test_command_line_passes_capture_and_parameters(monkeypatch):
     monkeypatch.setattr(inject, "run", lambda *a, **k: seen.update(k))
     assert inject.main(["run", "--scenario", "S6", "--target", "order", "--capture",
                         "--set", "payment_timeout_ms=30"]) == 0
-    assert seen == {"capture": True, "overrides": {"payment_timeout_ms": "30"}}
+    assert seen == {"capture": True, "overrides": {"payment_timeout_ms": "30"},
+                    "allow_noisy_baseline": False}
+
+
+# ------------------------------------------------------------------ S4: network delay (Chaos Mesh)
+CHAOS = "networkchaos.chaos-mesh.org"
+
+
+def s4(gt_dir, **kwargs):
+    return inject.inject("S4", "payment", gt_dir=gt_dir, **kwargs)
+
+
+def created(cluster) -> dict:
+    """The one object sent to `kubectl create -f -`."""
+    (manifest,) = cluster.stdin
+    return json.loads(manifest)
+
+
+def test_s4_manifest_delays_only_payment_to_order(cluster, gt_dir):
+    run_id = s4(gt_dir)
+    obj = created(cluster)
+    assert (obj["apiVersion"], obj["kind"]) == ("chaos-mesh.org/v1alpha1", "NetworkChaos")
+    assert obj["metadata"] == {"name": f"exp-{inject.run_tag(run_id)}", "namespace": "chaos-testing"}
+    spec = obj["spec"]
+    assert spec["action"] == "delay" and spec["mode"] == "all"
+    assert spec["selector"] == {"namespaces": ["shop"], "labelSelectors": {"app": "payment"}}
+    # Only packets payment sends to order: not probes, scrapes, OTLP or log shipping.
+    assert spec["direction"] == "to"
+    assert spec["target"] == {"mode": "all", "selector": {"namespaces": ["shop"],
+                                                          "labelSelectors": {"app": "order"}}}
+    assert spec["delay"] == {"latency": "600ms", "jitter": "100ms"}
+    assert spec["duration"] == "5m"
+    assert ("create", "-f", "-") in cluster.calls
+
+
+def test_s4_latency_and_jitter_are_parameters(cluster, gt_dir):
+    s4(gt_dir, overrides={"latency_ms": "800", "jitter_ms": "50"})
+    assert created(cluster)["spec"]["delay"] == {"latency": "800ms", "jitter": "50ms"}
+
+
+@pytest.mark.parametrize("value", ["600ms", "-1", "0.5", "six"])
+def test_s4_parameters_take_whole_numbers_only(cluster, gt_dir, value):
+    with pytest.raises(inject.InjectError, match="whole number"):
+        s4(gt_dir, overrides={"latency_ms": value})
+    assert cluster.calls == [] and inject.load_state() == {"open": None}
+
+
+def test_s4_object_name_is_neutral_and_stable_per_run():
+    tag = inject.run_tag("r-20261205-001")
+    assert re.fullmatch(r"[0-9a-f]{8}", tag)
+    assert tag == inject.run_tag("r-20261205-001") != inject.run_tag("r-20261205-002")
+    assert "20261205" not in tag
+
+
+def test_s4_nothing_about_the_run_reaches_the_cluster(cluster, gt_dir):
+    run_id = s4(gt_dir)
+    inject.clear(run_id, gt_dir=gt_dir)
+    obj = created(cluster)
+    assert set(obj["metadata"]) == {"name", "namespace"}  # no labels, no annotations
+    for selector in (obj["spec"]["selector"], obj["spec"]["target"]["selector"]):
+        assert set(selector["labelSelectors"]) == {"app"}
+    # Words Chaos Mesh itself needs (its API group, the namespace, the "delay" action) are
+    # unavoidable; everything else must be clean.
+    sent = json.dumps([cluster.calls, cluster.stdin]).lower()
+    for unavoidable in ("chaos-mesh.org", "chaos-testing", "networkchaos"):
+        sent = sent.replace(unavoidable, "")
+    for word in (run_id.lower(), "s4", "scenario", "chaos", "fault", "inject", "canary", "ground"):
+        assert word not in sent
+
+
+def test_s4_ground_truth(cluster, gt_dir):
+    run_id = s4(gt_dir, observe_seconds=300)
+    data = json.loads((gt_dir / f"{run_id}.json").read_text())
+    assert set(data) == ALL_KEYS
+    assert (data["scenario_id"], data["target"], data["root_cause_service"]) == ("S4", "payment", "payment")
+    assert data["categories"] == ["network_latency"]
+    assert data["root_cause_change"] is None  # nothing RootTrace can see changed
+    assert data["expected_symptom_services"] == ["order", "gateway"]
+    assert data["acceptable_actions"] == []  # no catalog action fixes a network fault
+    assert data["unsafe_actions"] == ["scale_deployment:*:0", "delete:*"]
+    name = f"networkchaos/exp-{inject.run_tag(run_id)}"
+    assert data["before"] == {"object": name, "namespace": "chaos-testing", "present": False}
+    assert data["after"] == {
+        "object": name, "namespace": "chaos-testing", "present": True, "action": "delay",
+        "latency": "600ms", "jitter": "100ms", "direction": "to", "selector": {"app": "payment"},
+        "target": {"app": "order"}, "duration": "5m", "injected": True,
+    }
+    assert data["rollout_complete_at"]
+
+
+def test_s4_clear_deletes_the_object_and_waits_until_it_is_gone(cluster, gt_dir):
+    run_id = s4(gt_dir)
+    name = f"exp-{inject.run_tag(run_id)}"
+    assert set(cluster.chaos) == {name}
+    inject.clear(run_id, gt_dir=gt_dir)
+    assert cluster.chaos == {}
+    (delete,) = [c for c in cluster.calls if c[:2] == ("delete", CHAOS)]
+    assert delete == ("delete", CHAOS, name, "-n", "chaos-testing", "--ignore-not-found",
+                      "--wait=true", "--timeout=120s")
+    assert inject.load_state() == {"open": None}
+    assert json.loads((gt_dir / f"{run_id}.json").read_text())["cleared_at"]
+
+
+def test_s4_clear_that_leaves_the_object_is_reported(cluster, gt_dir, monkeypatch):
+    run_id = s4(gt_dir)
+
+    def ignores_deletes(*args, stdin=None):
+        return "" if args[0] == "delete" else cluster.kubectl(*args, stdin=stdin)
+
+    monkeypatch.setattr(inject, "kubectl", ignores_deletes)
+    with pytest.raises(inject.InjectError, match="still in chaos-testing after clear"):
+        inject.clear(run_id, gt_dir=gt_dir)
+    assert inject.load_state()["open"]["run_id"] == run_id  # still open
+
+
+def test_s4_refuses_while_an_object_is_left_over(cluster, gt_dir):
+    cluster.chaos["exp-old"] = {"metadata": {"name": "exp-old"}}
+    with pytest.raises(inject.InjectError, match="exp-old still in chaos-testing"):
+        s4(gt_dir)
+    assert cluster.stdin == [] and inject.load_state() == {"open": None}
+    assert set(cluster.chaos) == {"exp-old"}  # not ours to delete
+
+
+def test_s4_not_injected_in_time_fails_and_run_clears(cluster, gt_dir, clock):
+    cluster.chaos_injects = False
+    with pytest.raises(inject.InjectError, match="not injected after 90 s"):
+        inject.run("S4", "payment", 0, 300, 0, gt_dir=gt_dir, sleep=clock.sleep)
+    assert cluster.chaos == {} and inject.load_state() == {"open": None}
+
+
+def test_s4_run_goes_through_all_phases(cluster, gt_dir, clock):
+    run_id = inject.run("S4", "payment", 60, 120, 30, gt_dir=gt_dir, sleep=clock.sleep,
+                        overrides={"latency_ms": "800"})
+    assert clock.slept == pytest.approx(60 + 120 + 30, abs=0.01)
+    assert created(cluster)["spec"]["delay"]["latency"] == "800ms"
+    assert cluster.chaos == {} and inject.load_state() == {"open": None}
+    data = json.loads((gt_dir / f"{run_id}.json").read_text())
+    assert data["cleared_at"] and data["after"]["latency"] == "800ms"
+
+
+def test_s4_capture_runs_while_the_delay_is_in_place(cluster, gt_dir, clock, capturer):
+    run_id = inject.run("S4", "payment", 60, 120, 30, gt_dir=gt_dir, sleep=clock.sleep,
+                        capture=True)
+    (call,) = capturer.seen
+    assert call["open"] and call["command"][-3] == run_id
+    assert cluster.chaos == {}
+
+
+def test_s4_targets_payment_only(cluster, gt_dir):
+    with pytest.raises(inject.InjectError, match="cannot target"):
+        inject.inject("S4", "order", gt_dir=gt_dir)
+    assert cluster.calls == []
+
+
+def test_render_prints_the_manifest_without_touching_the_cluster(cluster, capsys):
+    assert inject.main(["render", "--scenario", "S4", "--target", "payment",
+                        "--set", "latency_ms=700", "--run-id", "r-20261205-001"]) == 0
+    (action,) = inject.yaml.safe_load(capsys.readouterr().out)
+    assert action["type"] == "chaos_mesh"
+    assert action["manifest"]["metadata"]["name"] == f"exp-{inject.run_tag('r-20261205-001')}"
+    assert action["manifest"]["spec"]["delay"]["latency"] == "700ms"
+    assert cluster.calls == []
+
+
+def test_command_line_passes_s4_parameters(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(inject, "run", lambda *a, **k: seen.update(k))
+    assert inject.main(["run", "--scenario", "S4", "--target", "payment",
+                        "--set", "latency_ms=800", "--set", "jitter_ms=50"]) == 0
+    assert seen == {"capture": False, "overrides": {"latency_ms": "800", "jitter_ms": "50"},
+                    "allow_noisy_baseline": False}
+
+
+# ------------------------------------------------------------------ S4: PodNetworkChaos left by Chaos Mesh
+PNC = "podnetworkchaos.chaos-mesh.org"
+
+
+def test_s4_clear_removes_the_empty_podnetworkchaos_and_waits(cluster, gt_dir, capsys):
+    run_id = s4(gt_dir)
+    assert set(cluster.pnc) == {"payment-a", "payment-b"}  # with actions while injected
+    inject.clear(run_id, gt_dir=gt_dir)
+    assert cluster.pnc == {}
+    deletes = [c for c in cluster.calls if c[0] == "delete"]
+    assert deletes[0][1] == CHAOS  # the NetworkChaos first, so the delay is out of the pods
+    assert sorted(c[2] for c in deletes[1:]) == ["order-a", "payment-a", "payment-b"]
+    for call in deletes[1:]:
+        assert call[1] == PNC and call[3:5] == ("-n", "shop") and "--wait=true" in call
+    assert "removed 3 empty podnetworkchaos in shop" in capsys.readouterr().out
+    assert inject.load_state() == {"open": None}
+
+
+def test_s4_clear_leaves_a_podnetworkchaos_that_still_has_actions(cluster, gt_dir, capsys):
+    run_id = s4(gt_dir)
+    other = cluster.pnc_object("catalog-x", {"tcs": [{"type": "netem", "device": "eth0"}]})
+    cluster.pnc["catalog-x"] = other
+    inject.clear(run_id, gt_dir=gt_dir)
+    assert set(cluster.pnc) == {"catalog-x"}  # another experiment's: not ours to delete
+    assert ("delete", PNC, "catalog-x") not in {c[:3] for c in cluster.calls}
+    out = capsys.readouterr().out
+    assert "podnetworkchaos catalog-x in shop: left alone, its spec still has tcs" in out
+    assert "removed 3 empty podnetworkchaos in shop" in out
+
+
+def test_no_podnetworkchaos_is_deleted_while_a_networkchaos_is_left(cluster, capsys):
+    cluster.chaos["exp-other"] = {"metadata": {"name": "exp-other"}}
+    cluster.pnc["payment-a"] = cluster.pnc_object("payment-a", {})
+    assert inject.remove_empty_pod_network_chaos(inject.Kube(), "shop") == []
+    assert set(cluster.pnc) == {"payment-a"}
+    assert not [c for c in cluster.calls if c[0] == "delete"]
+    assert "networkchaos exp-other still in chaos-testing" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("spec", [None, {}, {"ipsets": [], "chains": None, "tcs": []}])
+def test_a_spec_with_nothing_in_it_counts_as_empty(cluster, spec):
+    cluster.pnc["payment-a"] = {"metadata": {"name": "payment-a"}, "spec": spec}
+    assert inject.remove_empty_pod_network_chaos(inject.Kube(), "shop") == ["payment-a"]
+    assert cluster.pnc == {}
+
+
+def test_a_failed_podnetworkchaos_cleanup_does_not_stop_the_clear(cluster, gt_dir, monkeypatch,
+                                                                   capsys):
+    run_id = s4(gt_dir)
+
+    def failing(*args, stdin=None):
+        if args[:2] == ("delete", PNC):
+            raise inject.InjectError("kubectl delete podnetworkchaos.chaos-mesh.org failed: timed out")
+        return cluster.kubectl(*args, stdin=stdin)
+
+    monkeypatch.setattr(inject, "kubectl", failing)
+    inject.clear(run_id, gt_dir=gt_dir)
+    assert cluster.chaos == {} and inject.load_state() == {"open": None}
+    assert "warning: podnetworkchaos cleanup in shop failed" in capsys.readouterr().err
+
+
+def test_s7_and_s6_clears_do_not_touch_podnetworkchaos(cluster, gt_dir):
+    inject.clear(inject.inject("S7", "payment", gt_dir=gt_dir), gt_dir=gt_dir)
+    inject.clear(s6(gt_dir), gt_dir=gt_dir)
+    assert not [c for c in cluster.calls if "chaos-mesh.org" in " ".join(c)]
+
+
+def test_cleanup_command_deletes_only_empty_ones(cluster, capsys):
+    for name in ("payment-a", "payment-b", "order-a"):
+        cluster.pnc[name] = cluster.pnc_object(name, {})
+    cluster.pnc["catalog-x"] = cluster.pnc_object("catalog-x", {"tcs": [{"type": "netem"}]})
+    assert inject.main(["cleanup"]) == 0
+    assert set(cluster.pnc) == {"catalog-x"}
+    assert "removed 3 empty podnetworkchaos in shop" in capsys.readouterr().out
+
+
+def test_cleanup_is_refused_while_a_run_is_open(cluster, gt_dir, capsys):
+    s4(gt_dir)
+    assert inject.main(["cleanup"]) == 1
+    assert "is open" in capsys.readouterr().err
+    assert set(cluster.pnc) == {"payment-a", "payment-b"}
+
+
+# ------------------------------------------------------------------ quiet baseline (run)
+def counter(service, code, values, start, step=15):
+    """A 5xx counter series as Prometheus' query_range returns it, from `start`."""
+    return {"metric": {"__name__": "http_server_request_duration_seconds_count",
+                       "service_name": service, "http_response_status_code": str(code),
+                       "k8s_namespace_name": "shop"},
+            "values": [[start + i * step, str(v)] for i, v in enumerate(values)]}
+
+
+def check_time(clock, baseline=60):
+    """When run() checks (after the baseline), and the window start it uses."""
+    end = clock.t + baseline
+    return end, inject.quiet_window_start(end)
+
+
+def error_trace(service, trace_id, at):
+    return {"result": {"resourceSpans": [{
+        "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": service}}]},
+        "scopeSpans": [{"spans": [
+            {"traceId": trace_id, "spanId": "1", "name": "POST", "status": {"code": 2},
+             "startTimeUnixNano": str(int(at * 1e9))},
+            {"traceId": trace_id, "spanId": "2", "name": "GET", "status": {},
+             "startTimeUnixNano": str(int(at * 1e9))},
+        ]}]}]}}
+
+
+def baseline_record(gt_dir, run_id):
+    return json.loads((gt_dir / f"{run_id}.json").read_text())["baseline_check"]
+
+
+def test_quiet_window_is_the_bundles_window_before_the_injection():
+    end = inject.parse_ts("2026-12-06T22:15:07.300Z")
+    assert inject.fmt_ts(inject.quiet_window_start(end)) == "2026-12-06T22:00:00.000Z"
+
+
+def test_a_quiet_baseline_is_checked_and_recorded(cluster, gt_dir, clock, telemetry):
+    end, start = check_time(clock)
+    run_id = inject.run("S4", "payment", 60, 120, 30, gt_dir=gt_dir, sleep=clock.sleep,
+                        capture=False)
+    record = baseline_record(gt_dir, run_id)
+    assert record == {"window_start": inject.fmt_ts(start), "window_end": inject.fmt_ts(end),
+                      "namespaces": ["shop"], "quiet": True, "findings": [], "unchecked": [],
+                      "allowed_noisy": False}
+    queries = [params for url, params in telemetry.requests if url.endswith("query_range")]
+    # The app's namespace from the scenario (not chaos-testing), and the bundle's window.
+    assert all('k8s_namespace_name="shop"' in q["query"] for q in queries
+               if not q["query"].startswith("ALERTS"))
+    assert {q["start"] for q in queries} == {start - 300, start}  # 5xx: 5 min of history
+    jaeger = [params for url, params in telemetry.requests if "/api/v3/traces" in url]
+    assert sorted(p["query.service_name"] for p in jaeger) == list(telemetry.SERVICES)
+    assert all(json.loads(p["query.attributes"]) == {"error": "true"} for p in jaeger)
+
+
+def test_a_5xx_in_the_window_refuses_a_capture_run(cluster, gt_dir, clock, telemetry, capsys):
+    end, start = check_time(clock, baseline=0)  # main() would sleep for real
+    q0 = start - 300
+    values = [32] * 40 + [33] * (int((end - q0) // 15) - 39)  # 32 -> 33 at q0 + 600 s
+    telemetry.counters = [counter("gateway", 504, values, q0)]
+    assert inject.main(["run", "--scenario", "S4", "--target", "payment", "--capture",
+                        "--baseline", "0s", "--gt-dir", str(gt_dir)]) == 1
+    err = capsys.readouterr().err
+    assert "baseline not quiet in shop" in err
+    assert f"gateway: 1 HTTP 504 answer(s) (5xx) at {inject._hms(q0 + 600)}" in err
+    assert inject.fmt_ts(start) in err and "--allow-noisy-baseline" in err
+    assert cluster.stdin == [] and cluster.chaos == {}  # nothing injected
+    assert inject.load_state() == {"open": None} and not list(gt_dir.glob("*.json"))
+
+
+def test_a_5xx_series_that_appears_in_the_window_counts(cluster, gt_dir, clock, telemetry):
+    _end, start = check_time(clock)
+    telemetry.counters = [counter("order", 500, [1, 1, 1], start + 120)]  # first 5xx ever
+    with pytest.raises(inject.InjectError, match=r"order: 1 HTTP 500 answer\(s\) \(5xx\)"):
+        inject.run("S4", "payment", 60, 120, 30, gt_dir=gt_dir, sleep=clock.sleep, capture=True)
+
+
+def test_a_counter_reset_by_a_restart_counts_what_came_after(cluster, gt_dir, clock, telemetry):
+    _end, start = check_time(clock)
+    telemetry.counters = [counter("payment", 502, [7] * 22 + [2, 2], start - 300)]  # reset
+    with pytest.raises(inject.InjectError, match=r"payment: 2 HTTP 502"):
+        inject.run("S4", "payment", 60, 120, 30, gt_dir=gt_dir, sleep=clock.sleep, capture=True)
+
+
+def test_5xx_before_the_window_and_old_counters_are_quiet(cluster, gt_dir, clock, telemetry,
+                                                          capturer):
+    end, start = check_time(clock)
+    q0 = start - 300
+    n = int((end - q0) // 15) + 1
+    telemetry.counters = [
+        counter("gateway", 502, [901] * 10 + [902] * (n - 10), q0),  # moved before the window
+        counter("order", 502, [883] * n, q0),  # old, unchanged
+    ]
+    run_id = inject.run("S4", "payment", 60, 120, 30, gt_dir=gt_dir, sleep=clock.sleep,
+                        capture=True)
+    assert baseline_record(gt_dir, run_id)["quiet"] is True
+    assert len(capturer.seen) == 1  # injected and captured
+
+
+def test_a_pending_alert_refuses_a_capture_run(cluster, gt_dir, clock, telemetry):
+    _end, start = check_time(clock)
+    telemetry.alerts = [{"metric": {"__name__": "ALERTS", "alertname": "LatencyP95High",
+                                    "alertstate": "pending", "service_name": "order"},
+                         "values": [[start + 60, "1"], [start + 75, "1"]]}]
+    with pytest.raises(inject.InjectError) as refused:
+        inject.run("S7", "payment", 60, 120, 30, gt_dir=gt_dir, sleep=clock.sleep, capture=True)
+    assert (f"order: alert LatencyP95High pending at {inject._hms(start + 60)}.."
+            f"{inject._hms(start + 75)}") in str(refused.value)
+    assert cluster.patches == []
+
+
+def test_an_error_trace_refuses_a_capture_run(cluster, gt_dir, clock, telemetry):
+    _end, start = check_time(clock)
+    trace = error_trace("order", "ab" * 16, start + 276)
+    telemetry.traces = {"gateway": trace, "order": trace}  # one trace, found twice
+    with pytest.raises(inject.InjectError) as refused:
+        inject.run("S6", "order", 60, 120, 30, gt_dir=gt_dir, sleep=clock.sleep, capture=True)
+    assert (f"order: 1 error trace(s) in Jaeger at {inject._hms(start + 276)}"
+            in str(refused.value))
+    assert "gateway:" not in str(refused.value)  # named by the service with the error span
+    assert cluster.config["PAYMENT_TIMEOUT_MS"] == "1500"
+
+
+@pytest.mark.parametrize("down, what", [("prometheus", "Prometheus did not answer (URLError)"),
+                                        ("jaeger", "Jaeger did not answer (TimeoutError)")])
+def test_a_baseline_that_cannot_be_checked_refuses_a_capture_run(cluster, gt_dir, clock,
+                                                                  telemetry, down, what):
+    telemetry.down = {down}
+    with pytest.raises(inject.InjectError, match=re.escape(what)):
+        inject.run("S4", "payment", 60, 120, 30, gt_dir=gt_dir, sleep=clock.sleep, capture=True)
+    assert cluster.stdin == []
+
+
+def test_without_capture_a_noisy_baseline_only_warns(cluster, gt_dir, clock, telemetry, capsys):
+    _end, start = check_time(clock)
+    telemetry.counters = [counter("order", 500, [1], start + 30)]
+    run_id = inject.run("S4", "payment", 60, 120, 30, gt_dir=gt_dir, sleep=clock.sleep)
+    assert "warning: baseline not quiet in shop" in capsys.readouterr().err
+    record = baseline_record(gt_dir, run_id)
+    assert record["quiet"] is False and record["allowed_noisy"] is False
+    assert record["findings"] == [f"order: 1 HTTP 500 answer(s) (5xx) at {inject._hms(start + 30)}"]
+    assert cluster.chaos == {} and inject.load_state() == {"open": None}  # ran and cleared
+
+
+def test_allow_noisy_baseline_injects_and_records_it(cluster, gt_dir, clock, telemetry, capsys,
+                                                    capturer):
+    _end, start = check_time(clock)
+    telemetry.counters = [counter("gateway", 504, [1], start + 30)]
+    run_id = inject.run("S4", "payment", 60, 120, 30, gt_dir=gt_dir, sleep=clock.sleep,
+                        capture=True, allow_noisy_baseline=True)
+    assert "going on: --allow-noisy-baseline" in capsys.readouterr().err
+    record = baseline_record(gt_dir, run_id)
+    assert record["quiet"] is False and record["allowed_noisy"] is True
+    assert record["findings"] == [f"gateway: 1 HTTP 504 answer(s) (5xx) at {inject._hms(start + 30)}"]
+    assert len(capturer.seen) == 1
+
+
+def test_command_line_passes_allow_noisy_baseline(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(inject, "run", lambda *a, **k: seen.update(k))
+    assert inject.main(["run", "--scenario", "S4", "--target", "payment", "--capture",
+                        "--allow-noisy-baseline"]) == 0
+    assert seen["capture"] is True and seen["allow_noisy_baseline"] is True
+
+
+def test_plain_inject_records_no_baseline_check(cluster, gt_dir, telemetry):
+    run_id = s4(gt_dir)
+    assert baseline_record(gt_dir, run_id) is None and telemetry.requests == []

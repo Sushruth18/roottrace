@@ -235,3 +235,14 @@ telemetry-probe: ## Per-source health and a summary of the last MINUTES (default
 
 rt-watcher: ## Change watcher in the foreground (reader kubeconfig; writes change_events and k8s alerts)
 	cd backend && exec uv run python -m app.ingest.change_watcher
+
+# ---------------------------------------------------------------- Chaos Mesh (Dec 5, SK)
+.PHONY: chaos-mesh-install chaos-mesh-status
+
+chaos-mesh-install: ## Install or upgrade Chaos Mesh (ns chaos-mesh, deploy/chaos-mesh/values.yaml) and wait until Ready; idempotent
+	@bash scripts/chaos_mesh_install.sh
+
+chaos-mesh-status: ## Chaos Mesh release, pods, and experiment objects left in chaos-testing
+	@helm --kube-context $(KUBECTX) -n chaos-mesh list
+	@kubectl --context $(KUBECTX) -n chaos-mesh get pods -o wide
+	@kubectl --context $(KUBECTX) -n chaos-testing get networkchaos 2>/dev/null || true

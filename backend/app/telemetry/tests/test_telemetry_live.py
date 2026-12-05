@@ -5,6 +5,7 @@ cd backend && uv run pytest -m live -rs app/telemetry/tests
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -88,7 +89,11 @@ def test_jaeger_live() -> None:
 def test_reader_lists_pods_events_and_rollouts(reader: K8sClient) -> None:
     pods = reader.pods()
     assert {p.app for p in pods} >= {"gateway", "payment", "postgres"}
-    assert reader.events().dropped == 0
+    # After an S4 run, Chaos Mesh's PodNetworkChaos events stay in shop for an hour:
+    # they may be dropped (counted), never returned.
+    events = reader.events()
+    shown = json.dumps(events.model_dump(mode="json")["events"]).lower()
+    assert "chaos" not in shown
     rss = reader.replicasets()
     assert any(r.owner == "payment" and r.commit for r in rss)
     assert {d.name for d in reader.deployments()} >= {"payment", "order"}

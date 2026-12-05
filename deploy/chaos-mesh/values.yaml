@@ -1,0 +1,27 @@
+# Chaos Mesh for the demo cluster (kind, containerd). Chart chaos-mesh/chaos-mesh, version
+# pinned in scripts/chaos_mesh_install.sh. Install: make chaos-mesh-install (idempotent).
+# Only what differs from the chart defaults is here; the rest is the chart's.
+#
+# Release namespace chaos-mesh (the tooling); experiment objects go in chaos-testing,
+# which RootTrace's reader identity cannot read (make rbac-check).
+
+chaosDaemon:
+  # kind nodes run containerd, not Docker.
+  runtime: containerd
+  socketPath: /run/containerd/containerd.sock
+
+controllerManager:
+  # One replica is enough on one node; the chart default (3) costs RAM for nothing.
+  replicaCount: 1
+  # Off (the chart default): any namespace may be targeted, and no namespace needs the
+  # chaos-mesh.org/inject annotation. The chart does not require it, and an annotation on
+  # namespace shop is something the reader could see.
+  enableFilterNamespace: false
+
+# No web UI: nothing to expose, nothing to secure.
+dashboard:
+  create: false
+
+# Only DNSChaos needs it; no scenario uses DNSChaos.
+dnsServer:
+  create: false

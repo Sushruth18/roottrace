@@ -1,0 +1,261 @@
+# chaos/: scenarios and the injector
+
+`inject.py` applies a scenario to the demo cluster, writes its ground truth, and puts the
+cluster back. Every scenario is a YAML file in `scenarios/`; the kinds of change it may make
+are the handlers in `inject.py` (`ACTIONS`). Details: the docstrings of `inject.py`, `S7.yaml`.
+
+| Scenario | Target | What changes | Ground truth |
+|---|---|---|---|
+| S7 | payment | image 1.5.0 + commit annotation (rollout) | payment / deployment_regression |
+| S6 | order | ConfigMap `PAYMENT_TIMEOUT_MS`, restart | order / config_error |
+| S4 | payment | Chaos Mesh NetworkChaos: payment -> order delayed | payment / network_latency |
+
+```
+uv run chaos/inject.py run --scenario S4 --target payment --baseline 3m --observe 5m --recover 2m \
+    --gt-dir .local/ground_truth [--set latency_ms=800] [--set jitter_ms=50] [--capture] \
+    [--allow-noisy-baseline]
+uv run chaos/inject.py clear --run-id <id> --gt-dir .local/ground_truth
+uv run chaos/inject.py status
+uv run chaos/inject.py render --scenario S4 --target payment [--set ...]   # print, touch nothing
+uv run chaos/inject.py cleanup [--namespace shop]   # empty PodNetworkChaos left by Chaos Mesh
+```
+
+Tests (no cluster): `cd chaos && uv run --no-project --with pytest --with pyyaml pytest -q tests`.
+
+## Quiet baseline (`run`)
+
+Why: a bundle's window starts 15 minutes before its first alert (capture's
+`window_for_incident`, cut to the whole minute), so it reaches back before the injection.
+Errors that happen in that part of the window and have nothing to do with the run become
+evidence on replay. The S4 dev run's bundle had a gateway 504 and order -> payment timeouts
+from 08:14:36, 14 minutes before the injection (see "S4 dev run" below).
+
+What: after the baseline and right before injecting, `run` asks for the app's namespaces (the
+`namespace` of a scenario's actions, or a Chaos Mesh object's selector and target: `shop`)
+over [injection time - 15 min, cut to the minute; injection time]:
+
+- Prometheus, 5xx: the raw `http_server_request_duration_seconds_count` counters with
+  `http_response_status_code=~"5.."` and `k8s_namespace_name=<ns>`. A counter that moves, a
+  series that first appears (which `rate()` cannot see) or a reset to a non-zero value is
+  a 5xx at that time.
+- Prometheus, alerts: any `ALERTS` series, pending or firing.
+- Jaeger: traces with an error span of a service that reported HTTP metrics in that namespace
+  (v3 search, `{"error":"true"}`, at most 20 per service), named by the service that has
+  the error span.
+
+URLs: `RT_PROMETHEUS_URL` and `RT_JAEGER_URL` from the environment (the backend's names; the
+`.env` file is not read), else `localhost:9090` and `localhost:16686`.
+
+With `--capture`, anything found refuses the run before anything is changed: exit status 1,
+and one line per finding with the service, the signal and the times. A store that does not
+answer refuses too (the baseline cannot be shown to be quiet). `--allow-noisy-baseline`
+injects anyway and says so on stderr. Without `--capture` it only warns. Every `run` writes
+the result into the ground truth as `baseline_check` (`quiet`, `findings`, `unchecked`,
+`allowed_noisy`, window); a plain `inject` writes `null` there.
+
+Back-to-back runs: a run's own symptoms (its alerts, and the 1-2 timeouts S4 can cause at the
+clear) are inside the next run's 15 minutes unless the next injection is at least about
+16 minutes after the clear. For the unattended runs use for example `--recover 2m
+--baseline 15m`. With `--recover 2m --baseline 3m` every run after the first is refused.
+
+## S4: network delay with Chaos Mesh
+
+Needs Chaos Mesh: `make chaos-mesh-install` (values: `deploy/chaos-mesh/values.yaml`, notes:
+`docs/chaos-mesh.md`). The `chaos_mesh` handler creates one object with `kubectl create -f -`
+(admin context, as for S7/S6), waits until Chaos Mesh reports `AllInjected` (90 s at most,
+else the run fails and is cleared), and on clear deletes it with `--wait` (Chaos Mesh drops its
+finalizer only after the delay is out of the pods). It refuses to start while any NetworkChaos
+is left in `chaos-testing`, so that two delays never add up.
+
+The object is named `exp-<8 hex>`, a hash of the run ID (`run_tag` in inject.py): no scenario
+ID, no run ID, no scenario word. Only what Chaos Mesh needs (its API group, the namespace
+`chaos-testing`, the spec fields) contains such words, and none of it is readable by RootTrace.
+
+`duration: 5m` is a safety net: Chaos Mesh ends the delay by itself if clear never runs. With
+`--observe` longer than 5m, the end of the observe window is already recovered.
+
+### S4: why only payment -> order (deviation from the blueprint YAML)
+
+The blueprint's object delays *all* egress of the payment pods. S4.yaml adds
+`direction: to` and a `target` selecting the order pods (`app: order`, mode all), so only
+packets payment sends to order are delayed. Checked against the code and the cluster
+(2026-12-05):
+
+- payment makes no network call per request: it has no database pool (`DB_SERVICES` in
+  `apps/shoplite/shoplite/db.py` is catalog, inventory, order) and no upstreams
+  (`DOWNSTREAMS` in `clients.py`); its "processor" is an in-process sleep. So the blueprint's
+  worry that payment's own Postgres calls would slow its handler does not apply.
+- spans are timed in-process and exported in batches, so a delayed OTLP export would not
+  change span durations either.
+- but everything else payment sends would be delayed: replies to the kubelet's readiness and
+  liveness probes (`timeoutSeconds: 2` in `deploy/shop/payment.yaml`), and its OTLP metric and
+  trace exports to the collector. At 600 ms the probes still pass, but at a larger
+  `--set latency_ms` (about 1900 ms with jitter) they fail: pods leave the Service, kubelet
+  writes `Unhealthy` events, and the incident gains evidence that is not part of the fault.
+  Late OTLP batches also make payment's metrics arrive late or with gaps.
+
+With the target selector, none of that happens and the evidence is exactly the intended one:
+the netem qdisc sits on the egress of payment's pods and matches order's pod IPs, so payment's
+responses (and its TCP ACK/SYN-ACK to order) wait in the kernel *after* the handler has
+written them. Payment's SERVER span (ends when the response is handed to the socket) stays
+flat, order's CLIENT span to payment grows by about latency_ms (twice that on a new
+connection, whose SYN-ACK is delayed too; order's keep-alive expiry is 2 s), and payment
+returns no errors. Pod labels used: `app=payment`, `app=order` (`kubectl get pods -n shop
+--show-labels`). Do not restart order during an S4 run: the target is resolved to pod IPs.
+
+### Expected symptoms at the defaults
+
+600 ms +- 100 ms stays below order's `PAYMENT_TIMEOUT_MS` (1500), so there are no timeouts,
+no retries and no 5xx: the alerts that should fire are the latency ones (p95 > 800 ms for
+2 min) on order and gateway. The blueprint's "gateway 504s" need order to exceed gateway's 2 s
+timeout, i.e. a delay above payment's timeout; that also produces "timeout calling payment"
+errors in order, which is S6's pattern, so S4 keeps the delay below it. If the latency alert
+does not fire, use `--set latency_ms=800` (still below the timeout).
+
+### Known behaviour
+
+- At the default 600 ms delay, gateway p95 peaks just under 800 ms (758 to 795 ms in the dev
+  run), so only order's `LatencyP95High` fires. An order-only alert is normal.
+- Order's client span to payment rises by about twice the delay at p95 (+1187 ms at 600 ms):
+  a new connection pays the delay twice, once for the SYN-ACK and once for the response.
+- 1-2 order -> payment timeouts can happen at the moment the delay is removed (seen at
+  08:33:10 in the dev run). Order retries and the call succeeds: no 5xx. They come after the
+  capture, so they are not in the run's bundle, but they are error traces in the next run's
+  quiet-baseline window (see "Quiet baseline").
+- Chaos Mesh writes `PodNetworkChaos` objects and `Normal Updated` events about them into the
+  target namespace (`shop`). The reader cannot read the objects; it can read the events. Their
+  source component is `podnetworkchaos` (no "chaos-mesh"), so it is the involved object's API
+  group `chaos-mesh.org` that makes `is_tooling_event` drop them, in the collector and in the
+  platform alerts alike. Pinned by `backend/app/telemetry/tests/test_tooling_events.py`.
+- The `PodNetworkChaos` objects stay after the delay is gone; `clear` removes the empty ones
+  (see "Hiding").
+
+### Hiding
+
+- The NetworkChaos lives in `chaos-testing`; Chaos Mesh writes `PodNetworkChaos` objects
+  next to the payment pods in `shop`. The reader identity can read neither, nor events in
+  `chaos-testing` or `chaos-mesh`, nor NetworkChaos anywhere (rows in `make rbac-check`).
+- Chaos Mesh empties the `PodNetworkChaos` objects when the NetworkChaos is deleted but leaves
+  them in `shop` (one per payment pod, and one for an order pod written during the clear).
+  `clear` deletes, after the NetworkChaos is gone, every `PodNetworkChaos` in the selected
+  namespaces whose spec is empty, waits until each is gone and prints how many. One whose
+  spec still has ipsets, chains or tcs belongs to another experiment: it is logged and left.
+  Nothing is deleted while any NetworkChaos is still in `chaos-testing`. A failure here is a
+  warning; the clear still completes. `inject.py cleanup` does the same by hand (refused while
+  a run is open).
+- Events in `shop` about Chaos Mesh objects are dropped by the collector:
+  `is_tooling_event` in `backend/app/telemetry/k8s.py` (API group `chaos-mesh.org`, namespace
+  `chaos-testing`, reporting component `chaos-mesh`).
+- Chaos Mesh's own pods log in `chaos-mesh`, which the OTel collector does not read (it reads
+  `/var/log/pods/shop_*` only), and Prometheus scrapes only the collector, so the chart's
+  `prometheus.io/scrape` annotations are ignored.
+- Run the bundle leak scan after a `--capture` run as for S7.
+
+### Fallback if Chaos Mesh cannot delay traffic on kind (design only, not built)
+
+Use it only if the dev run shows no delay (order's client span to payment flat, or the run
+fails with "not injected after 90 s").
+
+An admin-port (9000) switch in payment, next to the existing runtime_state switches, sets a
+delay in ms. It is applied by an outer ASGI wrapper placed *around* the already-instrumented
+app, so the wait happens outside the OpenTelemetry SERVER span: the wrapper forwards the
+request, and holds the response's `http.response.start`/`http.response.body` messages for the
+delay before passing them to the server. The span has ended by then, so payment's server
+time stays flat and order's client span grows, which is what a slow network looks like.
+
+Not inside the handler: a sleep there is payment self-time, i.e. an application slowdown, and
+the right diagnosis would no longer be network_latency.
+
+Costs and conditions:
+- an `apps/shoplite` change and an image rebuild (MS's folder; to coordinate), plus a test that
+  the server span duration does not include the delay;
+- the switch word and its log lines must pass `make shoplite-leak` (no banned words);
+- ground truth stays `network_latency` only if the server span is verified flat in Jaeger on
+  the first run; otherwise the scenario is a payment slowdown and must be labelled so.
+
+## S4 dev run (Dec 5)
+
+One run, run ID `r-20261205-002`, ground truth in `.local/ground_truth/`, bundle
+`.local/bundles/r-20261205-002.json.gz`. A second run was not needed: a p95 alert fired.
+
+```
+uv run chaos/inject.py run --scenario S4 --target payment --baseline 3m --observe 5m --recover 2m \
+    --capture --gt-dir .local/ground_truth
+```
+
+- Parameters: defaults, latency 600 ms, jitter 100 ms, payment -> order, `duration: 5m`.
+- Times (UTC): baseline 08:25:06; injected 08:28:07.3; Chaos Mesh reported the delay at
+  08:28:10.5 (`networkchaos/exp-91911b05 delay 600ms +-100ms {'app': 'payment'} -> {'app': 'order'}`);
+  capture 08:33:07 to 08:33:10; cleared 08:33:11.1; done 08:35:12.
+- Load: Locust, about 14.8 req/s at gateway (`/api/products` 10.0, `/api/orders` 4.9).
+
+### Baseline vs during
+
+Prometheus, the alert rules' expressions. Baseline: 3 min window ending at injection. During:
+4 min window ending at the clear, plus the highest 1 min value (the alert's own window, checked
+every 15 s) during the delay. Spans from Jaeger: baseline 08:25:07 to 08:28:07, during
+08:28:31 to 08:33:06, up to 1000 traces each (903 and 1000 spans per series).
+
+| | baseline | during (4 min) | during, peak 1 min |
+|---|---|---|---|
+| gateway p95 | 188 ms | 793 ms | 795 ms |
+| order p95 | 206 ms | 1550 ms | 1833 ms |
+| payment p95 | 91 ms | 90 ms | 91 ms |
+| 5xx ratio, gateway / order / payment | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
+| payment SERVER `POST /charge` p50 / p95 | 53 / 79 ms | 52 / 79 ms | |
+| order CLIENT -> payment p50 / p95 | 55 / 81 ms | 661 / 1268 ms (max 1460) | |
+
+- Payment's server span did not change (p95 79 ms -> 79 ms). Order's client span to payment
+  went up by 606 ms at p50 and by 1187 ms at p95.
+- Status codes over the 5 min ending at the clear: gateway 200 and 201 only (502/504: 0),
+  order 201 only, payment 200 only.
+- Recovery: order p95 795 ms at 08:33:44, 213 ms at 08:34:14; gateway 188 ms at 08:34:14.
+
+### Alerts
+
+- `LatencyP95High` order: activeAt 08:28:52, firing about 08:30:52 (polled firing at
+  08:31:12), received by RootTrace 08:30:59, ended 08:33:42.
+- `LatencyP95High` gateway: did not fire. Gateway p95 stayed between 758 and 795 ms during the
+  delay, below the 800 ms threshold.
+- `HighErrorRate`: did not fire on any service.
+- k8s platform alerts (ProbeFailing etc.): none during the run. Events in `shop` from 08:24 on:
+  no `Unhealthy`, nothing on payment or order pods.
+- Order -> payment `httpx.ReadTimeout` (1.5 s): 2 traces, both started at 08:33:10, during the
+  clear. Order retried and the call succeeded (201). No timeouts during the steady delay.
+
+### Incident and investigation
+
+- INC-0005 "LatencyP95High on order", severity warning, 1 alert, services [order]. Older
+  incidents INC-0002 to INC-0004 (from 07:04 and earlier) were open and did not absorb it.
+- Alerts: `LatencyP95High` / order / prometheus / warning / received 08:30:59.46. No other alert
+  joined.
+- Auto investigations: 1, started 08:30:59.57, status failed (expected: the investigator is not on
+  main).
+
+### Leak checks
+
+- Payment and order pods: same names, IPs, restart counts (order 1, payment 0 and 0), labels
+  and annotation keys before and after.
+- Events in `shop` during the run: 5, all `Normal Updated` on `PodNetworkChaos` objects
+  (reporting component `podnetworkchaos`; 08:28:08 x2, 08:33:10 x2, 08:33:11 x1). They contain
+  "chaos" and "podnetworkchaos"; none contain "exp-", "tc" or "netem". The bundle holds 0 k8s
+  events, so the collector dropped them (`is_tooling_event`).
+- After the clear: `chaos-testing` has no NetworkChaos. `shop` still has 3 `PodNetworkChaos`
+  objects with `spec: {}` (both payment pods from 08:28:07, order pod from 08:33:10). Deleted
+  the same day with `inject.py cleanup`; `clear` now removes them itself.
+- Bundle grep, case-insensitive: chaos 0, networkchaos 0, podnetworkchaos 0, exp- 0, s4 0,
+  latency_ms 0, jitter 0, netem 0, inject 0, scenario 0, ground_truth 0. "fault" 3, all inside
+  `DEFAULT` in ConfigMap `01-init.sql` (postgres schema).
+- Repo leak scanner (`python -m app.telemetry.leakscan`): clean, 0 planted fake secrets. The
+  injector's own capture check also reported clean, with an identical replay digest.
+- Bundle content not from S4: its window (08:13 to 08:33) includes 4 error traces from
+  08:14:36, before the run (one gateway 504 on `/api/orders`, order -> payment ReadTimeouts of
+  about 2 s). The bundle has no ERROR or CRITICAL log lines. The quiet-baseline check, run
+  afterwards against the same Prometheus and Jaeger as of 08:28:07, reports
+  `gateway: 1 HTTP 504 answer(s) (5xx) at 08:14:45Z`, `gateway: 1 error trace(s)` and
+  `order: 4 error trace(s) in Jaeger at 08:14:36Z`: with `--capture` it would have refused.
+- `python -m app.telemetry.leakscan` with a path relative to `backend/` failed
+  (FileNotFoundError): it read paths from the repo root. It now reads them from the working
+  directory (and falls back to the repo root).
+- After the run: `inject.py status` reported "no run is injected". `make shop-status` showed all
+  pods ready, restarts unchanged.

@@ -578,3 +578,58 @@ def test_leakscan_cli(tmp_path, capsys) -> None:
     assert leakscan.main([str(good), str(bad)]) == 1
     assert leakscan.main([str(junk)]) == 2
     assert "word 'inject' at missing.inject (key)" in capsys.readouterr().out
+
+
+def _bundle_file(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = Bundle.empty("shop").model_dump(mode="json") | {"run_id": RUN_ID}
+    path.write_bytes(gzip.compress(json.dumps(data).encode()))
+    return path
+
+
+def test_leakscan_relative_path_is_from_the_working_directory(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    # The Dec 5 failure: run from backend/, the bundle under ../.local/bundles/.
+    _bundle_file(tmp_path / ".local" / "bundles" / f"{RUN_ID}.json.gz")
+    (tmp_path / "backend").mkdir()
+    monkeypatch.chdir(tmp_path / "backend")
+    monkeypatch.setattr(leakscan, "REPO_ROOT", tmp_path / "elsewhere")
+    assert leakscan.main([f"../.local/bundles/{RUN_ID}.json.gz"]) == 0
+    assert "leak scan clean" in capsys.readouterr().out
+
+
+def test_leakscan_falls_back_to_the_repo_root(tmp_path, monkeypatch) -> None:
+    # CLAUDE.md: cd backend && ... leakscan eval/bundles/<id>.json.gz
+    repo = tmp_path / "repo"
+    _bundle_file(repo / "eval" / "bundles" / f"{RUN_ID}.json.gz")
+    (repo / "backend").mkdir()
+    monkeypatch.chdir(repo / "backend")
+    monkeypatch.setattr(leakscan, "REPO_ROOT", repo)
+    assert leakscan.main([f"eval/bundles/{RUN_ID}.json.gz"]) == 0
+
+
+def test_leakscan_prefers_the_working_directory(tmp_path, monkeypatch) -> None:
+    here = _bundle_file(tmp_path / "cwd" / "b.json.gz")
+    _bundle_file(tmp_path / "repo" / "b.json.gz")
+    monkeypatch.setattr(leakscan, "REPO_ROOT", tmp_path / "repo")
+    assert leakscan.resolve(Path("b.json.gz"), cwd=tmp_path / "cwd") == here
+    absolute = tmp_path / "x.gz"
+    assert leakscan.resolve(absolute, cwd=tmp_path / "cwd") == absolute
+
+
+def test_leakscan_missing_file_names_the_path_it_tried(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(leakscan, "REPO_ROOT", tmp_path / "repo")
+    assert leakscan.main(["nope.json.gz"]) == 2
+    err = capsys.readouterr().err
+    assert str(tmp_path / "nope.json.gz") in err and "FileNotFoundError" in err
+
+
+def test_leakscan_help_says_paths_are_relative_to_where_you_run_it(capsys) -> None:
+    with pytest.raises(SystemExit):
+        leakscan.main(["--help"])
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "relative to the directory you run this from" in help_text

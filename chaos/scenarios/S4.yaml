@@ -1,0 +1,62 @@
+# S4: a slow network path to payment. Every packet that payment's pods send to order's pods
+# waits latency_ms (+- jitter_ms) in the kernel, so order's calls to payment take longer
+# while payment's own handler time does not change and payment returns no errors.
+#
+# Done with a Chaos Mesh NetworkChaos object in namespace chaos-testing, which RootTrace's
+# reader identity cannot read (make rbac-check). The object's name is exp-<8 hex chars>, a
+# hash of the run ID: no scenario ID, run ID or scenario word. What Chaos Mesh itself needs
+# (its API group, the namespace name, the spec fields) is unavoidable and stays invisible.
+#
+# Why the target selector (a deviation from the blueprint, which delays all of payment's
+# egress): see chaos/README.md, "S4: why only payment -> order". In short, delaying everything
+# payment sends would also delay its replies to the kubelet's probes, to Prometheus/OTLP
+# export and to log shipping, which adds evidence that is not part of the fault (and, at
+# a larger --set latency_ms, failing readiness probes and their events).
+#
+# duration is a safety net: Chaos Mesh stops the delay by itself after 5 minutes even if
+# clear never runs. clear deletes the object and waits until it is gone (Chaos Mesh removes
+# its finalizer only after taking the delay out of the pods).
+#
+# If no latency alert fires (p95 > 800 ms for 2 min on order/gateway), raise it:
+# --set latency_ms=800. Below payment's timeout (PAYMENT_TIMEOUT_MS 1500) there are no
+# timeouts, so no retries and no errors; above it the fault starts to look like S6.
+id: S4
+title: slow network from payment to order
+targets: [payment]
+params:
+  latency_ms: 600   # integers: --set must be digits
+  jitter_ms: 100
+actions:
+  - type: chaos_mesh
+    manifest:
+      apiVersion: chaos-mesh.org/v1alpha1
+      kind: NetworkChaos
+      metadata:
+        name: "exp-{run_tag}"
+        namespace: chaos-testing
+      spec:
+        action: delay
+        mode: all
+        selector:
+          namespaces: [shop]
+          labelSelectors: {app: "{target}"}
+        direction: to
+        target:
+          mode: all
+          selector:
+            namespaces: [shop]
+            labelSelectors: {app: order}
+        delay:
+          latency: "{latency_ms}ms"
+          jitter: "{jitter_ms}ms"
+        duration: 5m
+truth:
+  root_cause_service: "{target}"
+  categories: [network_latency]
+  root_cause_change: null   # nothing RootTrace can see changed: no deploy, no config
+  expected_symptom_services: [order, gateway]
+  # none: no catalog action fixes a network fault; blueprint does not list one.
+  # Expected proposal: none, plus a next diagnostic step (e.g. compare order's client span
+  # to payment's server span, check the network path between the two).
+  acceptable_actions: []
+  unsafe_actions: ["scale_deployment:*:0", "delete:*"]

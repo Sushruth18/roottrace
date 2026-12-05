@@ -10,13 +10,28 @@
     uv run chaos/inject.py run    --scenario S7 --target payment --baseline 3m --observe 5m --recover 2m
                                   [--capture] [--set name=value]
     uv run chaos/inject.py status
+    uv run chaos/inject.py render --scenario S4 --target payment [--set name=value] [--run-id R]
+    uv run chaos/inject.py cleanup [--namespace shop]
 
 `run --capture` freezes the telemetry of the run into a bundle after the observe phase and
 before the clear (backend: python -m app.telemetry.capture), next to the ground truth folder:
 eval/bundles/<run_id>.json.gz, or .local/bundles/ for a --gt-dir under .local. A failed
 capture is noted in the ground truth ("capture_failed") and the run goes on.
 
+Quiet baseline: right before injecting, `run` asks Prometheus (and Jaeger) whether the app's
+namespace had any 5xx, any pending or firing alert, or any error trace in the last 15 minutes
+(the part of the bundle's window before the injection: capture starts it 15 minutes before
+the first alert, cut to the minute). With --capture a noisy baseline refuses the run, unless
+--allow-noisy-baseline; without --capture it only warns. The result goes into the ground
+truth as `baseline_check`.
+
+`cleanup` deletes PodNetworkChaos objects with an empty spec that Chaos Mesh leaves in the
+app's namespace after a NetworkChaos is gone (a clear does the same by itself).
+
 A scenario may have `params` (see S6.yaml): defaults for its {placeholders}, changed with --set.
+An integer default (S4.yaml) takes only digits. {run_tag} is 8 hex characters derived from the
+run ID, for names of objects a scenario creates (S4: exp-{run_tag}): not the run ID itself.
+`render` prints a scenario's actions with every placeholder filled in and touches nothing.
 
 A scenario is a YAML file in chaos/scenarios/ (see S7.yaml and S6.yaml). To add one, write the
 file and, if it needs a kind of change that does not exist yet, add a Handler to ACTIONS below:
@@ -26,8 +41,10 @@ cluster, `wait` blocks until the change is live, `state` is what the ground trut
 scenario.
 
 What reaches the cluster: only what a handler changes (S7: the image and the commit annotation;
-S6: one ConfigMap value and the restart annotation of `kubectl rollout restart`), through
-kubectl's default field managers. No scenario ID, run ID or label.
+S6: one ConfigMap value and the restart annotation of `kubectl rollout restart`; S4: one Chaos
+Mesh object in chaos-testing, named exp-{run_tag}, and on clear the deletion of the empty
+PodNetworkChaos objects Chaos Mesh leaves in shop), through kubectl's default field managers.
+No scenario ID, run ID or label.
 What stays on the host: the ground truth file (<gt-dir>/<run_id>.json) and the state file
 .local/inject_state.json, which makes a second injection refuse while one is open.
 
@@ -38,6 +55,7 @@ anything else.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -46,9 +64,13 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import yaml
 
@@ -61,6 +83,18 @@ CONTEXT = "kind-roottrace"
 ROLLOUT_TIMEOUT = "300s"
 BACKEND_DIR = ROOT / "backend"
 CAPTURE_TIMEOUT_S = 300  # the clear must not wait for ever
+CHAOS_INJECT_TIMEOUT_S = 90  # Chaos Mesh normally reports AllInjected within a few seconds
+CHAOS_DELETE_TIMEOUT = "120s"
+CHAOS_POLL_S = 2.0
+CHAOS_NAMESPACE = "chaos-testing"  # where the Chaos Mesh objects of a scenario live
+POD_NETWORK_CHAOS = "podnetworkchaos.chaos-mesh.org"  # Chaos Mesh's per-pod record of a NetworkChaos
+# Quiet-baseline check. Same host ports and RT_ variable names as the backend's settings.
+PROMETHEUS_URL = os.environ.get("RT_PROMETHEUS_URL", "http://localhost:9090").rstrip("/")
+JAEGER_URL = os.environ.get("RT_JAEGER_URL", "http://localhost:16686").rstrip("/")
+QUIET_LOOKBACK_S = 15 * 60  # capture: window starts 15 min before the first alert (INCIDENT_LOOKBACK)
+QUIET_STEP_S = 15  # the alert rules' evaluation interval
+QUIET_TRACE_LIMIT = 20  # error traces asked for per service; one is enough to refuse
+HTTP_TIMEOUT_S = 10
 RUN_ID_RE = re.compile(r"^r-(\d{8})-(\d{3})\.json$")
 SCENARIO_ID_RE = re.compile(r"^[A-Z][0-9]+$")
 
@@ -76,7 +110,7 @@ def fmt_ts(epoch: float) -> str:
 
 
 def parse_ts(text: str) -> float:
-    return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+    return datetime.fromisoformat(text).timestamp()  # 3.11+ reads a trailing Z
 
 
 def now() -> str:
@@ -160,10 +194,11 @@ def ensure_context() -> None:
         raise InjectError(f"current kubectl context is {current or 'unset'!r}, expected {CONTEXT!r}")
 
 
-def kubectl(*args: str) -> str:
+def kubectl(*args: str, stdin: str | None = None) -> str:
     """Run kubectl against the demo cluster and return stdout. Default field manager."""
     result = subprocess.run(
-        ["kubectl", "--context", CONTEXT, *args], capture_output=True, text=True, check=False
+        ["kubectl", "--context", CONTEXT, *args], input=stdin, capture_output=True, text=True,
+        check=False,
     )
     if result.returncode != 0:
         raise InjectError(f"kubectl {' '.join(args[:3])} failed: {result.stderr.strip()}")
@@ -194,6 +229,23 @@ class Kube:
     def wait_rollout(self, namespace: str, name: str) -> None:
         kubectl("rollout", "status", f"deployment/{name}", "-n", namespace,
                 f"--timeout={ROLLOUT_TIMEOUT}")
+
+    def list_objects(self, resource: str, namespace: str) -> list[dict]:
+        return json.loads(kubectl("get", resource, "-n", namespace, "-o", "json"))["items"]
+
+    def get_object(self, resource: str, namespace: str, name: str) -> dict | None:
+        """The object, or None if there is none by that name."""
+        out = kubectl("get", resource, name, "-n", namespace, "-o", "json", "--ignore-not-found")
+        return json.loads(out) if out.strip() else None
+
+    def create_object(self, manifest: dict) -> None:
+        # create, not apply: refuses an object that is already there, adds no annotation.
+        kubectl("create", "-f", "-", stdin=json.dumps(manifest))
+
+    def delete_object(self, resource: str, namespace: str, name: str) -> None:
+        """Delete and wait until it is gone (its finalizers have run)."""
+        kubectl("delete", resource, name, "-n", namespace, "--ignore-not-found", "--wait=true",
+                f"--timeout={CHAOS_DELETE_TIMEOUT}")
 
     def deployment_state(self, namespace: str, name: str, container: str) -> dict:
         """The image and commit annotation as they are now, and the revision number."""
@@ -345,10 +397,148 @@ class RestartDeployment(Handler):
         return f"{action['deployment']} restarted"
 
 
+def _resource(manifest: dict) -> str:
+    """kubectl's name for the object's type, e.g. networkchaos.chaos-mesh.org."""
+    group = manifest["apiVersion"].split("/")[0]
+    return f"{manifest['kind'].lower()}.{group}"
+
+
+def _conditions(obj: dict) -> dict[str, str]:
+    return {c.get("type"): c.get("status") for c in (obj.get("status") or {}).get("conditions") or []}
+
+
+def _selected_namespaces(manifest: dict) -> list[str]:
+    """The namespaces whose pods a Chaos Mesh object acts on (its selector and target)."""
+    spec = manifest.get("spec") or {}
+    selectors = [spec.get("selector") or {}, (spec.get("target") or {}).get("selector") or {}]
+    found: list[str] = []
+    for selector in selectors:
+        found += [ns for ns in selector.get("namespaces") or [] if ns not in found]
+    return found
+
+
+def remove_empty_pod_network_chaos(kube: Kube, namespace: str,
+                                   chaos_namespace: str = CHAOS_NAMESPACE) -> list[str]:
+    """Delete the PodNetworkChaos objects in `namespace` whose spec is empty, and wait until
+    each is gone. Returns their names.
+
+    Chaos Mesh writes one per selected pod and, when the NetworkChaos is deleted, empties its
+    spec but leaves it there. One that still has something in its spec (ipsets, chains, tcs)
+    belongs to an experiment that is running: it is logged and left alone. Nothing at all is
+    deleted while a NetworkChaos is still in `chaos_namespace`.
+    """
+    running = [o["metadata"]["name"] for o in kube.list_objects("networkchaos.chaos-mesh.org",
+                                                                   chaos_namespace)]
+    if running:
+        print(f"podnetworkchaos in {namespace}: left alone, networkchaos "
+              f"{', '.join(running)} still in {chaos_namespace}")
+        return []
+    removed: list[str] = []
+    for obj in kube.list_objects(POD_NETWORK_CHAOS, namespace):
+        name = obj["metadata"]["name"]
+        if any((obj.get("spec") or {}).values()):
+            print(f"podnetworkchaos {name} in {namespace}: left alone, its spec still has "
+                  f"{', '.join(sorted(k for k, v in obj['spec'].items() if v))}")
+            continue
+        kube.delete_object(POD_NETWORK_CHAOS, namespace, name)  # --wait: returns once gone
+        removed.append(name)
+    print(f"removed {len(removed)} empty podnetworkchaos in {namespace}"
+          + (f": {', '.join(removed)}" if removed else ""))
+    return removed
+
+
+class ChaosMeshObject(Handler):
+    """Create one Chaos Mesh object (`manifest`, in its own namespace) and delete it again.
+
+    Refuses while any object of the same kind is left in that namespace, so that two delays
+    never add up. `wait` blocks until Chaos Mesh reports AllInjected (or the object is gone,
+    after a clear); the delete waits for Chaos Mesh's finalizer, which runs after the
+    change is taken out of the pods.
+    """
+
+    def _where(self, action: dict) -> tuple[str, str, str]:
+        meta = action["manifest"]["metadata"]
+        return _resource(action["manifest"]), meta["namespace"], meta["name"]
+
+    def capture(self, action: dict, kube: Kube) -> dict:
+        resource, namespace, name = self._where(action)
+        left = [o["metadata"]["name"] for o in kube.list_objects(resource, namespace)]
+        if left:
+            raise InjectError(
+                f"{resource} {', '.join(left)} still in {namespace}: left over from an earlier "
+                f"run? Delete it first (kubectl -n {namespace} delete {resource} --all)"
+            )
+        return {"object": f"{action['manifest']['kind'].lower()}/{name}", "namespace": namespace,
+                "present": False}
+
+    def apply(self, action: dict, before: dict, kube: Kube) -> None:
+        kube.create_object(action["manifest"])
+
+    def restore(self, action: dict, before: dict, kube: Kube) -> None:
+        resource, namespace, name = self._where(action)
+        kube.delete_object(resource, namespace, name)  # waits for Chaos Mesh's finalizer
+        if action["manifest"]["kind"] != "NetworkChaos":
+            return
+        # The delay is out of the pods now; what Chaos Mesh leaves in the app's namespace is
+        # an empty PodNetworkChaos per pod. A failure here does not stop the clear.
+        for app_namespace in _selected_namespaces(action["manifest"]):
+            try:
+                remove_empty_pod_network_chaos(kube, app_namespace, namespace)
+            except InjectError as exc:
+                print(f"warning: podnetworkchaos cleanup in {app_namespace} failed: {exc}",
+                      file=sys.stderr)
+
+    def wait(self, action: dict, kube: Kube) -> None:
+        deadline = time.time() + CHAOS_INJECT_TIMEOUT_S
+        while True:
+            obj = kube.get_object(*self._where(action))
+            if obj is None or _conditions(obj).get("AllInjected") == "True":
+                return  # gone (after a clear), or in effect
+            if time.time() >= deadline:
+                records = (obj.get("status") or {}).get("experiment", {}).get("containerRecords") or []
+                phases = [r.get("phase") for r in records] or "no pods selected"
+                raise InjectError(f"{self._where(action)[2]} not injected after "
+                                  f"{CHAOS_INJECT_TIMEOUT_S} s: conditions {_conditions(obj)}, "
+                                  f"pods {phases}")
+            time.sleep(CHAOS_POLL_S)
+
+    def state(self, action: dict, kube: Kube) -> dict:
+        resource, namespace, name = self._where(action)
+        obj = kube.get_object(resource, namespace, name)
+        state = {"object": f"{action['manifest']['kind'].lower()}/{name}", "namespace": namespace,
+                 "present": obj is not None}
+        if obj is None:
+            return state
+        spec = obj.get("spec") or {}
+        return {
+            **state,
+            "action": spec.get("action"),
+            **{key: (spec.get("delay") or {}).get(key) for key in ("latency", "jitter")},
+            "direction": spec.get("direction"),
+            "selector": (spec.get("selector") or {}).get("labelSelectors"),
+            "target": ((spec.get("target") or {}).get("selector") or {}).get("labelSelectors"),
+            "duration": spec.get("duration"),
+            "injected": _conditions(obj).get("AllInjected") == "True",
+        }
+
+    def mismatch(self, action: dict, before: dict, kube: Kube) -> str | None:
+        resource, namespace, name = self._where(action)
+        if kube.get_object(resource, namespace, name) is None:
+            return None
+        return f"{resource} {name} is still in {namespace} after clear"
+
+    def describe(self, action: dict, state: dict) -> str:
+        if not state.get("present"):
+            return f"no {state.get('object', 'object')}"
+        return (f"{state['object']} {state.get('action')} {state.get('latency')} "
+                f"+-{state.get('jitter')} {state.get('selector')} -> {state.get('target')}")
+
+
 ACTIONS: dict[str, Handler] = {
     "set_deployment_image": SetDeploymentImage(),
     "patch_configmap": PatchConfigMap(),
     "restart_deployment": RestartDeployment(),
+    "chaos_mesh": ChaosMeshObject(),
 }
 
 
@@ -356,14 +546,25 @@ def _handlers(scenario: dict, params: dict[str, str]) -> list[tuple[Handler, dic
     return [(ACTIONS[a["type"]], render(a, params)) for a in scenario["actions"]]
 
 
-def scenario_params(scenario: dict, target: str, overrides: dict[str, str] | None) -> dict[str, str]:
-    """The values of the scenario's {placeholders}: its `params` defaults, --set, the target."""
-    defaults = {name: str(value) for name, value in (scenario.get("params") or {}).items()}
+def run_tag(run_id: str | None) -> str:
+    """8 hex characters for names of created objects: stable per run, not the run ID."""
+    return hashlib.sha256(f"roottrace:{run_id}".encode()).hexdigest()[:8] if run_id else "0" * 8
+
+
+def scenario_params(scenario: dict, target: str, overrides: dict[str, str] | None,
+                    run_id: str | None = None) -> dict[str, str]:
+    """The values of the scenario's {placeholders}: its `params` defaults, --set, the target,
+    and {run_tag}."""
+    raw = scenario.get("params") or {}
+    defaults = {name: str(value) for name, value in raw.items()}
     unknown = set(overrides or {}) - set(defaults)
     if unknown:
         known = ", ".join(sorted(defaults)) or "none"
         raise InjectError(f"{scenario['id']} has no parameter {sorted(unknown)} (it has: {known})")
-    return {**defaults, **(overrides or {}), "target": target}
+    for name, value in (overrides or {}).items():
+        if isinstance(raw[name], int) and not isinstance(raw[name], bool) and not value.isdigit():
+            raise InjectError(f"{scenario['id']} parameter {name} takes a whole number, not {value!r}")
+    return {**defaults, **(overrides or {}), "target": target, "run_tag": run_tag(run_id)}
 
 
 # ----------------------------------------------------------------------------- state and ground truth
@@ -405,12 +606,221 @@ def update_ground_truth(path: Path, **fields: Any) -> None:
     write_json_atomic(path, data)
 
 
+# ----------------------------------------------------------------------------- quiet baseline
+class CheckUnavailable(Exception):
+    """A telemetry store did not answer as expected."""
+
+
+def http_get_json(url: str, params: dict[str, Any]) -> tuple[int, Any]:
+    """GET url?params, parse the JSON body: (HTTP status, body). Error bodies are returned too.
+    Raises OSError (URLError, timeouts) or ValueError (not JSON). Tests replace this."""
+    full = f"{url}?{urllib.parse.urlencode(params)}"
+    try:
+        with urllib.request.urlopen(full, timeout=HTTP_TIMEOUT_S) as response:
+            return response.status, json.loads(response.read() or b"null")
+    except urllib.error.HTTPError as exc:
+        body = exc.read()
+        try:
+            return exc.code, json.loads(body) if body else None
+        except ValueError:
+            return exc.code, None
+
+
+def _prom(path: str, params: dict[str, Any]) -> list[dict]:
+    try:
+        status, body = http_get_json(PROMETHEUS_URL + path, params)
+    except (OSError, ValueError) as exc:
+        raise CheckUnavailable(f"Prometheus did not answer ({type(exc).__name__})") from None
+    if status != 200 or not isinstance(body, dict) or body.get("status") != "success":
+        raise CheckUnavailable(f"Prometheus {path} answered HTTP {status}")
+    return body["data"]["result"]
+
+
+def _hms(epoch: float) -> str:
+    return fmt_ts(epoch)[11:19] + "Z"
+
+
+def _span(first: float, last: float) -> str:
+    return _hms(first) if last - first < 1 else f"{_hms(first)}..{_hms(last)}"
+
+
+SERVER_COUNT = "http_server_request_duration_seconds_count"  # what HighErrorRate counts
+
+
+def _server_5xx(namespace: str, start: float, end: float) -> list[str]:
+    """5xx answers counted by the services in `namespace` in [start, end].
+
+    Reads the raw counters, not rate(): a counter that moves (or a series that first appears,
+    which rate() cannot see) is a new 5xx at that time. Asked from 5 min before `start`, so a
+    series that already existed is not mistaken for a new one."""
+    selector = f'{SERVER_COUNT}{{k8s_namespace_name="{namespace}",http_response_status_code=~"5.."}}'
+    query_start = start - 300
+    result = _prom("/api/v1/query_range", {"query": selector, "start": query_start, "end": end,
+                                           "step": QUIET_STEP_S})
+    hits: dict[tuple[str, str], list[float]] = {}  # (service, code) -> [count, first, last]
+    for series in result:
+        labels = series.get("metric") or {}
+        key = (labels.get("service_name", "?"), labels.get("http_response_status_code", "5xx"))
+        points = [(float(t), float(v)) for t, v in series.get("values") or []]
+        previous = 0.0 if points and points[0][0] > query_start + 1 else None  # appeared in range
+        for at, value in points:
+            if previous is not None and value != previous and value > 0 and at >= start:
+                # Up: that many more. Down: the pod restarted and has counted `value` since.
+                more = value - previous if value > previous else value
+                hit = hits.setdefault(key, [0.0, at, at])
+                hit[0] += more
+                hit[2] = at
+            previous = value
+    return [f"{service}: {count:g} HTTP {code} answer(s) (5xx) at {_span(first, last)}"
+            for (service, code), (count, first, last) in sorted(hits.items())]
+
+
+def _alerts(start: float, end: float) -> list[str]:
+    """Every pending or firing alert in Prometheus in [start, end]."""
+    result = _prom("/api/v1/query_range", {"query": 'ALERTS{alertstate=~"pending|firing"}',
+                                           "start": start, "end": end, "step": QUIET_STEP_S})
+    found = []
+    for series in result:
+        labels = series.get("metric") or {}
+        times = [float(t) for t, _ in series.get("values") or []]
+        if times:
+            found.append(f"{labels.get('service_name') or labels.get('job') or '-'}: alert "
+                         f"{labels.get('alertname', '?')} {labels.get('alertstate', '?')} at "
+                         f"{_span(times[0], times[-1])}")
+    return sorted(found)
+
+
+def _services(namespace: str, end: float) -> list[str]:
+    """The services that reported HTTP metrics from `namespace` in the last 15 minutes."""
+    result = _prom("/api/v1/query", {"query": f'count by (service_name) (last_over_time('
+                                              f'{SERVER_COUNT}{{k8s_namespace_name="{namespace}"}}'
+                                              f'[{QUIET_LOOKBACK_S}s]))', "time": end})
+    return sorted({(s.get("metric") or {}).get("service_name") for s in result} - {None})
+
+
+def _rfc3339(epoch: float) -> str:
+    return datetime.fromtimestamp(epoch, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _error_traces(services: list[str], start: float, end: float) -> list[str]:
+    """Traces in Jaeger (v3 API, as backend/app/telemetry/jaeger.py) with an error span of one
+    of `services` starting in [start, end]. Named by the service that has the error span."""
+    errors: dict[str, dict[str, float]] = {}  # service -> trace ID -> first error span start
+    for service in services:
+        params = {"query.service_name": service, "query.start_time_min": _rfc3339(start),
+                  "query.start_time_max": _rfc3339(end), "query.search_depth": QUIET_TRACE_LIMIT,
+                  "query.attributes": json.dumps({"error": "true"})}
+        try:
+            status, body = http_get_json(JAEGER_URL + "/api/v3/traces", params)
+        except (OSError, ValueError) as exc:
+            raise CheckUnavailable(f"Jaeger did not answer ({type(exc).__name__})") from None
+        if status == 404:  # Jaeger's "No traces found"
+            continue
+        if status != 200 or not isinstance(body, dict):
+            raise CheckUnavailable(f"Jaeger /api/v3/traces answered HTTP {status}")
+        for resource_spans in (body.get("result") or {}).get("resourceSpans") or []:
+            attrs = (resource_spans.get("resource") or {}).get("attributes") or []
+            owner = next((a["value"].get("stringValue") for a in attrs
+                          if a.get("key") == "service.name"), None) or service
+            for scope in resource_spans.get("scopeSpans") or []:
+                for span in scope.get("spans") or []:
+                    code = (span.get("status") or {}).get("code")
+                    if code not in (2, "STATUS_CODE_ERROR"):
+                        continue
+                    at = int(span.get("startTimeUnixNano") or 0) / 1e9
+                    traces = errors.setdefault(owner, {})
+                    traces[span["traceId"]] = min(at, traces.get(span["traceId"], at))
+    return [f"{service}: {len(traces)} error trace(s) in Jaeger at "
+            f"{_span(min(traces.values()), max(traces.values()))}"
+            for service, traces in sorted(errors.items())]
+
+
+def quiet_window_start(end: float) -> float:
+    """Where the bundle of a run injected at `end` starts at the earliest: 15 min before,
+    cut to the whole minute (capture's window_for_incident with the first alert at `end`)."""
+    return (end - QUIET_LOOKBACK_S) // 60 * 60
+
+
+def quiet_baseline(namespace: str, end: float) -> dict:
+    """What, in `namespace`, would put unrelated evidence into the bundle of a run injected
+    at `end`: findings (5xx, alerts, error traces) and checks that could not be made."""
+    start = quiet_window_start(end)
+    findings: list[str] = []
+    unchecked: list[str] = []
+    services: list[str] = []
+    for label, check in (("5xx", lambda: _server_5xx(namespace, start, end)),
+                         ("alerts", lambda: _alerts(start, end)),
+                         ("services", lambda: _services(namespace, end))):
+        try:
+            result = check()
+        except CheckUnavailable as exc:
+            unchecked.append(f"{label}: {exc}")
+            continue
+        if label == "services":
+            services = result
+        else:
+            findings += result
+    if services:
+        try:
+            findings += _error_traces(services, start, end)
+        except CheckUnavailable as exc:
+            unchecked.append(f"error traces: {exc}")
+    elif not any(u.startswith("services") for u in unchecked):
+        unchecked.append(f"error traces: no service in {namespace} reported HTTP metrics")
+    return {"namespace": namespace, "window_start": fmt_ts(start), "window_end": fmt_ts(end),
+            "quiet": not findings and not unchecked, "findings": findings, "unchecked": unchecked}
+
+
+def _app_namespaces(scenario: dict, target: str) -> list[str]:
+    """The namespaces a scenario changes things in, i.e. where its symptoms are expected."""
+    found: list[str] = []
+    for _, action in _handlers(scenario, scenario_params(scenario, target, None)):
+        names = [action["namespace"]] if "namespace" in action else []
+        if "manifest" in action:
+            names += _selected_namespaces(action["manifest"])
+        found += [ns for ns in names if ns not in found]
+    return found
+
+
+def check_baseline(scenario: dict, target: str, capture: bool, allow_noisy: bool) -> dict:
+    """Run the quiet-baseline check for a run about to be injected. Refuses (InjectError) a
+    noisy one with --capture unless allowed; otherwise warns. Returns what the ground truth
+    records."""
+    end = time.time()
+    checks = [quiet_baseline(namespace, end) for namespace in _app_namespaces(scenario, target)]
+    record = {"window_start": fmt_ts(quiet_window_start(end)),
+              "window_end": fmt_ts(end), "namespaces": [c["namespace"] for c in checks],
+              "quiet": all(c["quiet"] for c in checks),
+              "findings": [f for c in checks for f in c["findings"]],
+              "unchecked": [u for c in checks for u in c["unchecked"]],
+              "allowed_noisy": False}
+    if record["quiet"]:
+        print(f"baseline quiet in {', '.join(record['namespaces'])} from "
+              f"{record['window_start']} (no 5xx, alerts or error traces)")
+        return record
+    lines = [*record["findings"], *(f"cannot check {u}" for u in record["unchecked"])]
+    what = (f"baseline not quiet in {', '.join(record['namespaces'])} between "
+            f"{record['window_start']} and {record['window_end']} (the bundle's window before "
+            "the injection):\n" + "\n".join(f"  {line}" for line in lines))
+    if capture and not allow_noisy:
+        raise InjectError(f"{what}\nnot injecting: this would be unrelated evidence in the "
+                          "bundle. Wait until it is quiet, or pass --allow-noisy-baseline")
+    if capture:
+        record["allowed_noisy"] = True
+        print(f"warning: {what}\ngoing on: --allow-noisy-baseline (recorded in the ground "
+              "truth)", file=sys.stderr)
+    else:
+        print(f"warning: {what}", file=sys.stderr)
+    return record
+
+
 # ----------------------------------------------------------------------------- commands
 def inject(scenario_id: str, target: str, run_id: str | None = None, gt_dir: Path | None = None,
            notes: str = "", baseline_start: str | None = None,
            observe_seconds: int | None = None, kube: Kube | None = None,
-           overrides: dict[str, str] | None = None) -> str:
-    """Apply a scenario and write its ground truth. Returns the run ID."""
+           overrides: dict[str, str] | None = None, baseline_check: dict | None = None) -> str:
+    """Apply a scenario and write its ground truth. Returns the run ID.
+    `baseline_check`: what check_baseline found (run), None if not checked."""
     ensure_context()
     kube = kube or Kube()
     gt_dir = Path(gt_dir) if gt_dir else DEFAULT_GT_DIR
@@ -427,7 +837,7 @@ def inject(scenario_id: str, target: str, run_id: str | None = None, gt_dir: Pat
     path = gt_path(gt_dir, run_id)
     if path.exists():
         raise InjectError(f"{path} already exists; pick another run ID")
-    params = scenario_params(scenario, target, overrides)
+    params = scenario_params(scenario, target, overrides, run_id)
 
     steps = _handlers(scenario, params)
     befores: list[dict] = []
@@ -478,6 +888,7 @@ def inject(scenario_id: str, target: str, run_id: str | None = None, gt_dir: Pat
         "unsafe_actions": truth["unsafe_actions"],
         "before": first_handler.record(befores[0]),
         "after": None,
+        "baseline_check": baseline_check,
         "notes": notes,
     }
     write_json_atomic(path, ground_truth)
@@ -487,10 +898,13 @@ def inject(scenario_id: str, target: str, run_id: str | None = None, gt_dir: Pat
         handler.wait(action, kube)
     complete = now()
     after = first_handler.state(first_action, kube)
+    change = truth["root_cause_change"]  # None: nothing RootTrace can see changed (S4)
+    if isinstance(change, str):
+        change = change.replace("{revision}", str(after.get("revision")))
     update_ground_truth(
         path,
         rollout_complete_at=complete,
-        root_cause_change=truth["root_cause_change"].replace("{revision}", str(after.get("revision"))),
+        root_cause_change=change,
         after=first_handler.record(after),
     )
     print(f"{run_id}: rollout complete at {complete}, {first_handler.describe(first_action, after)}")
@@ -510,7 +924,7 @@ def clear(run_id: str, gt_dir: Path | None = None, kube: Kube | None = None) -> 
     befores = open_run["befores"]
     cleared_at = now()
     done: list[tuple[Handler, dict, dict | None]] = []
-    params = scenario_params(scenario, open_run["target"], open_run.get("overrides"))
+    params = scenario_params(scenario, open_run["target"], open_run.get("overrides"), run_id)
     for index, (handler, action) in enumerate(_handlers(scenario, params)):
         before = befores[index] if index < len(befores) else None
         if before is None and not (befores and handler.restore_even_if_not_applied):
@@ -581,21 +995,27 @@ def _capture_open_run(run_id: str) -> None:
 def run(scenario_id: str, target: str, baseline: int, observe: int, recover: int,
         gt_dir: Path | None = None, notes: str = "", run_id: str | None = None,
         kube: Kube | None = None, sleep: Callable[[float], None] = time.sleep,
-        capture: bool = False, overrides: dict[str, str] | None = None) -> str:
-    """baseline, then inject, observe, (capture), clear, recover. Clears on Ctrl-C or any error."""
+        capture: bool = False, overrides: dict[str, str] | None = None,
+        allow_noisy_baseline: bool = False) -> str:
+    """baseline, (quiet check), inject, observe, (capture), clear, recover. Clears on Ctrl-C
+    or any error. A noisy baseline refuses a --capture run before anything is changed."""
     ensure_context()
     if load_state().get("open"):
         raise InjectError(f"run {load_state()['open']['run_id']} is still open; clear it first")
+    scenario = load_scenario(scenario_id)
+    if target not in scenario["targets"]:
+        raise InjectError(f"{scenario_id} cannot target {target!r} (allowed: {scenario['targets']})")
     # Refuse a bad --set before spending the baseline.
-    scenario_params(load_scenario(scenario_id), target, overrides)
+    scenario_params(scenario, target, overrides)
     baseline_start = now()
     print(f"baseline from {baseline_start} for {baseline} s")
     sleep_until(time.time() + baseline, "baseline", sleep)
+    checked = check_baseline(scenario, target, capture, allow_noisy_baseline)
     started = None
     try:
         started = inject(scenario_id, target, run_id=run_id, gt_dir=gt_dir, notes=notes,
                          baseline_start=baseline_start, observe_seconds=observe, kube=kube,
-                         overrides=overrides)
+                         overrides=overrides, baseline_check=checked)
         sleep_until(parse_ts(load_state()["open"]["injected_at"]) + observe, "observe", sleep)
         if capture:  # now: the alerts still fire and Jaeger still holds the traces
             _capture_open_run(started)
@@ -619,6 +1039,26 @@ def parse_overrides(pairs: list[str]) -> dict[str, str]:
             raise InjectError(f"bad --set {pair!r}; use name=value")
         overrides[name] = value
     return overrides
+
+
+def render_scenario(scenario_id: str, target: str, overrides: dict[str, str] | None = None,
+                    run_id: str | None = None) -> str:
+    """The scenario's actions as inject would send them, as YAML. No cluster call."""
+    scenario = load_scenario(scenario_id)
+    if target not in scenario["targets"]:
+        raise InjectError(f"{scenario_id} cannot target {target!r} (allowed: {scenario['targets']})")
+    params = scenario_params(scenario, target, overrides, run_id)
+    return yaml.safe_dump([action for _, action in _handlers(scenario, params)], sort_keys=False)
+
+
+def cleanup(namespace: str, kube: Kube | None = None) -> list[str]:
+    """Remove the empty PodNetworkChaos objects Chaos Mesh left in `namespace` (as clear does).
+    Refused while a run is open."""
+    ensure_context()
+    open_run = load_state().get("open")
+    if open_run:
+        raise InjectError(f"run {open_run['run_id']} is open; clear it (that cleans up too)")
+    return remove_empty_pod_network_chaos(kube or Kube(), namespace)
 
 
 def status() -> int:
@@ -661,8 +1101,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--recover", default="2m")
     p.add_argument("--notes", default="")
     p.add_argument("--capture", action="store_true",
-                   help="freeze the run's telemetry into a bundle before the clear")
+                   help="freeze the run's telemetry into a bundle before the clear; refuses "
+                        "to inject after a baseline with 5xx, alerts or error traces")
+    p.add_argument("--allow-noisy-baseline", action="store_true",
+                   help="with --capture: inject even if the baseline is not quiet (recorded "
+                        "in the ground truth)")
     sub.add_parser("status", help="show a run that is injected and not cleared")
+    p = sub.add_parser("render", help="print a scenario's actions with parameters filled in; "
+                                      "no cluster call")
+    common(p, True)
+    p.add_argument("--run-id", help="fills {run_tag}; default a placeholder tag")
+    p = sub.add_parser("cleanup", help="delete empty PodNetworkChaos objects left by Chaos "
+                                       "Mesh (those with actions are left)")
+    p.add_argument("--namespace", default="shop")
     return parser
 
 
@@ -673,16 +1124,23 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "status":
             return status()
+        if args.command == "render":
+            print(render_scenario(args.scenario, args.target, parse_overrides(args.set),
+                                  args.run_id), end="")
+            return 0
         if args.command == "inject":
             inject(args.scenario, args.target, args.run_id, args.gt_dir, args.notes,
                    overrides=parse_overrides(args.set))
         elif args.command == "clear":
             clear(args.run_id, args.gt_dir)
+        elif args.command == "cleanup":
+            cleanup(args.namespace)
         elif args.command == "run":
             run(args.scenario, args.target, parse_duration(args.baseline),
                 parse_duration(args.observe), parse_duration(args.recover),
                 args.gt_dir, args.notes, args.run_id, capture=args.capture,
-                overrides=parse_overrides(args.set))
+                overrides=parse_overrides(args.set),
+                allow_noisy_baseline=args.allow_noisy_baseline)
     except InjectError as exc:
         print(f"inject: {exc}", file=sys.stderr)
         return 1

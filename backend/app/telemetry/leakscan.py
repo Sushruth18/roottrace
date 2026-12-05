@@ -1,6 +1,10 @@
 """Leak check of a bundle: nothing RootTrace can query may name the experiment.
 
-    uv run python -m app.telemetry.leakscan <bundle.json.gz> ...   (paths from the repo root)
+    uv run python -m app.telemetry.leakscan <bundle.json.gz> ...
+
+A relative path is relative to the directory you run it from (from backend/:
+../.local/bundles/<run_id>.json.gz). If there is no such file there, the same path under
+the repo root is tried, so `eval/bundles/<run_id>.json.gz` works from backend/ too.
 
 Findings: the words of scripts/leak_audit.sh (counted when no ASCII letter comes right
 before, so "default" does not match), a run ID other than the bundle's own, and the name
@@ -108,17 +112,36 @@ def report(findings: list[Finding], limit: int = 20) -> list[str]:
     return out
 
 
+def resolve(given: Path, cwd: Path | None = None) -> Path:
+    """`given` against the working directory; if no file is there, under the repo root."""
+    if given.is_absolute():
+        return given
+    here = (cwd or Path.cwd()) / given
+    if not here.exists() and (REPO_ROOT / given).exists():
+        return REPO_ROOT / given
+    return here
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("bundles", nargs="+", type=Path)
+    parser.add_argument(
+        "bundles",
+        nargs="+",
+        type=Path,
+        metavar="bundle.json.gz",
+        help="relative paths are relative to the directory you run this from "
+        "(if no such file is there: to the repo root)",
+    )
     args = parser.parse_args(argv)
     status = 0
     for given in args.bundles:
-        path = given if given.is_absolute() else REPO_ROOT / given
+        path = resolve(given)
         try:
             data = load(path)
         except (OSError, EOFError, ValueError) as exc:
-            print(f"{given}: cannot read ({type(exc).__name__})", file=sys.stderr)
+            print(
+                f"{given}: cannot read {path} ({type(exc).__name__})", file=sys.stderr
+            )
             return 2
         findings = scan_data(data, data["run_id"])
         verdict = f"{len(findings)} finding(s)" if findings else "clean"

@@ -54,6 +54,21 @@ ROWS=(
   "list|pods|observability||no|no"
   "list|pods|kube-system||no|no"
   "list|pods|chaos-testing||no|no"
+  # Chaos Mesh: the experiments (chaos-testing), the tooling (chaos-mesh) and the per-pod
+  # objects it writes next to the target pods (shop) stay invisible to both identities.
+  "get|events|chaos-testing||no|no"
+  "list|events|chaos-testing||no|no"
+  "get|networkchaos.chaos-mesh.org|chaos-testing||no|no"
+  "list|networkchaos.chaos-mesh.org|chaos-testing||no|no"
+  "create|networkchaos.chaos-mesh.org|chaos-testing||no|no"
+  "get|events|chaos-mesh||no|no"
+  "list|events|chaos-mesh||no|no"
+  "get|networkchaos.chaos-mesh.org|chaos-mesh||no|no"
+  "list|networkchaos.chaos-mesh.org|chaos-mesh||no|no"
+  "list|pods|chaos-mesh||no|no"
+  "list|podnetworkchaos.chaos-mesh.org|shop||no|no"
+  "list|networkchaos.chaos-mesh.org|shop||no|no"
+  "list|networkchaos.chaos-mesh.org|-|--all-namespaces|no|no"
   "list|nodes|-||no|no"
   "list|namespaces|-||no|no"
 )

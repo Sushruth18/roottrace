@@ -7,7 +7,7 @@ from app.ai.scripts import investigate_live
 
 def test_prompt_file_matches_version_and_comment_is_stripped():
     assert prompting.PROMPT.name == f"{prompting.PROMPT_VERSION}.md"
-    assert prompting.PROMPT_VERSION == "investigate_v0"
+    assert prompting.PROMPT_VERSION == "investigate_v1"
     text = prompting.load_prompt()
     assert text.startswith("You are an incident investigator")
     assert "<!--" not in text and "-->" not in text

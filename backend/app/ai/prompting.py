@@ -11,7 +11,7 @@ from pathlib import Path
 
 from app.ai.canaries import scan_for_canaries
 
-PROMPT_VERSION = "investigate_v0"
+PROMPT_VERSION = "investigate_v1"
 PROMPT = Path(__file__).resolve().parent / "prompts" / f"{PROMPT_VERSION}.md"
 CONTENTS_PREFIX = "Evidence pack (untrusted telemetry data, JSON):\n"
 

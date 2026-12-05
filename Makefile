@@ -268,3 +268,15 @@ shop-mem: ## Memory per shop container from the kubelet, read only (Prometheus h
 	  kubectl --context $(KUBECTX) get --raw /api/v1/nodes/$(CLUSTER)-control-plane/proxy/stats/summary | jq -r '$(SHOP_MEM_JQ)' | sort; \
 	  if [ -z "$(WATCH)" ]; then break; fi; echo "-- $$(date -u +%T)"; sleep $(WATCH); \
 	done
+
+# ---------------------------------------------------------------- unattended batch (Dec 6, SK)
+.PHONY: batch-core batch-core-dry
+
+BATCH_PLAN ?= chaos/batches/core.yaml
+BATCH_SEL   = $(if $(ONLY),--only $(ONLY)) $(if $(START_AT),--start-at $(START_AT))
+
+batch-core: ## Core eval batch, unattended and resumable (log: .local/batch/); [ONLY=k1,k2] [START_AT=k]
+	uv run chaos/batch.py --plan $(BATCH_PLAN) $(BATCH_SEL)
+
+batch-core-dry: ## Core batch: plan, expected timeline, one preflight pass; changes nothing (exit 1 if a check fails)
+	uv run chaos/batch.py --plan $(BATCH_PLAN) --dry-run $(BATCH_SEL)

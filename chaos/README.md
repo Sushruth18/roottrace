@@ -91,6 +91,45 @@ the baseline traces come from three 10-minute slices, the oldest starting 45 min
 (`backend/app/telemetry/README.md`, "Baseline traces"). Check each capture's output for
 `WARNING baseline_traces`; an empty slice alone does not show there.
 
+## Unattended batch (`batch.py`)
+
+`batch.py` works through a plan file (`batches/core.yaml`: ten runs, `--baseline 3m --observe 5m
+--recover 2m --capture`, default record and bundle folders) without anyone watching. It does not
+lengthen `--baseline`: it lets the quiet-baseline check refuse, sleeps until the time the refusal
+names plus 60 s, and tries again. Details: the docstring of `batch.py`.
+
+```
+make batch-core-dry                  # plan, expected timeline, one preflight pass; changes nothing
+make batch-core                      # run it (resumes: entries with bundle + record file are skipped)
+make batch-core ONLY=core-03,core-08 # or START_AT=core-06
+touch .local/batch/STOP              # stop after the current run (Ctrl-C: inject.py clears, then stop)
+```
+
+| Step | What | On failure |
+|---|---|---|
+| preflight | context; no open run; 7 deployments rolled out, pods Ready; no restart since the last run; payment on 1.4.0; order `PAYMENT_TIMEOUT_MS`/`INVENTORY_TIMEOUT_MS` 1500; no marker file in order's or inventory's `/var/run/shoplite` and order's `receipt_kb` 0 (read through `kubectl exec`, as `inject.py` does); no NetworkChaos, no PodNetworkChaos with actions; node without pressure; load generator up 45 min; Prometheus, Loki, Jaeger answer; watcher process and RootTrace's database; reader identity (`kubectl auth can-i` with the reader kubeconfig); 10 GiB free | read again every minute; stop after 15 min (load age: until it is old enough, at most 60 min) |
+| clock | 30 s of wall vs monotonic time, recorded per attempt | never fails |
+| run | `inject.py run ... --capture`, never `--allow-noisy-baseline` | refusal: sleep until "until" + 60 s, retry; skipped after 3 h |
+| after | bundle and record file exist (the record is never opened), capture's replay and leak lines, `scripts/leak_grep_bundles.sh` and `app.telemetry.leakscan` | leak: bundle to `.local/quarantine/`, stop (exit 3) |
+| failed run or clear | recorded; preflight checks again (restarts during the run do not count) | not back in 15 min, or 2 failures in a row: stop |
+
+Output in `.local/batch/`: `<date>.log` (for a person), `<date>.summary.json` (per entry: attempts,
+guard waits, times, bundle, leak result, clock samples, outcome; `record_without_bundle` lists
+failed runs that left a record file), `<date>/<key>-<n>.out` (inject.py's own output),
+`core.state.json` (what a restart resumes from). None of them holds record-file content.
+
+Change watcher: capture reads `changes[]` from the `change_events` table (through
+`ChangeStore`, RootTrace's database), which only the running watcher fills; it cannot backfill a
+rollback (README of the watcher, "Why it must be running"). A recent row proves nothing (rows
+appear only when something changes), so the preflight checks the process (`pgrep -f
+app.ingest.change_watcher`) and the database port, and after each S7/S6 run the log warns if the
+capture lists no change made after the injection.
+
+Timing: about 59 min per run (refused until about 46 min after the previous run's symptoms end,
++ 60 s, preflight, 3 min baseline, 5 min observe, capture, clear, 2 min recover): 10 runs about
+9 h from a quiet start; the dry run prints the times, including the wait for a baseline that is
+not quiet yet. The reader token lasts 24 h (`make rbac-tokens` right before starting).
+
 ## S1 and S3: ShopLite's admin port
 
 Both use the `admin_call` handler: one request to the container's loopback-only admin server

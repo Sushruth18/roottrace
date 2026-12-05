@@ -1,0 +1,26 @@
+# Core evaluation batch: ten runs, two per kind, in this order. Read by batch.py (one folder up).
+#
+# Only what to run and with which settings: `scenario`, `target` and `set` are passed to
+# `inject.py run` unchanged (`set` -> --set name=value). Nothing about expected answers
+# belongs here; batch.py refuses a plan that has such keys. Run IDs are not chosen here:
+# inject.py allocates the next r-YYYYMMDD-NNN when a run starts, and batch.py records which
+# key got which ID in .local/batch/core.state.json.
+#
+# Every run: inject.py run ... --capture (bundle in eval/bundles/, record in the sealed
+# record folder), never --allow-noisy-baseline.
+name: core
+defaults:
+  baseline: 3m
+  observe: 5m
+  recover: 2m
+runs:
+  - {key: core-01, scenario: S7, target: payment}
+  - {key: core-02, scenario: S1, target: inventory, set: {hold_s: 300}}
+  - {key: core-03, scenario: S4, target: payment, set: {latency_ms: 600}}
+  - {key: core-04, scenario: S3, target: order, set: {kb_per_order: 340}}
+  - {key: core-05, scenario: S6, target: order, set: {payment_timeout_ms: 40}}
+  - {key: core-06, scenario: S7, target: payment}
+  - {key: core-07, scenario: S1, target: inventory, set: {hold_s: 150}}
+  - {key: core-08, scenario: S4, target: payment, set: {latency_ms: 800}}
+  - {key: core-09, scenario: S3, target: order, set: {kb_per_order: 680}}
+  - {key: core-10, scenario: S6, target: order, set: {payment_timeout_ms: 30}}

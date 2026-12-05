@@ -13,7 +13,9 @@ depends on which versions the data shows, which replay gives back unchanged).
 Changing any query, limit or step makes bundles captured before the change answer
 "missing" for it: bump COLLECTOR_VERSION and capture again. How long a window is
 (`window_for_incident`) is not such a change: a bundle carries its own window, and
-`collect_raw` asks about exactly the window it is given.
+`collect_raw` asks about exactly the window it is given. Nor are the baseline-trace
+searches: they are asked only of windows of at least WINDOW_LOOKBACK, so shorter bundles
+replay as before and COLLECTOR_VERSION (part of the digest) stays.
 
 The PromQL and LogQL are those of deploy/observability/queries.yaml (a test compares
 them), with the version split over the whole window instead of 15 minutes.
@@ -48,7 +50,7 @@ from app.telemetry.models import (
     Trace,
     utc,
 )
-from app.telemetry.source import TelemetrySource
+from app.telemetry.source import TelemetrySource, call_key
 from app.telemetry.topology import topology_from
 
 COLLECTOR_VERSION = "1"
@@ -73,6 +75,20 @@ SERVICE_ERROR_TRACES = 10
 SLOW_TIERS_MS = (2000, 800, 250, 100)
 SLOW_PER_TIER = 20
 SLOW_KEEP = 10
+# Baseline traces: the searches above return the most recent matches, which are nearly all
+# from the incident, so the baseline period (the window's first BASELINE_LOOKBACK) is
+# searched on its own. A search returns the most recent matches too, so the period is cut
+# into slices, searched one by one per service. Error traces are dropped.
+BASELINE_SLICES = 3
+BASELINE_SLICE = BASELINE_LOOKBACK / BASELINE_SLICES  # 10 minutes
+BASELINE_TRACES_PER_SERVICE = 20  # over all slices
+# Search depth of each slice, oldest first, so also the most kept: (7, 7, 6).
+BASELINE_SLICE_DEPTHS = tuple(
+    BASELINE_TRACES_PER_SERVICE // BASELINE_SLICES
+    + (i < BASELINE_TRACES_PER_SERVICE % BASELINE_SLICES)
+    for i in range(BASELINE_SLICES)
+)
+BASELINE_MIN_TRACES = 5  # fewer in total is a gap: the scorer uses no baseline below it
 
 # ------------------------------------------------------------------ queries
 
@@ -202,7 +218,8 @@ class RawTelemetry(_Model):
     error_logs: dict[str, list[LogEntry]]  # ERROR and CRITICAL, oldest first
     error_counts: dict[str, list[Point]]  # such lines per minute
     jaeger_services: list[str]
-    traces: list[Trace] = Field(default_factory=list)  # each once, by start
+    # error, slow and baseline-period traces; each once, by start
+    traces: list[Trace] = Field(default_factory=list)
     error_trace_ids: dict[str, list[str]]  # searched through this service
     slow_trace_ids: list[str]  # longest root first, through gateway
     topology: Topology  # source "jaeger", or "static" with the reason in `note`
@@ -345,6 +362,56 @@ class _Collector:
             self.traces.setdefault(trace.trace_id, trace)
         return self.ordered(t.trace_id for t in found)
 
+    def baseline_traces(self) -> None:
+        """Keep up to BASELINE_TRACES_PER_SERVICE non-error traces per service from the
+        baseline period, [window start, start + BASELINE_LOOKBACK): for a window of
+        `window_for_incident`, everything before first alert - INCIDENT_LOOKBACK. Each
+        of its BASELINE_SLICES gives up to its share (BASELINE_SLICE_DEPTHS). Nothing
+        is asked of a window shorter than WINDOW_LOOKBACK."""
+        if self.end - self.start < WINDOW_LOOKBACK:
+            return
+        kept: set[str] = set()
+        answered = True
+        for service in SERVICES:
+            unanswered: TelemetryMissing | None = None
+            for i, depth in enumerate(BASELINE_SLICE_DEPTHS):
+                since = self.start + i * BASELINE_SLICE
+                until = since + BASELINE_SLICE
+                # Ending early: such a trace is over before the slice is.
+                answer = self.src.jaeger_find_traces(
+                    service, since, until - TRACE_SETTLE, depth
+                )
+                if isinstance(answer, TelemetryMissing):
+                    unanswered = unanswered or answer
+                    continue
+                usable = [
+                    t
+                    for t in answer
+                    if since <= t.start < until
+                    and not any(span.is_error for span in t.spans)
+                ]
+                for trace in usable[-depth:]:
+                    self.traces.setdefault(trace.trace_id, trace)
+                    kept.add(trace.trace_id)
+            if unanswered is not None:  # one gap per service, however many slices
+                self.take(f"baseline_traces.{service}", unanswered, [])
+                answered = False
+        # A search that was not answered has its gap already.
+        if answered and len(kept) < BASELINE_MIN_TRACES:
+            period_end = self.start + BASELINE_LOOKBACK
+            self.gaps.append(
+                Gap(
+                    field="baseline_traces",
+                    source="jaeger",
+                    key=call_key("baseline_traces", start=self.start, end=period_end),
+                    reason=(
+                        f"{len(kept)} non-error traces in the baseline period, "
+                        f"fewer than {BASELINE_MIN_TRACES}: Jaeger may no longer "
+                        "hold it"
+                    ),
+                )
+            )
+
     def ordered(self, ids) -> list[str]:
         return sorted(set(ids), key=lambda i: (self.traces[i].start, i))
 
@@ -380,6 +447,7 @@ class _Collector:
             )
         slow_ids = sorted(slow, key=lambda i: (-self.traces[i].root.duration_ms, i))
         slow_ids = slow_ids[:SLOW_KEEP]
+        self.baseline_traces()
 
         dependencies = src.jaeger_dependencies(self.end, self.end - self.start)
         self.take("topology", dependencies, [])

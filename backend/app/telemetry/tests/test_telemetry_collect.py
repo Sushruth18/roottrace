@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from app.ai import investigator
+from app.ai import investigator, pack_collect, rca_adapter
 from app.ai.canaries import FAKE_GOOGLE_API_KEY
 from app.ai.pack_inputs import AlertInfo
 from app.ai.rca_adapter import choose_baseline
@@ -69,13 +69,20 @@ def _points(start: datetime, end: datetime, step_s: float, value: float) -> list
     return out
 
 
-def _trace(n: int, duration_ms: float, error: bool = False) -> Trace:
-    start = WINDOW.start + timedelta(seconds=n)
+def _trace(
+    n: int,
+    duration_ms: float,
+    error: bool = False,
+    *,
+    service: str = "gateway",
+    at: datetime | None = None,
+) -> Trace:
+    start = at or WINDOW.start + timedelta(seconds=n)
     span = Span(
         trace_id=f"{n:032x}",
         span_id=f"{n:016x}",
         parent_span_id=None,
-        service="gateway",
+        service=service,
         name="POST /api/orders",
         kind="server",
         start=start,
@@ -93,8 +100,16 @@ class FakeSource:
     namespace = "shop"
 
     def __init__(
-        self, *, down: tuple[str, ...] = (), log_line: str = "payment refused"
+        self,
+        *,
+        down: tuple[str, ...] = (),
+        log_line: str = "payment refused",
+        plain: list[Trace] | None = None,
     ):
+        # What a search without a filter matches (the baseline-period searches).
+        self.plain = (
+            [_trace(n, 20.0) for n in range(100, 106)] if plain is None else plain
+        )
         self.down = down
         self.log_line = log_line
         self.calls: list[str] = []
@@ -222,6 +237,15 @@ class FakeSource:
             found = [_trace(2, 40.0, True), _trace(1, 30.0, True)]
         elif min_duration_ms == 100:
             found = [_trace(n, 100.0 + n) for n in range(3, 18)]
+        elif min_duration_ms is None and not attributes:
+            # As Jaeger: this service's matches in the range, the most recent `limit`.
+            matches = [
+                t
+                for t in self.plain
+                if start <= t.start <= end
+                and any(s.service == service for s in t.spans)
+            ]
+            found = sorted(matches, key=lambda t: t.start)[-limit:]
         return self._answer("jaeger", key, found)
 
     def jaeger_dependencies(self, end, lookback):
@@ -379,14 +403,29 @@ def test_collect_content() -> None:
     assert raw.error_trace_ids["order"] == []
     # 10 longest of the 15 slow ones, longest first
     assert raw.slow_trace_ids == [f"{n:032x}" for n in range(17, 7, -1)]
-    assert len(raw.traces) == len({t.trace_id for t in raw.traces}) == 17
+    # 2 error, 15 slow, 6 from the baseline period
+    assert len(raw.traces) == len({t.trace_id for t in raw.traces}) == 23
     assert raw.topology.source == "jaeger" and raw.events_dropped == 2
     assert [p.name for p in raw.pods] == ["payment-a", "payment-b"]
     assert raw.changes[0].commit == "abc1234"
 
     searches = [c for c in src.calls if c.startswith("jaeger_find_traces")]
-    assert len(searches) == len(SERVICES) + len(collect.SLOW_TIERS_MS)
-    assert all('"end":"2026-12-04T16:29:45Z"' in c for c in searches)  # 15 s settle
+    slice_ends = ("15:47:45", "15:57:45", "16:07:45")
+    baseline = [
+        c for c in searches if any(f'"end":"2026-12-04T{e}Z"' in c for e in slice_ends)
+    ]
+    assert len(searches) - len(baseline) == len(SERVICES) + len(collect.SLOW_TIERS_MS)
+    assert len(baseline) == collect.BASELINE_SLICES * len(SERVICES)
+    others = set(searches) - set(baseline)
+    assert all('"end":"2026-12-04T16:29:45Z"' in c for c in others)  # 15 s settle
+    asked = [
+        json.loads(c.split(" ", 1)[1]) for c in baseline if '"service":"gateway"' in c
+    ]
+    assert [(q["start"][11:19], q["limit"]) for q in asked] == [
+        ("15:38:00", 7),
+        ("15:48:00", 7),
+        ("15:58:00", 6),
+    ]
     changes = next(c for c in src.calls if c.startswith("changes"))
     assert '"start":"2026-12-04T15:08:00Z"' in changes  # window start - 30 min
     # The result is JSON and reads back equal.
@@ -443,6 +482,182 @@ def test_queries_are_those_of_the_catalog() -> None:
     assert same(
         queries["loki.error_logs"].replace('level="ERROR"', collect.ERROR_LEVELS),
         collect.ERROR_LOGS_Q,
+    )
+
+
+# ------------------------------------------------------------------ baseline traces
+
+# The baseline period of WINDOW: its first 30 minutes (up to first alert - 15 min).
+PERIOD_END = WINDOW.start + collect.BASELINE_LOOKBACK
+
+
+def _plain(
+    n: int, before_end_s: float, service: str = "gateway", error: bool = False
+) -> Trace:
+    at = PERIOD_END - timedelta(seconds=before_end_s)
+    return _trace(n, 20.0, error, service=service, at=at)
+
+
+def _in_slice(
+    i: int, n: int, second: int, service: str = "gateway", error: bool = False
+) -> Trace:
+    """A trace `second` seconds into slice `i` (0: the oldest) of the baseline period."""
+    at = WINDOW.start + i * collect.BASELINE_SLICE + timedelta(seconds=second)
+    return _trace(n, 20.0, error, service=service, at=at)
+
+
+def _ids(raw: RawTelemetry) -> set[int]:
+    """The numbers of the traces that are neither error nor slow search results."""
+    return {n for t in raw.traces if (n := int(t.trace_id, 16)) >= 1000}
+
+
+def test_the_slices_share_the_traces_per_service() -> None:
+    assert collect.BASELINE_SLICE == timedelta(minutes=10)
+    assert collect.BASELINE_SLICE_DEPTHS == (7, 7, 6)
+    assert sum(collect.BASELINE_SLICE_DEPTHS) == collect.BASELINE_TRACES_PER_SERVICE
+
+
+def test_baseline_traces_are_non_error_and_capped_per_slice() -> None:
+    # gateway: 10 matches in each slice (higher number: later), the latest one failed
+    gateway = [
+        _in_slice(i, 1000 + 100 * i + n, 100 + n, error=n == 9)
+        for i in range(3)
+        for n in range(10)
+    ]
+    payment = [_in_slice(1, 3000 + n, 200 + n, "payment") for n in range(3)]
+    raw = collect_raw(FakeSource(plain=gateway + payment), WINDOW)
+    # Of each slice's 7, 7 and 6 most recent, the error trace is dropped, not replaced.
+    assert _ids(raw) == {
+        *range(1003, 1009),
+        *range(1103, 1109),
+        *range(1204, 1209),
+        3000,
+        3001,
+        3002,
+    }
+    assert not any(g.field.startswith("baseline_traces") for g in raw.gaps)
+    # Neither error nor slow results: the pack's trace lists are as before.
+    plain = collect_raw(FakeSource(), WINDOW)
+    assert raw.slow_trace_ids == plain.slow_trace_ids
+    assert raw.error_trace_ids == plain.error_trace_ids
+
+
+class _IgnoresTime(FakeSource):
+    """Answers a plain search with every trace, whatever range and depth were asked."""
+
+    def jaeger_find_traces(
+        self, service, start, end, limit=20, attributes=None, min_duration_ms=None
+    ):
+        found = super().jaeger_find_traces(
+            service, start, end, limit, attributes, min_duration_ms
+        )
+        if attributes or min_duration_ms is not None:
+            return found
+        return list(self.plain) if service == "gateway" else []
+
+
+def test_only_traces_of_the_baseline_period_are_collected() -> None:
+    inside = [_plain(1000 + i, 60 + i) for i in range(5)]
+    edge = _trace(1100, 20.0, at=WINDOW.start)
+    outside = [
+        _trace(4000, 20.0, at=PERIOD_END),
+        _trace(4001, 20.0, at=PERIOD_END + timedelta(minutes=5)),
+        _trace(4002, 20.0, at=WINDOW.start - timedelta(seconds=1)),
+    ]
+    raw = collect_raw(_IgnoresTime(plain=[*inside, edge, *outside]), WINDOW)
+    assert _ids(raw) == {1000, 1001, 1002, 1003, 1004, 1100}
+    many = [_in_slice(i, 5000 + 100 * i + n, n) for i in range(3) for n in range(30)]
+    capped = collect_raw(_IgnoresTime(plain=many), WINDOW)
+    assert len(_ids(capped)) == collect.BASELINE_TRACES_PER_SERVICE
+
+
+@pytest.mark.parametrize("minutes_short", [1, 30])
+def test_a_window_shorter_than_45_minutes_asks_nothing_new(minutes_short) -> None:
+    start = WINDOW.start + timedelta(minutes=52 - 45 + minutes_short)
+    short = BundleWindow(start=start, end=WINDOW.end)
+    assert short.end - short.start < collect.WINDOW_LOOKBACK
+    pool = [_trace(1000 + i, 20.0, at=start + timedelta(seconds=i)) for i in range(9)]
+    src = FakeSource(plain=pool)
+    raw = collect_raw(src, short)
+    searches = [c for c in src.calls if c.startswith("jaeger_find_traces")]
+    assert len(searches) == len(SERVICES) + len(collect.SLOW_TIERS_MS)
+    assert raw == collect_raw(FakeSource(plain=[]), short) and raw.gaps == []
+
+
+def test_a_window_of_exactly_45_minutes_has_baseline_searches() -> None:
+    window = BundleWindow(start=WINDOW.end - collect.WINDOW_LOOKBACK, end=WINDOW.end)
+    src = FakeSource(plain=[])
+    collect_raw(src, window)
+    searches = [c for c in src.calls if c.startswith("jaeger_find_traces")]
+    slices = collect.BASELINE_SLICES
+    assert len(searches) == (1 + slices) * len(SERVICES) + len(collect.SLOW_TIERS_MS)
+
+
+@pytest.mark.parametrize("found", [0, 4])
+def test_too_few_baseline_traces_is_a_gap_not_an_error(tmp_path, found) -> None:
+    src = FakeSource(plain=[_plain(1000 + i, 60 + i) for i in range(found)])
+    raw, path = _record(tmp_path, src)
+    assert len(_ids(raw)) == found
+    (gap,) = raw.gaps
+    assert (gap.field, gap.source) == ("baseline_traces", "jaeger")
+    assert gap.reason.startswith(f"{found} non-error traces in the baseline period")
+    replay = BundleTelemetrySource.from_file(path)
+    assert collect_raw(replay, replay.window()) == raw
+
+
+def test_an_empty_slice_is_no_gap_while_the_total_is_enough() -> None:
+    pool = [_in_slice(2, 1000 + n, n) for n in range(5)]
+    raw = collect_raw(FakeSource(plain=pool), WINDOW)
+    assert len(_ids(raw)) == 5 and raw.gaps == []
+
+
+class _DropsSlices(FakeSource):
+    """Does not answer payment's plain searches of the slices in `lost`."""
+
+    def __init__(self, lost: tuple[int, ...], **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.lost = {WINDOW.start + i * collect.BASELINE_SLICE for i in lost}
+
+    def jaeger_find_traces(
+        self, service, start, end, limit=20, attributes=None, min_duration_ms=None
+    ):
+        found = super().jaeger_find_traces(
+            service, start, end, limit, attributes, min_duration_ms
+        )
+        plain = not attributes and min_duration_ms is None
+        if plain and service == "payment" and start in self.lost:
+            return TelemetryMissing(source="jaeger", key=self.calls[-1], reason="slow")
+        return found
+
+
+@pytest.mark.parametrize("lost", [(0,), (0, 2)])
+def test_an_unanswered_slice_is_one_gap_for_its_service(tmp_path, lost) -> None:
+    pool = [_in_slice(i, 3000 + i, 5, "payment") for i in range(3)]
+    pool += [_in_slice(1, 1000 + n, n) for n in range(5)]
+    raw, path = _record(tmp_path, _DropsSlices(lost, plain=pool))
+    (gap,) = raw.gaps
+    assert (gap.field, gap.reason) == ("baseline_traces.payment", "slow")
+    answered = {3000 + i for i in range(3) if i not in lost}
+    assert _ids(raw) == answered | set(range(1000, 1005))  # the rest is still read
+    replay = BundleTelemetrySource.from_file(path)
+    assert collect_raw(replay, replay.window()) == raw
+
+
+def test_a_store_that_is_down_gives_one_baseline_gap_per_service() -> None:
+    raw = collect_raw(FakeSource(down=("jaeger",)), WINDOW)
+    fields = [g.field for g in raw.gaps if g.field.startswith("baseline_traces")]
+    assert fields == [f"baseline_traces.{s}" for s in SERVICES]
+
+
+def test_collected_baseline_traces_reach_the_scorer() -> None:
+    assert collect.BASELINE_MIN_TRACES == rca_adapter.MIN_BASELINE_TRACES
+    raw = collect_raw(FakeSource(), WINDOW)
+    baseline = choose_baseline(raw, FIRST_ACTIVE)
+    assert baseline.scoring_start == PERIOD_END
+    before, _ = rca_adapter.split_traces(raw.traces, baseline.scoring_start)
+    assert before
+    assert "no baseline traces: added self-time is not computed" not in (
+        pack_collect.gaps_of(raw, baseline)
     )
 
 

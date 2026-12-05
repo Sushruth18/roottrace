@@ -84,7 +84,10 @@ The check sees 5xx, alerts and error traces, not changes. A bundle's `changes[]`
 before its first alert, so it holds the previous run's rollout and rollback; the evidence pack
 drops changes older than 30 minutes before the first alert. Jaeger keeps about 65 minutes at the
 demo load and the window needs about 50 at capture time: do not raise the load or restart Jaeger
-during a batch.
+during a batch. The load must also have been running 45 minutes or more before the first alert:
+the baseline traces come from three 10-minute slices, the oldest starting 45 minutes before it
+(`backend/app/telemetry/README.md`, "Baseline traces"). Check each capture's output for
+`WARNING baseline_traces`; an empty slice alone does not show there.
 
 ## S4: network delay with Chaos Mesh
 

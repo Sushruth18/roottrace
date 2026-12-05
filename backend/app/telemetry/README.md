@@ -97,8 +97,8 @@ raw = collect_raw(src, window)
 
 `window_for_incident` is first alert minus `WINDOW_LOOKBACK` (45 minutes = `INCIDENT_LOOKBACK` 15
 + `BASELINE_LOOKBACK` 30) to `end`, both cut to whole minutes. The extra 30 minutes are the scorer's
-baseline. Bundles captured before 2026-12-05 start 15 minutes before their first alert; they replay
-unchanged, with the "short baseline" gap. Pass the
+baseline (metrics, logs, and the "Baseline traces" below). Bundles with a shorter window (captured
+15 minutes before their first alert) replay unchanged, with the "short baseline" gap. Pass the
 incident's earliest `alerts.starts_at`. Capture takes the earliest **Prometheus** alert
 (`ALERTS_FOR_STATE`), so when a platform alert (source `k8s`) came first, a live window starts a
 little earlier than the bundle's. Replay collects the same data either way: it uses `src.window()`.
@@ -117,16 +117,54 @@ before a change), not 15, so a replay can score differently from the live run, w
 | `unavailable[signal]` | `cpu`, `memory`: nothing exports them |
 | `requests_by_version[service]`, `version_split[service]` | `increase` over the whole window; the split (`requests`, `error_ratio` by `service_version`) only for services with more than one version |
 | `error_logs[service]`, `error_counts[service]` | up to 500 ERROR/CRITICAL lines, oldest first; lines per minute (`list[Point]`) |
-| `jaeger_services`, `traces`, `error_trace_ids[service]`, `slow_trace_ids` | whole traces, each once (`traces_by_id()`); 20 error traces through gateway, 10 per other service; the 10 longest among duration tiers 2000/800/250/100 ms; all end 15 s before the window's end |
+| `jaeger_services`, `traces`, `error_trace_ids[service]`, `slow_trace_ids` | whole traces, each once (`traces_by_id()`); 20 error traces through gateway, 10 per other service; the 10 longest among duration tiers 2000/800/250/100 ms (these searches end 15 s before the window's end); and the baseline traces below, which are in `traces` only |
 | `topology` | Jaeger dependencies, or `source="static"` with the reason in `note` |
 | `pods`, `events`, `events_dropped`, `deployments`, `replicasets`, `configmaps` | events since the window start; objects as they were when asked |
 | `changes` | `list[Change]`, window start minus 30 minutes to window end (75 minutes before the first alert; the pack keeps those from 30 minutes before it) |
 | `gaps` | `[(field, source, key, reason)]`: what could not be answered. An empty field with no gap means "nothing there" |
 
 Dicts keyed by service have all seven services. Two things to expect: an error trace can exist with no
-incident (a retried timeout, a client's 4xx), and there is no data before the window start. Metrics
-and logs of a 45-minute window hold a baseline; traces mostly do not, because the searches return
-the most recent matches.
+incident (a retried timeout, a client's 4xx), and there is no data before the window start.
+
+### Baseline traces
+
+The error and slow searches return the most recent matches, so almost none of their traces are from
+before the incident. The scorer's added self-time needs some, so `collect_raw` searches the
+**baseline period** on its own: `[window.start, window.start + BASELINE_LOOKBACK)`, which for a
+`window_for_incident` window is everything before first alert - `INCIDENT_LOOKBACK` (cut to the
+minute, the same instant as `choose_baseline`'s scoring start). The period is cut into three
+10-minute slices, searched one by one.
+
+| Constant (`collect.py`) | Value | |
+|---|---|---|
+| `BASELINE_SLICES`, `BASELINE_SLICE` | 3, 10 minutes | equal parts of the baseline period |
+| `BASELINE_TRACES_PER_SERVICE` | 20 | per service over all slices |
+| `BASELINE_SLICE_DEPTHS` | (7, 7, 6), oldest first | one search per service and slice, no filter, this search depth; so also the most kept |
+| `BASELINE_MIN_TRACES` | 5 | fewer kept in total is a gap; equals `MIN_BASELINE_TRACES` in `ai/rca_adapter.py` (tested) |
+
+- Only for windows of at least `WINDOW_LOOKBACK` (45 minutes). A shorter window asks nothing new, so
+  bundles captured with one replay to the same digest and `COLLECTOR_VERSION` stays "1". A bundle of
+  45 minutes or more recorded *without* these searches would replay with "not recorded" gaps.
+- A trace with any error span (status error or HTTP 5xx) is dropped, not replaced: with errors
+  among a search's matches, fewer are kept. Jaeger's search has no "not error" filter.
+- Each search ends 15 s before its slice does, so a slice's traces are over before the next part.
+- The traces go into `traces` in the usual form (same span attributes). They are in neither
+  `error_trace_ids` nor `slow_trace_ids`, so the evidence pack does not show them.
+- **Three snapshots, not an average.** A search returns the most recent matches, so at the demo load
+  each slice's traces start within a few seconds (about 3 s on 2026-12-05) just before the slice
+  ends: about 35, 25 and 15 minutes before the first alert. The services' searches largely return
+  the same requests.
+
+Gaps: a service with any slice Jaeger does not answer gets one gap `baseline_traces.<service>` (its
+other slices are still read). All searches answered but fewer than 5 traces kept in total (nothing
+that old is held, or there was no traffic) is one gap `baseline_traces` with the count. Either way
+collection goes on, `capture` prints it as `WARNING baseline_traces...`, and the pack lists
+`jaeger: baseline_traces unavailable`. **An empty slice is no gap** while the total is 5 or more,
+and neither is a service without baseline traces: count the traces per slice to see that.
+
+Bundle size: on 2026-12-05 the 21 searches found 40 distinct traces (320 spans; 14, 14 and 12 per
+slice); added to `r-20261205-003` they take it from 145 KB to 159 KB (+13 KB, about 9%). With no
+overlap between the services' searches (at most 120 traces) expect about +40 KB.
 
 ## Capturing a bundle (`capture.py`, `leakscan.py`)
 
@@ -163,7 +201,25 @@ object_name, revision, commit, old, new`; `changed_keys()`, `image("old"|"new")`
 | Kubernetes events | about 1 h | older events are gone |
 | Prometheus, Loki | 24 h | |
 
-So record a bundle (`RecordingTelemetrySource`, later `capture_bundle.py`) within the hour.
+So record a bundle (`app.telemetry.capture`) within the hour.
+
+Jaeger margin for the baseline period (it is count-bounded; checked 2026-12-05: traces 65 minutes
+old were held, none 66 or more; `docs/observability.md` says about 65 at ~14.5 req/s, and the table
+takes 63 to 65). Capture runs A minutes after the first alert (about 4 in an S7 or S4 run with
+`--observe 5m`); the minute cut of the window adds up to 1 to each age.
+
+| What must still be in Jaeger | Age at capture | Margin at A = 4 | Lost if A is over about |
+|---|---|---|---|
+| all of the oldest slice (from the window start, first alert - 45 min) | 45 + A | 13 to 16 min | 17 |
+| what the oldest slice's searches return (its end, first alert - 35 min) | 35 + A | 23 to 26 min | 27 |
+| the same for the middle slice (first alert - 25 min) | 25 + A | 33 to 36 min | 37 |
+| the same for the newest slice (first alert - 15 min) | 15 + A | 43 to 46 min | 47 |
+
+Eviction takes the oldest first, so losing the early part of a slice changes nothing: its searches
+still find the most recent traces of the slice. A slice is empty only if Jaeger no longer reaches
+back to that slice's end, was restarted since, or had no traffic then. Higher load shortens all of
+these in proportion. So capture within about 25 minutes of the first alert to have all three.
+
 Spans reach Jaeger a few seconds late: end trace searches ~15 s before `now()`. A new pod's counters
 start with a zero sample now (`docs/observability.md`, "New-series counters"), but `rate[1m]` still
 needs a minute to build up: take onsets of new series from logs or traces.

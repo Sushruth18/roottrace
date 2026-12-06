@@ -13,6 +13,7 @@ from watch_replay import (
     configmap,
     deployment,
     event,
+    k8s_time,
     named,
     objects,
     replicaset,
@@ -282,6 +283,7 @@ def test_relist_records_what_was_missed(sessions) -> None:
     tracker.handle(WatchEvent("RELIST", "deployments", at(60), items=items))
     (row,) = rows(sessions)
     assert row.kind == "rollout" and row.new["catch_up"] is True and row.at == at(60)
+    assert row.new["time_source"] == "watcher_catch_up"
 
 
 # ------------------------------------------------------------------ restarts
@@ -302,8 +304,13 @@ def test_catch_up_on_startup(sessions) -> None:
     listing = {
         "deployments": [rolled_back, named("deployments", "order")],
         "replicasets": [
+            # reused by the rollback: its creation time says nothing about it
             replicaset(
-                base, "payment-old111", revision_of(base) + 2, "2026-12-02T08:00:00Z"
+                base,
+                "payment-old111",
+                revision_of(base) + 2,
+                "2026-12-02T08:00:00Z",
+                history=str(revision_of(base)),
             )
         ],
         "configmaps": [
@@ -319,7 +326,9 @@ def test_catch_up_on_startup(sessions) -> None:
         ("payment", "rollout"),
     ]
     by_kind = {r.kind: r for r in caught}
+    # Neither time is known (a reused ReplicaSet, no managedFields): when noticed.
     assert all(r.new["catch_up"] is True and r.at == at(100) for r in caught)
+    assert all(r.new["time_source"] == "watcher_catch_up" for r in caught)
     # old = last recorded, new = live
     assert by_kind["rollout"].old["images"] == {"payment": NEW_IMAGE}
     assert by_kind["rollout"].new["images"] == {"payment": OLD_IMAGE}
@@ -333,9 +342,134 @@ def test_catch_up_on_startup(sessions) -> None:
     assert len(rows(sessions)) == 4
 
 
-def test_no_catch_up_for_objects_without_a_row(sessions) -> None:
+def test_catch_up_rollout_is_dated_by_its_replicaset(sessions) -> None:
+    base = named("deployments", "payment")
+    first = start(sessions)
+    changed = rolled_out(base)
+    first.handle(event("deployments", changed, 10))
+    first.handle(
+        event("replicasets", replicaset(changed, "payment-abc123", 10), 11, "ADDED")
+    )
+
+    # While the watcher is down (at 200): another release, revision 11.
+    again = deployment(changed, image="shoplite:payment-1.6.0", revision=11)
+    listing = {
+        "deployments": [again, named("deployments", "order")],
+        "replicasets": [
+            *objects("replicasets"),
+            replicaset(changed, "payment-abc123", 10),
+            replicaset(again, "payment-def456", 11, k8s_time(200)),
+        ],
+        "at": at(1000),
+    }
+    start(sessions, **listing)
+    caught = rows(sessions)[1]
+    assert (caught.kind, caught.revision) == ("rollout", 11)
+    assert caught.at == at(200)  # not at(1000), when the watcher started
+    assert caught.new["catch_up"] is True
+    assert caught.new["time_source"] == "replicaset_created"
+    assert caught.new["replicaset"] == "payment-def456"
+
+
+def test_catch_up_configmap_is_dated_by_managed_fields(sessions) -> None:
+    config = named("configmaps", "order-config")
+    start(sessions).handle(
+        event("configmaps", configmap(config, PAYMENT_TIMEOUT_MS="900"), 10)
+    )
+    edited = configmap(config, PAYMENT_TIMEOUT_MS="40")
+    edited["metadata"]["managedFields"] = [
+        {"manager": "kubectl-client-side-apply", "time": k8s_time(5)},
+        {"manager": "kubectl-patch", "operation": "Update", "time": k8s_time(300)},
+    ]
+    start(sessions, configmaps=[edited], at=at(1000))
+    caught = rows(sessions)[1]
+    assert caught.kind == "configmap" and caught.at == at(300)
+    assert caught.new["time_source"] == "managed_fields"
+    assert caught.new["changed_keys"] == ["PAYMENT_TIMEOUT_MS"]
+
+
+def test_catch_up_time_before_the_last_row_is_not_used(sessions) -> None:
+    """A managedFields time not after the last row cannot be this change's."""
+    config = named("configmaps", "order-config")
+    start(sessions).handle(
+        event("configmaps", configmap(config, PAYMENT_TIMEOUT_MS="900"), 10)
+    )
+    edited = configmap(config, PAYMENT_TIMEOUT_MS="40")
+    edited["metadata"]["managedFields"] = [{"time": k8s_time(5)}]
+    start(sessions, configmaps=[edited], at=at(1000))
+    caught = rows(sessions)[1]
+    assert caught.at == at(1000) and caught.new["time_source"] == "watcher_catch_up"
+
+
+def missed_while_down(created: str, history: str | None = None) -> dict:
+    """payment rolled out while the watcher was down; it never had a row (the
+    inventory case of Dec 5). The watcher has a row of order-config at 10."""
+    base = named("deployments", "payment")
+    changed = deployment(
+        base, image=NEW_IMAGE, commit=NEW_COMMIT, revision=revision_of(base) + 1
+    )
+    return {
+        "deployments": [changed, named("deployments", "order")],
+        "replicasets": [
+            *objects("replicasets"),
+            replicaset(
+                changed, "payment-abc123", revision_of(base) + 1, created, history
+            ),
+        ],
+        "configmaps": [recorded_config(), named("configmaps", "payment-config")],
+        "at": at(1000),
+    }
+
+
+def recorded_config() -> dict:
+    return configmap(named("configmaps", "order-config"), A="1")
+
+
+def record_something_else(sessions) -> None:
+    start(sessions).handle(event("configmaps", recorded_config(), 10))
+
+
+def test_rollout_of_an_object_without_a_row_is_caught(sessions) -> None:
+    record_something_else(sessions)
+    listing = missed_while_down(k8s_time(200))
+    tracker = start(sessions, **listing)
+
+    (row,) = [r for r in rows(sessions) if r.object_kind == "Deployment"]
+    base = named("deployments", "payment")
+    assert (row.service, row.kind, row.at) == ("payment", "rollout", at(200))
+    assert row.revision == revision_of(base) + 1 and row.commit == NEW_COMMIT
+    assert row.old["images"] == {"payment": OLD_IMAGE}  # from the previous ReplicaSet
+    assert row.old["replicaset"] == "payment-f55b75f7d"
+    assert row.new["images"] == {"payment": NEW_IMAGE}
+    assert (
+        row.new["catch_up"] is True and row.new["time_source"] == "replicaset_created"
+    )
+    assert row.new["replicaset"] == "payment-abc123"
+    assert row.summary == f"payment rollout: {OLD_IMAGE} -> {NEW_IMAGE}"
+    assert tracker.pending_revisions == 0
+
+    start(sessions, **listing)  # now it has a row: nothing new
+    assert len(rows(sessions)) == 2
+
+
+@pytest.mark.parametrize(
+    ("created", "history", "why"),
+    [
+        (k8s_time(5), None, "before the watcher's first row"),
+        (k8s_time(200), "3", "a reused ReplicaSet: when is unknown"),
+    ],
+)
+def test_object_without_a_row_needs_a_known_time(sessions, created, history, why):
+    record_something_else(sessions)
+    start(sessions, **missed_while_down(created, history))
+    assert [r.object_kind for r in rows(sessions)] == ["ConfigMap"], why
+
+
+def test_no_catch_up_for_objects_without_a_row_on_a_fresh_database(sessions) -> None:
     changed = [rolled_out(named("deployments", "payment"))]
     start(sessions, deployments=changed)
+    assert rows(sessions) == []
+    start(sessions, **missed_while_down(k8s_time(200)))
     assert rows(sessions) == []
 
 

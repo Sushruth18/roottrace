@@ -75,20 +75,30 @@ def replicaset(
     name: str,
     revision: int,
     created: str = "2026-12-04T10:00:01Z",
+    history: str | None = None,
 ) -> dict[str, Any]:
-    """The ReplicaSet the controller keeps for this Deployment template."""
+    """The ReplicaSet the controller keeps for this Deployment template. `history`:
+    the revisions it had before, set by the controller when a rollback reuses it."""
     template = copy.deepcopy(of["spec"]["template"])
     template["metadata"]["labels"]["pod-template-hash"] = name.rsplit("-", 1)[-1]
+    annotations = {"deployment.kubernetes.io/revision": str(revision)}
+    if history is not None:
+        annotations["deployment.kubernetes.io/revision-history"] = history
     return {
         "metadata": {
             "name": name,
             "namespace": "shop",
             "creationTimestamp": created,
-            "annotations": {"deployment.kubernetes.io/revision": str(revision)},
+            "annotations": annotations,
             "ownerReferences": [{"kind": "Deployment", "name": of["metadata"]["name"]}],
         },
         "spec": {"template": template},
     }
+
+
+def k8s_time(seconds: float) -> str:
+    """at(seconds) as the API server writes it."""
+    return at(seconds).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def configmap(base: dict[str, Any], **data: str) -> dict[str, Any]:

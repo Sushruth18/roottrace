@@ -13,7 +13,11 @@ job (a job running longer than 300 s is run again as stale).
 
 On start it lists the objects (the baseline). Where the latest change_events row of an
 object shows another state than the live one, one "catch-up" change is recorded
-(new.catch_up = true, at = now). An object without any row gets none.
+(new.catch_up = true). Its `at` is when the cluster says it happened: the new
+ReplicaSet's creation, or the ConfigMap's newest managedFields time; if neither can be
+trusted it is now, and new.time_source says which. A Deployment without any row is
+compared with its previous ReplicaSet, if that rollout came after the watcher's first
+row in the namespace.
 
 Threads: one per watched resource, which only reads and puts events on a queue; the
 main thread owns all state and writes the database. It never writes to Kubernetes
@@ -37,7 +41,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import Settings, get_settings
@@ -58,6 +62,12 @@ from app.telemetry.models import SERVICES
 logger = logging.getLogger("app.ingest.change_watcher")
 
 RESTARTED_AT = "kubectl.kubernetes.io/restartedAt"
+# Set on a ReplicaSet the controller reused (a rollback): its creation time is old.
+REVISION_HISTORY = "deployment.kubernetes.io/revision-history"
+# new.time_source of a catch-up change: where its `at` came from.
+TIME_REPLICASET = "replicaset_created"
+TIME_MANAGED_FIELDS = "managed_fields"
+TIME_NOTICED = "watcher_catch_up"  # when the watcher noticed: the change is earlier
 CONFIG_SUFFIX = "-config"
 # What a Deployment row stores for both sides, and what catch-up compares.
 STATE_KEYS = (
@@ -83,6 +93,28 @@ def _int(value: Any) -> int | None:
         return int(value)
     except (TypeError, ValueError):
         return None
+
+
+def _time(value: Any) -> datetime | None:
+    """A Kubernetes timestamp ("2026-12-05T19:19:12Z") as an aware datetime."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)  # 3.11+ reads "Z"
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def managed_fields_time(item: dict[str, Any]) -> datetime | None:
+    """The newest metadata.managedFields[].time: the last write to the object (data
+    or metadata; ConfigMaps have no status)."""
+    times = [
+        t
+        for entry in (item.get("metadata") or {}).get("managedFields") or []
+        if (t := _time(entry.get("time"))) is not None
+    ]
+    return max(times, default=None)
 
 
 # ------------------------------------------------------------------ reading objects
@@ -196,10 +228,12 @@ class ChangeLog:
         self.written = 0
         self._down = False
 
-    def latest(self, namespace: str, object_kind: str, name: str) -> dict | None:
-        """The `new` state of the object's latest row."""
+    def latest(
+        self, namespace: str, object_kind: str, name: str
+    ) -> tuple[dict, datetime] | None:
+        """The `new` state and `at` of the object's latest row."""
         query = (
-            select(ChangeEvent.new)
+            select(ChangeEvent.new, ChangeEvent.at)
             .where(
                 ChangeEvent.namespace == namespace,
                 ChangeEvent.object_kind == object_kind,
@@ -207,6 +241,15 @@ class ChangeLog:
             )
             .order_by(ChangeEvent.at.desc(), ChangeEvent.created_at.desc())
             .limit(1)
+        )
+        with self.sessions() as session:
+            row = session.execute(query).first()
+        return None if row is None else (row[0], row[1])
+
+    def first_at(self, namespace: str) -> datetime | None:
+        """The earliest row of the namespace: the watcher was in service by then."""
+        query = select(func.min(ChangeEvent.at)).where(
+            ChangeEvent.namespace == namespace
         )
         with self.sessions() as session:
             return session.scalar(query)
@@ -308,6 +351,8 @@ class ChangeLog:
                 object=f"{record.object_kind}/{record.object_name}",
                 revision=record.revision,
                 catch_up=bool(record.new.get("catch_up")),
+                at=record.at.isoformat(),
+                time_source=record.new.get("time_source"),
             )
 
     def _update(self, record: Record) -> None:
@@ -342,6 +387,7 @@ class _ReplicaSet:
     revision: int | None
     key: str  # template_key
     created: str | None
+    reused: bool = False  # by a rollback: `created` is not when it became current
 
 
 @dataclass
@@ -383,12 +429,14 @@ class ChangeTracker:
         at: datetime,
     ) -> int:
         """Take the first listing and record catch-up changes. Returns their number.
-        Raises SQLAlchemyError, having changed nothing, if the rows cannot be read."""
+        Raises SQLAlchemyError, having changed nothing, if the rows cannot be read.
+        `at` is now: the time of a catch-up change only when nothing better is known."""
         last = {}
         for kind, items in (("Deployment", deployments), ("ConfigMap", configmaps)):
             for item in items:
                 name = item["metadata"]["name"]
                 last[kind, name] = self.log.latest(self.namespace, kind, name)
+        since = self.log.first_at(self.namespace)
         for item in replicasets:
             self.observe_replicaset(item)
 
@@ -399,20 +447,29 @@ class ChangeTracker:
                 continue
             seen = self._seen(item)
             self.deployments[name] = seen
-            before = last["Deployment", name]
-            if not before or "template_hash" not in before:
+            row = last["Deployment", name]
+            if row is None or "template_hash" not in row[0]:
+                record = self._missed_rollout(item, seen, replicasets, since, at)
+                if record is not None:
+                    self.log.add(record)
+                    found += 1
                 continue
+            before, before_at = row
             old = {k: before.get(k) for k in STATE_KEYS}
             kind = classify(old, seen.state)
             if kind is None:
                 continue
             record = self._deployment_record(item, seen, kind, old, at, catch_up=True)
+            when = None
             if kind != "scale":
                 record.revision = seen.revision
                 for rs_name, rs in self.replicasets.items():
                     if rs.owner == name and rs.revision == seen.revision:
                         record.new["replicaset"] = rs_name
                         record.new["replicaset_created"] = rs.created
+                        # A reused ReplicaSet (rollback) keeps its old creation time.
+                        when = None if rs.reused else _time(rs.created)
+            self._stamp(record, when, TIME_REPLICASET, after=before_at, now=at)
             self.log.add(record)
             found += 1
 
@@ -421,14 +478,99 @@ class ChangeTracker:
             if service_of_configmap(name) is None:
                 continue
             data = self._data(item)
-            before = last["ConfigMap", name]
-            if before and "data" in before and before["data"] != data:
-                self.log.add(
-                    self._configmap_record(item, before["data"], data, at, True)
+            row = last["ConfigMap", name]
+            if row and "data" in row[0] and row[0]["data"] != data:
+                record = self._configmap_record(item, row[0]["data"], data, at, True)
+                self._stamp(
+                    record,
+                    managed_fields_time(item),
+                    TIME_MANAGED_FIELDS,
+                    after=row[1],
+                    now=at,
                 )
+                self.log.add(record)
                 found += 1
             self.configmaps[name] = data
         return found
+
+    @staticmethod
+    def _stamp(
+        record: Record,
+        when: datetime | None,
+        source: str,
+        *,
+        after: datetime | None,
+        now: datetime,
+    ) -> None:
+        """Date a catch-up change `when`, if that is after the object's last row;
+        otherwise it stays `now`, marked as such."""
+        if when is not None and (after is None or when > after):
+            record.at = min(when, now)
+            record.new["time_source"] = source
+        else:
+            record.at = now
+            record.new["time_source"] = TIME_NOTICED
+
+    def _missed_rollout(
+        self,
+        item: dict,
+        seen: _Deployment,
+        replicasets: list[dict],
+        since: datetime | None,
+        now: datetime,
+    ) -> Record | None:
+        """A rollout or restart of a Deployment that has no row yet, made while the
+        watcher was down: the live ReplicaSet compared with the one before it.
+
+        Only when its time is known and after `since` (the watcher's first row in the
+        namespace): a fresh database, a first deploy or a rollback (a reused
+        ReplicaSet, whose creation time is old) give nothing."""
+        name = item["metadata"]["name"]
+        if since is None or seen.revision is None:
+            return None
+        owned: dict[int, dict] = {}
+        for rs in replicasets:
+            meta = rs["metadata"]
+            revision = _int((meta.get("annotations") or {}).get(REVISION_ANNOTATION))
+            if revision is not None and any(
+                ref.get("kind") == "Deployment" and ref.get("name") == name
+                for ref in meta.get("ownerReferences") or []
+            ):
+                owned[revision] = rs
+        current = owned.get(seen.revision)
+        earlier = [r for r in owned if r < seen.revision]
+        if current is None or not earlier:
+            return None
+        meta = current["metadata"]
+        created = _time(meta.get("creationTimestamp"))
+        if (
+            created is None
+            or created <= since
+            or REVISION_HISTORY in (meta.get("annotations") or {})
+            or template_key(current["spec"]["template"])
+            != template_key(item["spec"]["template"])
+        ):
+            return None
+        previous = owned[max(earlier)]
+        old = deployment_state(
+            {
+                "spec": {
+                    "template": previous["spec"]["template"],
+                    # Not in a ReplicaSet's template: taken as unchanged.
+                    "replicas": seen.state["replicas"],
+                }
+            }
+        )
+        kind = classify(old, seen.state)
+        if kind is None:
+            return None
+        old["replicaset"] = previous["metadata"]["name"]
+        record = self._deployment_record(item, seen, kind, old, now, catch_up=True)
+        record.revision = seen.revision
+        record.new["replicaset"] = meta["name"]
+        record.new["replicaset_created"] = meta.get("creationTimestamp")
+        self._stamp(record, created, TIME_REPLICASET, after=since, now=now)
+        return record
 
     # -------------------------------------------------------- watching
 
@@ -483,8 +625,9 @@ class ChangeTracker:
                 (item.get("status") or {}).get("observedGeneration")
             ),
         }
-        if catch_up:
+        if catch_up:  # dated by the caller if the cluster knows better
             new["catch_up"] = True
+            new["time_source"] = TIME_NOTICED
         name = item["metadata"]["name"]
         return Record(
             id=uuid.uuid4(),
@@ -548,6 +691,7 @@ class ChangeTracker:
             revision=_int((meta.get("annotations") or {}).get(REVISION_ANNOTATION)),
             key=template_key((item.get("spec") or {}).get("template") or {}),
             created=meta.get("creationTimestamp"),
+            reused=REVISION_HISTORY in (meta.get("annotations") or {}),
         )
         self._fill_revisions()
 
@@ -589,8 +733,9 @@ class ChangeTracker:
             "uid": meta.get("uid"),
             "resource_version": meta.get("resourceVersion"),
         }
-        if catch_up:
+        if catch_up:  # dated by the caller if the cluster knows better
             state["catch_up"] = True
+            state["time_source"] = TIME_NOTICED
         return Record(
             id=uuid.uuid4(),
             namespace=self.namespace,

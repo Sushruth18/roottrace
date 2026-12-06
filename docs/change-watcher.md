@@ -40,7 +40,7 @@ no reason to.
 `new` also has `generation`, `observed_generation`, `uid` and, once known, `replicaset` and
 `replicaset_created`.
 
-- `at` is when the watcher received the change (UTC).
+- `at` is when the watcher received the change (UTC); for a catch-up change, see "Catch-up".
 - One Deployment generation is one row. If several things changed in it, the kind is the first of
   rollout, restart, scale, and `old` / `new` still show every difference.
 - `revision` is filled in a moment after the row appears; ReplicaSet updates never add rows. After a
@@ -65,16 +65,43 @@ stopped before it comes back, and it then exits with status 1).
 
 On start the watcher lists Deployments, ReplicaSets and ConfigMaps. Where an object's latest row shows
 a different `new` state than the live one, it records one change with `old` = last recorded, `new` =
-live and `new.catch_up = true`. The same is done after a watch has expired (410 Gone) and the objects
-are listed again.
+live and `new.catch_up = true`.
 
-Two limits:
+`at` is when the cluster says the change happened, and `new.time_source` says where it came from:
 
-- **`at` is when it was noticed, not when it happened.** A scorer that compares `at` with an onset will
-  usually find a catch-up change after the onset. Treat it as "at or before this time".
-- **An object with no row gets none.** After the first ever start, nothing has a row, so a change made
-  while the watcher is down, to an object it never saw change, is not detected. Several changes made
-  while it was down appear as one, and a change that was undone appears as nothing.
+| `time_source` | `at` | used for |
+|---|---|---|
+| `replicaset_created` | `creationTimestamp` of the ReplicaSet with the Deployment's current revision | rollout, restart |
+| `managed_fields` | the newest `metadata.managedFields[].time` of the ConfigMap | configmap |
+| `watcher_catch_up` | when the watcher noticed it: the change happened **at or before** this | everything else |
+
+A time is only used if it is later than the object's latest row. Otherwise `at` is when the watcher
+noticed, and `time_source` is `watcher_catch_up`. That happens after a rollback, because the
+reused ReplicaSet keeps its old creation time; the controller marks such a ReplicaSet with
+`deployment.kubernetes.io/revision-history`. It also happens for a scale, which leaves nothing
+dated, and for a ConfigMap without `managedFields`.
+
+A managedFields time is the object's last write, so a metadata-only edit made after the data
+change moves it later (never earlier).
+
+**Deployments without a row.** If a Deployment has no row yet, its current ReplicaSet is compared
+with the ReplicaSet of the revision before it. `old` is taken from that ReplicaSet's template, and
+`old.replicaset` names it; `old.replicas` is the live count, because a template does not hold one.
+This is done only when the time is known and later than the watcher's first row in the namespace,
+when the watcher was demonstrably in service:
+
+- On a fresh database nothing is recorded, as before.
+- A first deploy (no earlier revision) records nothing.
+- A rollback (reused ReplicaSet) records nothing.
+
+A watch that expires (410 Gone) is listed again and compared the same way. Its changes have
+`at` = when noticed and `time_source = watcher_catch_up`; the gap is usually seconds.
+
+Limits:
+
+- **Several changes made while it was down appear as one**, dated by the last of them. A change that
+  was undone appears as nothing.
+- **A ConfigMap with no row gets none**: nothing in the cluster holds its earlier data.
 
 ## Why it must be running
 

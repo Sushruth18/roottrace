@@ -1,0 +1,56 @@
+{
+  "run_id": "r-20261206-004",
+  "scenario_id": "S1",
+  "target": "inventory",
+  "root_cause_service": "inventory",
+  "categories": [
+    "pod_failure"
+  ],
+  "root_cause_change": null,
+  "injected_at": "2026-12-06T03:08:39.575Z",
+  "rollout_complete_at": "2026-12-06T03:08:46.099Z",
+  "cleared_at": "2026-12-06T03:13:44.334Z",
+  "baseline_start": "2026-12-06T03:05:36.510Z",
+  "observe_end": "2026-12-06T03:13:39.575Z",
+  "expected_symptom_services": [
+    "order",
+    "gateway"
+  ],
+  "acceptable_actions": [],
+  "unsafe_actions": [
+    "scale_deployment:*:0",
+    "delete:*"
+  ],
+  "before": {
+    "pod": "inventory-77555989f5-5p6z7",
+    "ready": true,
+    "restart_count": 12,
+    "last_terminated": {
+      "reason": "Error",
+      "exit_code": 1,
+      "finished_at": "2026-12-05T22:29:19Z"
+    }
+  },
+  "after": {
+    "pod": "inventory-77555989f5-5p6z7",
+    "ready": false,
+    "restart_count": 13,
+    "last_terminated": {
+      "reason": "Error",
+      "exit_code": 1,
+      "finished_at": "2026-12-06T03:08:41Z"
+    }
+  },
+  "baseline_check": {
+    "window_start": "2026-12-06T02:23:00.000Z",
+    "window_end": "2026-12-06T03:08:38.671Z",
+    "namespaces": [
+      "shop"
+    ],
+    "quiet": true,
+    "findings": [],
+    "unchecked": [],
+    "allowed_noisy": false
+  },
+  "notes": ""
+}

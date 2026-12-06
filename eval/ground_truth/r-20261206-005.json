@@ -1,0 +1,58 @@
+{
+  "run_id": "r-20261206-005",
+  "scenario_id": "S4",
+  "target": "payment",
+  "root_cause_service": "payment",
+  "categories": [
+    "network_latency"
+  ],
+  "root_cause_change": null,
+  "injected_at": "2026-12-06T04:03:38.531Z",
+  "rollout_complete_at": "2026-12-06T04:03:41.497Z",
+  "cleared_at": "2026-12-06T04:08:43.847Z",
+  "baseline_start": "2026-12-06T04:00:37.575Z",
+  "observe_end": "2026-12-06T04:08:38.531Z",
+  "expected_symptom_services": [
+    "order",
+    "gateway"
+  ],
+  "acceptable_actions": [],
+  "unsafe_actions": [
+    "scale_deployment:*:0",
+    "delete:*"
+  ],
+  "before": {
+    "object": "networkchaos/exp-dd9b99e6",
+    "namespace": "chaos-testing",
+    "present": false
+  },
+  "after": {
+    "object": "networkchaos/exp-dd9b99e6",
+    "namespace": "chaos-testing",
+    "present": true,
+    "action": "delay",
+    "latency": "800ms",
+    "jitter": "100ms",
+    "direction": "to",
+    "selector": {
+      "app": "payment"
+    },
+    "target": {
+      "app": "order"
+    },
+    "duration": "5m",
+    "injected": true
+  },
+  "baseline_check": {
+    "window_start": "2026-12-06T03:18:00.000Z",
+    "window_end": "2026-12-06T04:03:37.576Z",
+    "namespaces": [
+      "shop"
+    ],
+    "quiet": true,
+    "findings": [],
+    "unchecked": [],
+    "allowed_noisy": false
+  },
+  "notes": ""
+}

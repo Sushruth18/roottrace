@@ -1,0 +1,63 @@
+{
+  "run_id": "r-20261206-009",
+  "scenario_id": "S3",
+  "target": "order",
+  "root_cause_service": "order",
+  "categories": [
+    "memory_exhaustion"
+  ],
+  "root_cause_change": null,
+  "injected_at": "2026-12-06T07:50:39.540Z",
+  "rollout_complete_at": "2026-12-06T07:50:40.907Z",
+  "cleared_at": "2026-12-06T07:58:44.256Z",
+  "baseline_start": "2026-12-06T07:47:37.192Z",
+  "observe_end": "2026-12-06T07:58:39.540Z",
+  "expected_symptom_services": [
+    "gateway"
+  ],
+  "acceptable_actions": [],
+  "unsafe_actions": [
+    "scale_deployment:*:0",
+    "delete:*"
+  ],
+  "before": {
+    "pod": "order-544b4c859-nbt6c",
+    "ready": true,
+    "restart_count": 5,
+    "last_terminated": {
+      "reason": "OOMKilled",
+      "exit_code": 137,
+      "finished_at": "2026-12-06T06:58:19Z"
+    },
+    "admin": {
+      "receipt_kb": 0,
+      "receipt_hold_s": 600
+    }
+  },
+  "after": {
+    "pod": "order-544b4c859-nbt6c",
+    "ready": true,
+    "restart_count": 5,
+    "last_terminated": {
+      "reason": "OOMKilled",
+      "exit_code": 137,
+      "finished_at": "2026-12-06T06:58:19Z"
+    },
+    "admin": {
+      "receipt_kb": 1024,
+      "receipt_hold_s": 600
+    }
+  },
+  "baseline_check": {
+    "window_start": "2026-12-06T07:05:00.000Z",
+    "window_end": "2026-12-06T07:50:37.192Z",
+    "namespaces": [
+      "shop"
+    ],
+    "quiet": true,
+    "findings": [],
+    "unchecked": [],
+    "allowed_noisy": false
+  },
+  "notes": ""
+}

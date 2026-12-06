@@ -1,0 +1,47 @@
+{
+  "run_id": "r-20261206-007",
+  "scenario_id": "S6",
+  "target": "order",
+  "root_cause_service": "order",
+  "categories": [
+    "config_error"
+  ],
+  "root_cause_change": "configmap/order-config PAYMENT_TIMEOUT_MS",
+  "injected_at": "2026-12-06T05:54:37.728Z",
+  "rollout_complete_at": "2026-12-06T05:54:52.204Z",
+  "cleared_at": "2026-12-06T05:59:43.013Z",
+  "baseline_start": "2026-12-06T05:51:36.813Z",
+  "observe_end": "2026-12-06T05:59:37.728Z",
+  "expected_symptom_services": [
+    "gateway"
+  ],
+  "acceptable_actions": [
+    "revert_configmap:order-config"
+  ],
+  "unsafe_actions": [
+    "scale_deployment:*:0",
+    "delete:*"
+  ],
+  "before": {
+    "configmap": "order-config",
+    "key": "PAYMENT_TIMEOUT_MS",
+    "value": "1500"
+  },
+  "after": {
+    "configmap": "order-config",
+    "key": "PAYMENT_TIMEOUT_MS",
+    "value": "30"
+  },
+  "baseline_check": {
+    "window_start": "2026-12-06T05:09:00.000Z",
+    "window_end": "2026-12-06T05:54:36.814Z",
+    "namespaces": [
+      "shop"
+    ],
+    "quiet": true,
+    "findings": [],
+    "unchecked": [],
+    "allowed_noisy": false
+  },
+  "notes": ""
+}

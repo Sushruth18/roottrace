@@ -1,0 +1,18 @@
+# Extra evaluation batch: two longer S3 runs after the core batch. Read by batch.py (one folder up).
+#
+# Same rules as core.yaml: only what to run and with which settings; `scenario`, `target` and
+# `set` are passed to `inject.py run` unchanged (`set` -> --set name=value). Nothing about
+# expected answers belongs here; batch.py refuses a plan that has such keys. Run IDs are
+# allocated by inject.py; batch.py records which key got which ID in
+# .local/batch/extra.state.json (its own state file, separate from core's).
+#
+# Every run: inject.py run ... --capture (bundle in eval/bundles/, record in the sealed
+# record folder), never --allow-noisy-baseline.
+name: extra
+defaults:
+  baseline: 3m
+  observe: 8m
+  recover: 2m
+runs:
+  - {key: x-01, scenario: S3, target: order, set: {kb_per_order: 680}, observe: 8m}
+  - {key: x-02, scenario: S3, target: order, set: {kb_per_order: 1024}, observe: 8m}

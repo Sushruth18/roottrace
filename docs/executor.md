@@ -86,13 +86,9 @@ result = executor.execute(row, approval_token)   # blocks up to about 180 s
 Neither call raises for a refusal. `actions.action_hash` can be left for the approval to
 fill; `preview.action_hash` is the same value.
 
-- **The executor does not read `status`.** A token stays valid after the action is
-  cancelled. Before `execute`, the caller must check that the row is still `approved`
-  (`app.actions.tokens.verify_action_token` does that).
-- Execute: store `result.to_dict()` in `actions.result` the first time. Run it from a job,
-  not a request handler. The token is never stored or logged.
-- Only the process that executes needs the executor kubeconfig. The API must not have it
-  just to read.
+- **The executor refuses rows whose status is `cancelled`, `blocked`, `rejected` or `expired`** (`status_not_allowed`). `approved` and `executing` run. The API must still check status `approved` with `verify_action_token` before calling execute, because a token alone stays valid after a cancel.
+- Execute: store `result.to_dict()` in `actions.result` the first time. Run it from a job, not a request handler. The token is never stored or logged.
+- Only the process that executes needs the executor kubeconfig. The API must not have it just to read.
 
 ### Dry run
 
@@ -140,6 +136,7 @@ The action-id annotation stays on the template until something replaces it.
 | `namespace_not_allowed`, `kind_not_allowed` | not `shop`, not a Deployment |
 | `deployment_not_allowed` | not a ShopLite service in `deploy/shop` (postgres is not one) |
 | `scale_to_zero`, `params_not_allowed` | `params.replicas` 0 or a Deployment at 0; any params |
+| `status_not_allowed` | row status is cancelled, blocked, rejected or expired |
 | `key_missing` | no usable `RT_APPROVAL_HMAC_KEY` |
 | `unsigned`, `bad_signature`, `malformed_token`, `token_expired`, `action_mismatch`, `hash_mismatch` | the token |
 | `action_id_reused` | this id already ran a different action |
@@ -190,3 +187,61 @@ uv run python -m executor execute --action-file /tmp/a.json --token "$TOKEN"
 This bypasses the typed approval in the UI: use it to test the executor, not to remediate.
 Check the diff first. "Previous" means the revision before this one, which after an
 experiment run can be the bad version.
+
+## Live test (Dec 7)
+
+On the kind cluster `kind-roottrace`, Deployment `shop/catalog` only, through the CLI, with
+the real signing key and the test signing helper. Times are UTC. Action id
+`4e56d5a3-9bcf-41f6-87bb-37ba901d6d62`. This tested the executor alone: no UI approval, no
+API call, and the `status` values were set by hand in the action file.
+
+**New since the sections above: `execute` now reads `status`.** A row that is `cancelled`,
+`blocked`, `rejected` or `expired` is refused with `status_not_allowed`, even with a valid
+token. This replaces "The executor does not read `status`" under "What the API calls".
+
+- It judges the row it is given, so the caller must pass a freshly read one.
+- It is a deny list: any other status, or none (the CLI's action file), is not refused for it.
+- An action that already ran still returns its first result, whatever its status says now.
+- `rejected` and `expired` are not in `ACTION_STATUSES` today; they are guarded in advance.
+
+### Rollback
+
+| Step | Result |
+|---|---|
+| Before the test | revision 3, `shoplite:catalog-2.3.0` |
+| Setup: `kubectl patch` to 2.3.1 (16:38:50) | revision 4; watcher row at 16:38:51 |
+| Dry run (16:39:10, 1.6 s wall) | 4 -> template of 3, `catalog-2.3.1` -> `catalog-2.3.0`, replicas 1 unchanged, no warnings |
+| `expected` | from 4 `{"catalog": "shoplite:catalog-2.3.1"}`, to 3 `{"catalog": "shoplite:catalog-2.3.0"}` |
+| Execute (16:40:13) | `succeeded`, revision 5, ReplicaSet `catalog-5d95c7554d`, `duration_s` 12.1 (14.4 s wall) |
+| Same action and token again (16:40:28) | `succeeded`, `replayed: true`, same revision and ReplicaSet, `duration_s` null, 1.6 s wall |
+| After | generation still 5, history 3, 4, 5, one pod 1/1 Ready on 2.3.0, 0 restarts |
+| Watcher row (16:40:15) | `rollout`, revision 5, 2.3.1 -> 2.3.0, commit `rollback to revision 3 by RootTrace action 4e56d5a3-...` |
+
+The repeat was a second CLI process, so it was recognised from the ReplicaSet annotation.
+Returning the stored result within one process is covered by the unit tests only.
+
+### Refusals
+
+All 14 exited 3, changed nothing (still revision 4, generation 4) and wrote an
+`action.blocked` audit row. "Valid token" means signed for the altered action.
+
+| Case | Code | audit_log id |
+|---|---|---|
+| no token | `unsigned` | 6 |
+| `not-a-token` | `malformed_token` | 7 |
+| signed with another key | `bad_signature` | 8 |
+| expired an hour ago | `token_expired` | 9 |
+| token of another action id | `action_mismatch` | 10 |
+| action edited after signing | `hash_mismatch` | 11 |
+| `expected.from_revision` 3, valid token | `stale_approval` | 12 |
+| `expected.to_revision` 2, valid token | `rollback_target_changed` | 13 |
+| `expected.to_images` 2.2.0, valid token | `rollback_target_changed` | 14 |
+| type `delete`, valid token | `type_not_allowed` | 15 |
+| type `scale`, replicas 0, valid token | `type_not_allowed` | 16 |
+| rollback with `params.replicas` 0, valid token | `scale_to_zero` | 17 |
+| namespace `default`, valid token | `namespace_not_allowed` | 18 |
+| status `cancelled`, valid token | `status_not_allowed` | 19 |
+
+The dry run is audit row 5, the rollback row 20 (`action.executed`, `succeeded`) and the
+repeat row 21 (`action.executed`, `replayed`). The test approver id is on rows 12-14 and
+19-21, where the token passed; it is null on the others.

@@ -51,7 +51,10 @@ logger = logging.getLogger("executor")
 ROLLOUT_TIMEOUT_S = 180.0
 POLL_S = 2.0
 _PATCH_ATTEMPTS = 3
-_ROW_FIELDS = tuple(ActionSpec.model_fields)
+# status is read for the guard below; the action hash does not cover it.
+_ROW_FIELDS = (*ActionSpec.model_fields, "status")
+# A row in one of these never starts a rollback, even with a valid token.
+_DEAD_STATUSES = ("cancelled", "blocked", "rejected", "expired")
 
 
 @dataclass
@@ -325,10 +328,10 @@ class Executor:
                     "action_id_reused", "this action id ran a different action"
                 )
             return replace(first, replayed=True)
-        return self._apply(action, expected, digest)
+        return self._apply(action, expected, digest, _row(raw).get("status"))
 
     def _apply(
-        self, action: ActionSpec, expected: Expected, digest: str
+        self, action: ActionSpec, expected: Expected, digest: str, status: Any
     ) -> ExecuteResult:
         started = self._monotonic()
         for attempt in range(1, _PATCH_ATTEMPTS + 1):
@@ -337,6 +340,9 @@ class Executor:
                 return self._earlier_result(
                     action, expected, digest, deployment, replicasets
                 )
+            # After the replay check: an action that already ran keeps its result.
+            if status in _DEAD_STATUSES:
+                raise Refused("status_not_allowed", f"the action is {status}")
             if not self._audit.ready():
                 raise Refused(
                     "audit_unavailable", "the audit log cannot be written: not acting"

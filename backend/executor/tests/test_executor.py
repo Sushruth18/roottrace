@@ -320,6 +320,52 @@ def test_the_row_can_be_the_orm_object_with_columns_the_hash_ignores():
     assert audit.records[0].action_id == ACT_1
 
 
+def _as_row(form: str, status: str):
+    if form == "dict":
+        return approved(status=status)
+    return Action(**approved(id=uuid.UUID(ACT_1)), status=status, risk="low")
+
+
+@pytest.mark.parametrize("form", ["dict", "orm"])
+@pytest.mark.parametrize("status", ["cancelled", "blocked", "rejected", "expired"])
+def test_a_dead_row_is_refused_and_audited_even_with_a_valid_token(status, form):
+    executor, kube, audit = make_executor()
+    done = executor.execute(_as_row(form, status), token())
+    assert (done.outcome, done.code) == ("refused", "status_not_allowed")
+    assert done.reason == f"the action is {status}"
+    assert kube.patches == []
+    (record,) = audit.records
+    assert (record.outcome, record.code, record.event) == (
+        "refused",
+        "status_not_allowed",
+        "action.blocked",
+    )
+    assert record.approver == APPROVER_ID and record.action_id == ACT_1
+
+
+@pytest.mark.parametrize("status", ["approved", "executing"])
+def test_approved_and_executing_rows_run(status):
+    executor, kube, _ = make_executor()
+    done = executor.execute(approved(status=status), token())
+    assert done.outcome == "succeeded", done.reason
+    assert len(kube.real_patches) == 1
+
+
+@pytest.mark.parametrize("later", ["executed", "cancelled"])
+@pytest.mark.parametrize("restart", [False, True])
+def test_a_repeat_of_an_executed_action_returns_the_first_result(restart, later):
+    executor, kube, _ = make_executor()
+    first = executor.execute(approved(status="approved"), token())
+    if restart:
+        executor, _, _ = make_executor(kube)
+    second = executor.execute(approved(status=later), token())
+    assert second.replayed and len(kube.real_patches) == 1
+    assert (second.outcome, second.new_replicaset) == (
+        first.outcome,
+        first.new_replicaset,
+    )
+
+
 @pytest.mark.parametrize("key", [None, "", "short" * 6])
 def test_execute_refuses_without_a_proper_key_but_dry_run_works(key):
     executor, kube, audit = make_executor(key=key)

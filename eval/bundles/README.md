@@ -37,7 +37,8 @@ cd backend && uv run python -m app.telemetry.capture --run-id <id> --out eval/bu
 ```
 
 Capture finds the first alert of the current incident in Prometheus' `ALERTS` history, takes the
-window from 15 minutes before it went pending to now (if nothing fired: the last 15 minutes), and
+window from 45 minutes before it went pending (30 minutes of baseline plus the 15 minute incident
+lookback) to now (if nothing fired: the last 45 minutes), and
 records `collect_raw` (`backend/app/telemetry/collect.py`). Capture within the hour: Jaeger keeps
 about 65 minutes of traces and Kubernetes keeps events about an hour. The change watcher
 (`make rt-watcher`) must have been running, or `changes[]` is empty.

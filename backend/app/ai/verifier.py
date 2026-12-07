@@ -1,7 +1,7 @@
 """Deterministic verifier of a Gemini InvestigationResult (rules V1 to V6).
 
-verify(result, pack, rca_output) -> VerifiedResult. Pure: no I/O, no database, no
-clock; the same input gives the same output.
+verify(result, pack, rca_output, scoring_start=...) -> VerifiedResult. Pure: no I/O,
+no database, no clock; the same input gives the same output.
 
 "Verified" means the cited evidence exists and is consistent with the claim, not
 that the claim is true. Nothing is executed here, and the human review states are
@@ -21,6 +21,7 @@ from app.ai import confidence as conf
 from app.ai.evidence_pack import EvidencePack
 from app.ai.schemas import Hypothesis, InvestigationResult
 from app.rca import config as rca_config
+from app.rca.anomaly import floor_minute
 from app.rca.types import RcaResult
 
 # ------------------------------------------------------------------ constants
@@ -226,23 +227,23 @@ def _belongs(item: Item, service: str) -> bool:
     return item["type"] == "trace" and any(s[0] == service for s in _spans(item))
 
 
-def _onset(item: Item, since: datetime | None = None) -> datetime | None:
-    """When what the item shows began. Traces are samples and version splits are
-    totals, so neither has an onset. A log template that is not new started before
-    the window, so its first_seen is not an onset either. A repeated Kubernetes event
-    keeps its first timestamp, which can be long before the incident: one first seen
-    before `since` (the window start) has no onset."""
+def _onset(item: Item, since: datetime) -> datetime | None:
+    """When what the item shows began. A change has its own time. Traces are samples
+    and version splits are totals, so neither has an onset; a log template that is not
+    new started earlier, so its first_seen is not one either. Anything observed before
+    `since` (the scoring start, to the minute) is baseline and has no onset."""
     kind = item["type"]
     if kind == "change":
         return _time(item.get("at"))
     if kind == "k8s_event":
         at = _time(item.get("at"))
-        return None if at is None or (since is not None and at < since) else at
-    if kind == "metric":
-        return _time(_data(item).get("onset"))
-    if kind == "log_cluster" and _data(item).get("is_new"):
-        return _time(_data(item).get("first_seen"))
-    return None
+    elif kind == "metric":
+        at = _time(_data(item).get("onset"))
+    elif kind == "log_cluster" and _data(item).get("is_new"):
+        at = _time(_data(item).get("first_seen"))
+    else:
+        return None
+    return None if at is None or at < since else at
 
 
 def _event_text(item: Item) -> str:
@@ -464,38 +465,31 @@ def _check_v2(category: str, claim: _Claim) -> RuleResult:
 # ------------------------------------------------------------------ V3, V4, V5
 
 
-def _window_start(pack: Mapping[str, Any]) -> datetime | None:
-    return _time(pack.get("incident", {}).get("window", {}).get("start"))
-
-
-def _earliest(
-    items: Iterable[Item], since: datetime | None
-) -> tuple[datetime, str] | None:
+def _earliest(items: Iterable[Item], since: datetime) -> tuple[datetime, str] | None:
     timed = [(t, i["id"]) for i in items if (t := _onset(i, since)) is not None]
     return min(timed, default=None)
 
 
 def _symptom_onset(
-    pack: Mapping[str, Any], symptoms: frozenset[str]
-) -> tuple[datetime, str | None] | None:
-    """Earliest onset of the symptom services' observations; else the first alert."""
-    observed = _earliest(
-        (
-            i
-            for i in pack["evidence"]
-            if i["type"] in ("metric", "log_cluster", "k8s_event")
-            and i.get("service") in symptoms
-        ),
-        _window_start(pack),
-    )
-    if observed is not None:
-        return observed
+    pack: Mapping[str, Any], rca: RcaResult, symptoms: frozenset[str]
+) -> datetime | None:
+    """Earliest rca onset of the symptom services; else the first alert. rca measures
+    from the scoring start, so a stray baseline event cannot become the onset. Its
+    value is used as it is: it may sit shortly before the scoring start, where rca
+    refines a metric onset to the error burst behind it."""
+    observed = [
+        o.onset_ts
+        for o in rca.onsets
+        if o.service in symptoms and o.onset_ts is not None
+    ]
+    if observed:
+        return min(observed)
     alerts = [
         t
         for a in pack.get("incident", {}).get("alerts", [])
         if (t := _time(a.get("first_fired_at"))) is not None
     ]
-    return (min(alerts), None) if alerts else None
+    return min(alerts, default=None)
 
 
 def _clock(t: datetime) -> str:
@@ -503,20 +497,17 @@ def _clock(t: datetime) -> str:
 
 
 def _check_v3(
-    own: Iterable[Item],
-    symptom: tuple[datetime, str | None] | None,
-    since: datetime | None,
+    own: Iterable[Item], symptom: datetime | None, since: datetime
 ) -> tuple[RuleResult, Contradiction | None]:
     cause = _earliest(own, since)
     if cause is None or symptom is None:
         which = "cause" if cause is None else "symptom"
         return RuleResult("V3", None, f"{which} onset unknown"), None
-    detail = f"cause onset {_clock(cause[0])}, symptom onset {_clock(symptom[0])}"
-    if cause[0] <= symptom[0] + SYMPTOM_SLACK:
+    detail = f"cause onset {_clock(cause[0])}, symptom onset {_clock(symptom)}"
+    if cause[0] <= symptom + SYMPTOM_SLACK:
         return RuleResult("V3", True, detail), None
-    ids = tuple(dict.fromkeys(i for i in (cause[1], symptom[1]) if i is not None))
     reason = f"the cause starts more than 60 s after the symptoms: {detail}"
-    return RuleResult("V3", False, detail), Contradiction("V3", ids, reason)
+    return RuleResult("V3", False, detail), Contradiction("V3", (cause[1],), reason)
 
 
 def _check_v4(
@@ -585,7 +576,7 @@ def _new_version(
     versions: Iterable[str],
     pack: Mapping[str, Any],
     rca: RcaResult,
-    symptom: tuple[datetime, str | None] | None,
+    symptom: datetime | None,
 ) -> str | None:
     """The version of the last rollout before the symptoms (so a later rollback is not
     "new"); else the one rca found absent from the baseline."""
@@ -597,7 +588,7 @@ def _new_version(
             and i.get("service") == service
             and _data(i).get("kind") == "rollout"
             and (t := _time(i.get("at"))) is not None
-            and t <= symptom[0] + SYMPTOM_SLACK
+            and t <= symptom + SYMPTOM_SLACK
         ]
         if rollouts:
             image = max(rollouts)[2]
@@ -614,7 +605,7 @@ def _check_v5(
     service: str,
     pack: Mapping[str, Any],
     rca: RcaResult,
-    symptom: tuple[datetime, str | None] | None,
+    symptom: datetime | None,
 ) -> tuple[RuleResult, str | None, Contradiction | None]:
     """Returns (rule result, supporting V item, contradiction)."""
 
@@ -765,6 +756,7 @@ def _verify_hypothesis(
     items: Mapping[str, Item],
     rca: RcaResult,
     symptoms: frozenset[str],
+    since: datetime,
 ) -> VerifiedHypothesis:
     """`raw` is the model's hypothesis, `hyp` the same one after _clean. Without the
     action, which needs the status first."""
@@ -784,14 +776,14 @@ def _verify_hypothesis(
     )
     v2 = _check_v2(category, _Claim(service, support, own, callers, rca))
 
-    symptom = _symptom_onset(pack, symptoms - {service})
+    symptom = _symptom_onset(pack, rca, symptoms - {service})
     v3 = RuleResult("V3", None, f"not applicable to {category}")
     v4 = RuleResult("V4", None, f"not applicable to {category}")
     v5 = RuleResult("V5", None, "deployment regressions only")
     found: list[Contradiction | None] = []
     split_item = None
     if category not in _UNJUDGED:
-        v3, c3 = _check_v3(own, symptom, _window_start(pack))
+        v3, c3 = _check_v3(own, symptom, since)
         v4, c4 = _check_v4(service, category, pack, rca)
         found += [c3, c4]
     if category == "deployment_regression":
@@ -914,10 +906,13 @@ def verify(
     pack: EvidencePack,
     rca_output: RcaResult,
     *,
+    scoring_start: datetime,
     catalog: Mapping[str, CatalogEntry] | None = None,
     policy: Policy | None = None,
 ) -> VerifiedResult:
-    """Check `result` against the pack it was produced from and the scorer's output."""
+    """Check `result` against the pack it was produced from and the scorer's output.
+    `scoring_start` is the window start `rca_output` was computed with."""
+    since = floor_minute(scoring_start)  # as rca does
     body = pack.pack
     items = {item["id"]: item for item in body["evidence"]}
     invented = _invented_ids(result, items)
@@ -935,6 +930,7 @@ def verify(
             items=items,
             rca=rca_output,
             symptoms=symptoms,
+            since=since,
         )
         hypotheses.append(
             _with_action(checked, cleaned["proposed_action"], catalog, policy)

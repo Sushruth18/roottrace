@@ -10,7 +10,7 @@ See `backend/README.md` ("TG's AI code") for dependencies, settings and tests.
 | `redaction.py`, `canaries.py` | Secret redaction; planted fake secrets and `scan_for_canaries()` |
 | `pack_inputs.py`, `evidence_pack.py` | Typed collector/scorer inputs and `build_pack()` |
 | `prompting.py` | `PROMPT_VERSION`, `load_prompt()`, `CONTENTS_PREFIX`, `payload_problems()` (canaries, leak words, run IDs) |
-| `verifier.py` | Rules V1-V6 on a Gemini answer: `verify(result, pack, rca_output)`. Pure |
+| `verifier.py` | Rules V1-V6 on a Gemini answer: `verify(result, pack, rca_output, scoring_start=...)`. Pure |
 | `confidence.py` | Final confidence with frozen weights: `compute()`. Pure |
 | `investigator.py` | `investigate()`: collect -> score -> pack -> Gemini -> verify, called by MS's runner |
 | `rca_adapter.py`, `pack_collect.py` | `RawTelemetry` -> scorer inputs (and the baseline rule), pack inputs, coverage, data gaps |
@@ -55,12 +55,14 @@ runner records `failed`. Every write is its own short session.
 
 - **`RT_ENV=test` never reaches Gemini:** with the real client the investigator raises
   before doing anything. Tests install a fake client.
-- **Window:** live, 15 min before the first alert to now; replay, the bundle's window.
-- **Baseline (deviation from the blueprint, until the collector reads further back):**
-  scoring starts at min(first alert - 5 min, earliest change in the window - 1 min) and
-  the earlier points are the baseline; the data gap says "short baseline: N min
-  (target 30)". If metric data reaches 30 min before the incident window, the real
-  30 min are used. Fewer than 5 earlier traces: no baseline traces.
+- **Window:** live, 45 min before the first alert to now (30 min baseline plus the
+  15 min incident lookback); replay, the bundle's window.
+- **Baseline:** when metric data reaches 30 min before the incident window (first
+  alert - 15 min), scoring starts there and the real 30 min are used. Shorter data
+  (older bundles) is a deviation from the blueprint: scoring starts at min(first alert
+  - 5 min, earliest change in the window - 1 min), the earlier points are the baseline
+  and the data gap says "short baseline: N min (target 30)". Fewer than 5 earlier
+  traces: no baseline traces.
 - **Degraded:** `gemini <code> after N attempts`, `gemini timeout after N attempts`,
   `circuit open` (nothing sent), `quota`, `invalid output`, `gemini rejected the
   request (<code>)`. Evidence and candidates are kept; no hypotheses.
@@ -89,8 +91,9 @@ so the same function in the API process always says closed.
 
 ## Verifier and confidence (decisions)
 
-`verify(result, pack, rca_output, *, catalog=None, policy=None)` returns a
-`VerifiedResult`. No I/O, no database, no clock. "Verified" means the evidence exists
+`verify(result, pack, rca_output, *, scoring_start, catalog=None, policy=None)` returns
+a `VerifiedResult`. `scoring_start` is the window start `rca_output` was computed with
+(`Baseline.scoring_start`); it is required. No I/O, no database, no clock. "Verified" means the evidence exists
 and is consistent with the claim, not that the claim is true. It never sets a human or
 remediation state, and executes nothing.
 
@@ -137,10 +140,15 @@ boundaries.
 
 ### Choices
 
-- Onsets (V3): changes use their time; events too, unless first seen before the window
-  start (a repeated event keeps its first timestamp); metrics `onset`; log templates
-  `first_seen` only when new. Traces and version splits have none. Symptom onset is the
-  earliest among M, L, K items of the other symptom services, else the first alert.
+- Cause onset (V3): the earliest of the cited items of the service. Changes use their
+  time. Events, metric `onset` and the `first_seen` of a new log template count only
+  from the scoring start, floored to the minute as rca does; earlier is baseline (a
+  repeated event also keeps its first timestamp). Traces and version splits have none.
+- Symptom onset (V3, V5): the earliest `rca.onsets[].onset_ts` of the other symptom
+  services, else the first alert. Pack items never set it. rca's value is not clamped:
+  it can be up to 120 s before the scoring start, where rca refines a metric onset to
+  the error burst behind it. It has no evidence ID, so a V3 contradiction cites the
+  cause item only; its reason gives both times.
 - V5 versions come from the pack's version split, else rca's. "New" is the last rollout
   before the symptoms (so a later rollback is not new), else rca's. Under 5 requests on
   a side: not applicable.
@@ -179,6 +187,19 @@ medium 0.45-0.70, high above 0.70.
 - `action` -> `actions` with `status` `proposed` or `blocked`; its `reason` has no
   column of its own. An action ID outside the four cannot be stored (CHECK
   constraint); the Gemini schema already prevents one.
+
+## Decision log
+
+- V3/V5 onsets from rca.onsets, Dec 7; bug seen on dev run r-20261205-004 (INC-0007);
+  thresholds and weights unchanged.
+
+## Deferred
+
+| Item | Today | Needs |
+|---|---|---|
+| Rollback verdict reason | A rollback made after the symptoms started can be labelled `coincidental` while its reason says it mitigated the incident (seen Dec 5). The verifier passes the model's verdict through | A verdict value or rule for mitigations: contract, database check and UI change (TG + MS) |
+| Paraphrased data gaps | Only exact duplicates are removed; the model restates the pack's notes in its own words, so one limitation can appear twice | Matching gaps by subject, or not asking the model to repeat the notes (a prompt change) |
+| Breaker state in health | The breaker lives in the worker process, so `/api/health` always reports it closed | The worker publishes `circuit_state()` where the API can read it (TG + MS) |
 
 ## Fixtures
 

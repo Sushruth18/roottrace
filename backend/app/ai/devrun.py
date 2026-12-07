@@ -52,6 +52,7 @@ from app.ai.prompting import (
 from app.ai.rca_adapter import choose_baseline, to_rca_inputs
 from app.ai.redaction import redact
 from app.ai.schemas import InvestigationResult, cited_evidence_ids
+from app.rca.anomaly import floor_minute
 from app.rca.scoring import score_candidates
 from app.rca.types import RcaResult
 from app.telemetry.bundle import BundleTelemetrySource
@@ -76,8 +77,9 @@ class DevRunError(RuntimeError):
 # ------------------------------------------------------------------ pipeline
 
 
-def build(bundle: str) -> tuple[EvidencePack, RcaResult]:
-    """The pack and scorer result the investigator would build from this bundle."""
+def build(bundle: str) -> tuple[EvidencePack, RcaResult, datetime]:
+    """The pack, scorer result and scoring start the investigator would get from this
+    bundle."""
     if bundle not in DEV_RUNS:  # before any file is opened
         raise DevRunError(
             f"{bundle!r} is not a dev run; allowed: {', '.join(DEV_RUNS)}"
@@ -106,7 +108,8 @@ def build(bundle: str) -> tuple[EvidencePack, RcaResult]:
         window_end=raw.window.end,
         alerts=alerts,
     )
-    return build_pack(build_pack_inputs(raw, rca, baseline, incident, edges)), rca
+    pack = build_pack(build_pack_inputs(raw, rca, baseline, incident, edges))
+    return pack, rca, baseline.scoring_start
 
 
 def render_prompt(version: str, pack: EvidencePack) -> tuple[str, str]:
@@ -172,11 +175,12 @@ def citation_rows(
     answer: InvestigationResult,
     verified: verifier.VerifiedResult,
     pack: dict[str, Any],
+    scoring_start: datetime,
 ) -> list[dict[str, str]]:
     """One row per citation in the answer (invented and repeated ones too), per
     related change, and per citation the verifier added."""
     items = {i["id"]: i for i in pack["evidence"]}
-    since = verifier._window_start(pack)
+    since = floor_minute(scoring_start)
     originals = sorted(answer.hypotheses, key=lambda h: h.rank)
     rows = []
 
@@ -281,12 +285,13 @@ def citations_markdown(
     verified: verifier.VerifiedResult,
     pack: dict[str, Any],
     title: str,
+    scoring_start: datetime,
 ) -> str:
     clean = verified.result
     lines = [f"# Citations: {title}", ""]
     lines.append("| " + " | ".join(name for _, name in _COLUMNS) + " |")
     lines.append("|" + "---|" * len(_COLUMNS))
-    for r in citation_rows(answer, verified, pack):
+    for r in citation_rows(answer, verified, pack, scoring_start):
         lines.append("| " + " | ".join(_cell(r[key]) for key, _ in _COLUMNS) + " |")
 
     lines += ["", "## Hypotheses"]
@@ -371,7 +376,7 @@ def run(
 ) -> Path:
     if role not in CALL_LIMITS:
         raise DevRunError("model must be light or investigate")
-    pack, rca = build(bundle)
+    pack, rca, scoring_start = build(bundle)
     system, contents = render_prompt(prompt_version, pack)
 
     config = None
@@ -450,13 +455,12 @@ def run(
     if answer is None:
         _dump(out / "response.json", {"error": error})
         return out
-    verified = verifier.verify(answer, pack, rca)
+    verified = verifier.verify(answer, pack, rca, scoring_start=scoring_start)
     _dump(out / "response.json", answer)
     _dump(out / "verified.json", asdict(verified))
+    title = f"{bundle}, {prompt_version}, {model}"
     (out / "citations.md").write_text(
-        citations_markdown(
-            answer, verified, pack.pack, f"{bundle}, {prompt_version}, {model}"
-        ),
+        citations_markdown(answer, verified, pack.pack, title, scoring_start),
         encoding="utf-8",
     )
     return out

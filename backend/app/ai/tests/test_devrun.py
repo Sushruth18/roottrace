@@ -141,14 +141,14 @@ def test_a_test_environment_never_reaches_the_real_client(monkeypatch, tmp_path)
 def test_ids_in_prose_get_their_own_rows(gemini, tmp_path):
     gemini()
     out = devrun.run(BUNDLE, out_root=tmp_path)
-    pack, rca = devrun.build(BUNDLE)
+    pack, rca, scoring_start = devrun.build(BUNDLE)
     answer = devrun.InvestigationResult.model_validate(read(out / "response.json"))
     listed = {c.evidence_id for h in answer.hypotheses for c in h.supporting_evidence}
     other = next(e["id"] for e in pack.pack["evidence"] if e["id"] not in listed)
     first = answer.hypotheses[0]
     first.mechanism = f"seen [{other}] and [E-L-998] [{other}]"
-    verified = devrun.verifier.verify(answer, pack, rca)
-    rows = devrun.citation_rows(answer, verified, pack.pack)
+    verified = devrun.verifier.verify(answer, pack, rca, scoring_start=scoring_start)
+    rows = devrun.citation_rows(answer, verified, pack.pack, scoring_start)
     text = [r for r in rows if r["role"] == "in mechanism text"]
     assert [(r["evidence_id"], r["status"]) for r in text] == [
         (other, "text only, not in a citation list"),

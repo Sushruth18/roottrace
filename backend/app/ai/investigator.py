@@ -558,7 +558,7 @@ def investigate(
     report_step("verifying", note)
     if answer.fallback:
         data_gaps = [*data_gaps, "answered by the fallback model"]
-    verified = verify(answer.result, pack, rca)
+    verified = verify(answer.result, pack, rca, scoring_start=baseline.scoring_start)
     dropped_unique = len(cited_evidence_ids(answer.result) - pack.index.keys())
     original_ranks = sorted(h.rank for h in answer.result.hypotheses)
     _store_result(

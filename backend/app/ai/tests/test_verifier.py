@@ -19,6 +19,7 @@ from app.rca.types import (
     OriginShares,
     RcaResult,
     SelfTimeShares,
+    ServiceOnset,
 )
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
@@ -126,10 +127,26 @@ def scores(service, **components) -> CandidateScore:
     )
 
 
-def make_rca(*candidates, added_ms=None, gaps=()) -> RcaResult:
+def onsets(**by_service) -> tuple[ServiceOnset, ...]:
+    """rca.onsets rows: service=timestamp string, or None for no onset."""
+    return tuple(
+        ServiceOnset(
+            service=service,
+            onset_ts=None if at is None else datetime.fromisoformat(at),
+            onset_source=None if at is None else "log",
+            metric_onset_ts=None,
+            strength_a=0.0,
+            missing_data=False,
+            signals=(),
+        )
+        for service, at in by_service.items()
+    )
+
+
+def make_rca(*candidates, added_ms=None, gaps=(), at=()) -> RcaResult:
     return RcaResult(
         candidates=candidates or (scores("payment", A=0.9, O=1.0),),
-        onsets=(),
+        onsets=at,
         origin=OriginShares(
             shares={}, n_error_traces=0, n_traces_seen=0, low_sample=True
         ),
@@ -206,6 +223,7 @@ def action(action_id="rollback_deployment", target="payment"):
 
 
 def run(pack, result=None, rca=None, **kwargs) -> vf.VerifiedResult:
+    kwargs.setdefault("scoring_start", T0)
     return vf.verify(result or answer(), pack, rca or make_rca(), **kwargs)
 
 
@@ -426,11 +444,9 @@ def test_v2_a_citation_for_another_service_does_not_count(category, other):
 
 
 def v3(cause_seconds):
-    pack = make_pack(
-        rollout(at=ts(10, cause_seconds)),
-        metric("E-M-002", "order", onset=ts(10)),
-    )
-    return run(pack).hypotheses[0]
+    pack = make_pack(rollout(at=ts(10, cause_seconds)))
+    rca = make_rca(at=onsets(order=ts(10), gateway=ts(11)))
+    return run(pack, rca=rca).hypotheses[0]
 
 
 def test_v3_exactly_60_s_later_passes():
@@ -444,9 +460,12 @@ def test_v3_61_s_later_is_a_verified_contradiction():
     assert rule(first, "V3") is False
     assert first.status == "unsupported"
     assert first.contradictions[0].rule == "V3"
-    assert first.contradictions[0].evidence_ids == ("E-C-001", "E-M-002")
+    # An rca onset has no evidence item: the cause is cited, both times are said.
+    assert first.contradictions[0].evidence_ids == ("E-C-001",)
+    reason = first.contradictions[0].reason
+    assert "cause onset 10:11:01Z, symptom onset 10:10:00Z" in reason
     added = {c.evidence_id for c in first.citations if c.source == "verifier"}
-    assert added == {"E-C-001", "E-M-002"}
+    assert added == {"E-C-001"}
     assert first.confidence.breakdown.contradiction_penalty == 0.3
 
 
@@ -464,24 +483,104 @@ def test_v3_unknown_onset_is_not_applicable():
     assert rule(run(no_alerts).hypotheses[0], "V3") is None
 
 
-def test_v3_old_log_template_is_not_a_symptom_onset():
+@pytest.mark.parametrize("new", [True, False])
+def test_v3_old_log_template_is_not_a_symptom_onset(new):
+    # No pack item sets the symptom onset, an old log template or a new one.
     pack = make_pack(
         rollout(at=ts(7)),
-        log(service="gateway", first_seen=ts(1), new=False),
+        log(service="gateway", first_seen=ts(1), new=new),
+        metric("E-M-002", "order", onset=ts(1)),
     )
-    assert rule(run(pack).hypotheses[0], "V3") is True
+    first = run(pack, rca=make_rca(at=onsets(order=ts(8)))).hypotheses[0]
+    assert rule(first, "V3") is True
 
 
-@pytest.mark.parametrize(("first_seen", "passed"), [(-60, True), (1, False)])
-def test_v3_an_event_first_seen_before_the_window_has_no_onset(first_seen, passed):
-    # An hour-old repeated event on a symptom service must not become its onset.
+@pytest.mark.parametrize(
+    "early",
+    [
+        event(at=ts(4)),
+        metric(onset=ts(4)),
+        log(first_seen=ts(4)),
+    ],
+    ids=["event", "metric", "log"],
+)
+def test_v3_an_event_first_seen_before_the_window_has_no_onset(early):
+    # "Window" is the scoring window: the cause's own baseline items are ignored.
+    start = T0 + timedelta(minutes=30)
+    rca = make_rca(at=onsets(order=ts(40)))
+    result = answer(hyp(support=(early["id"],), fault_category="unknown"))
+    first = run(make_pack(early), result, rca, scoring_start=start).hypotheses[0]
+    assert rule(first, "V3") is None
+    # The same item counts when its minute is the scoring start's own.
+    first = run(
+        make_pack(early), result, rca, scoring_start=T0 + timedelta(minutes=4)
+    ).hypotheses[0]
+    assert rule(first, "V3") is True
+
+
+def test_v3_the_scoring_start_is_floored_to_the_minute():
+    # rca's metric onsets are grid minutes, so 10:05:00 belongs to a 10:05:07 start.
+    pack = make_pack(metric(onset=ts(5)))
+    result = answer(hyp(support=("E-M-001",), fault_category="unknown"))
+    first = run(
+        pack,
+        result,
+        make_rca(at=onsets(order=ts(2))),
+        scoring_start=T0 + timedelta(minutes=5, seconds=7),
+    ).hypotheses[0]
+    assert rule(first, "V3") is False  # counted: 3 min after the symptoms
+
+
+def test_v3_a_change_before_the_scoring_start_still_counts():
+    pack = make_pack(rollout(at=ts(4)))
+    first = run(pack, scoring_start=T0 + timedelta(minutes=30)).hypotheses[0]
+    assert rule(first, "V3") is True
+
+
+def test_v3_a_baseline_event_is_not_the_symptom_onset():
+    # The Dec 7 bug: one stray event 40 min before the symptoms made the cause "late".
     pack = make_pack(
-        rollout(at=ts(9)),
-        event(service="order", at=ts(first_seen)),
-        alert_at=ts(10),
+        rollout(at=ts(43)),
+        event(service="order", reason="Unhealthy", at=ts(4)),
+        alert_at=ts(45),
     )
     pack.pack["incident"]["window"] = {"start": ts(0)}
-    assert rule(run(pack).hypotheses[0], "V3") is passed
+    rca = make_rca(at=onsets(order=ts(44), gateway=ts(44)))
+    first = run(pack, rca=rca, scoring_start=T0 + timedelta(minutes=30)).hypotheses[0]
+    assert rule(first, "V3") is True
+    assert first.contradictions == ()
+    assert first.status == "evidence_verified"
+    assert first.confidence.breakdown.contradiction_penalty == 0.0
+    assert first.action.status == "proposed"
+
+
+def test_v3_a_cause_2_min_after_the_symptoms_is_a_contradiction():
+    pack = make_pack(rollout(at=ts(46)), alert_at=ts(48))
+    first = run(pack, rca=make_rca(at=onsets(order=ts(44)))).hypotheses[0]
+    assert rule(first, "V3") is False
+    assert [c.rule for c in first.contradictions] == ["V3"]
+    assert first.action.status == "blocked"
+
+
+@pytest.mark.parametrize(("alert_minute", "passed"), [(10, True), (7, False)])
+def test_v3_no_rca_onset_for_a_symptom_service_uses_the_first_alert(
+    alert_minute, passed
+):
+    # payment is the suspected service, so its onset is not a symptom onset.
+    rca = make_rca(at=onsets(payment=ts(1), order=None, catalog=ts(1)))
+    pack = make_pack(rollout(at=ts(9)), alert_at=ts(alert_minute))
+    assert rule(run(pack, rca=rca).hypotheses[0], "V3") is passed
+
+
+def test_v3_an_rca_onset_before_the_scoring_start_is_used_as_it_is():
+    # rca may refine a metric onset to an error burst up to 120 s earlier.
+    pack = make_pack(rollout(at=ts(30)), alert_at=ts(45))
+    first = run(
+        pack,
+        rca=make_rca(at=onsets(order=ts(28, 30))),
+        scoring_start=T0 + timedelta(minutes=30),
+    ).hypotheses[0]
+    assert rule(first, "V3") is False
 
 
 # ------------------------------------------------------------------ V4
@@ -561,6 +660,26 @@ def test_v5_a_later_rollback_is_not_the_new_version():
         split(),
     )
     assert rule(run(pack).hypotheses[0], "V5") is True
+
+
+def test_v5_a_baseline_event_does_not_hide_the_new_version():
+    # rca has no version split here, so only the rollout can say which one is new.
+    pack = make_pack(
+        rollout(at=ts(43)),
+        event(service="order", reason="Unhealthy", at=ts(4)),
+        split(),
+        alert_at=ts(45),
+    )
+    pack.pack["incident"]["window"] = {"start": ts(0)}
+    first = run(
+        pack,
+        rca=make_rca(at=onsets(order=ts(44))),
+        scoring_start=T0 + timedelta(minutes=30),
+    ).hypotheses[0]
+    assert rule(first, "V5") is True
+    assert ("E-V-001", "supports") in {
+        (c.evidence_id, c.relation) for c in first.citations
+    }
 
 
 # ------------------------------------------------------------------ V6
@@ -740,8 +859,13 @@ def s7_answer(extra_support=()) -> InvestigationResult:
     )
 
 
+def s7_verify(result, pack, rca) -> vf.VerifiedResult:
+    start = datetime.fromisoformat(pack.pack["incident"]["window"]["start"])
+    return vf.verify(result, pack, rca, scoring_start=start)
+
+
 def test_s7_good_answer_verifies_with_high_confidence():
-    verified = vf.verify(s7_answer(), s7_pack(), s7_rca())
+    verified = s7_verify(s7_answer(), s7_pack(), s7_rca())
     payment, catalog = verified.hypotheses
     assert (payment.suspected_service, payment.status) == (
         "payment",
@@ -759,7 +883,7 @@ def test_s7_good_answer_verifies_with_high_confidence():
 
 
 def test_s7_one_invented_id():
-    verified = vf.verify(s7_answer(("E-L-042",)), s7_pack(), s7_rca())
+    verified = s7_verify(s7_answer(("E-L-042",)), s7_pack(), s7_rca())
     payment = verified.hypotheses[0]
     assert verified.hallucinated_dropped == 1
     assert payment.dropped_ids == ("E-L-042",)
@@ -771,8 +895,8 @@ def test_s7_one_invented_id():
 
 def test_s7_deterministic():
     pack, rca = s7_pack(), s7_rca()
-    first = vf.verify(s7_answer(("E-L-042",)), pack, rca)
-    second = vf.verify(s7_answer(("E-L-042",)), s7_pack(), s7_rca())
+    first = s7_verify(s7_answer(("E-L-042",)), pack, rca)
+    second = s7_verify(s7_answer(("E-L-042",)), s7_pack(), s7_rca())
     assert first == second
     assert repr(first) == repr(second)
     assert pack.pack == s7_pack().pack  # inputs are not modified

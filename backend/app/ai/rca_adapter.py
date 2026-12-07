@@ -1,16 +1,17 @@
 """RawTelemetry (app.telemetry) -> the scorer's RcaInputs. Pure.
 
-Baseline (a documented deviation from the blueprint, until the collector reads
-further back): rca wants the 30 minutes before its window start. The collector
-reads metrics, logs and traces only from 15 minutes before the first alert, so
-scoring starts later, at
+Baseline: rca wants the 30 minutes before its window start. The collector reads from
+45 minutes before the first alert (30 minutes of baseline plus the 15 minute incident
+lookback), so scoring starts at the incident window, first alert - 15 min, and the
+real baseline is used.
+
+Data that does not reach that far back (a bundle captured with the older, shorter
+window) is a documented deviation from the blueprint: scoring starts later, at
 
     min(first alert - 5 min, earliest change inside the window - 1 min)
 
-and the points before it are the baseline. When the data already reaches 30
-minutes before the incident window, scoring starts at the incident window and the
-real baseline is used. One code path (choose_baseline) picks whichever applies.
-These constants belong here, never in rca's weights.
+and the points before it are the baseline. One code path (choose_baseline) picks
+whichever applies. These constants belong here, never in rca's weights.
 """
 
 from __future__ import annotations

@@ -24,7 +24,7 @@ from app.ai.gemini_client import (
     RealTransport,
     TransportResult,
 )
-from app.ai.llm_calls import InMemorySink, JsonlSink, LlmCall
+from app.ai.llm_calls import InMemorySink, JsonlSink, LlmCall, estimate_cost
 from app.ai.llm_config import (
     GeminiConfigError,
     GeminiSettings,
@@ -39,6 +39,7 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 VALID = (FIXTURES / "s7_example_answer.json").read_text(encoding="utf-8")
 FAKE_KEY = "AIzaFAKE" + "k" * 31
 FLASH = "gemini-3.8-flash"
+FLASH_36 = "gemini-3.6-flash"
 LITE = "gemini-3.5-flash-lite"
 # 2026-12-01 10:00 PST
 T0 = datetime(2026, 12, 1, 18, 0, tzinfo=UTC).timestamp()
@@ -485,10 +486,24 @@ def test_cost_known_and_unknown():
     known.generate()
     # (100 * 0.10 + (50 + 10) * 0.40) / 1e6
     assert known.sink.calls[0].est_cost_usd == pytest.approx(34e-6)
-    unknown = Harness(VALID, prices=None)
-    unknown.client._prices = gemini_client.load_prices()  # blank prices in prices.toml
+    unknown = Harness(VALID, prices={})  # no price for the model at all
     unknown.generate()
     assert unknown.sink.calls[0].est_cost_usd is None
+
+
+def test_cost_from_prices_toml():
+    prices = gemini_client.load_prices()
+    # (14000 * 0.30 + (1000 + 500) * 2.50) / 1e6
+    assert estimate_cost(prices[LITE], 14_000, 1_000, 500) == pytest.approx(0.00795)
+    # (14000 * 1.50 + (1000 + 500) * 7.50) / 1e6
+    assert estimate_cost(prices[FLASH_36], 14_000, 1_000, 500) == pytest.approx(0.03225)
+    lite = Harness(VALID, prices=prices)
+    lite.generate()
+    # (100 * 0.30 + (50 + 10) * 2.50) / 1e6
+    assert lite.sink.calls[0].est_cost_usd == pytest.approx(180e-6)
+    # A blank price and a model with no table are unknown: null, never 0.
+    assert estimate_cost(prices[FLASH], 14_000, 1_000, 500) is None
+    assert estimate_cost(prices.get("no-such-model"), 14_000, 1_000, 500) is None
 
 
 def test_one_log_line_per_attempt(caplog):
@@ -670,7 +685,8 @@ def test_settings_from_env():
 def test_limits_file_values():
     limits = load_limits()
     assert limits[FLASH] == ModelLimits(rpm=4, rpd=20, demo_reserve=5)
-    assert limits[LITE] == ModelLimits(rpm=14, rpd=500, demo_reserve=0)
+    assert limits[FLASH_36] == ModelLimits(rpm=4, rpd=20, demo_reserve=5)
+    assert limits[LITE] == ModelLimits(rpm=14, rpd=50, demo_reserve=0)
 
 
 def test_jsonl_sink_path_rule_and_count(tmp_path):

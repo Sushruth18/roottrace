@@ -1,15 +1,28 @@
 # Per-model request limits enforced by gemini_client (Free tier).
-# Source: docs/model-check-2026-11-29.md (AI Studio, read 2026-12-01).
+# Source: AI Studio Rate Limit page, free tier, read 2026-12-07 23:09 IST
+# (docs/ai/model-decision-2026-12-07.md). Limits are per Google project: check them
+# for the key actually in use.
 # rpm is set one below the published limit for headroom. demo_reserve is the part
-# of rpd that only calls with AttemptBudget(use_demo_reserve=True) may use.
+# of rpd that only calls with AttemptBudget(use_demo_reserve=True) may use; no caller
+# in the app sets that today.
+# tpm (input tokens per minute) is for reference only: nothing reads it, so callers
+# sending large requests pace themselves.
 # A model with no table here is a config error.
 
+# not used: hung / 503-504 on Dec 5
 ["gemini-3.8-flash"]
 rpm = 4
 rpd = 20
 demo_reserve = 5
 
+["gemini-3.6-flash"]
+rpm = 4
+rpd = 20
+demo_reserve = 5
+tpm = 250000
+
 ["gemini-3.5-flash-lite"]
 rpm = 14
-rpd = 500
+rpd = 50
 demo_reserve = 0
+tpm = 250000

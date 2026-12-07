@@ -26,6 +26,15 @@ TERMS=(
   "cache_growth|cache_growth"
   "admin[ _-]?port|admin[ _-]?port" # also ADMIN_PORT, admin-port, adminPort
   "fault|${START}fault${END}"
+  # Words used about C1 and C2 (not "control": cache-control headers).
+  "decoy|decoy"
+  "red.herring|red.herring"
+  "false.positive|false.positive"
+  # No letter or digit before: a UUID group such as "40c1-" (pod UIDs) is not a hit.
+  "c1-|(?<![A-Za-z0-9])c1-"
+  "c2-|(?<![A-Za-z0-9])c2-"
+  "coincidental|coincidental"
+  "step_gap|step_gap"
 )
 
 fail() {

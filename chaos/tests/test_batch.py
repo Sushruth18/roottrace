@@ -57,6 +57,7 @@ class FakeProbe(batch.Probe):
     def __init__(self, clock: FakeClock):
         self.clock = clock
         self.payment_image = batch.PAYMENT_IMAGE
+        self.catalog_image = batch.CATALOG_IMAGE
         self.config = dict(batch.ORDER_CONFIG)
         self.restarts: dict[str, int] = {}
         self.markers_on: set[str] = set()
@@ -83,7 +84,8 @@ class FakeProbe(batch.Probe):
         out = []
         for name in batch.DEPLOYMENTS:
             replicas = 2 if name == "payment" else 1
-            image = self.payment_image if name == "payment" else f"shoplite:{name}-1.0.0"
+            image = {"payment": self.payment_image, "catalog": self.catalog_image}.get(
+                name, f"shoplite:{name}-1.0.0")
             out.append({"metadata": {"name": name, "generation": 3},
                         "spec": {"replicas": replicas, "template": {"spec": {
                             "containers": [{"name": name, "image": image}]}}},
@@ -97,7 +99,7 @@ class FakeProbe(batch.Probe):
         out = []
         for name in batch.DEPLOYMENTS:
             for n in range(2 if name == "payment" else 1):
-                image = self.payment_image if name == "payment" else None
+                image = {"payment": self.payment_image, "catalog": self.catalog_image}.get(name)
                 out.append(pod(name, n, self.restarts.get(name, 0), image=image))
         return out
 

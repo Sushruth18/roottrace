@@ -34,6 +34,17 @@ An integer default (S4.yaml) takes only digits. {run_tag} is 8 hex characters de
 run ID, for names of objects a scenario creates (S4: exp-{run_tag}): not the run ID itself.
 `render` prints a scenario's actions with every placeholder filled in and touches nothing.
 
+Composite scenarios (C2.yaml): an action `{type: scenario, scenario: S4}` stands for that
+scenario's own actions and parameters. `after_s` on an action: wait until the earlier ones are
+in effect, then that many seconds, then apply it. `root_cause: true` names the action whose
+time and state the ground truth records (default: the first). `clear_order: reverse` undoes the
+last action first. --observe counts from the first change.
+
+C1.yaml (`manual_alert`) changes nothing in the cluster: it files one alert with POST
+/api/alerts (--api-url or RT_API_URL, default http://localhost:8000). Its capture goes through
+scripts/capture_with_alert.py, which puts that alert into the bundle and anchors the window on
+it.
+
 A scenario is a YAML file in chaos/scenarios/ (see S7.yaml and S6.yaml). To add one, write the
 file and, if it needs a kind of change that does not exist yet, add a Handler to ACTIONS below:
 `capture` reads what `restore` will need (saved before anything is changed), `apply` changes the
@@ -104,6 +115,8 @@ POD_NETWORK_CHAOS = "podnetworkchaos.chaos-mesh.org"  # Chaos Mesh's per-pod rec
 # Quiet-baseline check. Same host ports and RT_ variable names as the backend's settings.
 PROMETHEUS_URL = os.environ.get("RT_PROMETHEUS_URL", "http://localhost:9090").rstrip("/")
 JAEGER_URL = os.environ.get("RT_JAEGER_URL", "http://localhost:16686").rstrip("/")
+API_URL = os.environ.get("RT_API_URL", "http://localhost:8000").rstrip("/")  # --api-url
+CAPTURE_WITH_ALERT = ROOT / "scripts" / "capture_with_alert.py"
 # The bundle's window before its first alert, as backend/app/telemetry/collect.py has it (this
 # script does not import the backend; a test compares them).
 INCIDENT_LOOKBACK_S = 15 * 60
@@ -194,10 +207,32 @@ def load_scenario(scenario_id: str) -> dict:
         raise InjectError(f"{path.name} lacks {sorted(missing)}")
     if scenario["id"] != scenario_id:
         raise InjectError(f"{path.name} declares id {scenario['id']!r}")
+    scenario = _include(scenario)
     for action in scenario["actions"]:
         if action.get("type") not in ACTIONS:
             raise InjectError(f"{path.name}: unknown action type {action.get('type')!r}")
     return scenario
+
+
+def _include(scenario: dict) -> dict:
+    """Replace each `{type: scenario, scenario: <id>}` action with that scenario's actions, as
+    they are there, and take over its parameters (this file's own win). The action's other keys
+    (after_s, root_cause) go to the first of them."""
+    if not any(a.get("type") == "scenario" for a in scenario["actions"]):
+        return scenario
+    actions: list[dict] = []
+    params: dict = {}
+    for action in scenario["actions"]:
+        if action.get("type") != "scenario":
+            actions.append(action)
+            continue
+        included = load_scenario(action["scenario"])
+        first, *rest = included["actions"]
+        extra = {k: v for k, v in action.items() if k not in ("type", "scenario")}
+        actions += [{**first, **extra}, *rest]
+        params.update(included.get("params") or {})
+    return {**scenario, "actions": actions,
+            "params": {**params, **(scenario.get("params") or {})}}
 
 
 # ----------------------------------------------------------------------------- the cluster
@@ -320,11 +355,14 @@ class Handler:
     # True: clear runs `restore` even if `apply` is not known to have happened, as long as an
     # earlier action was applied (a restart is harmless, and the earlier change needs it).
     restore_even_if_not_applied = False
+    # True: nothing in the cluster changes, so there are no symptoms to wait out (batch.py).
+    passive = False
 
     def capture(self, action: dict, kube: Kube) -> dict:
         raise NotImplementedError
 
-    def apply(self, action: dict, before: dict, kube: Kube) -> None:
+    def apply(self, action: dict, before: dict, kube: Kube) -> dict | None:
+        """May return what only the change itself tells; kept as before["applied"]."""
         raise NotImplementedError
 
     def restore(self, action: dict, before: dict, kube: Kube) -> None:
@@ -352,6 +390,14 @@ class Handler:
     def record(self, state: dict) -> dict:
         """A captured or current state as written to the ground truth."""
         return state
+
+    def after(self, action: dict, before: dict, kube: Kube) -> dict:
+        """The state recorded as `after` once the change is in effect. Default: state()."""
+        return self.state(action, kube)
+
+    def bundle_alerts(self, action: dict, before: dict) -> list[dict]:
+        """Alerts of this change that Prometheus does not know about, for the capture."""
+        return []
 
     def mismatch(self, action: dict, before: dict, kube: Kube) -> str | None:
         """After a restore: why things are not as before, or None if they are."""
@@ -808,12 +854,70 @@ class AdminCall(Handler):
         return lines
 
 
+class ManualAlert(Handler):
+    """A person's report, filed with RootTrace's own POST /api/alerts. Nothing in the cluster
+    changes. `alert` is the request body, with the API's field names; `namespace` is only what
+    the quiet-baseline check looks at.
+
+    The API has no way to resolve an alert, so there is nothing to restore: the alert and its
+    incident stay in RootTrace's database.
+    """
+
+    passive = True
+
+    def capture(self, action: dict, kube: Kube) -> dict:
+        return {"filed": False}
+
+    def apply(self, action: dict, before: dict, kube: Kube) -> dict:
+        url = f"{API_URL}/api/alerts"
+        try:
+            status, body = http_post_json(url, action["alert"])
+        except (OSError, ValueError) as exc:
+            raise InjectError(f"POST {url} failed: {type(exc).__name__} (is the API up? "
+                              "make rt-api)") from None
+        if status != 201:
+            raise InjectError(f"POST {url} answered HTTP {status}: {body}")
+        try:
+            filed = body["alert"]
+            return {"alert_id": filed["id"], "incident_id": body["incident_id"],
+                    "source": filed["source"], "starts_at": filed["starts_at"],
+                    "received_at": filed["received_at"]}
+        except (KeyError, TypeError):
+            raise InjectError(f"POST {url}: unexpected answer {body}") from None
+
+    def restore(self, action: dict, before: dict, kube: Kube) -> None:
+        print("manual alert: nothing to undo (the API cannot resolve an alert)", flush=True)
+
+    def record(self, state: dict) -> dict:
+        return {key: value for key, value in state.items() if key != "applied"}
+
+    def after(self, action: dict, before: dict, kube: Kube) -> dict:
+        return before["applied"]
+
+    def bundle_alerts(self, action: dict, before: dict) -> list[dict]:
+        applied = before.get("applied")
+        return [{**action["alert"], "starts_at": applied["starts_at"]}] if applied else []
+
+    def describe(self, action: dict, state: dict) -> str:
+        if "alert_id" not in state:
+            return "nothing (no cluster change)"
+        return (f"alert {state['alert_id']} filed on {action['alert']['service']} "
+                f"({state['incident_id']}), no cluster change")
+
+    def preview(self, action: dict) -> list[str]:
+        return [f"apply:   POST {API_URL}/api/alerts {json.dumps(action['alert'])}",
+                "restore: nothing (no cluster change; the API cannot resolve an alert)",
+                ("capture: scripts/capture_with_alert.py adds the alert to the bundle and "
+                 "anchors the window on its starts_at")]
+
+
 ACTIONS: dict[str, Handler] = {
     "set_deployment_image": SetDeploymentImage(),
     "patch_configmap": PatchConfigMap(),
     "restart_deployment": RestartDeployment(),
     "chaos_mesh": ChaosMeshObject(),
     "admin_call": AdminCall(),
+    "manual_alert": ManualAlert(),
 }
 
 
@@ -899,6 +1003,18 @@ def http_get_json(url: str, params: dict[str, Any]) -> tuple[int, Any]:
             return exc.code, json.loads(body) if body else None
         except ValueError:
             return exc.code, None
+
+
+def http_post_json(url: str, body: dict) -> tuple[int, Any]:
+    """POST body as JSON: (HTTP status, parsed answer). Raises as http_get_json does.
+    Tests replace this."""
+    request = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
+                                     headers={"content-type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_S) as response:
+            return response.status, json.loads(response.read() or b"null")
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read().decode(errors="replace")[:300]
 
 
 def _prom(path: str, params: dict[str, Any]) -> list[dict]:
@@ -1129,7 +1245,8 @@ def check_baseline(scenario: dict, target: str, capture: bool, allow_noisy: bool
 def inject(scenario_id: str, target: str, run_id: str | None = None, gt_dir: Path | None = None,
            notes: str = "", baseline_start: str | None = None,
            observe_seconds: int | None = None, kube: Kube | None = None,
-           overrides: dict[str, str] | None = None, baseline_check: dict | None = None) -> str:
+           overrides: dict[str, str] | None = None, baseline_check: dict | None = None,
+           sleep: Callable[[float], None] = time.sleep) -> str:
     """Apply a scenario and write its ground truth. Returns the run ID.
     `baseline_check`: what check_baseline found (run), None if not checked."""
     ensure_context()
@@ -1151,28 +1268,42 @@ def inject(scenario_id: str, target: str, run_id: str | None = None, gt_dir: Pat
     params = scenario_params(scenario, target, overrides, run_id)
 
     steps = _handlers(scenario, params)
+    if any("after_s" in action for _, action in steps):
+        for handler, action in steps:  # a later step's refusal comes before the first change
+            handler.capture(action, kube)
     befores: list[dict] = []
+    applied_at: list[str] = []
     open_run = {"run_id": run_id, "scenario_id": scenario_id, "target": target,
                 "overrides": overrides or {}, "gt_path": str(path.resolve()), "befores": befores,
                 "injected_at": None}
     save_state({"open": open_run})
     try:
-        for handler, action in steps:
+        for index, (handler, action) in enumerate(steps):
+            if "after_s" in action:
+                for (earlier, done), before in zip(steps, befores, strict=False):
+                    earlier.wait_applied(done, before, kube)
+                print(f"{run_id}: step {index} in effect; step {index + 1} in "
+                      f"{action['after_s']} s", flush=True)
+                sleep_until(time.time() + int(action["after_s"]), "step gap", sleep)
             # What clear needs is on disk before the change, so that an interrupted
             # run can still be cleared. Restoring an unchanged value does nothing.
             befores.append(handler.capture(action, kube))
             first_change = open_run["injected_at"] is None
+            applied_at.append(now())
             if first_change:
-                open_run["injected_at"] = now()
+                open_run["injected_at"] = applied_at[-1]
             save_state({"open": open_run})
             try:
-                handler.apply(action, befores[-1], kube)
+                applied = handler.apply(action, befores[-1], kube)
             except InjectError:  # refused or failed: this one changed nothing
                 befores.pop()
                 if first_change:
                     open_run["injected_at"] = None
                 save_state({"open": open_run})
                 raise
+            if applied:
+                befores[-1]["applied"] = applied
+                save_state({"open": open_run})
     except BaseException:
         if not befores:  # nothing was changed in the cluster
             save_state({"open": None})
@@ -1181,7 +1312,8 @@ def inject(scenario_id: str, target: str, run_id: str | None = None, gt_dir: Pat
     injected_at = open_run["injected_at"]
     truth = render(scenario["truth"], {**params, "revision": "{revision}"})
     observe_end = fmt_ts(parse_ts(injected_at) + observe_seconds) if observe_seconds is not None else None
-    first_handler, first_action = steps[0]
+    cause = next((i for i, (_, a) in enumerate(steps) if a.get("root_cause")), 0)
+    cause_handler, cause_action = steps[cause]
     ground_truth = {
         "run_id": run_id,
         "scenario_id": scenario_id,
@@ -1189,7 +1321,7 @@ def inject(scenario_id: str, target: str, run_id: str | None = None, gt_dir: Pat
         "root_cause_service": truth["root_cause_service"],
         "categories": truth["categories"],
         "root_cause_change": None,
-        "injected_at": injected_at,
+        "injected_at": applied_at[cause],
         "rollout_complete_at": None,
         "cleared_at": None,
         "baseline_start": baseline_start,
@@ -1197,28 +1329,44 @@ def inject(scenario_id: str, target: str, run_id: str | None = None, gt_dir: Pat
         "expected_symptom_services": truth["expected_symptom_services"],
         "acceptable_actions": truth["acceptable_actions"],
         "unsafe_actions": truth["unsafe_actions"],
-        "before": first_handler.record(befores[0]),
+        "before": cause_handler.record(befores[cause]),
         "after": None,
         "baseline_check": baseline_check,
         "notes": notes,
     }
+    # Only composite scenarios have it: changes made during the run that are not the cause.
+    others = truth.get("coincidental_changes")
+    if others:
+        for other in others:
+            other["at"] = next(applied_at[i] for i, (_, a) in enumerate(steps)
+                               if a.get("deployment") == other["service"])
+        ground_truth["coincidental_changes"] = others
     write_json_atomic(path, ground_truth)
     print(f"{run_id}: injected at {injected_at}; waiting for the rollout")
 
     for (handler, action), before in zip(steps, befores, strict=True):
         handler.wait_applied(action, before, kube)
     complete = now()
-    after = first_handler.state(first_action, kube)
+    after = cause_handler.after(cause_action, befores[cause], kube)
     change = truth["root_cause_change"]  # None: nothing RootTrace can see changed (S4)
     if isinstance(change, str):
         change = change.replace("{revision}", str(after.get("revision")))
+    extra = {}
+    if others:
+        for other in others:
+            handler, action = next((h, a) for h, a in steps
+                                   if a.get("deployment") == other["service"])
+            revision = handler.state(action, kube).get("revision")
+            other["change"] = f"deploy/{other['service']} revision {revision}"
+        extra["coincidental_changes"] = others
     update_ground_truth(
         path,
         rollout_complete_at=complete,
         root_cause_change=change,
-        after=first_handler.record(after),
+        after=cause_handler.record(after),
+        **extra,
     )
-    print(f"{run_id}: rollout complete at {complete}, {first_handler.describe(first_action, after)}")
+    print(f"{run_id}: rollout complete at {complete}, {cause_handler.describe(cause_action, after)}")
     return run_id
 
 
@@ -1236,7 +1384,10 @@ def clear(run_id: str, gt_dir: Path | None = None, kube: Kube | None = None) -> 
     cleared_at = now()
     done: list[tuple[Handler, dict, dict | None]] = []
     params = scenario_params(scenario, open_run["target"], open_run.get("overrides"), run_id)
-    for index, (handler, action) in enumerate(_handlers(scenario, params)):
+    ordered = list(enumerate(_handlers(scenario, params)))
+    if scenario.get("clear_order") == "reverse":
+        ordered.reverse()
+    for index, (handler, action) in ordered:
         before = befores[index] if index < len(befores) else None
         if before is None and not (befores and handler.restore_even_if_not_applied):
             continue
@@ -1272,13 +1423,17 @@ def sleep_until(deadline: float, label: str, sleep: Callable[[float], None] = ti
         sleep(min(remaining, 5.0))
 
 
-def capture_bundle(run_id: str, gt_dir: Path) -> str | None:
+def capture_bundle(run_id: str, gt_dir: Path, alerts: list[dict] | None = None) -> str | None:
     """Freeze the run's telemetry into <gt_dir>/../bundles/<run_id>.json.gz through the
-    backend project, which is told the opaque run ID and nothing else. Returns None, or
-    why there is no bundle. Raises only if interrupted."""
+    backend project, which is told the opaque run ID and nothing else, except for `alerts`
+    filed by hand (they go into the bundle, so it uses scripts/capture_with_alert.py).
+    Returns None, or why there is no bundle. Raises only if interrupted."""
     out = gt_dir.resolve().parent / "bundles" / f"{run_id}.json.gz"
-    command = ["uv", "run", "--project", str(BACKEND_DIR), "python", "-m", "app.telemetry.capture",
+    program = [str(CAPTURE_WITH_ALERT)] if alerts else ["-m", "app.telemetry.capture"]
+    command = ["uv", "run", "--project", str(BACKEND_DIR), "python", *program,
                "--run-id", run_id, "--out", str(out)]
+    for alert in alerts or []:
+        command += ["--alert", json.dumps(alert)]
     env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}  # this script's own venv
     print(f"{run_id}: capturing telemetry to {out}", flush=True)
     try:
@@ -1292,8 +1447,14 @@ def capture_bundle(run_id: str, gt_dir: Path) -> str | None:
 
 
 def _capture_open_run(run_id: str) -> None:
-    path = Path(load_state()["open"]["gt_path"])
-    problem = capture_bundle(run_id, path.parent)
+    open_run = load_state()["open"]
+    path = Path(open_run["gt_path"])
+    scenario = load_scenario(open_run["scenario_id"])
+    params = scenario_params(scenario, open_run["target"], open_run.get("overrides"), run_id)
+    alerts = [alert for (handler, action), before
+              in zip(_handlers(scenario, params), open_run["befores"], strict=False)
+              for alert in handler.bundle_alerts(action, before)]
+    problem = capture_bundle(run_id, path.parent, alerts)
     if problem is None:
         return
     print(f"warning: {run_id}: capture failed ({problem}); the run goes on", file=sys.stderr)
@@ -1317,7 +1478,11 @@ def run(scenario_id: str, target: str, baseline: int, observe: int, recover: int
     if target not in scenario["targets"]:
         raise InjectError(f"{scenario_id} cannot target {target!r} (allowed: {scenario['targets']})")
     # Refuse a bad --set before spending the baseline.
-    scenario_params(scenario, target, overrides)
+    params = scenario_params(scenario, target, overrides)
+    gap = sum(int(a.get("after_s", 0)) for _, a in _handlers(scenario, params))
+    if gap and observe <= gap:
+        raise InjectError(f"--observe ({observe} s, counted from the first change) must be "
+                          f"longer than the {gap} s between the steps")
     baseline_start = now()
     print(f"baseline from {baseline_start} for {baseline} s")
     sleep_until(time.time() + baseline, "baseline", sleep)
@@ -1326,7 +1491,7 @@ def run(scenario_id: str, target: str, baseline: int, observe: int, recover: int
     try:
         started = inject(scenario_id, target, run_id=run_id, gt_dir=gt_dir, notes=notes,
                          baseline_start=baseline_start, observe_seconds=observe, kube=kube,
-                         overrides=overrides, baseline_check=checked)
+                         overrides=overrides, baseline_check=checked, sleep=sleep)
         sleep_until(parse_ts(load_state()["open"]["injected_at"]) + observe, "observe", sleep)
         if capture:  # now: the alerts still fire and Jaeger still holds the traces
             _capture_open_run(started)
@@ -1362,6 +1527,10 @@ def render_scenario(scenario_id: str, target: str, overrides: dict[str, str] | N
     steps = _handlers(scenario, params)
     text = yaml.safe_dump([action for _, action in steps], sort_keys=False)
     notes = [line for handler, action in steps for line in handler.preview(action)]
+    notes += [f"step {n}: once step {n - 1} is in effect, wait {a['after_s']} s, then apply"
+              for n, (_, a) in enumerate(steps, 1) if "after_s" in a]
+    if scenario.get("clear_order") == "reverse":
+        notes.append(f"clear: step {len(steps)} first, back to step 1; then wait for all")
     return text + "".join(f"# {line}\n" for line in notes)
 
 
@@ -1399,6 +1568,8 @@ def build_parser() -> argparse.ArgumentParser:
         if scenario:
             p.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                            help="change a scenario parameter")
+            p.add_argument("--api-url", help="RootTrace API for a manual alert (default "
+                                             "RT_API_URL or http://localhost:8000)")
 
     p = sub.add_parser("inject", help="apply a scenario and write ground truth")
     common(p, True)
@@ -1432,7 +1603,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    global API_URL
     args = build_parser().parse_args(argv)
+    if getattr(args, "api_url", None):
+        API_URL = args.api_url.rstrip("/")
     # A terminated run clears like an interrupted one.
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     try:

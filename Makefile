@@ -280,3 +280,17 @@ batch-core: ## Core eval batch, unattended and resumable (log: .local/batch/); [
 
 batch-core-dry: ## Core batch: plan, expected timeline, one preflight pass; changes nothing (exit 1 if a check fails)
 	uv run chaos/batch.py --plan $(BATCH_PLAN) --dry-run $(BATCH_SEL)
+
+# ---------------------------------------------------------------- control runs (Dec 7, SK)
+.PHONY: batch-controls batch-controls-dry chaos-capture-test
+
+CONTROLS_PLAN := chaos/batches/controls.yaml
+
+batch-controls: ## C1 then C2, unattended and resumable; needs RootTrace's API (RT_API_URL); [ONLY=..] [START_AT=..]
+	uv run chaos/batch.py --plan $(CONTROLS_PLAN) $(BATCH_SEL)
+
+batch-controls-dry: ## Control runs: plan, expected timeline, one preflight pass; changes nothing (exit 1 if a check fails)
+	uv run chaos/batch.py --plan $(CONTROLS_PLAN) --dry-run $(BATCH_SEL)
+
+chaos-capture-test: ## Tests of scripts/capture_with_alert.py (backend environment; chaos-test skips them); no cluster
+	uv run --project backend pytest -q chaos/tests/test_capture_with_alert.py

@@ -9,7 +9,8 @@
 
 For every plan entry, in order:
 
-1. Preflight (`preflight`): the shop is as a fresh deploy leaves it (all Ready, no restart
+1. Preflight (`preflight`; two more checks only when an entry needs them: RootTrace's API
+   for a manual alert, catalog on 2.3.0 for a catalog release): the shop is as a fresh deploy leaves it (all Ready, no restart
    since the last run, payment on 1.4.0, order's timeouts 1500, no switch left in order or
    inventory, no NetworkChaos), the load generator has run long enough, Prometheus, Loki and
    Jaeger answer, the change watcher runs and its database answers, the reader identity works,
@@ -98,6 +99,7 @@ LEAK_TIMEOUT_S = 300
 NAMESPACE = "shop"
 DEPLOYMENTS = ("gateway", "auth", "catalog", "order", "payment", "inventory", "postgres")
 PAYMENT_IMAGE = "shoplite:payment-1.4.0"  # deploy/shop/payment.yaml
+CATALOG_IMAGE = "shoplite:catalog-2.3.0"  # deploy/shop/catalog.yaml
 ORDER_CONFIGMAP = "order-config"
 # deploy/shop/order.yaml
 ORDER_CONFIG = {"PAYMENT_TIMEOUT_MS": "1500", "INVENTORY_TIMEOUT_MS": "1500"}
@@ -361,6 +363,18 @@ class Probe:
     def disk_free(self, path: Path) -> int:
         return shutil.disk_usage(path).free
 
+    def api_health(self, url: str) -> tuple[bool, str]:
+        """GET /api/health: 200, and its database is up (an alert cannot be filed without)."""
+        try:
+            with urllib.request.urlopen(f"{url}/api/health", timeout=10) as response:
+                status, body = response.status, json.loads(response.read())
+        except urllib.error.HTTPError as exc:
+            return False, f"{url}: HTTP {exc.code}"
+        except (OSError, ValueError) as exc:
+            return False, f"{url}: {type(exc).__name__} (make rt-api)"
+        db = body.get("db") if isinstance(body, dict) else None
+        return status == 200 and db == "ok", f"{url}: HTTP {status}, db {db}"
+
     def quiet_baseline(self, end: float) -> dict:
         """inject.py's own quiet-baseline check (Prometheus and Jaeger reads), for the dry run."""
         return inject.quiet_baseline(NAMESPACE, end)
@@ -408,10 +422,18 @@ def _db_address() -> tuple[str, int]:
     return parsed.hostname or "localhost", parsed.port or 5432
 
 
-def preflight(probe: Probe, reference: dict[str, int] | None,
-              now: float) -> tuple[list[Check], dict[str, int] | None]:
+def _steps(entry: Entry) -> list[tuple[inject.Handler, dict]]:
+    scenario = inject.load_scenario(entry.scenario)
+    return inject._handlers(
+        scenario, inject.scenario_params(scenario, entry.target, dict(entry.settings)))
+
+
+def preflight(probe: Probe, reference: dict[str, int] | None, now: float,
+              entries: list[Entry] | None = None) -> tuple[list[Check], dict[str, int] | None]:
     """Every check, and the restart counts now (None if the pods could not be read).
-    `reference`: restart counts after the last run; None skips that check."""
+    `reference`: restart counts after the last run; None skips that check.
+    `entries`: what is still to run; adds the checks only some scenarios need."""
+    actions = [action for entry in entries or [] for _, action in _steps(entry)]
     checks: list[Check] = []
 
     def run(name: str, fn: Callable[[], Check | list[Check]]) -> None:
@@ -480,6 +502,19 @@ def preflight(probe: Probe, reference: dict[str, int] | None,
         ok = template == PAYMENT_IMAGE and running == [PAYMENT_IMAGE]
         return Check("payment on 1.4.0", ok, f"deployment {template}, pods {running}")
     run("payment on 1.4.0", payment)
+
+    def catalog() -> Check:
+        dep = deployments.get("catalog") or next(
+            d for d in probe.deployments() if d["metadata"]["name"] == "catalog")
+        template = next(c["image"] for c in dep["spec"]["template"]["spec"]["containers"]
+                        if c["name"] == "catalog")
+        running = sorted({c["image"] for p in shop if _app(p) == "catalog"
+                          for c in p["spec"]["containers"] if c["name"] == "catalog"})
+        ok = template == CATALOG_IMAGE and running == [CATALOG_IMAGE]
+        return Check("catalog on 2.3.0", ok, f"deployment {template}, pods {running}")
+    if any(a["type"] == "set_deployment_image" and a["deployment"] == "catalog"
+           for a in actions):
+        run("catalog on 2.3.0", catalog)
 
     def order_config() -> Check:
         data = probe.configmap(ORDER_CONFIGMAP)
@@ -553,6 +588,9 @@ def preflight(probe: Probe, reference: dict[str, int] | None,
                 Check("RootTrace database answers", probe.tcp_open(host, port), f"{host}:{port}")]
     run("change watcher", watcher)
     run("reader identity", lambda: Check("reader identity", *probe.reader_can_i()))
+    if any(a["type"] == "manual_alert" for a in actions):
+        run("RootTrace API answers",
+            lambda: Check("RootTrace API answers", *probe.api_health(inject.API_URL)))
 
     def disk() -> Check:
         free = probe.disk_free(ROOT)
@@ -763,6 +801,7 @@ class Batch:
         self.state: dict = {}
         self.log = Log(None, self.clock)
         self.reference: dict[str, int] | None = None  # restart counts after the last run
+        self.todo: list[Entry] = []  # what this session runs: decides the optional checks
         self.child: subprocess.Popen | None = None
         self.forwarded = False
         self.stopping: str | None = None  # why the batch is stopping
@@ -845,7 +884,7 @@ class Batch:
         shown: list[str] | None = None
         next_beat = start
         while True:
-            checks, counts = preflight(self.probe, reference, self.clock.now())
+            checks, counts = preflight(self.probe, reference, self.clock.now(), self.todo)
             failed = [c for c in checks if not c.ok]
             if not failed:
                 self.log(f"{why}: {len(checks)} checks ok")
@@ -1080,6 +1119,7 @@ class Batch:
         self.start_session(selected)
         records = self.state["runs"]
         todo = [e for e in selected if not is_done(records.get(e.key), e)]
+        self.todo = todo
         self.log(f"batch {self.name} ({_rel(self.plan_path)}), pid {os.getpid()}: "
                  f"{len(selected)} selected, {len(selected) - len(todo)} already have a bundle "
                  f"and record file, {len(todo)} to run; log {_rel(Path(self.state['log']))}")
@@ -1148,15 +1188,16 @@ def estimate(entries: list[Entry], start: float, quiet_at: float | None = None,
             quiet = inject.quiet_again_at(last_clear + EST_SYMPTOMS_AFTER_CLEAR_S)
         if quiet is not None and injection < quiet:  # refused once, then after the wait
             injection = quiet + GUARD_MARGIN_S + EST_PREFLIGHT_S + baseline
-        scenario = inject.load_scenario(entry.scenario)
-        params = inject.scenario_params(scenario, entry.target, dict(entry.settings))
+        steps = _steps(entry)
         clear_end = injection + entry.seconds("observe") + EST_CAPTURE_S + EST_CLEAR_S
-        for _, action in inject._handlers(scenario, params):
+        for _, action in steps:
             if action.get("exits"):
                 clear_end = max(clear_end, injection + ready_after(action) + 10)
         end = clear_end + entry.seconds("recover") + EST_AFTER_S
         rows.append((entry.key, injection, end))
-        t, last_clear, quiet_at = end, clear_end, None
+        t = end
+        if not all(handler.passive for handler, _ in steps):  # else nothing to wait out
+            last_clear, quiet_at = clear_end, None
     return rows
 
 
@@ -1182,7 +1223,7 @@ def dry_run(batch: Batch, selected: list[Entry]) -> int:
 
     now = clock.now()
     print("\npreflight (one pass, no waiting):")
-    checks, _ = preflight(probe, None, now)
+    checks, _ = preflight(probe, None, now, todo)
     for check in checks:
         print(f"  {check.line()}")
     not_before = max((c.wait_until for c in checks if c.wait_until), default=None)

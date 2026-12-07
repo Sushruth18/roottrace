@@ -1,0 +1,21 @@
+# Two more evaluation runs. Read by batch.py (one folder up).
+#
+# Same rules as core.yaml: only what to run and with which settings. Nothing about expected
+# answers belongs here. Run IDs are allocated by inject.py; batch.py records which key got
+# which ID in .local/batch/controls.state.json.
+#
+# The order matters: c-02 changes catalog and changes it back, so it runs last, and neither
+# change falls inside another run's window. c-01 needs RootTrace's API (preflight checks it).
+#
+# c-02's observe counts from its first change and covers the gap between its two steps
+# (README one folder up).
+#
+# Every run: inject.py run ... --capture (bundle in eval/bundles/, record in the sealed
+# record folder), never --allow-noisy-baseline.
+name: controls
+defaults:
+  baseline: 3m
+  recover: 2m
+runs:
+  - {key: c-01, scenario: C1, target: gateway, observe: 5m}
+  - {key: c-02, scenario: C2, target: payment, observe: 6m30s}

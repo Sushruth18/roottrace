@@ -26,6 +26,9 @@ class FakeCluster:
         self.annotation = "e207e70 payment: release 1.4.0"
         self.revision = 1
         self.fail_rollout = False
+        # The catalog deployment, next to the payment one above (C2).
+        self.catalog = {"image": "shoplite:catalog-2.3.0",
+                        "annotation": "e207e70 catalog: release 2.3.0", "revision": 1}
         self.config = {"PAYMENT_TIMEOUT_MS": "1500", "LOG_LEVEL": "INFO"}
         self.restarts = 0
         self.chaos: dict[str, dict] = {}  # name -> object, all in one namespace
@@ -161,6 +164,23 @@ class FakeCluster:
             self.restarts += 1
             self.revision += 1
             return ""
+        if args[:3] == ("get", "deployment", "catalog"):
+            return json.dumps({
+                "metadata": {"annotations": {
+                    "deployment.kubernetes.io/revision": str(self.catalog["revision"])}},
+                "spec": {"template": {
+                    "metadata": {"annotations": {
+                        "roottrace.io/commit": self.catalog["annotation"]}},
+                    "spec": {"containers": [{"name": "catalog", "image": self.catalog["image"]}]},
+                }},
+            })
+        if args[:3] == ("patch", "deployment", "catalog"):
+            template = json.loads(args[args.index("-p") + 1])["spec"]["template"]
+            self.catalog = {
+                "image": template["spec"]["containers"][0]["image"],
+                "annotation": template["metadata"]["annotations"]["roottrace.io/commit"],
+                "revision": self.catalog["revision"] + 1}
+            return ""
         if args[0] == "get":
             return json.dumps({
                 "metadata": {"annotations": {"deployment.kubernetes.io/revision": str(self.revision)}},
@@ -227,6 +247,37 @@ class FakeTelemetry:
                 return 404, {"error": {"httpCode": 404, "message": "No traces found"}}
             return 200, body
         raise AssertionError(f"unexpected GET {url}")
+
+
+class FakeApi:
+    """RootTrace's POST /api/alerts, behind inject.http_post_json."""
+
+    AT = "2026-12-07T10:00:00.250000Z"
+
+    def __init__(self):
+        self.posts: list[tuple[str, dict]] = []
+        self.status = 201
+        self.down = False
+
+    def __call__(self, url: str, body: dict) -> tuple[int, object]:
+        self.posts.append((url, dict(body)))
+        if self.down:
+            raise inject.urllib.error.URLError("connection refused")
+        if self.status != 201:
+            return self.status, "refused"
+        alert = {**body, "id": "5f0c7a1e-0000-4000-8000-000000000001", "source": "manual",
+                 "incident_id": "INC-0042", "status": "firing", "starts_at": self.AT,
+                 "received_at": self.AT}
+        return 201, {"alert": alert, "incident_id": "INC-0042"}
+
+
+@pytest.fixture(autouse=True)
+def api(monkeypatch):
+    """No test files an alert with a real API."""
+    fake = FakeApi()
+    monkeypatch.setattr(inject, "http_post_json", fake)
+    monkeypatch.setattr(inject, "API_URL", "http://localhost:8000")
+    return fake
 
 
 @pytest.fixture(autouse=True)

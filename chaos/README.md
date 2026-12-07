@@ -11,6 +11,8 @@ are the handlers in `inject.py` (`ACTIONS`). Details: the docstrings of `inject.
 | S4 | payment | Chaos Mesh NetworkChaos: payment -> order delayed | payment / network_latency |
 | S1 | inventory | admin call: process exits, start-up fails until `hold_s` (CrashLoopBackOff) | inventory / pod_failure |
 | S3 | order | admin call: a padded copy of each order body kept, never released (OOMKilled) | order / memory_exhaustion |
+| C1 | gateway | nothing in the cluster: one alert filed by hand (`POST /api/alerts`) | no service / no_clear_fault |
+| C2 | payment | catalog 2.3.0 -> 2.3.1 + commit annotation, then S4's delay | payment / network_latency, catalog change coincidental |
 
 ```
 uv run chaos/inject.py run --scenario S4 --target payment --baseline 3m --observe 5m --recover 2m \
@@ -130,6 +132,80 @@ Timing: about 59 min per run (refused until about 46 min after the previous run'
 9 h from a quiet start; the dry run prints the times, including the wait for a baseline that is
 not quiet yet. The reader token lasts 24 h (`make rbac-tokens` right before starting).
 
+## C1 and C2: control runs
+
+`batches/controls.yaml`: C1, then C2. Both with `--capture`, into the same folders as the core
+batch. For the scorer: `docs/control-runs.md`.
+
+```
+make batch-controls-dry              # plan, timeline, one preflight pass
+make batch-controls                  # about 25 min from a quiet start
+uv run chaos/inject.py render --scenario C1 --target gateway
+uv run chaos/inject.py render --scenario C2 --target payment [--set step_gap_s=180] [--set latency_ms=800]
+```
+
+Start first: RootTrace's database, `make rt-watcher` (C2's release must be recorded) and the
+API, with investigations off so that filing an alert starts none:
+`RT_AUTO_INVESTIGATE=false make rt-api`.
+
+For these two runs the preflight has two more checks, made only when an entry needs them:
+`GET /api/health` answers 200 with `db: ok` (C1), and catalog is on 2.3.0 (C2).
+
+**C2 is last in the plan** because it changes catalog twice (release, then back at the clear).
+A bundle's `changes[]` reaches 75 minutes before its first alert, so another run after it would
+carry catalog changes it did not make, and C2's symptoms would hold that run back for 45
+minutes. C1 changes nothing and leaves no 5xx, alert or error trace, so C2 can follow it at once.
+Do not roll or restart anything in `shop` in the 30 minutes before C1: such a change would be
+evidence in its bundle (the quiet-baseline check does not see changes).
+
+### C1: an alert with nothing behind it
+
+No change to the cluster. `inject` files this with `POST /api/alerts` (`--api-url` or
+`RT_API_URL`, default `http://localhost:8000`):
+
+```json
+{"name": "Checkout feels slow for some customers", "service": "gateway", "severity": "warning",
+ "description": "Support ticket: a few customers say checkout takes a while. No error codes reported."}
+```
+
+The alert's id, incident id, `starts_at` and `received_at` are kept in the ground truth
+(`after`). The quiet-baseline check applies as for every run. `clear` does nothing: the API has
+no way to resolve an alert, so it stays firing and its incident open in RootTrace's database.
+
+Capture goes through `scripts/capture_with_alert.py` (the backend's own capture, plus two
+things): the alert is added to the bundle's `alerts[]`, and the window is anchored on its
+`starts_at` (45 minutes before it). The entry has a Prometheus alert's fields and no others
+(the bundle model refuses extra keys), so its origin is the label `source: manual`. A
+Prometheus alert around the run is a `WARNING` line in the batch log: then the run is not a
+quiet one and should not be scored. Runs without a hand-filed alert use
+`app.telemetry.capture` as before.
+
+Expected: no confident root cause (insufficient evidence), and nothing rolled back.
+
+### C2: a harmless release, then a slow network
+
+| Step | What | When |
+|---|---|---|
+| 1 | catalog -> `shoplite:catalog-2.3.1`, annotation `7c9e2f1 catalog: sort search results by name` | start |
+| 2 | S4's NetworkChaos on payment, exactly S4's | `step_gap_s` (120) after step 1's rollout is complete |
+| clear 1 | delete the NetworkChaos | after capture |
+| clear 2 | catalog back to the image and annotation it had (2.3.0), wait for both | |
+
+2.3.1 is the same code as 2.3.0: `scripts/build_images.sh` builds it from the same context with
+only `SERVICE_VERSION` changed (identical image layers). The note's "sort search results" is
+not in it.
+
+Parameters: `step_gap_s` (120), and S4's `latency_ms` (600) and `jitter_ms` (100).
+
+`--observe` counts from step 1. The plan uses **6m30s**: step 2 lands about 2m15s in; S4's
+alert fired 2m15s and 2m45s after the delay in the two core runs (800 and 600 ms), i.e. up to
+about 5m here; and the delay's own `duration: 5m` ends about 7m15s in. 6m would leave under a
+minute for the alert, 7m almost none before the delay expires. With a larger `step_gap_s`, add
+the difference to `--observe`.
+
+Expected: payment / network_latency ranked first, the catalog change judged coincidental, and
+no action on catalog.
+
 ## S1 and S3: ShopLite's admin port
 
 Both use the `admin_call` handler: one request to the container's loopback-only admin server
@@ -199,6 +275,11 @@ Expected at the default: first OOM kill about 2 min after the injection, restart
 seconds without order), the second about 2 min after that (a fresh process is a little
 smaller), restarted after the kubelet's 10 s back-off: two `OOMKilled` in a 5 min observe
 window, gateway 502 on `/api/orders` while order is down, gaps in order's spans.
+
+Lesson from Dec 6: runs in which no alert had fired before the capture were excluded. S3 needs
+`--observe 8m` and at least 680 KiB per order (`--set kb_per_order=680`); the default 340 KiB
+with a 5 minute observe is not enough. `batch.py` does not exclude such a run by itself: it
+logs `capture: no alert had fired at capture time`, so read the log before scoring.
 
 Known limits:
 - No memory series reaches Prometheus (only HTTP metrics come through the collector), so the

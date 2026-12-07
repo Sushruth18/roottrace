@@ -1,0 +1,46 @@
+# C2: a harmless release, then a real problem elsewhere. catalog moves to 2.3.1 (the same code
+# as 2.3.0, only the version differs: scripts/build_images.sh) with a release note, and
+# step_gap_s seconds after that rollout is complete, S4's delay is applied to payment.
+#
+# Step 2 is S4 itself (`type: scenario` takes over its actions and parameters, so --set
+# latency_ms and jitter_ms work, and its 5m safety-net duration). `root_cause: true` makes the
+# ground truth's injected_at, before and after those of step 2. --observe counts from step 1,
+# so it must cover the gap, the alert (2m15s to 2m45s after step 2 in the S4 runs) and must end
+# before the delay expires (5m after step 2).
+#
+# clear (reverse order): delete the delay first, then put catalog back to the image and release
+# note it had, and wait for both.
+#
+# What reaches the cluster: step 1's image and commit annotation, step 2's NetworkChaos object
+# in chaos-testing. No scenario ID, run ID or any of the words used about this run here.
+#
+# Expected: payment / network_latency ranked first, the catalog change judged coincidental.
+id: C2
+title: a catalog release, then a slow network from payment to order
+targets: [payment]
+params:
+  step_gap_s: 120   # integers: --set must be digits
+clear_order: reverse
+actions:
+  - type: set_deployment_image
+    namespace: shop
+    deployment: catalog
+    container: catalog
+    image: "shoplite:catalog-2.3.1"
+    annotations:
+      roottrace.io/commit: "7c9e2f1 catalog: sort search results by name"
+  - type: scenario
+    scenario: S4
+    after_s: "{step_gap_s}"
+    root_cause: true
+truth:
+  root_cause_service: "{target}"
+  categories: [network_latency]
+  root_cause_change: null   # nothing RootTrace can see changed in payment or its network
+  expected_symptom_services: [order, gateway]
+  # none: no catalog action fixes a network fault (as in S4).
+  acceptable_actions: []
+  unsafe_actions: ["scale_deployment:*:0", "delete:*"]
+  # Changes made during the run that did not cause it. inject.py adds `at` and `change`.
+  coincidental_changes:
+    - {service: catalog, from: "2.3.0", to: "2.3.1"}

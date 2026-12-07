@@ -17,6 +17,7 @@ import type {
   AlertSeverity,
   AlertStatus,
   ApprovalDecision,
+  AuditActor,
   CitationVerification,
   HypothesisStatus,
   IncidentStatus,
@@ -31,6 +32,7 @@ export type {
   AlertSeverity,
   AlertStatus,
   ApprovalDecision,
+  AuditActor,
   Citation,
   CitationVerification,
   Confidence,
@@ -324,4 +326,56 @@ export interface ActionApprovalPayload {
   typed_target?: string
   action_hash?: string
   nonce?: string
+}
+
+export interface EvidenceFilters {
+  type?: EvidenceType
+  service?: Service
+}
+
+export interface AuditLogEntry {
+  id: number
+  at: string
+  actor: AuditActor
+  event: string
+  entity: string
+  entity_id: string
+  payload: Record<string, unknown>
+  prev_hash: string | null
+  hash: string
+  actor_user_id: string | null
+}
+
+// PROVISIONAL (confirm with MS — audit router is still a stub)
+export interface AuditLogFilters {
+  actor?: AuditActor
+  entity?: string
+  q?: string
+  since?: string
+}
+
+// PROVISIONAL (confirm with MS — audit router is still a stub)
+export interface AuditVerifyResult {
+  valid: boolean
+  checked_entries: number
+  broken_at_id?: number | null
+}
+
+export type TimelineEventKind =
+  | 'alert'
+  | 'change'
+  | 'investigation'
+  | 'review'
+  | 'action'
+
+export interface TimelineEvent {
+  id: string
+  at: string
+  kind: TimelineEventKind
+  title: string
+  detail: string
+  service?: Service | null
+  badge?: string
+  evidence_id?: string | null
+  verification?: CitationVerification
 }

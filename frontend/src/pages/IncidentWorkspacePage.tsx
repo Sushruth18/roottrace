@@ -6,12 +6,13 @@ import { EvidenceDrawer } from '@/components/evidence/EvidenceDrawer'
 import { DiagnosisTab } from '@/components/incident/DiagnosisTab'
 import { IncidentHeader } from '@/components/incident/IncidentHeader'
 import { ServiceMap } from '@/components/incident/ServiceMap'
+import { SignalsTab } from '@/components/incident/SignalsTab'
+import { TimelineTab } from '@/components/incident/TimelineTab'
 import { PageHeader } from '@/components/layout/PageHeader'
-import { PlaceholderPanel } from '@/components/layout/PlaceholderPanel'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { useIncident, useInvestigation } from '@/lib/queries'
+import { useActions, useIncident, useInvestigation } from '@/lib/queries'
 import { useIncidentStream } from '@/lib/useIncidentStream'
 import type { CitationVerification, Service } from '@/types/api'
 import { WORKSPACE_TABS, type WorkspaceTab } from '@/types/domain'
@@ -44,6 +45,7 @@ export function IncidentWorkspacePage() {
   const incidentQuery = useIncident(id)
   const latestInvestigationId = incidentQuery.data?.latest_investigation?.id ?? ''
   const investigationQuery = useInvestigation(latestInvestigationId)
+  const actionsQuery = useActions(id)
   const { liveStepStatus, connectionState } = useIncidentStream(id)
 
   const selectTab = (value: string) => {
@@ -91,7 +93,7 @@ export function IncidentWorkspacePage() {
     )
   }
 
-  const { incident } = incidentQuery.data
+  const { incident, alerts } = incidentQuery.data
   const investigation = latestInvestigationId ? (investigationQuery.data ?? null) : null
 
   return (
@@ -137,11 +139,21 @@ export function IncidentWorkspacePage() {
           </TabsContent>
 
           <TabsContent value="signals" className="grid gap-4">
-            <PlaceholderPanel title="Signals" note="SignalsTab: metrics, log clusters, traces" />
+            <SignalsTab
+              investigationId={investigation?.id ?? ''}
+              selectedService={selectedService}
+              onSelectEvidence={handleSelectEvidence}
+            />
           </TabsContent>
 
           <TabsContent value="timeline" className="grid gap-4">
-            <PlaceholderPanel title="Timeline" note="TimelineTab: alerts, changes, events" />
+            <TimelineTab
+              alerts={alerts}
+              investigation={investigation}
+              actions={actionsQuery.data}
+              selectedService={selectedService}
+              onSelectEvidence={handleSelectEvidence}
+            />
           </TabsContent>
 
           <TabsContent value="actions" className="grid gap-4">

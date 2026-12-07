@@ -9,11 +9,14 @@ import {
   mockGetTopology,
   mockListActions,
   mockListAlerts,
+  mockListAuditLog,
+  mockListEvidence,
   mockListIncidents,
   mockListLlmCalls,
   mockPostAlert,
   mockRerunInvestigation,
   mockReviewHypothesis,
+  mockVerifyAuditChain,
 } from '@/mocks/store'
 import type {
   ActionApprovalPayload,
@@ -21,9 +24,13 @@ import type {
   Alert,
   AlertSeverity,
   AlertStatus,
+  AuditLogEntry,
+  AuditLogFilters,
+  AuditVerifyResult,
   CitationVerification,
   Confidence,
   CoverageMatrix,
+  EvidenceFilters,
   EvidenceId,
   EvidenceItem,
   FaultCategory,
@@ -295,9 +302,15 @@ export async function getIncident(id: string): Promise<IncidentDetail> {
   }
 }
 
-export async function listEvidence(investigationId: string): Promise<EvidenceItem[]> {
-  const qs = new URLSearchParams({ investigation_id: investigationId }).toString()
-  return apiGet<EvidenceItem[]>(`/evidence?${qs}`)
+export async function listEvidence(
+  investigationId: string,
+  filters?: EvidenceFilters,
+): Promise<EvidenceItem[]> {
+  if (USE_MOCKS) return mockListEvidence(investigationId, filters)
+  const search = new URLSearchParams({ investigation_id: investigationId })
+  if (filters?.type) search.set('type', filters.type)
+  if (filters?.service) search.set('service', filters.service)
+  return apiGet<EvidenceItem[]>(`/evidence?${search.toString()}`)
 }
 
 export async function getInvestigation(id: string): Promise<Investigation> {
@@ -450,4 +463,36 @@ export async function decideAction(
     `/actions/${encodeURIComponent(actionId)}/${decision}`,
     body,
   )
+}
+
+export async function listAuditLog(
+  filters?: AuditLogFilters,
+): Promise<AuditLogEntry[] | null> {
+  if (USE_MOCKS) return mockListAuditLog(filters)
+  const search = new URLSearchParams()
+  if (filters?.actor) search.set('actor', filters.actor)
+  if (filters?.entity) search.set('entity', filters.entity)
+  if (filters?.q) search.set('q', filters.q)
+  if (filters?.since) search.set('since', filters.since)
+  const qs = search.toString()
+  try {
+    return await apiGet<AuditLogEntry[]>(`/audit${qs ? `?${qs}` : ''}`)
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
+      return null
+    }
+    throw err
+  }
+}
+
+export async function verifyAuditChain(): Promise<AuditVerifyResult | null> {
+  if (USE_MOCKS) return mockVerifyAuditChain()
+  try {
+    return await apiGet<AuditVerifyResult>('/audit/verify')
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
+      return null
+    }
+    throw err
+  }
 }

@@ -1,6 +1,8 @@
 import type {
   ActionRecord,
   Alert,
+  AuditActor,
+  AuditLogEntry,
   CandidatePrior,
   CoverageMatrix,
   EvidenceId,
@@ -522,7 +524,12 @@ export const s7Investigation: Investigation = {
   symptom_services: s7ExampleAnswer.symptom_services,
   uncertainty: s7ExampleAnswer.uncertainty,
   data_gaps: s7ExampleAnswer.data_gaps ?? [],
-  considered_changes: s7ExampleAnswer.considered_changes ?? [],
+  considered_changes: (s7ExampleAnswer.considered_changes ?? []).map((cc) => ({
+    ...cc,
+    service: cc.evidence_id === 'E-C-001' ? 'catalog' : 'payment',
+    kind: 'rollout',
+    at: cc.evidence_id === 'E-C-001' ? '2026-11-30T10:05:10Z' : '2026-11-30T10:07:12Z',
+  })),
   hypotheses: s7Hypotheses,
   evidence_ids: s7EvidenceItems.map((item) => item.id),
   coverage: s7Coverage,
@@ -577,3 +584,109 @@ export const s7ProposedAction: ActionRecord = {
   verified_at: null,
   created_at: '2026-11-30T10:11:16Z',
 }
+
+export const GENESIS_AUDIT_HASH = '0'.repeat(64)
+
+export function computeMockAuditHash(
+  prevHash: string,
+  entry: Omit<AuditLogEntry, 'id' | 'prev_hash' | 'hash'>,
+): string {
+  const input = `${prevHash}|${entry.at}|${entry.actor}|${entry.event}|${entry.entity}|${entry.entity_id}|${JSON.stringify(entry.payload)}`
+  let h1 = 0x811c9dc5
+  let h2 = 0x9e3779b9
+  let h3 = 0x85ebca6b
+  let h4 = 0xc2b2ae35
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i)
+    h1 = Math.imul(h1 ^ code, 0x01000193) >>> 0
+    h2 = Math.imul(h2 ^ (code + i), 0x85ebca6b) >>> 0
+    h3 = Math.imul(h3 ^ (code << 3), 0xc2b2ae35) >>> 0
+    h4 = Math.imul(h4 ^ (code + (i << 1)), 0x27d4eb2f) >>> 0
+  }
+  const part = (n: number) => n.toString(16).padStart(8, '0')
+  return `${part(h1)}${part(h2)}${part(h3)}${part(h4)}${part(h1 ^ h3)}${part(h2 ^ h4)}${part(h1 ^ h4)}${part(h2 ^ h3)}`
+}
+
+function buildSeedAuditLog(): AuditLogEntry[] {
+  const seeds: {
+    at: string
+    actor: AuditActor
+    event: string
+    entity: string
+    entity_id: string
+    payload: Record<string, unknown>
+    actor_user_id: string | null
+  }[] = [
+    {
+      at: '2026-11-30T10:09:20Z',
+      actor: 'system',
+      event: 'alert.received',
+      entity: 'alert',
+      entity_id: 'ALT-0001',
+      payload: { name: 'HighErrorRate', service: 'gateway', severity: 'critical' },
+      actor_user_id: null,
+    },
+    {
+      at: '2026-11-30T10:09:21Z',
+      actor: 'system',
+      event: 'incident.created',
+      entity: 'incident',
+      entity_id: s7IncidentId,
+      payload: { title: s7IncidentSummary.title, services: ['gateway', 'order', 'payment'] },
+      actor_user_id: null,
+    },
+    {
+      at: '2026-11-30T10:11:10Z',
+      actor: 'system',
+      event: 'investigation.started',
+      entity: 'investigation',
+      entity_id: s7InvestigationId,
+      payload: { incident_id: s7IncidentId, mode: 'bundle' },
+      actor_user_id: null,
+    },
+    {
+      at: '2026-11-30T10:11:13Z',
+      actor: 'gemini',
+      event: 'llm.called',
+      entity: 'investigation',
+      entity_id: s7InvestigationId,
+      payload: { model: 'gemini-2.5-flash', purpose: 'investigate', status: 'ok', attempt: 1 },
+      actor_user_id: null,
+    },
+    {
+      at: '2026-11-30T10:11:15Z',
+      actor: 'gemini',
+      event: 'hypothesis.proposed',
+      entity: 'hypothesis',
+      entity_id: 'HYP-0001',
+      payload: { incident_id: s7IncidentId, service: 'payment', category: 'deployment_regression', rank: 1 },
+      actor_user_id: null,
+    },
+    {
+      at: '2026-11-30T10:11:16Z',
+      actor: 'system',
+      event: 'action.proposed',
+      entity: 'action',
+      entity_id: s7ProposedAction.id,
+      payload: { incident_id: s7IncidentId, action_id: s7ProposedAction.action_id, target: s7ProposedAction.target },
+      actor_user_id: null,
+    },
+  ]
+
+  const entries: AuditLogEntry[] = []
+  let prevHash = GENESIS_AUDIT_HASH
+  for (let i = 0; i < seeds.length; i += 1) {
+    const base = seeds[i]
+    const hash = computeMockAuditHash(prevHash, base)
+    entries.push({
+      id: i + 1,
+      ...base,
+      prev_hash: prevHash,
+      hash,
+    })
+    prevHash = hash
+  }
+  return entries
+}
+
+export const s7AuditLog: AuditLogEntry[] = buildSeedAuditLog()

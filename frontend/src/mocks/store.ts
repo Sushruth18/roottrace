@@ -1,4 +1,7 @@
 import {
+  computeMockAuditHash,
+  GENESIS_AUDIT_HASH,
+  s7AuditLog,
   s7EvidenceItems,
   s7IncidentSummary,
   s7Investigation,
@@ -11,6 +14,12 @@ import type {
   ActionRecord,
   Alert,
   AlertSeverity,
+  AuditActor,
+  AuditLogEntry,
+  AuditLogFilters,
+  AuditVerifyResult,
+  CitationVerification,
+  EvidenceFilters,
   EvidenceItem,
   HypothesisReviewPayload,
   HypothesisReviewResponse,
@@ -44,6 +53,38 @@ const evidenceByKey = new Map<string, EvidenceItem>(
   s7EvidenceItems.map((item) => [`${item.investigation_id}:${item.id}`, item]),
 )
 let actionsState: ActionRecord[] = [{ ...s7ProposedAction, params: { ...s7ProposedAction.params } }]
+let auditState: AuditLogEntry[] = s7AuditLog.map((e) => ({ ...e, payload: { ...e.payload } }))
+
+function appendAudit(
+  actor: AuditActor,
+  event: string,
+  entity: string,
+  entityId: string,
+  payload: Record<string, unknown>,
+  actorUserId: string | null = null,
+) {
+  const last = auditState[auditState.length - 1]
+  const prevHash = last ? last.hash : GENESIS_AUDIT_HASH
+  const base = {
+    at: new Date().toISOString(),
+    actor,
+    event,
+    entity,
+    entity_id: entityId,
+    payload,
+    actor_user_id: actorUserId,
+  }
+  const hash = computeMockAuditHash(prevHash, base)
+  auditState = [
+    ...auditState,
+    {
+      id: (last?.id ?? 0) + 1,
+      ...base,
+      prev_hash: prevHash,
+      hash,
+    },
+  ]
+}
 
 function maxSeverity(a: AlertSeverity, b: AlertSeverity): AlertSeverity {
   return SEVERITY_RANK[a] >= SEVERITY_RANK[b] ? a : b
@@ -98,6 +139,42 @@ export async function mockGetEvidence(
     throw new Error(`Evidence ${evidenceId} not found in investigation ${investigationId}`)
   }
   return item
+}
+
+export async function mockListEvidence(
+  investigationId: string,
+  filters?: EvidenceFilters,
+): Promise<EvidenceItem[]> {
+  const inv = investigationsById.get(investigationId)
+  const verificationMap = new Map<string, CitationVerification>()
+  if (inv) {
+    for (const hyp of inv.hypotheses) {
+      for (const c of hyp.supporting_evidence) {
+        if (!verificationMap.has(c.evidence_id)) {
+          verificationMap.set(c.evidence_id, c.verification)
+        }
+      }
+      for (const c of hyp.contradicting_evidence) {
+        if (!verificationMap.has(c.evidence_id)) {
+          verificationMap.set(c.evidence_id, c.verification)
+        }
+      }
+    }
+  }
+
+  let items = Array.from(evidenceByKey.values()).filter(
+    (item) => item.investigation_id === investigationId,
+  )
+  if (filters?.type) {
+    items = items.filter((item) => item.type === filters.type)
+  }
+  if (filters?.service) {
+    items = items.filter((item) => item.service === filters.service)
+  }
+  return items.map((item) => ({
+    ...item,
+    verification: verificationMap.get(item.id) ?? null,
+  }))
 }
 
 export async function mockListLlmCalls(investigationId: string): Promise<LlmCallsResponse> {
@@ -176,6 +253,13 @@ export async function mockPostAlert(payload: NewAlert): Promise<PostAlertRespons
   }
   alertsState = [newAlert, ...alertsState]
 
+  appendAudit('user', 'alert.received', 'alert', alertId, {
+    incident_id: incidentId,
+    name: payload.name,
+    service: payload.service,
+    severity: payload.severity,
+  }, 'USR-0001')
+
   return {
     alert: { ...newAlert },
     incident_id: incidentId,
@@ -225,6 +309,10 @@ export async function mockRerunInvestigation(
       }
     }
     incident.status = 'diagnosed'
+    appendAudit('system', 'investigation.started', 'investigation', nextId, {
+      incident_id: incidentId,
+      mode: cloned.mode,
+    })
     return { investigation_id: nextId, status: 'queued' }
   }
 
@@ -276,6 +364,10 @@ export async function mockRerunInvestigation(
   }
   investigationsById.set(nextId, fallback)
   incident.status = 'diagnosed'
+  appendAudit('system', 'investigation.started', 'investigation', nextId, {
+    incident_id: incidentId,
+    mode: 'live',
+  })
   return { investigation_id: nextId, status: 'queued' }
 }
 
@@ -344,6 +436,19 @@ export async function mockReviewHypothesis(
     }
     const nextHypotheses = inv.hypotheses.map((h, i) => (i === idx ? updated : h))
     investigationsById.set(invId, { ...inv, hypotheses: nextHypotheses })
+    appendAudit(
+      'user',
+      'hypothesis.reviewed',
+      'hypothesis',
+      hypothesisId,
+      {
+        incident_id: inv.incident_id,
+        verdict: payload.verdict,
+        status: updated.status,
+        note: cleanNote,
+      },
+      'USR-0001',
+    )
     return { hypothesis: updated }
   }
   throw new Error(`Hypothesis ${hypothesisId} not found`)
@@ -382,6 +487,14 @@ export async function mockDryRunAction(actionId: string): Promise<ActionRecord> 
     },
   }
   actionsState = actionsState.map((a, i) => (i === idx ? updated : a))
+  appendAudit(
+    'user',
+    'action.dry_run',
+    'action',
+    actionId,
+    { incident_id: current.incident_id, action_hash: updated.action_hash },
+    'USR-0001',
+  )
   return { ...updated }
 }
 
@@ -404,6 +517,14 @@ export async function mockDecideAction(
       result: payload.reason ? { decision: payload.decision, reason: payload.reason } : null,
     }
     actionsState = actionsState.map((a, i) => (i === idx ? updated : a))
+    appendAudit(
+      'user',
+      `action.${payload.decision}`,
+      'action',
+      actionId,
+      { incident_id: current.incident_id, reason: payload.reason ?? null },
+      'USR-0001',
+    )
     return { ...updated }
   }
 
@@ -461,5 +582,81 @@ export async function mockDecideAction(
     inc.id === current.incident_id ? { ...inc, status: 'resolved' } : inc,
   )
 
+  appendAudit(
+    'user',
+    'action.approved',
+    'action',
+    actionId,
+    {
+      incident_id: current.incident_id,
+      typed_target: payload.typed_target,
+      action_hash: payload.action_hash,
+    },
+    'USR-0001',
+  )
+  appendAudit('executor', 'action.verified', 'action', actionId, {
+    incident_id: current.incident_id,
+    target: current.target,
+    outcome: 'recovered',
+  })
+
   return { ...updated }
+}
+
+export async function mockListAuditLog(
+  filters?: AuditLogFilters,
+): Promise<AuditLogEntry[]> {
+  let rows = auditState
+  if (filters?.actor) {
+    rows = rows.filter((entry) => entry.actor === filters.actor)
+  }
+  if (filters?.entity) {
+    const targetEntity = filters.entity.toLowerCase()
+    rows = rows.filter((entry) => entry.entity.toLowerCase().includes(targetEntity))
+  }
+  if (filters?.q) {
+    const q = filters.q.toLowerCase()
+    rows = rows.filter(
+      (entry) =>
+        entry.event.toLowerCase().includes(q) ||
+        entry.entity.toLowerCase().includes(q) ||
+        entry.entity_id.toLowerCase().includes(q) ||
+        JSON.stringify(entry.payload).toLowerCase().includes(q),
+    )
+  }
+  if (filters?.since) {
+    const sinceMs = Date.parse(filters.since)
+    if (!Number.isNaN(sinceMs)) {
+      rows = rows.filter((entry) => Date.parse(entry.at) >= sinceMs)
+    }
+  }
+  return rows.map((e) => ({ ...e, payload: { ...e.payload } }))
+}
+
+export async function mockVerifyAuditChain(): Promise<AuditVerifyResult> {
+  let expectedPrev = GENESIS_AUDIT_HASH
+  for (const entry of auditState) {
+    const expectedHash = computeMockAuditHash(expectedPrev, {
+      at: entry.at,
+      actor: entry.actor,
+      event: entry.event,
+      entity: entry.entity,
+      entity_id: entry.entity_id,
+      payload: entry.payload,
+      actor_user_id: entry.actor_user_id,
+    })
+    if (entry.prev_hash !== expectedPrev || entry.hash !== expectedHash) {
+      return {
+        valid: false,
+        checked_entries: auditState.length,
+        broken_at_id: entry.id,
+      }
+    }
+    expectedPrev = entry.hash
+  }
+  return {
+    valid: true,
+    checked_entries: auditState.length,
+    broken_at_id: null,
+  }
 }

@@ -66,6 +66,24 @@ export type ActionStatus =
 
 export type ApprovalDecision = 'approve' | 'block' | 'cancel'
 
+export type AuditActor = 'user' | 'system' | 'gemini' | 'executor'
+
+export const AUDIT_ACTORS: readonly AuditActor[] = [
+  'user',
+  'system',
+  'gemini',
+  'executor',
+] as const
+
+export const EVIDENCE_TYPES = [
+  'metric',
+  'log_cluster',
+  'trace',
+  'k8s_event',
+  'change',
+  'version_split',
+] as const
+
 /** Set by the backend only; the UI maps it to a colour (UI_RULES.md), never computes it. */
 export type HypothesisStatus =
   | 'proposed'

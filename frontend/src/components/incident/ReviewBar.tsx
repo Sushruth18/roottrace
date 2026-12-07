@@ -33,16 +33,23 @@ export function ReviewBar({ incidentId, hypotheses }: ReviewBarProps) {
 
   const reviewMutation = useReviewHypothesis(incidentId)
 
-  const effectiveHypothesisId = hypotheses.some((h) => h.id === selectedHypothesisId)
-    ? selectedHypothesisId
-    : (hypotheses[0]?.id ?? '')
+  const selectedHypothesis =
+    hypotheses.find((h) => h.id === selectedHypothesisId) ?? hypotheses[0]
+  const effectiveHypothesisId = selectedHypothesis?.id ?? ''
+  const allowedVerdicts = selectedHypothesis?.allowed_verdicts
+  const reviewLocked = allowedVerdicts !== undefined && allowedVerdicts.length === 0
+  const effectiveVerdict: ReviewVerdict =
+    allowedVerdicts && allowedVerdicts.length > 0 && !allowedVerdicts.includes(verdict)
+      ? allowedVerdicts[0]
+      : verdict
 
   const trimmedNote = note.trim()
   const isValid =
     Boolean(effectiveHypothesisId) &&
-    (verdict === 'confirm' ||
-      (verdict === 'reject' && trimmedNote.length > 0) ||
-      (verdict === 'correct' &&
+    !reviewLocked &&
+    (effectiveVerdict === 'confirm' ||
+      (effectiveVerdict === 'reject' && trimmedNote.length > 0) ||
+      (effectiveVerdict === 'correct' &&
         Boolean(correctedService) &&
         Boolean(correctedCategory) &&
         trimmedNote.length > 0))
@@ -55,9 +62,9 @@ export function ReviewBar({ incidentId, hypotheses }: ReviewBarProps) {
       const response = await reviewMutation.mutateAsync({
         hypothesisId: effectiveHypothesisId,
         payload: {
-          verdict,
+          verdict: effectiveVerdict,
           note: trimmedNote,
-          ...(verdict === 'correct'
+          ...(effectiveVerdict === 'correct'
             ? {
                 corrected_service: correctedService as Service,
                 corrected_category: correctedCategory as FaultCategory,
@@ -72,6 +79,8 @@ export function ReviewBar({ incidentId, hypotheses }: ReviewBarProps) {
     } catch (err) {
       if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
         toast.info('Hypothesis review is not yet available on backend')
+      } else if (err instanceof ApiError && err.status === 409) {
+        toast.info(err.message)
       } else {
         toast.error(err instanceof Error ? err.message : 'Failed to submit review')
       }
@@ -109,90 +118,104 @@ export function ReviewBar({ incidentId, hypotheses }: ReviewBarProps) {
             <div className="grid gap-2">
               <Label>Decision</Label>
               <div className="flex flex-wrap gap-2">
-                {(['confirm', 'correct', 'reject'] as const).map((option) => (
-                  <Button
-                    key={option}
-                    type="button"
-                    size="sm"
-                    variant={verdict === option ? 'default' : 'outline'}
-                    onClick={() => setVerdict(option)}
-                    className={cn(
-                      'capitalize',
-                      verdict === option && option === 'reject' && 'bg-muted text-foreground',
-                    )}
-                  >
-                    {option}
-                  </Button>
-                ))}
+                {(['confirm', 'correct', 'reject'] as const).map((option) => {
+                  const isAllowed = !allowedVerdicts || allowedVerdicts.includes(option)
+                  const isSelected = effectiveVerdict === option && isAllowed
+                  return (
+                    <Button
+                      key={option}
+                      type="button"
+                      size="sm"
+                      variant={isSelected ? 'default' : 'outline'}
+                      disabled={!isAllowed}
+                      onClick={() => setVerdict(option)}
+                      className={cn(
+                        'capitalize',
+                        isSelected && option === 'reject' && 'bg-muted text-foreground',
+                      )}
+                    >
+                      {option}
+                    </Button>
+                  )
+                })}
               </div>
             </div>
           </div>
 
-          {verdict === 'correct' ? (
-            <div className="grid gap-4 rounded-lg border bg-background p-4 sm:grid-cols-2">
-              <div className="grid gap-2">
-                <Label htmlFor="corrected-service">Corrected origin service</Label>
-                <Select
-                  value={correctedService}
-                  onValueChange={(v) => setCorrectedService(v as Service)}
-                >
-                  <SelectTrigger id="corrected-service" className="w-full">
-                    <SelectValue placeholder="Select service" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {SERVICES.map((svc) => (
-                      <SelectItem key={svc} value={svc}>
-                        {svc}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="grid gap-2">
-                <Label htmlFor="corrected-category">Corrected fault category</Label>
-                <Select
-                  value={correctedCategory}
-                  onValueChange={(v) => setCorrectedCategory(v as FaultCategory)}
-                >
-                  <SelectTrigger id="corrected-category" className="w-full">
-                    <SelectValue placeholder="Select category" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {FAULT_CATEGORIES.map((cat) => (
-                      <SelectItem key={cat} value={cat}>
-                        {cat}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+          {reviewLocked ? (
+            <div className="rounded-lg border bg-background p-4 text-xs text-muted-foreground">
+              Already reviewed or not reviewable in current state (status:{' '}
+              <span className="font-mono text-foreground">{selectedHypothesis?.status}</span>).
             </div>
-          ) : null}
+          ) : (
+            <>
+              {effectiveVerdict === 'correct' ? (
+                <div className="grid gap-4 rounded-lg border bg-background p-4 sm:grid-cols-2">
+                  <div className="grid gap-2">
+                    <Label htmlFor="corrected-service">Corrected origin service</Label>
+                    <Select
+                      value={correctedService}
+                      onValueChange={(v) => setCorrectedService(v as Service)}
+                    >
+                      <SelectTrigger id="corrected-service" className="w-full">
+                        <SelectValue placeholder="Select service" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SERVICES.map((svc) => (
+                          <SelectItem key={svc} value={svc}>
+                            {svc}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
 
-          <div className="grid gap-2">
-            <Label htmlFor="review-note">
-              Note {verdict === 'confirm' ? '(optional)' : '(required)'}
-            </Label>
-            <Textarea
-              id="review-note"
-              placeholder={
-                verdict === 'correct'
-                  ? 'Explain the true origin service/category and supporting signals...'
-                  : verdict === 'reject'
-                    ? 'Explain why this hypothesis does not match telemetry...'
-                    : 'Optional confirmation notes for the audit log...'
-              }
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-            />
-          </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="corrected-category">Corrected fault category</Label>
+                    <Select
+                      value={correctedCategory}
+                      onValueChange={(v) => setCorrectedCategory(v as FaultCategory)}
+                    >
+                      <SelectTrigger id="corrected-category" className="w-full">
+                        <SelectValue placeholder="Select category" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {FAULT_CATEGORIES.map((cat) => (
+                          <SelectItem key={cat} value={cat}>
+                            {cat}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              ) : null}
 
-          <div className="flex justify-end">
-            <Button type="submit" disabled={!isValid || reviewMutation.isPending}>
-              {reviewMutation.isPending ? 'Saving review...' : 'Submit review'}
-            </Button>
-          </div>
+              <div className="grid gap-2">
+                <Label htmlFor="review-note">
+                  Note {effectiveVerdict === 'confirm' ? '(optional)' : '(required)'}
+                </Label>
+                <Textarea
+                  id="review-note"
+                  placeholder={
+                    effectiveVerdict === 'correct'
+                      ? 'Explain the true origin service/category and supporting signals...'
+                      : effectiveVerdict === 'reject'
+                        ? 'Explain why this hypothesis does not match telemetry...'
+                        : 'Optional confirmation notes for the audit log...'
+                  }
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+              </div>
+
+              <div className="flex justify-end">
+                <Button type="submit" disabled={!isValid || reviewMutation.isPending}>
+                  {reviewMutation.isPending ? 'Saving review...' : 'Submit review'}
+                </Button>
+              </div>
+            </>
+          )}
         </form>
       </CardContent>
     </Card>

@@ -52,6 +52,20 @@ export type AlertSeverity = 'critical' | 'warning' | 'info'
 
 export type AlertStatus = 'firing' | 'resolved'
 
+export type ActionStatus =
+  | 'proposed'
+  | 'dry_run_done'
+  | 'approved'
+  | 'blocked'
+  | 'cancelled'
+  | 'executing'
+  | 'executed'
+  | 'failed'
+  | 'verified'
+  | 'verification_failed'
+
+export type ApprovalDecision = 'approve' | 'block' | 'cancel'
+
 /** Set by the backend only; the UI maps it to a colour (UI_RULES.md), never computes it. */
 export type HypothesisStatus =
   | 'proposed'

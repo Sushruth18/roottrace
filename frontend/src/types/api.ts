@@ -13,8 +13,10 @@ import type {
   Verdict,
 } from '@/types/investigation.gen'
 import type {
+  ActionStatus,
   AlertSeverity,
   AlertStatus,
+  ApprovalDecision,
   CitationVerification,
   HypothesisStatus,
   IncidentStatus,
@@ -25,8 +27,10 @@ import type {
 
 export type {
   ActionId,
+  ActionStatus,
   AlertSeverity,
   AlertStatus,
+  ApprovalDecision,
   Citation,
   CitationVerification,
   Confidence,
@@ -97,6 +101,15 @@ export interface ConfidenceBreakdown {
   contradiction_penalty: number
 }
 
+export interface HypothesisReviewInfo {
+  verdict: ReviewVerdict
+  corrected_service: Service | null
+  corrected_category: FaultCategory | null
+  note: string | null
+  user: { id: string; name: string }
+  at: string
+}
+
 export interface HypothesisView {
   id: string
   rank: number
@@ -113,6 +126,8 @@ export interface HypothesisView {
   supporting_evidence: VerifiedCitation[]
   contradicting_evidence: VerifiedCitation[]
   related_change_ids?: string[]
+  allowed_verdicts?: ReviewVerdict[]
+  review?: HypothesisReviewInfo | null
   review_note?: string | null
   corrected_service?: Service | null
   corrected_category?: FaultCategory | null
@@ -276,7 +291,37 @@ export interface HypothesisReviewPayload {
   note: string
 }
 
-// PROVISIONAL (confirm with MS — endpoint not yet implemented on backend)
 export interface HypothesisReviewResponse {
   hypothesis: HypothesisView
+}
+
+// PROVISIONAL (confirm with MS — actions router is still a stub)
+export interface ActionRecord {
+  id: string
+  incident_id: string
+  hypothesis_id: string | null
+  investigation_id: string | null
+  action_id: Exclude<ActionId, 'none'>
+  target: Service
+  params: Record<string, unknown>
+  status: ActionStatus
+  risk: Risk
+  rationale: string | null
+  expected_effect: string | null
+  dry_run_diff: Record<string, unknown> | null
+  action_hash: string | null
+  result: Record<string, unknown> | null
+  verification: Record<string, unknown> | null
+  executed_at: string | null
+  verified_at: string | null
+  created_at: string
+}
+
+// PROVISIONAL (confirm with MS — actions router is still a stub)
+export interface ActionApprovalPayload {
+  decision: ApprovalDecision
+  reason?: string
+  typed_target?: string
+  action_hash?: string
+  nonce?: string
 }

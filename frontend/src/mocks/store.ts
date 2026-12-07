@@ -3,9 +3,12 @@ import {
   s7IncidentSummary,
   s7Investigation,
   s7PackAlerts,
+  s7ProposedAction,
   s7Topology,
 } from '@/mocks/s7'
 import type {
+  ActionApprovalPayload,
+  ActionRecord,
   Alert,
   AlertSeverity,
   EvidenceItem,
@@ -40,6 +43,7 @@ const investigationsById = new Map<string, Investigation>([[s7Investigation.id, 
 const evidenceByKey = new Map<string, EvidenceItem>(
   s7EvidenceItems.map((item) => [`${item.investigation_id}:${item.id}`, item]),
 )
+let actionsState: ActionRecord[] = [{ ...s7ProposedAction, params: { ...s7ProposedAction.params } }]
 
 function maxSeverity(a: AlertSeverity, b: AlertSeverity): AlertSeverity {
   return SEVERITY_RANK[a] >= SEVERITY_RANK[b] ? a : b
@@ -316,10 +320,23 @@ export async function mockReviewHypothesis(
     if (idx === -1) continue
 
     const target = inv.hypotheses[idx]
+    const nowIso = new Date().toISOString()
+    const cleanNote = payload.note.trim() || null
     const updated = {
       ...target,
       status: VERDICT_TO_STATUS[payload.verdict],
-      review_note: payload.note.trim() || null,
+      allowed_verdicts: [],
+      review: {
+        verdict: payload.verdict,
+        corrected_service:
+          payload.verdict === 'correct' ? (payload.corrected_service ?? null) : null,
+        corrected_category:
+          payload.verdict === 'correct' ? (payload.corrected_category ?? null) : null,
+        note: cleanNote,
+        user: { id: 'USR-0001', name: 'Local Responder' },
+        at: nowIso,
+      },
+      review_note: cleanNote,
       corrected_service:
         payload.verdict === 'correct' ? (payload.corrected_service ?? null) : null,
       corrected_category:
@@ -330,4 +347,119 @@ export async function mockReviewHypothesis(
     return { hypothesis: updated }
   }
   throw new Error(`Hypothesis ${hypothesisId} not found`)
+}
+
+export async function mockListActions(incidentId: string): Promise<ActionRecord[]> {
+  return actionsState
+    .filter((a) => a.incident_id === incidentId)
+    .map((a) => ({ ...a, params: { ...a.params } }))
+}
+
+export async function mockDryRunAction(actionId: string): Promise<ActionRecord> {
+  const idx = actionsState.findIndex((a) => a.id === actionId)
+  if (idx === -1) {
+    throw new Error(`Action ${actionId} not found`)
+  }
+  const current = actionsState[idx]
+  if (current.status !== 'proposed') {
+    throw new Error(`Cannot dry-run action in status ${current.status}`)
+  }
+
+  const updated: ActionRecord = {
+    ...current,
+    status: 'dry_run_done',
+    action_hash: 'sha256:7f4e9b21c8a30d55e1a044d6b83f21c09e12a7b4f8c3d210',
+    dry_run_diff: {
+      resource: 'Deployment/payment',
+      namespace: 'shop',
+      from_revision: 7,
+      to_revision: 6,
+      changes: [
+        '- image: shoplite/payment:1.5.0',
+        '+ image: shoplite/payment:1.4.0',
+      ],
+      dry_run_server_side: 'passed',
+    },
+  }
+  actionsState = actionsState.map((a, i) => (i === idx ? updated : a))
+  return { ...updated }
+}
+
+export async function mockDecideAction(
+  actionId: string,
+  payload: ActionApprovalPayload,
+): Promise<ActionRecord> {
+  const idx = actionsState.findIndex((a) => a.id === actionId)
+  if (idx === -1) {
+    throw new Error(`Action ${actionId} not found`)
+  }
+  const current = actionsState[idx]
+  const nowIso = new Date().toISOString()
+
+  if (payload.decision === 'block' || payload.decision === 'cancel') {
+    const nextStatus = payload.decision === 'block' ? 'blocked' : 'cancelled'
+    const updated: ActionRecord = {
+      ...current,
+      status: nextStatus,
+      result: payload.reason ? { decision: payload.decision, reason: payload.reason } : null,
+    }
+    actionsState = actionsState.map((a, i) => (i === idx ? updated : a))
+    return { ...updated }
+  }
+
+  if (current.status !== 'dry_run_done') {
+    throw new Error('Dry-run must complete before approving an action')
+  }
+  if (payload.typed_target !== current.target) {
+    throw new Error(`Typed target must exactly match '${current.target}'`)
+  }
+  if (!payload.action_hash || payload.action_hash !== current.action_hash) {
+    throw new Error('Action hash mismatch; re-run dry-run before approving')
+  }
+
+  const updated: ActionRecord = {
+    ...current,
+    status: 'verified',
+    executed_at: nowIso,
+    verified_at: nowIso,
+    result: {
+      executor: 'roottrace-executor',
+      deployment: 'shop/payment',
+      rolled_back_to: 'shoplite/payment:1.4.0',
+      ready_replicas: '2/2',
+    },
+    verification: {
+      outcome: 'recovered',
+      payment_5xx_ratio_before: 0.184,
+      payment_5xx_ratio_after: 0.0,
+      order_5xx_ratio_after: 0.001,
+      gateway_5xx_ratio_after: 0.002,
+      window_checked: '2m post-rollback',
+    },
+  }
+  actionsState = actionsState.map((a, i) => (i === idx ? updated : a))
+
+  if (current.hypothesis_id) {
+    for (const [invId, inv] of investigationsById.entries()) {
+      const hIdx = inv.hypotheses.findIndex((h) => h.id === current.hypothesis_id)
+      if (hIdx !== -1) {
+        const nextHyps = inv.hypotheses.map((h, i) =>
+          i === hIdx
+            ? {
+                ...h,
+                status: 'confirmed_by_remediation' as const,
+                allowed_verdicts: [],
+              }
+            : h,
+        )
+        investigationsById.set(invId, { ...inv, hypotheses: nextHyps })
+      }
+    }
+  }
+
+  incidentsState = incidentsState.map((inc) =>
+    inc.id === current.incident_id ? { ...inc, status: 'resolved' } : inc,
+  )
+
+  return { ...updated }
 }

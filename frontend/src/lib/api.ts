@@ -1,10 +1,13 @@
 import { API_BASE_URL, USE_MOCKS } from '@/lib/config'
 import {
+  mockDecideAction,
+  mockDryRunAction,
   mockGetEvidence,
   mockGetIncident,
   mockGetInvestigation,
   mockGetStats,
   mockGetTopology,
+  mockListActions,
   mockListAlerts,
   mockListIncidents,
   mockListLlmCalls,
@@ -13,6 +16,8 @@ import {
   mockReviewHypothesis,
 } from '@/mocks/store'
 import type {
+  ActionApprovalPayload,
+  ActionRecord,
   Alert,
   AlertSeverity,
   AlertStatus,
@@ -22,6 +27,7 @@ import type {
   EvidenceId,
   EvidenceItem,
   FaultCategory,
+  HypothesisReviewInfo,
   HypothesisReviewPayload,
   HypothesisReviewResponse,
   HypothesisStatus,
@@ -39,6 +45,7 @@ import type {
   LlmCallsResponse,
   NewAlert,
   PostAlertResponse,
+  ReviewVerdict,
   Service,
   StartInvestigationResponse,
   Verdict,
@@ -157,6 +164,8 @@ interface RawHypothesisOut {
   } | null
   missing_evidence: string[]
   citations: RawCitationOut[]
+  allowed_verdicts?: ReviewVerdict[]
+  review?: HypothesisReviewInfo | null
 }
 
 interface RawConsideredChangeOut {
@@ -261,6 +270,11 @@ function normalizeHypothesis(raw: RawHypothesisOut): HypothesisView {
     missing_evidence: raw.missing_evidence ?? [],
     supporting_evidence: supporting,
     contradicting_evidence: contradicting,
+    allowed_verdicts: raw.allowed_verdicts,
+    review: raw.review ?? null,
+    review_note: raw.review?.note ?? null,
+    corrected_service: raw.review?.corrected_service ?? null,
+    corrected_category: raw.review?.corrected_category ?? null,
   }
 }
 
@@ -397,8 +411,43 @@ export async function reviewHypothesis(
   payload: HypothesisReviewPayload,
 ): Promise<HypothesisReviewResponse> {
   if (USE_MOCKS) return mockReviewHypothesis(hypothesisId, payload)
-  return apiPost<HypothesisReviewPayload, HypothesisReviewResponse>(
+  const raw = await apiPost<HypothesisReviewPayload, { hypothesis: RawHypothesisOut }>(
     `/hypotheses/${encodeURIComponent(hypothesisId)}/review`,
     payload,
+  )
+  return { hypothesis: normalizeHypothesis(raw.hypothesis) }
+}
+
+export async function listActions(incidentId: string): Promise<ActionRecord[] | null> {
+  if (USE_MOCKS) return mockListActions(incidentId)
+  try {
+    return await apiGet<ActionRecord[]>(
+      `/incidents/${encodeURIComponent(incidentId)}/actions`,
+    )
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
+      return null
+    }
+    throw err
+  }
+}
+
+export async function dryRunAction(actionId: string): Promise<ActionRecord> {
+  if (USE_MOCKS) return mockDryRunAction(actionId)
+  return apiPost<Record<string, never>, ActionRecord>(
+    `/actions/${encodeURIComponent(actionId)}/dry-run`,
+    {},
+  )
+}
+
+export async function decideAction(
+  actionId: string,
+  payload: ActionApprovalPayload,
+): Promise<ActionRecord> {
+  if (USE_MOCKS) return mockDecideAction(actionId, payload)
+  const { decision, ...body } = payload
+  return apiPost<Omit<ActionApprovalPayload, 'decision'>, ActionRecord>(
+    `/actions/${encodeURIComponent(actionId)}/${decision}`,
+    body,
   )
 }

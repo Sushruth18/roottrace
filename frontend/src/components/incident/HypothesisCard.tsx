@@ -150,9 +150,17 @@ export function HypothesisCard({
           )}
         </div>
 
-        {hypothesis.review_note || hypothesis.corrected_service ? (
+        {hypothesis.review || hypothesis.review_note || hypothesis.corrected_service ? (
           <div className="space-y-2 rounded-lg border bg-muted p-4 text-xs">
-            <p className="font-medium text-foreground">Responder review note</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-medium text-foreground">Responder review note</p>
+              {hypothesis.review ? (
+                <span className="font-mono text-muted-foreground">
+                  {hypothesis.review.user.name} ·{' '}
+                  {hypothesis.review.at.replace('T', ' ').slice(0, 19)}Z
+                </span>
+              ) : null}
+            </div>
             {hypothesis.corrected_service || hypothesis.corrected_category ? (
               <p className="font-mono text-muted-foreground">
                 corrected: {hypothesis.corrected_service ?? '—'} ·{' '}

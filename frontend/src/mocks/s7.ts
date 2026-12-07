@@ -1,4 +1,5 @@
 import type {
+  ActionRecord,
   Alert,
   CandidatePrior,
   CoverageMatrix,
@@ -429,6 +430,8 @@ const s7Hypotheses: HypothesisView[] = s7ExampleAnswer.hypotheses.map((h) => ({
   })),
   missing_evidence: h.missing_evidence ?? [],
   related_change_ids: h.related_change_ids ?? [],
+  allowed_verdicts: h.rank === 1 ? ['confirm', 'correct', 'reject'] : ['correct'],
+  review: null,
   confidence_breakdown:
     h.rank === 1
       ? {
@@ -546,4 +549,31 @@ export const s7IncidentSummary: IncidentSummary = {
   window_end: '2026-11-30T10:14:00Z',
   alert_count: s7PackAlerts.length,
   services: ['gateway', 'order', 'payment'],
+}
+
+export const s7ProposedAction: ActionRecord = {
+  id: 'ACT-0001',
+  incident_id: s7IncidentId,
+  hypothesis_id: 'HYP-0001',
+  investigation_id: s7InvestigationId,
+  action_id: 'rollback_deployment',
+  target: 'payment',
+  params: {
+    namespace: 'shop',
+    deployment: 'payment',
+    from_image: 'shoplite/payment:1.5.0',
+    to_image: 'shoplite/payment:1.4.0',
+    target_revision: 6,
+  },
+  status: 'proposed',
+  risk: 'medium',
+  rationale: s7ExampleAnswer.proposed_action.rationale,
+  expected_effect: s7ExampleAnswer.proposed_action.expected_effect,
+  dry_run_diff: null,
+  action_hash: null,
+  result: null,
+  verification: null,
+  executed_at: null,
+  verified_at: null,
+  created_at: '2026-11-30T10:11:16Z',
 }

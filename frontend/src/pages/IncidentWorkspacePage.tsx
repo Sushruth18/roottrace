@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 
+import { ActionsTab } from '@/components/actions/ActionsTab'
 import { EvidenceDrawer } from '@/components/evidence/EvidenceDrawer'
 import { DiagnosisTab } from '@/components/incident/DiagnosisTab'
 import { IncidentHeader } from '@/components/incident/IncidentHeader'
@@ -144,9 +145,7 @@ export function IncidentWorkspacePage() {
           </TabsContent>
 
           <TabsContent value="actions" className="grid gap-4">
-            <PlaceholderPanel title="Proposed action" note="ActionCard" />
-            <PlaceholderPanel title="Dry run" note="DryRunDiff" />
-            <PlaceholderPanel title="Verification" note="VerificationStatus" />
+            <ActionsTab incidentId={incident.id} />
           </TabsContent>
         </Tabs>
       </div>

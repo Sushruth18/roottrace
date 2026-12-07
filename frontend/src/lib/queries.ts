@@ -1,11 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import {
+  decideAction,
+  dryRunAction,
   getEvidence,
   getIncident,
   getInvestigation,
   getStats,
   getTopology,
+  listActions,
   listAlerts,
   listIncidents,
   listLlmCalls,
@@ -14,6 +17,7 @@ import {
   reviewHypothesis,
 } from '@/lib/api'
 import type {
+  ActionApprovalPayload,
   HypothesisReviewPayload,
   IncidentStatus,
   ListAlertsParams,
@@ -32,6 +36,7 @@ export const queryKeys = {
     ['alerts', params?.since ?? '', params?.status ?? 'all'] as const,
   stats: () => ['stats'] as const,
   topology: (incidentId: string) => ['topology', incidentId] as const,
+  actions: (incidentId: string) => ['actions', incidentId] as const,
 }
 
 export function useIncidents(status?: IncidentStatus) {
@@ -134,6 +139,47 @@ export function useReviewHypothesis(incidentId: string) {
       payload: HypothesisReviewPayload
     }) => reviewHypothesis(hypothesisId, payload),
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.incident(incidentId) })
+      void queryClient.invalidateQueries({ queryKey: ['investigation'] })
+      void queryClient.invalidateQueries({ queryKey: ['incidents'] })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.topology(incidentId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.stats() })
+    },
+  })
+}
+
+export function useActions(incidentId: string) {
+  return useQuery({
+    queryKey: queryKeys.actions(incidentId),
+    queryFn: () => listActions(incidentId),
+    enabled: Boolean(incidentId),
+  })
+}
+
+export function useDryRunAction(incidentId: string) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (actionId: string) => dryRunAction(actionId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.actions(incidentId) })
+    },
+  })
+}
+
+export function useDecideAction(incidentId: string) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({
+      actionId,
+      payload,
+    }: {
+      actionId: string
+      payload: ActionApprovalPayload
+    }) => decideAction(actionId, payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.actions(incidentId) })
       void queryClient.invalidateQueries({ queryKey: queryKeys.incident(incidentId) })
       void queryClient.invalidateQueries({ queryKey: ['investigation'] })
       void queryClient.invalidateQueries({ queryKey: ['incidents'] })

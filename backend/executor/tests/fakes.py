@@ -1,0 +1,229 @@
+"""An in-memory API server with just enough of a Deployment controller, and a fake
+audit sink."""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from pydantic import SecretStr
+
+from executor.audit import AuditRecord
+from executor.k8s import K8sError
+from executor.service import Executor
+from executor.tests.signing import KEY
+
+REVISION = "deployment.kubernetes.io/revision"
+COMMIT = "roottrace.io/commit"
+SERVICES = frozenset({"gateway", "auth", "catalog", "order", "payment", "inventory"})
+NOW = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
+
+
+def template(image: str, commit: str, **env: str) -> dict[str, Any]:
+    return {
+        "metadata": {
+            "labels": {"app": "payment"},
+            "annotations": {COMMIT: commit},
+        },
+        "spec": {
+            "containers": [
+                {
+                    "name": "payment",
+                    "image": image,
+                    "env": [{"name": k, "value": v} for k, v in env.items()],
+                    "resources": {"limits": {"memory": "256Mi"}},
+                }
+            ]
+        },
+    }
+
+
+def replicaset(name: str, revision: int, tmpl: dict, uid: str = "uid-1") -> dict:
+    tmpl = copy.deepcopy(tmpl)
+    tmpl["metadata"]["labels"]["pod-template-hash"] = name.rsplit("-", 1)[-1]
+    return {
+        "metadata": {
+            "name": name,
+            "annotations": {
+                REVISION: str(revision),
+                "deployment.kubernetes.io/desired-replicas": "2",
+            },
+            "ownerReferences": [{"kind": "Deployment", "uid": uid, "controller": True}],
+        },
+        "spec": {"template": tmpl},
+    }
+
+
+OLD = template("shoplite:payment-1.4.0", "e207e70 payment: release 1.4.0", MODE="a")
+NEW = template("shoplite:payment-1.5.0", "a1b2c3d payment: rounding", MODE="b")
+
+
+class FakeKube:
+    def __init__(self, *, old: dict = OLD, new: dict = NEW, replicas: int = 2) -> None:
+        self.deployment = {
+            "metadata": {
+                "name": "payment",
+                "uid": "uid-1",
+                "generation": 2,
+                "annotations": {
+                    REVISION: "2",
+                    "kubectl.kubernetes.io/last-applied-configuration": "{}",
+                },
+            },
+            "spec": {
+                "replicas": replicas,
+                "revisionHistoryLimit": 10,
+                "template": copy.deepcopy(new),
+            },
+            "status": {},
+        }
+        self.replicasets = [
+            replicaset("payment-old", 1, old),
+            replicaset("payment-new", 2, new),
+            replicaset("catalog-x", 9, old, uid="someone-else"),
+        ]
+        self._settle()
+        self.patches: list[tuple[list[dict], bool]] = []  # (operations, dry_run)
+        self.reads = 0
+        self.stuck = False  # the rollout never finishes
+        self.deadline_exceeded = False
+        self.on_patch = None  # called before a real patch is applied
+
+    @property
+    def real_patches(self) -> list[list[dict]]:
+        return [ops for ops, dry_run in self.patches if not dry_run]
+
+    def _settle(self) -> None:
+        wanted = self.deployment["spec"]["replicas"]
+        self.deployment["status"] = {
+            "observedGeneration": self.deployment["metadata"]["generation"],
+            "replicas": wanted,
+            "updatedReplicas": wanted,
+            "availableReplicas": wanted,
+        }
+
+    def get_deployment(self, namespace: str, name: str) -> dict:
+        assert namespace == "shop"
+        self.reads += 1
+        return copy.deepcopy(self.deployment)
+
+    def list_replicasets(self, namespace: str) -> list[dict]:
+        assert namespace == "shop"
+        return copy.deepcopy(self.replicasets)
+
+    def patch_deployment(
+        self, namespace: str, name: str, operations: list[dict], *, dry_run: bool
+    ) -> dict:
+        assert namespace == "shop"
+        self.patches.append((copy.deepcopy(operations), dry_run))
+        if not dry_run and self.on_patch:
+            hook, self.on_patch = self.on_patch, None
+            hook(self)
+        result = copy.deepcopy(self.deployment)
+        for op in operations:
+            *parents, leaf = op["path"].lstrip("/").split("/")
+            node = result
+            for key in parents:
+                node = node[key]
+            if op["op"] == "test":
+                if node[leaf] != op["value"]:
+                    raise K8sError("test failed", 422)
+            else:
+                assert op["op"] == "replace"
+                node[leaf] = copy.deepcopy(op["value"])
+        result["metadata"]["generation"] += 1
+        if not dry_run:
+            self._roll(result)
+        return copy.deepcopy(result)
+
+    def _roll(self, deployment: dict) -> None:
+        """What the controller does after a template change: a new ReplicaSet."""
+        tmpl = deployment["spec"]["template"]
+        suffix = hashlib.sha256(json.dumps(tmpl).encode()).hexdigest()[:6]
+        revision = int(deployment["metadata"]["annotations"][REVISION]) + 1
+        deployment["metadata"]["annotations"][REVISION] = str(revision)
+        self.deployment = deployment
+        self.replicasets.append(replicaset(f"payment-{suffix}", revision, tmpl))
+        self._settle()
+        if self.stuck:
+            self.deployment["status"]["availableReplicas"] = 0
+        if self.deadline_exceeded:
+            self.deployment["status"]["conditions"] = [
+                {"type": "Progressing", "reason": "ProgressDeadlineExceeded"}
+            ]
+
+
+class FakeAudit:
+    def __init__(self) -> None:
+        self.records: list[AuditRecord] = []
+        self.up = True
+        self.broken = False
+
+    def ready(self) -> bool:
+        return self.up
+
+    def write(self, record: AuditRecord) -> None:
+        if self.broken:
+            raise ConnectionError("down")
+        self.records.append(record)
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.t = 0.0
+
+    def monotonic(self) -> float:
+        return self.t
+
+    def sleep(self, seconds: float) -> None:
+        self.t += seconds
+
+    def now(self) -> datetime:
+        return NOW + timedelta(seconds=self.t)
+
+
+def make_executor(
+    kube: FakeKube | None = None,
+    audit: FakeAudit | None = None,
+    key: str | None = KEY,
+) -> tuple[Executor, FakeKube, FakeAudit]:
+    kube, audit, clock = kube or FakeKube(), audit or FakeAudit(), Clock()
+    executor = Executor(
+        kube,
+        audit,
+        None if key is None else SecretStr(key),
+        services=SERVICES,
+        now=clock.now,
+        monotonic=clock.monotonic,
+        sleep=clock.sleep,
+    )
+    return executor, kube, audit
+
+
+def proposal(**overrides: Any) -> dict[str, Any]:
+    return {
+        "action_id": "act-1",
+        "type": "rollback",
+        "namespace": "shop",
+        "kind": "Deployment",
+        "name": "payment",
+        "params": {},
+    } | overrides
+
+
+def approved(**overrides: Any) -> dict[str, Any]:
+    """The action as it comes out of the dry run of the default FakeKube."""
+    return (
+        proposal(
+            expected={
+                "from_revision": 2,
+                "from_images": {"payment": "shoplite:payment-1.5.0"},
+                "to_revision": 1,
+                "to_images": {"payment": "shoplite:payment-1.4.0"},
+            }
+        )
+        | overrides
+    )

@@ -294,3 +294,13 @@ batch-controls-dry: ## Control runs: plan, expected timeline, one preflight pass
 
 chaos-capture-test: ## Tests of scripts/capture_with_alert.py (backend environment; chaos-test skips them); no cluster
 	uv run --project backend pytest -q chaos/tests/test_capture_with_alert.py
+
+# ---------------------------------------------------------------- executor (Dec 7, SK)
+.PHONY: executor-dry-run executor-test
+
+executor-dry-run: ## Server-side dry run of a rollback, changes nothing: make executor-dry-run DEPLOY=<name>
+	@test -n "$(DEPLOY)" || { echo "usage: make executor-dry-run DEPLOY=<name>"; exit 1; }
+	$(RT_UV) python -m executor dry-run --deployment "$(DEPLOY)"
+
+executor-test: ## Executor tests (fake API server; the audit-table test skips without roottrace-pg)
+	$(RT_UV) pytest -q -rs executor/tests

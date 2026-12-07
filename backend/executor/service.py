@@ -2,20 +2,25 @@
 
 Refusals are returned, not raised. The only request that changes the cluster is the
 last one in `_apply`, after the type, target, token, audit and staleness checks.
+
+An action is an `actions` row as app.actions has it: the ORM object, the API's ActionOut,
+or a dict of the same fields.
 """
 
 from __future__ import annotations
 
 import logging
 import time
+import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
-from executor.approval import action_hash, load_key, verify_token
+from app.actions.hashing import compute_action_hash
+from executor.approval import check_token, load_key
 from executor.audit import AuditRecord, AuditSink
 from executor.k8s import K8sError, KubeApi
 from executor.models import (
@@ -30,6 +35,7 @@ from executor.models import (
 )
 from executor.rollback import (
     ACTION_ANNOTATION,
+    Plan,
     build_patch,
     diff_templates,
     images_of,
@@ -45,6 +51,7 @@ logger = logging.getLogger("executor")
 ROLLOUT_TIMEOUT_S = 180.0
 POLL_S = 2.0
 _PATCH_ATTEMPTS = 3
+_ROW_FIELDS = tuple(ActionSpec.model_fields)
 
 
 @dataclass
@@ -58,9 +65,54 @@ class _Call:
     approver: str | None = None
 
 
-def _text(raw: Any, key: str, limit: int = 64) -> str:
-    value = raw.get(key) if isinstance(raw, Mapping) else None
+def _text(raw: Mapping, key: str, limit: int = 64) -> str:
+    value = raw.get(key)
     return value[:limit] if isinstance(value, str) and value else "unknown"
+
+
+def _row(raw: Any) -> Mapping[str, Any]:
+    """The action as a mapping, whichever of the three forms it came in."""
+    if isinstance(raw, BaseModel):
+        raw = raw.model_dump()
+    elif not isinstance(raw, Mapping):
+        if not hasattr(raw, "action_id"):
+            return {}
+        raw = {name: getattr(raw, name, None) for name in _ROW_FIELDS}
+    if isinstance(raw.get("id"), uuid.UUID):
+        raw = {**raw, "id": str(raw["id"])}
+    return raw
+
+
+def _dry_run_target(row: Mapping) -> tuple[str, str, str]:
+    """namespace, kind and name: as the stored dry run says, else the only ones."""
+    diff = row.get("dry_run_diff")
+    diff = diff if isinstance(diff, Mapping) else {}
+    name = _text(row, "target")
+    kind, _, name_seen = _text(diff, "resource", 128).partition("/")
+    return (
+        _text(diff, "namespace") if "namespace" in diff else NAMESPACE,
+        kind if "resource" in diff else KIND,
+        name_seen[:64] if "resource" in diff else name,
+    )
+
+
+def _hash(action: ActionSpec) -> str:
+    try:
+        return compute_action_hash(action.model_dump())
+    except (TypeError, ValueError):
+        raise Refused("malformed_action", "the action is not plain JSON") from None
+
+
+def _expected(action: ActionSpec) -> Expected:
+    block = (action.dry_run_diff or {}).get("expected")
+    if block is None:
+        raise Refused("malformed_action", "dry_run_diff has no expected block")
+    try:
+        return Expected.model_validate(block)
+    except ValidationError:
+        raise Refused(
+            "malformed_action", "dry_run_diff.expected is not the documented shape"
+        ) from None
 
 
 class Executor:
@@ -92,18 +144,18 @@ class Executor:
 
     # -------------------------------------------------------- checks
 
-    def _parse(self, raw: Mapping[str, Any] | ActionSpec, call: _Call) -> ActionSpec:
-        if isinstance(raw, ActionSpec):
-            raw = raw.model_dump()
-        call.action_id = _text(raw, "action_id")
-        call.type = _text(raw, "type")
-        call.target = "/".join(_text(raw, k) for k in ("namespace", "kind", "name"))
-        kind_of_action = raw.get("type") if isinstance(raw, Mapping) else None
+    def _parse(self, raw: Any, call: _Call) -> ActionSpec:
+        row = _row(raw)
+        call.action_id = _text(row, "id")
+        call.type = _text(row, "action_id")
+        namespace, kind, _ = _dry_run_target(row)
+        call.target = f"{namespace}/{kind}/{_text(row, 'target')}"
+        kind_of_action = row.get("action_id")
         # Asked before validation: a delete or scale proposal of any shape says so.
         if isinstance(kind_of_action, str) and kind_of_action != ACTION_TYPE:
             raise Refused("type_not_allowed", "type not allowed")
         try:
-            return ActionSpec.model_validate(raw)
+            return ActionSpec.model_validate(dict(row))
         except ValidationError as exc:
             fields = sorted({".".join(map(str, e["loc"])) for e in exc.errors()})
             raise Refused(
@@ -111,15 +163,20 @@ class Executor:
             ) from None
 
     def _check_target(self, action: ActionSpec) -> None:
-        if action.namespace != NAMESPACE:
+        namespace, kind, name = _dry_run_target(action.model_dump())
+        if namespace != NAMESPACE:
             raise Refused(
                 "namespace_not_allowed", f"only namespace {NAMESPACE} is allowed"
             )
-        if action.kind != KIND:
+        if kind != KIND:
             raise Refused("kind_not_allowed", f"only a {KIND} can be rolled back")
-        if action.name not in self._services:
+        if action.target not in self._services:
             raise Refused(
                 "deployment_not_allowed", "the Deployment is not a ShopLite service"
+            )
+        if name != action.target:
+            raise Refused(
+                "malformed_action", "the dry run is of another Deployment than target"
             )
         if str(action.params.get("replicas")) == "0":
             raise Refused("scale_to_zero", "scaling to 0 is refused")
@@ -158,7 +215,7 @@ class Executor:
 
     # -------------------------------------------------------- dry run
 
-    def dry_run(self, raw: Mapping[str, Any] | ActionSpec) -> DryRunResult:
+    def dry_run(self, raw: Any) -> DryRunResult:
         """What executing would change, from a server-side dry run."""
         call = _Call()
         result: DryRunResult | None = None
@@ -182,29 +239,25 @@ class Executor:
     def _dry_run(self, raw: Any, call: _Call) -> DryRunResult:
         action = self._parse(raw, call)
         self._check_target(action)
-        deployment, replicasets = self._read(action.name)
+        deployment, replicasets = self._read(action.target)
         plan = plan_rollback(deployment, replicasets)
-        patch = build_patch(deployment, plan, action.action_id)
-        after = self._kube.patch_deployment(NAMESPACE, action.name, patch, dry_run=True)
+        patch = build_patch(deployment, plan, action.id)
+        after = self._kube.patch_deployment(
+            NAMESPACE, action.target, patch, dry_run=True
+        )
         replicas = after["spec"].get("replicas", 1)
         if replicas < 1:
             raise Refused("scale_to_zero", "the patch would leave 0 replicas")
-        approved = action.model_copy(
-            update={
-                "expected": Expected(
-                    from_revision=plan.from_revision,
-                    from_images=plan.from_images,
-                    to_revision=plan.to_revision,
-                    to_images=plan.to_images,
-                )
-            }
-        )
-        call.action_hash = action_hash(approved)
-        return DryRunResult(
+        result = DryRunResult(
             ok=True,
-            action_id=action.action_id,
-            action=approved.model_dump(),
-            action_hash=call.action_hash,
+            action_id=action.id,
+            action=action.model_dump(),
+            expected=Expected(
+                from_revision=plan.from_revision,
+                from_images=plan.from_images,
+                to_revision=plan.to_revision,
+                to_images=plan.to_images,
+            ).model_dump(),
             from_revision=plan.from_revision,
             to_revision=plan.to_revision,
             revision_history_limit=deployment["spec"].get("revisionHistoryLimit"),
@@ -214,12 +267,13 @@ class Executor:
                 (plan.replicas, replicas),
             ),
         )
+        result.action["dry_run_diff"] = result.ui_diff()
+        result.action_hash = call.action_hash = compute_action_hash(result.action)
+        return result
 
     # -------------------------------------------------------- execute
 
-    def execute(
-        self, raw: Mapping[str, Any] | ActionSpec, token: str | None
-    ) -> ExecuteResult:
+    def execute(self, raw: Any, token: str | None) -> ExecuteResult:
         """Roll back, once, if the token approves exactly this action."""
         call = _Call()
         result: ExecuteResult | None = None
@@ -252,55 +306,66 @@ class Executor:
 
     def _execute(self, raw: Any, token: str | None, call: _Call) -> ExecuteResult:
         action = self._parse(raw, call)
-        if action.expected is not None:
-            call.action_hash = action_hash(action)
+        digest = call.action_hash = _hash(action)
         self._check_target(action)
-        digest = call.action_hash = action_hash(action)
-        approval = verify_token(token, load_key(self._key), digest, self._now())
-        call.approver = approval.approver
+        expected = _expected(action)
+        claims = check_token(
+            token,
+            load_key(self._key),
+            action_id=action.id,
+            action_hash=digest,
+            now=self._now(),
+        )
+        call.approver = claims.user_id
 
-        first = self._done.get(action.action_id)
+        first = self._done.get(action.id)
         if first is not None:
             if first.action_hash != digest:
                 raise Refused(
                     "action_id_reused", "this action id ran a different action"
                 )
             return replace(first, replayed=True)
-        return self._apply(action, digest)
+        return self._apply(action, expected, digest)
 
-    def _apply(self, action: ActionSpec, digest: str) -> ExecuteResult:
+    def _apply(
+        self, action: ActionSpec, expected: Expected, digest: str
+    ) -> ExecuteResult:
         started = self._monotonic()
         for attempt in range(1, _PATCH_ATTEMPTS + 1):
-            deployment, replicasets = self._read(action.name)
-            if self._created_by(action.action_id, deployment, replicasets):
-                return self._earlier_result(action, digest, deployment, replicasets)
+            deployment, replicasets = self._read(action.target)
+            if self._created_by(action.id, deployment, replicasets):
+                return self._earlier_result(
+                    action, expected, digest, deployment, replicasets
+                )
             if not self._audit.ready():
                 raise Refused(
                     "audit_unavailable", "the audit log cannot be written: not acting"
                 )
-            plan = self._check_not_stale(action.expected, deployment, replicasets)
-            patch = build_patch(deployment, plan, action.action_id)
+            self._check_not_stale(expected, deployment)
+            plan = plan_rollback(deployment, replicasets)
+            self._check_rollback_target(expected, plan)
+            patch = build_patch(deployment, plan, action.id)
             try:
                 patched = self._kube.patch_deployment(
-                    NAMESPACE, action.name, patch, dry_run=False
+                    NAMESPACE, action.target, patch, dry_run=False
                 )
                 break
             except K8sError as exc:
                 if exc.status is None:
                     # No answer: the patch may or may not have landed. Look.
                     try:
-                        patched = self._kube.get_deployment(NAMESPACE, action.name)
+                        patched = self._kube.get_deployment(NAMESPACE, action.target)
                     except K8sError:
                         return ExecuteResult(
                             "failed",
-                            action.action_id,
+                            action.id,
                             "outcome_unknown",
                             "the patch was sent but no answer came: check the "
                             "Deployment before doing anything else",
                             action_hash=digest,
                         )
                     marker = template_annotations(patched).get(ACTION_ANNOTATION)
-                    if marker == action.action_id:
+                    if marker == action.id:
                         break
                     raise
                 # 409/422: changed since it was read. Read and check again.
@@ -310,21 +375,21 @@ class Executor:
         # From here on the cluster has changed: report it, never "refused".
         result = ExecuteResult(
             outcome=self._wait(action, patched["metadata"]["generation"]),
-            action_id=action.action_id,
+            action_id=action.id,
             action_hash=digest,
             from_revision=plan.from_revision,
             to_revision=plan.to_revision,
         )
         result.duration_s = round(self._monotonic() - started, 1)
         try:
-            created = self._created_by(action.action_id, *self._read(action.name))
+            created = self._created_by(action.id, *self._read(action.target))
         except K8sError as exc:
             logger.warning("cannot read the new ReplicaSet: %s", exc)
             created = None
         if created is not None:
             result.new_replicaset = created["metadata"]["name"]
             result.new_revision = revision_of(created)
-        self._done[action.action_id] = result
+        self._done[action.id] = result
         return replace(result)
 
     @staticmethod
@@ -347,14 +412,15 @@ class Executor:
     def _earlier_result(
         self,
         action: ActionSpec,
+        expected: Expected,
         digest: str,
         deployment: dict,
         replicasets: list[dict],
     ) -> ExecuteResult:
         """This action id already ran in another process: describe it, change nothing."""
-        created = self._created_by(action.action_id, deployment, replicasets)
+        created = self._created_by(action.id, deployment, replicasets)
         current = template_annotations(deployment).get(ACTION_ANNOTATION)
-        if current != action.action_id:
+        if current != action.id:
             outcome = "superseded"
         else:
             outcome = (
@@ -363,17 +429,18 @@ class Executor:
             )
         return ExecuteResult(
             outcome=outcome,
-            action_id=action.action_id,
+            action_id=action.id,
             action_hash=digest,
-            from_revision=action.expected.from_revision,
-            to_revision=action.expected.to_revision,
+            from_revision=expected.from_revision,
+            to_revision=expected.to_revision,
             new_revision=revision_of(created),
             new_replicaset=created["metadata"]["name"],
             replayed=True,
         )
 
     @staticmethod
-    def _check_not_stale(expected: Expected, deployment: dict, replicasets: list[dict]):
+    def _check_not_stale(expected: Expected, deployment: dict) -> None:
+        """The Deployment still runs what the approver saw it running."""
         current = (
             revision_of(deployment),
             images_of(deployment["spec"]["template"]),
@@ -384,16 +451,20 @@ class Executor:
                 f"the Deployment is now at revision {current[0]}, not the approved "
                 f"revision {expected.from_revision} with its images: dry run again",
             )
-        plan = plan_rollback(deployment, replicasets)
+
+    @staticmethod
+    def _check_rollback_target(expected: Expected, plan: Plan) -> None:
+        """The previous ReplicaSet is still the one the approver saw."""
         if (plan.to_revision, plan.to_images) != (
             expected.to_revision,
             expected.to_images,
         ):
             raise Refused(
-                "stale_approval",
-                "the previous revision is no longer the approved one: dry run again",
+                "rollback_target_changed",
+                f"the previous ReplicaSet is revision {plan.to_revision} running "
+                f"{plan.to_images}, approved was revision {expected.to_revision} "
+                f"running {expected.to_images}: dry run again",
             )
-        return plan
 
     @staticmethod
     def _rollout_state(deployment: dict, generation: int) -> str | None:
@@ -417,12 +488,12 @@ class Executor:
         deadline = self._monotonic() + self._timeout
         while True:
             try:
-                deployment = self._kube.get_deployment(NAMESPACE, action.name)
+                deployment = self._kube.get_deployment(NAMESPACE, action.target)
             except K8sError as exc:
                 logger.warning("waiting for the rollout: %s", exc)
             else:
                 marker = template_annotations(deployment).get(ACTION_ANNOTATION)
-                if marker != action.action_id:
+                if marker != action.id:
                     return "superseded"
                 state = self._rollout_state(deployment, generation)
                 if state:

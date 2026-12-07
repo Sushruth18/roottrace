@@ -11,19 +11,20 @@ import httpx
 import pytest
 from sqlalchemy import select
 
+from app.actions.catalog import ACTION_CATALOG, DEPLOYMENT_ALLOWED_TARGETS
+from app.actions.hashing import compute_action_hash
 from app.config import BACKEND_DIR
 from app.core import audit as core_audit
 from app.db.models import AuditLog
 from app.telemetry.k8s import KubeConfig
 from executor.__main__ import main
-from executor.approval import action_hash
 from executor.audit import AuditRecord, DbAuditSink
 from executor.k8s import ExecutorK8s, K8sError
-from executor.models import ActionSpec
+from executor.models import ACTION_TYPE
 from executor.rollback import shop_services
 from executor.settings import ExecutorSettings
-from executor.tests.fakes import NOW, SERVICES, approved, make_executor
-from executor.tests.signing import canonical, hash_action, sign
+from executor.tests.fakes import ACT_1, EXPECTED, NOW, SERVICES, make_executor
+from executor.tests.signing import sign
 
 
 def client(handler) -> ExecutorK8s:
@@ -86,15 +87,10 @@ def test_the_shop_list_comes_from_the_manifests():
     assert shop_services() == SERVICES  # six services, not postgres
 
 
-def test_hash_is_the_documented_one():
-    action = approved(params={})
-    assert action_hash(ActionSpec.model_validate(action)) == hash_action(action)
-    assert canonical({"b": 1, "a": "é"}) == '{"a":"é","b":1}'.encode()
-    # A fixed vector for the API side to check its signer against.
-    assert action_hash(ActionSpec.model_validate(action)) == VECTOR
-
-
-VECTOR = "81df38e6b40081f391c79883e5882cb7e4bb6d16b59095ad55b6b1e5511a3996"
+def test_the_catalog_agrees_with_the_executor():
+    entry = ACTION_CATALOG[ACTION_TYPE]
+    assert entry.supported and not entry.params_schema
+    assert DEPLOYMENT_ALLOWED_TARGETS == SERVICES
 
 
 def test_records_join_the_hash_chain(sessions):  # needs roottrace-pg
@@ -131,28 +127,39 @@ def test_records_join_the_hash_chain(sessions):  # needs roottrace-pg
     )
 
 
+def _imports(path: Path) -> list[str]:
+    names = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            names += [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            names += [f"{node.module}.{a.name}" for a in node.names]
+    return names
+
+
 def test_only_tests_can_sign():
-    """No module outside executor/tests imports from it."""
-    modules = [*(BACKEND_DIR / "app").rglob("*.py")]
-    modules += (BACKEND_DIR / "executor").glob("*.py")
-    for path in modules:
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            names = []
-            if isinstance(node, ast.Import):
-                names = [a.name for a in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                names = [f"{node.module}.{a.name}" for a in node.names]
-            assert not any(n.startswith("executor.tests") for n in names), path
+    """No module outside executor/tests imports from it, and the executor has no
+    crypto of its own and cannot issue a token."""
+    executor_modules = [*(BACKEND_DIR / "executor").glob("*.py")]
+    for path in [*(BACKEND_DIR / "app").rglob("*.py"), *executor_modules]:
+        assert not any(n.startswith("executor.tests") for n in _imports(path)), path
+    for path in executor_modules:
+        names = _imports(path)
+        assert not {"hmac", "hashlib", "base64"} & set(names), path
+        assert not any(n.endswith("issue_approval_token") for n in names), path
 
 
 def test_cli(tmp_path: Path, capsys):
     executor, kube, audit = make_executor()
     out = tmp_path / "action.json"
-    argv = ["dry-run", "--deployment", "payment", "--action-id", "act-1"]
+    argv = ["dry-run", "--deployment", "payment", "--id", ACT_1]
     assert main([*argv, "--out", str(out)], executor) == 0
-    assert "+ image (payment): shoplite:payment-1.4.0" in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert "+ image (payment): shoplite:payment-1.4.0" in printed
     action = json.loads(out.read_text())
-    assert action == approved()
+    assert (action["id"], action["incident_id"]) == (ACT_1, "cli")
+    assert action["dry_run_diff"]["expected"] == EXPECTED
+    assert compute_action_hash(action) in printed
 
     run = ["execute", "--action-file", str(out)]
     assert main(run, executor) == 3

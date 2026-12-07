@@ -35,10 +35,10 @@ dev = [
 package = false
 
 [tool.pytest.ini_options]
-# `uv run pytest` from backend/ runs the backend, AI and rca (TG) and telemetry (SK) tests;
+# `uv run pytest` from backend/ runs the backend, AI and rca (TG), telemetry and executor (SK) tests;
 # the telemetry tests marked `live` skip when the cluster is unreachable.
 # pythonpath makes `import app` work for both (app/ai/tests has no conftest shim).
-testpaths = ["tests", "app/ai/tests", "app/rca/tests", "app/telemetry/tests"]
+testpaths = ["tests", "app/ai/tests", "app/rca/tests", "app/telemetry/tests", "executor/tests"]
 pythonpath = ["."]
 
 [tool.ruff]

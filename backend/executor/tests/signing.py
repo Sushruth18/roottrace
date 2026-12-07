@@ -1,53 +1,37 @@
-"""TESTS ONLY: sign an approval the way docs/executor.md tells the API to.
+"""TESTS ONLY: approve an action without the API, using MS's own hash and token code.
 
-Written from the spec, not from executor.approval, so the two check each other. No
-module outside executor/tests may import this (test_boundaries.py enforces it).
+No module outside executor/tests may import this (test_boundaries.py enforces it).
 """
 
 from __future__ import annotations
 
-import base64
-import hashlib
-import hmac
-import json
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from typing import Any
 
+from pydantic import SecretStr
+
+from app.actions.hashing import compute_action_hash
+from app.actions.tokens import issue_approval_token
+
 KEY = "k" * 32
-
-
-def canonical(value: Any) -> bytes:
-    return json.dumps(
-        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    ).encode("utf-8")
-
-
-def hash_action(action: dict[str, Any]) -> str:
-    return hashlib.sha256(canonical(action)).hexdigest()
-
-
-def b64url(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
-
-
-def sign_payload(payload: bytes, key: str = KEY) -> str:
-    mac = hmac.new(key.encode("utf-8"), payload, hashlib.sha256).digest()
-    return f"{b64url(payload)}.{b64url(mac)}"
+APPROVER_ID = "0000a5ba-0000-4000-8000-000000000001"
 
 
 def sign(
     action: dict[str, Any],
     key: str = KEY,
     *,
-    approver: str = "asha",
+    action_id: str | None = None,
+    user_id: str = APPROVER_ID,
     now: datetime | None = None,
-    ttl_s: float = 300,
+    ttl_s: int = 300,
 ) -> str:
-    now = now or datetime.now(UTC)
-    body = {
-        "action_hash": hash_action(action),
-        "approver": approver,
-        "approved_at": now.isoformat(),
-        "expires_at": (now + timedelta(seconds=ttl_s)).isoformat(),
-    }
-    return sign_payload(canonical(body), key)
+    token, _, _ = issue_approval_token(
+        action_id=action_id or action["id"],
+        action_hash=compute_action_hash(action),
+        user_id=user_id,
+        hmac_key=SecretStr(key),
+        ttl_seconds=ttl_s,
+        now=now,
+    )
+    return token

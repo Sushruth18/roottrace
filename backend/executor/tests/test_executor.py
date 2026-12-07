@@ -2,15 +2,23 @@
 
 from __future__ import annotations
 
+import base64
 import copy
+import uuid
+from datetime import timedelta
 
 import pytest
 
+from app.actions.hashing import compute_action_hash
+from app.db.models import Action
 from executor.k8s import K8sError, UnavailableKube
 from executor.rollback import ACTION_ANNOTATION, HASH_LABEL
 from executor.service import Executor
 from executor.tests.fakes import (
+    ACT_1,
+    ACT_2,
     COMMIT,
+    EXPECTED,
     NEW,
     NOW,
     OLD,
@@ -19,12 +27,13 @@ from executor.tests.fakes import (
     FakeAudit,
     FakeKube,
     approved,
+    diff,
     make_executor,
     proposal,
     replicaset,
     template,
 )
-from executor.tests.signing import b64url, canonical, sign, sign_payload
+from executor.tests.signing import APPROVER_ID, sign
 
 
 def token(action=None, **kw) -> str:
@@ -40,7 +49,8 @@ def test_dry_run_shows_the_diff_and_changes_nothing():
     result = executor.dry_run(proposal())
 
     assert result.ok, result.reason
-    assert result.action == approved()
+    assert result.action == proposal(dry_run_diff=result.ui_diff())
+    assert result.action_hash == compute_action_hash(result.action)
     assert (result.from_revision, result.to_revision) == (2, 1)
     assert result.images["payment"] == {
         "from": "shoplite:payment-1.5.0",
@@ -50,13 +60,15 @@ def test_dry_run_shows_the_diff_and_changes_nothing():
         {"container": "payment", "name": "MODE", "from": "b", "to": "a"}
     ]
     notes = {a["name"]: a["to"] for a in result.template_annotations}
-    assert notes[ACTION_ANNOTATION] == "act-1"
-    assert notes[COMMIT] == "rollback to revision 1 by RootTrace action act-1"
+    assert notes[ACTION_ANNOTATION] == ACT_1
+    assert notes[COMMIT] == f"rollback to revision 1 by RootTrace action {ACT_1}"
     assert result.replicas == {"from": 2, "to": 2}
     assert result.other_changes == []
     assert "- image (payment): shoplite:payment-1.5.0" in result.changes
     assert "+ image (payment): shoplite:payment-1.4.0" in result.changes
-    assert result.ui_diff()["expected"] == approved()["expected"]
+    stored = result.ui_diff()
+    assert stored["expected"] == EXPECTED
+    assert (stored["namespace"], stored["resource"]) == ("shop", "Deployment/payment")
     assert kube.deployment == before and kube.real_patches == []
 
     (record,) = audit.records
@@ -170,22 +182,26 @@ def test_same_template_is_refused():
 # ------------------------------------------------------------------ static refusals
 
 BAD_ACTIONS = [
-    ("type_not_allowed", {"type": "delete"}),
-    ("type_not_allowed", {"type": "delete_deployment"}),
-    ("type_not_allowed", {"type": "scale", "params": {"replicas": 0}}),
-    ("type_not_allowed", {"type": "scale_deployment", "params": {"replicas": 3}}),
-    ("type_not_allowed", {"type": "restart_deployment"}),
-    ("type_not_allowed", {"type": "rollback_deployment"}),  # the catalog name
+    ("type_not_allowed", {"action_id": "delete"}),
+    ("type_not_allowed", {"action_id": "delete_deployment"}),
+    ("type_not_allowed", {"action_id": "scale_deployment", "params": {"replicas": 0}}),
+    ("type_not_allowed", {"action_id": "scale_deployment", "params": {"replicas": 3}}),
+    ("type_not_allowed", {"action_id": "restart_deployment"}),
+    ("type_not_allowed", {"action_id": "revert_configmap"}),
+    ("type_not_allowed", {"action_id": "rollback"}),
     ("scale_to_zero", {"params": {"replicas": 0}}),
     ("params_not_allowed", {"params": {"force": True}}),
-    ("namespace_not_allowed", {"namespace": "default"}),
-    ("namespace_not_allowed", {"namespace": "chaos-testing"}),
-    ("kind_not_allowed", {"kind": "StatefulSet"}),
-    ("deployment_not_allowed", {"name": "postgres"}),
-    ("deployment_not_allowed", {"name": "nosuch"}),
-    ("deployment_not_allowed", {"name": "../secrets"}),
-    ("malformed_action", {"action_id": "a b"}),
-    ("malformed_action", {"extra": 1}),
+    ("namespace_not_allowed", {"dry_run_diff": diff(namespace="default")}),
+    ("namespace_not_allowed", {"dry_run_diff": diff(namespace="chaos-testing")}),
+    ("namespace_not_allowed", {"dry_run_diff": diff(namespace=None)}),
+    ("kind_not_allowed", {"dry_run_diff": diff(resource="StatefulSet/payment")}),
+    ("malformed_action", {"dry_run_diff": diff(resource="Deployment/order")}),
+    ("deployment_not_allowed", {"target": "postgres", "dry_run_diff": None}),
+    ("deployment_not_allowed", {"target": "nosuch", "dry_run_diff": None}),
+    ("deployment_not_allowed", {"target": "../secrets", "dry_run_diff": None}),
+    ("malformed_action", {"id": "act-1"}),
+    ("malformed_action", {"id": ACT_1.replace("-", "")}),
+    ("malformed_action", {"incident_id": None}),
 ]
 
 
@@ -193,7 +209,8 @@ BAD_ACTIONS = [
 def test_a_bad_action_is_refused_and_audited_even_when_signed(code, change):
     action = approved(**change)
     executor, kube, audit = make_executor()
-    done = executor.execute(action, token(action))
+    signed = token() if "id" in change else token(action)
+    done = executor.execute(action, signed)
     assert (done.outcome, done.code) == ("refused", code)
     assert kube.patches == [] and kube.reads == 0
     assert [(r.operation, r.outcome, r.code) for r in audit.records] == [
@@ -205,7 +222,7 @@ def test_a_bad_action_is_refused_and_audited_even_when_signed(code, change):
     assert kube.patches == [] and len(audit.records) == 2
 
 
-@pytest.mark.parametrize("raw", [{}, {"type": "delete"}, None, "delete"])
+@pytest.mark.parametrize("raw", [{}, {"action_id": "delete"}, None, "delete"])
 def test_garbage_is_refused_and_audited(raw):
     executor, kube, audit = make_executor()
     assert executor.execute(raw, None).outcome == "refused"
@@ -215,19 +232,20 @@ def test_garbage_is_refused_and_audited(raw):
 
 def test_type_reason_is_the_words_type_not_allowed():
     executor, _, _ = make_executor()
-    assert executor.execute({"type": "delete"}, None).reason == "type not allowed"
+    done = executor.execute({"action_id": "delete"}, None)
+    assert done.reason == "type not allowed"
 
 
 # ------------------------------------------------------------------ token
 
 
 def _changed_hash() -> str:
-    return token(approved(action_id="act-2"))
+    return token(approved(incident_id="INC-0002"))
 
 
 def _forged() -> str:
     body = token().split(".")[0]
-    return f"{body}.{b64url(b'0' * 32)}"
+    return f"{body}.{base64.urlsafe_b64encode(b'0' * 32).decode().rstrip('=')}"
 
 
 @pytest.mark.parametrize(
@@ -235,29 +253,17 @@ def _forged() -> str:
     [
         ("unsigned", lambda: None),
         ("unsigned", lambda: ""),
-        ("unsigned", lambda: token().split(".")[0]),
-        ("unsigned", lambda: token().split(".")[0] + "."),
+        ("unsigned", lambda: "   "),
+        ("malformed_token", lambda: token().split(".")[0]),
+        ("malformed_token", lambda: token().split(".")[0] + "."),
+        ("malformed_token", lambda: "!!!.???"),
+        ("malformed_token", lambda: "a" * 5000),
         ("bad_signature", _forged),
         ("bad_signature", lambda: token(key="z" * 32)),
-        ("token_expired", lambda: sign(approved(), now=NOW, ttl_s=0)),
-        ("token_expired", lambda: sign(approved(), now=NOW, ttl_s=-1)),
+        ("token_expired", lambda: sign(approved(), now=NOW - timedelta(seconds=300))),
+        ("token_expired", lambda: sign(approved(), now=NOW - timedelta(days=1))),
+        ("action_mismatch", lambda: token(action_id=ACT_2)),
         ("hash_mismatch", _changed_hash),
-        ("malformed_token", lambda: "!!!.???"),
-        ("malformed_token", lambda: sign_payload(b"not json")),
-        ("malformed_token", lambda: sign_payload(canonical({"approver": "a"}))),
-        (
-            "malformed_token",
-            lambda: sign_payload(
-                canonical(
-                    {
-                        "action_hash": "0" * 64,
-                        "approver": "a",
-                        "approved_at": "2026-12-07T12:00:00",
-                        "expires_at": "2026-12-07T13:00:00",
-                    }
-                )
-            ),
-        ),
     ],
 )
 def test_bad_tokens_are_refused_and_audited(code, bad):
@@ -267,22 +273,51 @@ def test_bad_tokens_are_refused_and_audited(code, bad):
     assert kube.patches == [] and kube.reads == 0
     (record,) = audit.records
     assert (record.code, record.event) == (code, "action.blocked")
-    assert record.approver is None and len(record.action_hash) == 64
+    assert record.approver is None and record.action_hash == compute_action_hash(
+        approved()
+    )
 
 
 @pytest.mark.parametrize(
     "change",
     [
-        {"name": "order"},
-        {"action_id": "act-9"},
-        {"expected": approved()["expected"] | {"to_revision": 7}},
-        {"expected": approved()["expected"] | {"to_images": {"payment": "x:1"}}},
+        {"target": "order", "dry_run_diff": diff(resource="Deployment/order")},
+        {"incident_id": "INC-0002"},
+        {"dry_run_diff": diff(changes=["- something else"])},
+        {"dry_run_diff": diff(expected=EXPECTED | {"to_revision": 7})},
+        {"dry_run_diff": diff(expected=EXPECTED | {"to_images": {"payment": "x:1"}})},
     ],
 )
 def test_an_action_changed_after_approval_is_refused(change):
     executor, kube, _ = make_executor()
     done = executor.execute(approved(**change), token())
     assert done.code == "hash_mismatch" and kube.patches == []
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        None,
+        {},
+        {"image": "shoplite/payment:1.4.0"},
+        diff(expected={}),
+        diff(expected=EXPECTED | {"to_revision": "1"}),
+        diff(expected=EXPECTED | {"extra": 1}),
+    ],
+)
+def test_without_a_proper_expected_block_nothing_runs(stored):
+    action = approved(dry_run_diff=stored)
+    executor, kube, _ = make_executor()
+    done = executor.execute(action, token(action))
+    assert done.code == "malformed_action" and kube.patches == []
+
+
+def test_the_row_can_be_the_orm_object_with_columns_the_hash_ignores():
+    row = Action(**approved(id=uuid.UUID(ACT_1)), status="approved", risk="low")
+    executor, _, audit = make_executor()
+    done = executor.execute(row, token())
+    assert done.outcome == "succeeded", done.reason
+    assert audit.records[0].action_id == ACT_1
 
 
 @pytest.mark.parametrize("key", [None, "", "short" * 6])
@@ -308,15 +343,15 @@ def test_execute_rolls_back_and_reports_it():
     live = kube.deployment["spec"]["template"]
     assert live["spec"] == OLD["spec"]
     assert live["metadata"]["annotations"] == {
-        ACTION_ANNOTATION: "act-1",
-        COMMIT: "rollback to revision 1 by RootTrace action act-1",
+        ACTION_ANNOTATION: ACT_1,
+        COMMIT: f"rollback to revision 1 by RootTrace action {ACT_1}",
     }
     assert kube.deployment["spec"]["replicas"] == 2
     assert len(kube.real_patches) == 1
     (record,) = audit.records
     assert (record.outcome, record.approver, record.event) == (
         "succeeded",
-        "asha",
+        APPROVER_ID,
         "action.executed",
     )
 
@@ -360,7 +395,7 @@ def test_a_replay_still_needs_a_valid_token():
     executor, kube, _ = make_executor()
     executor.execute(approved(), token())
     assert executor.execute(approved(), None).code == "unsigned"
-    other = approved(params={}, name="order")
+    other = approved(target="order", dry_run_diff=diff(resource="Deployment/order"))
     assert executor.execute(other, token(other)).code == "action_id_reused"
     assert len(kube.real_patches) == 1
 
@@ -371,7 +406,7 @@ def test_stale_revision_is_refused():
     executor, _, audit = make_executor(kube)
     done = executor.execute(approved(), token())
     assert done.code == "stale_approval" and kube.patches == []
-    assert audit.records[0].approver == "asha"
+    assert audit.records[0].approver == APPROVER_ID
 
 
 def test_stale_images_are_refused():
@@ -381,11 +416,27 @@ def test_stale_images_are_refused():
     assert kube.patches == []
 
 
-def test_a_different_previous_revision_is_refused():
-    kube = FakeKube(old=template("shoplite:payment-1.3.0", "older"))
-    executor, _, _ = make_executor(kube)
-    assert executor.execute(approved(), token()).code == "stale_approval"
+def _renumber_previous(kube: FakeKube) -> None:
+    kube.replicasets[0]["metadata"]["annotations"][REVISION] = "0"
+
+
+def _other_previous_image(kube: FakeKube) -> None:
+    template_ = kube.replicasets[0]["spec"]["template"]
+    template_["spec"]["containers"][0]["image"] = "shoplite:payment-1.3.0"
+
+
+@pytest.mark.parametrize("change", [_renumber_previous, _other_previous_image])
+def test_a_different_previous_revision_is_refused(change):
+    kube = FakeKube()
+    change(kube)
+    executor, _, audit = make_executor(kube)
+    done = executor.execute(approved(), token())
+    assert (done.outcome, done.code) == ("refused", "rollback_target_changed")
+    assert "approved was revision 1" in done.reason
     assert kube.patches == []
+    (record,) = audit.records
+    assert (record.code, record.event) == ("rollback_target_changed", "action.blocked")
+    assert record.approver == APPROVER_ID
 
 
 def test_a_change_between_read_and_patch_is_checked_again():

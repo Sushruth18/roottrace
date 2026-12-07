@@ -18,90 +18,79 @@ cd backend && uv run python -m executor execute --action-file /tmp/a.json --toke
 
 | Variable | Meaning |
 |---|---|
-| `RT_APPROVAL_HMAC_KEY` | Signs and verifies approvals (the name `app/config.py` already uses). At least 32 bytes; the key is the UTF-8 bytes of the value as written (a hex string is not decoded). `execute` refuses without it. The executor never uses the random per-process key that `app/config.py` makes up when it is unset. |
+| `RT_APPROVAL_HMAC_KEY` | The API signs approvals with it and the executor verifies them, so both processes need the same value. The executor wants at least 32 bytes and refuses to `execute` without it. It never uses the random per-process key that `app/config.py` makes up when the variable is unset. |
 | `RT_EXECUTOR_KUBECONFIG` | Default `secrets/roottrace-executor.kubeconfig` (from the repo root). Token kubeconfigs only. Tokens last 24 h: `make rbac-tokens`. |
 | `RT_DATABASE_URL` | Where the audit records go. |
 
 ## The action
 
+The executor takes an `actions` row as `app/actions` has it: the ORM object, the API's
+`ActionOut`, or a dict with the same fields. It reads six of them and ignores the rest.
+
 ```json
 {
-  "action_id": "act-1",
-  "type": "rollback",
-  "namespace": "shop",
-  "kind": "Deployment",
-  "name": "payment",
+  "id": "11111111-1111-4111-8111-111111111111",
+  "incident_id": "INC-0001",
+  "action_id": "rollback_deployment",
+  "target": "payment",
   "params": {},
-  "expected": {
-    "from_revision": 2,
-    "from_images": {"payment": "shoplite:payment-1.5.0"},
-    "to_revision": 1,
-    "to_images": {"payment": "shoplite:payment-1.4.0"}
+  "dry_run_diff": {
+    "resource": "Deployment/payment",
+    "namespace": "shop",
+    "expected": {
+      "from_revision": 2,
+      "from_images": {"payment": "shoplite:payment-1.5.0"},
+      "to_revision": 1,
+      "to_images": {"payment": "shoplite:payment-1.4.0"}
+    }
   }
 }
 ```
 
-- All seven fields are required (`expected` is absent only before the dry run). No others.
-- `action_id`: the id of this action instance, the `actions.id` UUID as a string
-  (`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`). It is **not** the `actions.action_id` column.
-- `type`: exactly `rollback`. The API maps its catalog entry `rollback_deployment` to it.
-  Every other value is refused with "type not allowed".
+- `id`: `actions.id`, a lower-case hyphenated UUID. It marks the rollback in the cluster.
+- `action_id`: the catalog entry, exactly `rollback_deployment`. Every other value is
+  refused with "type not allowed".
 - `params`: `{}`.
-- `expected`: copied from the dry run. Revisions are JSON integers; images map container
-  name to image.
+- `dry_run_diff`: empty before the dry run, then `DryRunResult.ui_diff()` stored unchanged
+  (it also has `from_revision`, `to_revision`, `replicas`, `changes`, `warnings`).
+- `dry_run_diff.expected`: required to execute, exactly these four keys. Revisions are JSON
+  integers; images map container name to image. Being inside `dry_run_diff`, it is covered
+  by the action hash.
+- `dry_run_diff.namespace` and `.resource`: refused if they name anything but
+  `Deployment/<target>` in `shop`.
 
-## Approval token (the API signs, the executor verifies)
+## Approval token
 
-**Action hash.** Lower-case hex SHA-256 (64 characters, no `sha256:` prefix) of the
-canonical JSON of the action: all seven fields, keys sorted at every level, no spaces,
-UTF-8 without `\uXXXX` escaping. In Python:
+The executor has no crypto of its own. It uses MS's code:
 
-```python
-canonical = json.dumps(action, sort_keys=True, separators=(",", ":"),
-                       ensure_ascii=False, allow_nan=False).encode("utf-8")
-action_hash = hashlib.sha256(canonical).hexdigest()
-```
+- hash: `app.actions.hashing.compute_action_hash` (`id`, `incident_id`, `action_id`,
+  `target`, `params`, the whole `dry_run_diff`);
+- token: `app.actions.tokens.verify_approval_token` (what `issue_approval_token` makes:
+  signature, claims, expiry, action id, action hash), given the hash recomputed from the
+  action as it was passed in.
 
-**Token.**
-
-```
-payload = JSON {"action_hash": ..., "approver": ..., "approved_at": ..., "expires_at": ...}
-token   = base64url(payload) + "." + base64url(HMAC-SHA256(key, payload))
-```
-
-- `payload` is the UTF-8 bytes of the JSON; the HMAC covers exactly those bytes (not
-  their base64). base64url padding is optional.
-- `approver`: a non-empty string naming the person. Times: ISO 8601 with a time zone
-  (`Z` or `+00:00`). `expires_at` = `approved_at` + `RT_APPROVAL_TTL_SECONDS`.
-- Extra payload fields (a nonce, say) are allowed and ignored.
-
-**Test vector.** The example action above, serialized, is
-
-```
-{"action_id":"act-1","expected":{"from_images":{"payment":"shoplite:payment-1.5.0"},"from_revision":2,"to_images":{"payment":"shoplite:payment-1.4.0"},"to_revision":1},"kind":"Deployment","name":"payment","namespace":"shop","params":{},"type":"rollback"}
-```
-
-and its hash is `81df38e6b40081f391c79883e5882cb7e4bb6d16b59095ad55b6b1e5511a3996`.
-
-**Checks, in order:** signature (constant-time), payload fields, expiry, action hash
-recomputed from the action as given (constant-time).
+The approver in the audit record is the token's `user_id`.
 
 ## What the API calls
 
 ```python
-from executor.service import Executor
-executor = Executor(ExecutorK8s.from_kubeconfig(path), sink, settings.approval_hmac_key)
-preview = executor.dry_run(action_without_expected)
-result  = executor.execute(preview.action, token)   # blocks up to about 180 s
+from executor.__main__ import build_executor
+
+executor = build_executor()
+preview = executor.dry_run(row)              # row: status proposed
+row.dry_run_diff = preview.ui_diff()         # and status dry_run_done, if preview.ok
+# POST /api/actions/{id}/approve computes the hash and returns approval_token
+result = executor.execute(row, approval_token)   # blocks up to about 180 s
 ```
 
-(`executor.__main__.build_executor()` does the wiring.) Neither call raises for a refusal.
+Neither call raises for a refusal. `actions.action_hash` can be left for the approval to
+fill; `preview.action_hash` is the same value.
 
-- Dry run: store `preview.action_hash` in `actions.action_hash` and `preview.ui_diff()` in
-  `actions.dry_run_diff`. `ui_diff()` carries `expected`, which has no column of its own;
-  rebuild the action from `actions.id`, `target` and that block.
+- **The executor does not read `status`.** A token stays valid after the action is
+  cancelled. Before `execute`, the caller must check that the row is still `approved`
+  (`app.actions.tokens.verify_action_token` does that).
 - Execute: store `result.to_dict()` in `actions.result` the first time. Run it from a job,
-  not a request handler.
+  not a request handler. The token is never stored or logged.
 - Only the process that executes needs the executor kubeconfig. The API must not have it
   just to read.
 
@@ -115,7 +104,7 @@ annotations, replicas, every other template field that differs, and warnings.
 The patch is the JSON patch of `kubectl rollout undo` (replace `/spec/template` with the
 old template minus `pod-template-hash`, and the Deployment annotations), plus:
 
-- `roottrace.io/action-id: <action_id>` on the template;
+- `roottrace.io/action-id: <id>` on the template;
 - `roottrace.io/commit: rollback to revision N by RootTrace action <id>`, which the change
   watcher records as the change's commit;
 - a leading `test` on `metadata.generation`, so it only applies to the spec that was read.
@@ -125,13 +114,18 @@ ReplicaSet and revision instead of reusing the old one.
 
 ### Execute
 
-After the token: refuse if the revision or images differ from `expected`
-(`stale_approval`), apply, then wait up to 180 s for the rollout. `outcome` is
+After the token, two checks against `expected`, repeated if the patch has to be retried:
+
+1. the Deployment is still at `from_revision` with `from_images` (`stale_approval`);
+2. the previous ReplicaSet, whose template the patch restores, is revision `to_revision`
+   with `to_images` (`rollback_target_changed`).
+
+Then apply, and wait up to 180 s for the rollout. `outcome` is
 `succeeded`, `timeout`, `failed`, `superseded`, `in_progress` or `refused`; all but
 `refused` mean the patch was applied (`failed` with code `outcome_unknown`: it may have
 been).
 
-The same `action_id` never rolls twice. In one process the first result is returned.
+The same action `id` never rolls twice. In one process the first result is returned.
 Another process finds the id on a ReplicaSet and reports it with `replayed: true`
 (no duration). A replay still needs a valid, unexpired token.
 
@@ -141,16 +135,17 @@ The action-id annotation stays on the template until something replaces it.
 
 | Code | When |
 |---|---|
-| `type_not_allowed` | anything but `rollback`: delete, scale, restart, ... |
-| `malformed_action` | missing, extra or wrongly typed fields |
+| `type_not_allowed` | anything but `rollback_deployment`: delete, scale, restart, ... |
+| `malformed_action` | a missing or wrongly typed field; no proper `expected` block; a dry run of another Deployment |
 | `namespace_not_allowed`, `kind_not_allowed` | not `shop`, not a Deployment |
 | `deployment_not_allowed` | not a ShopLite service in `deploy/shop` (postgres is not one) |
 | `scale_to_zero`, `params_not_allowed` | `params.replicas` 0 or a Deployment at 0; any params |
 | `key_missing` | no usable `RT_APPROVAL_HMAC_KEY` |
-| `unsigned`, `bad_signature`, `malformed_token`, `token_expired`, `hash_mismatch` | the token |
+| `unsigned`, `bad_signature`, `malformed_token`, `token_expired`, `action_mismatch`, `hash_mismatch` | the token |
 | `action_id_reused` | this id already ran a different action |
 | `audit_unavailable` | the audit log cannot be reached: nothing is changed |
-| `stale_approval` | the Deployment moved since the dry run |
+| `stale_approval` | the Deployment is no longer at `from_revision` / `from_images` |
+| `rollback_target_changed` | the previous ReplicaSet is not `to_revision` / `to_images` |
 | `no_previous_revision`, `same_template`, `history_limit_too_low` | nothing to roll back to |
 | `paused`, `not_settled` | paused, or the controller has not caught up |
 | `kubernetes_error` | the API server refused or was unreachable (401: `make rbac-tokens`) |
@@ -165,8 +160,8 @@ class AuditSink(Protocol):
     def write(self, record: AuditRecord) -> None: ...  # store durably, or raise
 ```
 
-`AuditRecord`: `at` (aware datetime), `operation` (`dry_run`|`execute`), `action_id`,
-`type`, `target` (`shop/Deployment/payment`), `outcome` (`ok`, `succeeded`, `replayed`,
+`AuditRecord`: `at` (aware datetime), `operation` (`dry_run`|`execute`), `action_id`
+(the row's `id`), `type` (the row's `action_id`), `target` (`shop/Deployment/payment`), `outcome` (`ok`, `succeeded`, `replayed`,
 `timeout`, `failed`, `superseded`, `in_progress`, `refused`, `error`), `code`, `reason`,
 `approver` (only from a token that passed every check), `action_hash`, `actor`
 (`executor`). In a refused call, `action_id`, `type` and `target` come from unvalidated
@@ -178,16 +173,17 @@ input, cut to 64 characters.
 payload. It commits in its own transaction. `LogAuditSink` only logs. A write that fails
 sets `audited=False` on the result.
 
-## Manual rollback test before the approve endpoint exists
+## Manual rollback test without the API
 
-Only the test helper can sign, and no production module may import it. With
+`dry-run --out` writes a row with `incident_id` `cli`. A test helper signs it with MS's
+`issue_approval_token`, and no production module may import the helper. With
 `RT_APPROVAL_HMAC_KEY` set, an operator who has read the dry-run diff can sign for five
-minutes:
+minutes (the audit record names a fixed test user id):
 
 ```
 cd backend
 uv run python -m executor dry-run --deployment <name> --out /tmp/a.json
-TOKEN=$(uv run python -c 'import json; from executor.tests.signing import sign; from executor.settings import ExecutorSettings; print(sign(json.load(open("/tmp/a.json")), ExecutorSettings().approval_hmac_key.get_secret_value(), approver="operator-test"))')
+TOKEN=$(uv run python -c 'import json; from executor.tests.signing import sign; from executor.settings import ExecutorSettings; print(sign(json.load(open("/tmp/a.json")), ExecutorSettings().approval_hmac_key.get_secret_value()))')
 uv run python -m executor execute --action-file /tmp/a.json --token "$TOKEN"
 ```
 

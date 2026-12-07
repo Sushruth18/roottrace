@@ -3,7 +3,8 @@
     uv run python -m executor dry-run --deployment payment [--out action.json]
     uv run python -m executor execute --action-file action.json --token <token>
 
-Exit status: 0 done, 3 refused, 4 the rollback was applied but did not succeed.
+The action file is an `actions` row (dry-run --out writes one). Exit status: 0 done,
+3 refused, 4 the rollback was applied but did not succeed.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from executor.service import Executor
 from executor.settings import ExecutorSettings
 
 REFUSED, NOT_SUCCEEDED = 3, 4
+CLI_INCIDENT = "cli"  # a manual run belongs to no incident
 
 
 def build_executor() -> Executor:
@@ -42,7 +44,7 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     dry = commands.add_parser("dry-run", help="show what a rollback would change")
     dry.add_argument("--deployment", required=True)
-    dry.add_argument("--action-id", help="default: a new cli-<random> id")
+    dry.add_argument("--id", help="the action's UUID; default: a new one")
     dry.add_argument("--out", type=Path, help="write the action to approve here")
     run = commands.add_parser("execute", help="roll back with an approval token")
     run.add_argument("--action-file", type=Path, required=True)
@@ -61,11 +63,10 @@ def main(argv: list[str] | None = None, executor: Executor | None = None) -> int
     if args.command == "dry-run":
         result = executor.dry_run(
             {
-                "action_id": args.action_id or f"cli-{uuid.uuid4().hex[:12]}",
-                "type": ACTION_TYPE,
-                "namespace": NAMESPACE,
-                "kind": KIND,
-                "name": args.deployment,
+                "id": args.id or str(uuid.uuid4()),
+                "incident_id": CLI_INCIDENT,
+                "action_id": ACTION_TYPE,
+                "target": args.deployment,
                 "params": {},
             }
         )

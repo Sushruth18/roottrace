@@ -7,10 +7,11 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-ACTION_TYPE = "rollback"
+ACTION_TYPE = "rollback_deployment"  # the entry of app.actions.catalog
 NAMESPACE = "shop"
 KIND = "Deployment"
-ACTION_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+# actions.id as app.actions writes it: a lower-case hyphenated UUID.
+ID_PATTERN = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 
 
 class Expected(BaseModel):
@@ -25,18 +26,18 @@ class Expected(BaseModel):
 
 
 class ActionSpec(BaseModel):
-    """One action. Strict and with no defaults, so the hash covers exactly what was
-    given. `expected` is absent before the dry run and required to execute."""
+    """The fields of an `actions` row that app.actions.hashing covers; the row's other
+    columns are ignored. `action_id` is the catalog entry, `id` the action itself.
+    `dry_run_diff` is empty before the dry run; to execute it needs `expected`."""
 
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+    model_config = ConfigDict(extra="ignore", strict=True, frozen=True)
 
-    action_id: str = Field(pattern=ACTION_ID_PATTERN)
-    type: str
-    namespace: str
-    kind: str
-    name: str
+    id: str = Field(pattern=ID_PATTERN)
+    incident_id: str
+    action_id: str
+    target: str
     params: dict[str, Any]
-    expected: Expected | None = None
+    dry_run_diff: dict[str, Any] | None = None
 
 
 class Refused(Exception):
@@ -54,8 +55,9 @@ class DryRunResult:
     action_id: str
     code: str | None = None  # why it was refused
     reason: str | None = None
-    action: dict[str, Any] | None = None  # with `expected`: what gets approved
-    action_hash: str | None = None
+    action: dict[str, Any] | None = None  # with dry_run_diff: what gets approved
+    action_hash: str | None = None  # compute_action_hash(action)
+    expected: dict[str, Any] | None = None
     from_revision: int | None = None
     to_revision: int | None = None
     images: dict[str, dict[str, str | None]] = field(default_factory=dict)
@@ -72,20 +74,20 @@ class DryRunResult:
         return asdict(self)
 
     def ui_diff(self) -> dict[str, Any]:
-        """What the API stores in actions.dry_run_diff (the UI renders `changes`).
-        `expected` is kept here: the actions table has no column for it."""
+        """What the API stores in actions.dry_run_diff, unchanged (the UI renders
+        `changes`). `expected` lives here, so the action hash covers it."""
         if not self.ok or self.action is None:
             return {"refused": self.code, "reason": self.reason}
         return {
-            "resource": f"{self.action['kind']}/{self.action['name']}",
-            "namespace": self.action["namespace"],
+            "resource": f"{KIND}/{self.action['target']}",
+            "namespace": NAMESPACE,
             "from_revision": self.from_revision,
             "to_revision": self.to_revision,
             "replicas": self.replicas.get("to"),
             "dry_run_server_side": "passed",
             "changes": self.changes,
             "warnings": self.warnings,
-            "expected": self.action["expected"],
+            "expected": self.expected,
         }
 
 

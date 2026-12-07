@@ -20,6 +20,14 @@ REVISION = "deployment.kubernetes.io/revision"
 COMMIT = "roottrace.io/commit"
 SERVICES = frozenset({"gateway", "auth", "catalog", "order", "payment", "inventory"})
 NOW = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
+ACT_1 = "11111111-1111-4111-8111-111111111111"
+ACT_2 = "22222222-2222-4222-8222-222222222222"
+EXPECTED = {
+    "from_revision": 2,
+    "from_images": {"payment": "shoplite:payment-1.5.0"},
+    "to_revision": 1,
+    "to_images": {"payment": "shoplite:payment-1.4.0"},
+}
 
 
 def template(image: str, commit: str, **env: str) -> dict[str, Any]:
@@ -204,26 +212,26 @@ def make_executor(
 
 
 def proposal(**overrides: Any) -> dict[str, Any]:
+    """An `actions` row before the dry run."""
     return {
-        "action_id": "act-1",
-        "type": "rollback",
-        "namespace": "shop",
-        "kind": "Deployment",
-        "name": "payment",
+        "id": ACT_1,
+        "incident_id": "INC-0001",
+        "action_id": "rollback_deployment",
+        "target": "payment",
         "params": {},
+        "dry_run_diff": None,
+    } | overrides
+
+
+def diff(**overrides: Any) -> dict[str, Any]:
+    """The parts of a stored dry_run_diff that the executor reads."""
+    return {
+        "resource": "Deployment/payment",
+        "namespace": "shop",
+        "expected": EXPECTED,
     } | overrides
 
 
 def approved(**overrides: Any) -> dict[str, Any]:
-    """The action as it comes out of the dry run of the default FakeKube."""
-    return (
-        proposal(
-            expected={
-                "from_revision": 2,
-                "from_images": {"payment": "shoplite:payment-1.5.0"},
-                "to_revision": 1,
-                "to_images": {"payment": "shoplite:payment-1.4.0"},
-            }
-        )
-        | overrides
-    )
+    """A row as it is approved, with the expected block of the default FakeKube."""
+    return proposal(dry_run_diff=diff()) | overrides

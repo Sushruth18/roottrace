@@ -78,6 +78,7 @@ class Settings(BaseSettings):
     # processes do NOT share it: set both in .env once the executor verifies tokens.
     session_secret: SecretStr | None = None
     approval_hmac_key: SecretStr | None = None
+    approval_ttl_seconds: int = Field(default=300, gt=0)
 
     # Job loop (app/workers). A handler must finish within job_lock_timeout_s,
     # otherwise the job is treated as abandoned and run again.

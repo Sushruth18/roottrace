@@ -50,3 +50,6 @@ current backend:
   there would keep it.
 - The evidence pack carries an alert's name, service, severity and time, not its description.
   The model sees "Checkout feels slow for some customers", not the support-ticket text.
+
+## C1 capture note (Dec 7)
+The C1 capture contains a brief error burst (one gateway 504, one order 500 and a few error traces) about 70 seconds before the capture, caused by a transient payment pause (order to payment calls timing out at 1500 ms). The bundle is kept as captured and the burst is a known limitation of the demo PC.

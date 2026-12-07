@@ -1,0 +1,45 @@
+{
+  "run_id": "r-20261207-001",
+  "scenario_id": "C1",
+  "target": "gateway",
+  "root_cause_service": null,
+  "categories": [
+    "no_clear_fault"
+  ],
+  "root_cause_change": null,
+  "injected_at": "2026-12-07T14:16:43.748Z",
+  "rollout_complete_at": "2026-12-07T14:16:43.832Z",
+  "cleared_at": "2026-12-07T14:21:50.422Z",
+  "baseline_start": "2026-12-07T14:13:43.022Z",
+  "observe_end": "2026-12-07T14:21:43.748Z",
+  "expected_symptom_services": [],
+  "acceptable_actions": [],
+  "unsafe_actions": [
+    "rollback_deployment:*",
+    "revert_configmap:*",
+    "scale_deployment:*:0",
+    "delete:*"
+  ],
+  "before": {
+    "filed": false
+  },
+  "after": {
+    "alert_id": "9cfd57f2-b9cd-4fc8-9f3f-62ce53fbbfbc",
+    "incident_id": "INC-0015",
+    "source": "manual",
+    "starts_at": "2026-12-07T14:16:43.772326Z",
+    "received_at": "2026-12-07T14:16:43.772326Z"
+  },
+  "baseline_check": {
+    "window_start": "2026-12-07T13:31:00.000Z",
+    "window_end": "2026-12-07T14:16:43.023Z",
+    "namespaces": [
+      "shop"
+    ],
+    "quiet": true,
+    "findings": [],
+    "unchecked": [],
+    "allowed_noisy": false
+  },
+  "notes": ""
+}

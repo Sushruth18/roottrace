@@ -1,0 +1,567 @@
+"""Run the systems under test on frozen bundles. See eval/README.md.
+
+    uv run --project backend python eval/run_eval.py \\
+        --systems RT,B1 --runs core --k 1 --model light
+
+Every system answers the same bundle with the same model and schema. Each job writes
+one answer file, whatever happens. This program reads bundles, prompts and runs.yaml,
+and nothing that says what happened in a run.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import subprocess
+import sys
+import time
+from collections import Counter
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from pathlib import Path
+
+EVAL_DIR = Path(__file__).resolve().parent
+ROOT = EVAL_DIR.parent
+for path in (ROOT / "backend", EVAL_DIR):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
+
+import yaml
+from alerts import DerivedAlerts, derive_alerts
+from answer import (
+    DONE,
+    Answer,
+    answer_path,
+    current_answers,
+    load_answer,
+    save_answer,
+)
+from systems import Context, Job, calls_of, tokens_of
+from systems.b1_rawlog import B1, B1_TOKEN_CAP
+from systems.rt import RT
+
+from app.ai.gemini_client import GeminiClient, RealTransport, Transport
+from app.ai.llm_calls import SENT_STATUSES, InMemorySink, JsonlSink
+from app.ai.llm_config import GeminiSettings
+from app.ai.llm_db_sink import CombinedSink
+from app.ai.llm_policy import CircuitBreaker, RateLimiter
+from app.ai.rca_adapter import drop_tooling
+from app.telemetry.bundle import BundleTelemetrySource
+from app.telemetry.collect import RawTelemetry, collect_raw
+
+SYSTEMS = {s.name: s for s in (RT(), B1())}
+BUNDLE_DIR = ROOT / "eval" / "bundles"
+ANSWERS_DIR = ROOT / "eval" / "answers"
+RUNS_FILE = EVAL_DIR / "runs.yaml"
+
+# Fixed for every evaluation, whatever .env says.
+TIMEOUT_MS = 120_000
+THINKING_LEVEL = "low"
+MAX_OUTPUT_TOKENS = 4096
+
+TOKENS_PER_MINUTE = 200_000  # estimated input; Flash-Lite allows about 250K
+B1_GAP_S = 65.0
+ASSUMED_LATENCY_S = {"RT": 10.0, "B1": 30.0}  # for --dry-run's time estimate only
+
+Log = Callable[[str], None]
+
+
+class EvalError(RuntimeError):
+    pass
+
+
+# ------------------------------------------------------------------ inputs
+
+
+def load_runs(path: Path = RUNS_FILE) -> dict[str, list[str]]:
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def select_runs(spec: str, runs: dict[str, list[str]]) -> list[str]:
+    named = {"core": "core", "dev": "dev_tuning"}
+    if spec in named:
+        return list(runs[named[spec]])
+    wanted = [r.strip() for r in spec.split(",") if r.strip()]
+    listed = {r for group in runs.values() for r in group}
+    if not wanted or (unknown := [r for r in wanted if r not in listed]):
+        raise EvalError(
+            f"unknown runs: {', '.join(unknown) if wanted else spec!r} "
+            "(use core, dev or IDs listed in runs.yaml)"
+        )
+    return wanted
+
+
+@dataclass(frozen=True)
+class Loaded:
+    source: BundleTelemetrySource
+    raw: RawTelemetry
+    derived: DerivedAlerts
+
+
+def load_bundle(bundle_dir: Path, run_id: str) -> Loaded:
+    source = BundleTelemetrySource.from_file(bundle_dir / f"{run_id}.json.gz")
+    raw, _ = drop_tooling(collect_raw(source, source.window()))
+    return Loaded(source, raw, derive_alerts(source, raw))
+
+
+def harness_settings(base: GeminiSettings) -> GeminiSettings:
+    return replace(
+        base,
+        timeout_ms=TIMEOUT_MS,
+        thinking_level=THINKING_LEVEL,
+        max_output_tokens=MAX_OUTPUT_TOKENS,
+        fallback_enabled=False,
+    )
+
+
+def jobs_for(run_ids: Sequence[str], systems: Sequence, k: int) -> list[Job]:
+    return [
+        Job(run_id, system.name, repetition)
+        for run_id in run_ids
+        for system in systems
+        for repetition in range(1, (k if system.uses_gemini else 1) + 1)
+    ]
+
+
+# ------------------------------------------------------------------ pacing
+
+
+class Pacer:
+    """Keeps the estimated input tokens of any rolling minute within the limit, and
+    B1 calls apart. A request larger than the limit goes into an empty minute."""
+
+    def __init__(
+        self,
+        *,
+        clock: Callable[[], float],
+        sleep: Callable[[float], None],
+        log: Log = print,
+        limit: int = TOKENS_PER_MINUTE,
+        window_s: float = 60.0,
+        b1_gap_s: float = B1_GAP_S,
+    ) -> None:
+        self.clock, self.sleep, self.log = clock, sleep, log
+        self.limit, self.window_s, self.b1_gap_s = limit, window_s, b1_gap_s
+        self.sent: list[tuple[float, int]] = []
+        self.last_b1: float | None = None
+
+    def delay(self, tokens: int, system: str) -> float:
+        now = self.clock()
+        recent = [s for s in self.sent if now - s[0] < self.window_s - 1e-6]
+        used, wait = sum(n for _, n in recent), 0.0
+        for at, n in recent:  # oldest first
+            if used + tokens <= self.limit:
+                break
+            used -= n
+            wait = at + self.window_s - now
+        if system == "B1" and self.last_b1 is not None:
+            wait = max(wait, self.last_b1 + self.b1_gap_s - now)
+        return max(0.0, wait)
+
+    def note(self, tokens: int) -> None:
+        self.sent.append((self.clock(), tokens))
+
+    def wait(self, tokens: int, system: str) -> float:
+        seconds = self.delay(tokens, system)
+        if seconds > 0:
+            self.log(f"  pacing: waiting {seconds:.0f} s")
+            self.sleep(seconds)
+        self.note(tokens)
+        if system == "B1":
+            self.last_b1 = self.clock()
+        return seconds
+
+
+# ------------------------------------------------------------------ manifest
+
+
+def git_state(root: Path = ROOT) -> tuple[str, bool]:
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", *args], cwd=root, capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+    dirty = git("status", "--porcelain", "--", ".", ":(exclude)eval/answers")
+    return git("rev-parse", "--short", "HEAD"), bool(dirty)
+
+
+def eval_id(
+    model: str, sha: str, no_gemini: bool, today: datetime | None = None
+) -> str:
+    date = (today or datetime.now(UTC)).strftime("%Y%m%d")
+    return f"{date}-{model}-{sha}" + ("-nogemini" if no_gemini else "")
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _write_manifest(out: Path, manifest: dict) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "manifest.json").write_text(
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+    )
+
+
+def _resumed(old: dict, new: dict) -> dict:
+    """The earlier manifest carried on; refused if the answers would not compare."""
+    differs = [
+        k
+        for k in (
+            "model",
+            "role",
+            "b1_token_cap",
+            "timeout_ms",
+            "thinking_level",
+            "max_output_tokens",
+            "no_gemini",
+        )
+        if old.get(k) != new[k]
+    ]
+    differs += [
+        f"{name} prompt"
+        for name, prompt in new["prompts"].items()
+        if name in old["prompts"] and old["prompts"][name] != prompt
+    ]
+    if differs:
+        raise EvalError(f"cannot resume: {', '.join(differs)} differ")
+    shas = old["git_shas"]
+    if new["git_sha"] not in shas:
+        shas = [*shas, new["git_sha"]]
+    return {
+        **old,
+        "prompts": {**old["prompts"], **new["prompts"]},
+        "systems": sorted({*old["systems"], *new["systems"]}),
+        "runs": list(dict.fromkeys([*old["runs"], *new["runs"]])),
+        "git_shas": shas,
+        "git_dirty": old["git_dirty"] or new["git_dirty"],
+        "finished_at": None,
+    }
+
+
+# ------------------------------------------------------------------ run
+
+
+class _NotSent:
+    """--no-gemini: the transport that reaches nothing."""
+
+    def send(self, request):
+        raise RuntimeError("not sent")
+
+
+def _blank(job: Job, model: str, status: str, failure: str, calls=()) -> Answer:
+    """An answer for a job that produced none of its own."""
+    return Answer(
+        run_id=job.run_id,
+        system=job.system,
+        repetition=job.repetition,
+        model=model,
+        status=status,
+        failures=[failure],
+        calls=list(calls),
+        tokens=tokens_of(list(calls), None),
+    )
+
+
+def _summary(answer: Answer) -> str:
+    """Counts only: nothing of what a system said."""
+    t = answer.tokens
+    seconds = "-" if answer.latency_s is None else f"{answer.latency_s:.1f}s"
+    return (
+        f"{answer.run_id} {answer.system} r{answer.repetition}: {answer.status}"
+        f"  in={t.input} out={t.output} calls={len(answer.calls)} {seconds}"
+    )
+
+
+def run_eval(
+    *,
+    systems: Sequence,
+    run_ids: Sequence[str],
+    settings: GeminiSettings,
+    out: Path,
+    k: int = 1,
+    role: str = "light",
+    resume: bool = False,
+    no_gemini: bool = False,
+    max_calls: int | None = None,
+    bundle_dir: Path = BUNDLE_DIR,
+    transport: Transport | None = None,
+    clock: Callable[[], float] = time.time,
+    sleep: Callable[[float], None] = time.sleep,
+    git: tuple[str, bool] | None = None,
+    log: Log = print,
+) -> dict:
+    """Returns the manifest. `stopped` in it says why jobs were left not run."""
+    if no_gemini:
+        transport = _NotSent()
+    elif transport is None and os.environ.get("RT_ENV") == "test":
+        raise EvalError("real Gemini calls are off when RT_ENV=test")
+    settings = harness_settings(settings)
+    model = settings.model_for(role)
+    sha, dirty = git or git_state()
+    manifest = {
+        "eval_id": eval_id(model, sha, no_gemini),
+        "git_sha": sha,
+        "git_shas": [sha],
+        "git_dirty": dirty,
+        "role": role,
+        "model": model,
+        "prompts": {
+            s.name: {"version": s.prompt_version, "sha256": s.prompt_sha256()}
+            for s in systems
+        },
+        "systems": sorted(s.name for s in systems),
+        "runs": list(run_ids),
+        "k": k,
+        "b1_token_cap": B1_TOKEN_CAP,
+        "timeout_ms": settings.timeout_ms,
+        "thinking_level": settings.thinking_level,
+        "max_output_tokens": settings.max_output_tokens,
+        "no_gemini": no_gemini,
+        "started_at": _now(),
+        "finished_at": None,
+    }
+    existing = out / "manifest.json"
+    if existing.exists():
+        if not resume:
+            raise EvalError(f"{out} already holds an evaluation: use --resume")
+        manifest = _resumed(json.loads(existing.read_text(encoding="utf-8")), manifest)
+        if len(manifest["git_shas"]) > 1:
+            log(f"note: the code changed since this evaluation began ({sha} now)")
+    elif resume:
+        raise EvalError(f"nothing to resume in {out}")
+
+    by_name = {s.name: s for s in systems}
+    todo = []
+    for job in jobs_for(run_ids, systems, k):
+        path = answer_path(out, job.run_id, job.system, job.repetition)
+        if path.exists() and load_answer(path).status in DONE:
+            continue
+        todo.append(job)
+    if transport is None:
+        transport = RealTransport(settings)  # fails here, before any job, without a key
+    _write_manifest(out, manifest)
+
+    limiter = RateLimiter()
+    pacer = Pacer(clock=clock, sleep=sleep, log=log)
+    loaded: dict[str, Loaded] = {}
+    sent, stopped = 0, None
+    for index, job in enumerate(todo):
+        system = by_name[job.system]
+        if stopped is None and max_calls is not None and sent >= max_calls:
+            stopped = "--max-calls reached"
+        if stopped is not None:
+            answer = _blank(job, model, "not_run_quota", f"not run (quota): {stopped}")
+            save_answer(out, answer)
+            log(_summary(answer))
+            continue
+        attempts = system.max_attempts
+        if max_calls is not None:  # keep one call for every job still to come
+            later = len(todo) - index - 1
+            attempts = max(1, min(attempts, max_calls - sent - later))
+
+        records = InMemorySink()
+        # A call that is not sent must not count against the daily cap.
+        sink = (
+            records
+            if no_gemini
+            else CombinedSink(JsonlSink(settings.call_log_path), records)
+        )
+        quota = False
+        try:
+            context = Context(
+                settings=settings,
+                role=role,
+                client=GeminiClient(
+                    settings,
+                    transport=transport,
+                    sink=sink,
+                    breaker=CircuitBreaker(),  # one run never degrades the next
+                    rate_limiter=RateLimiter() if no_gemini else limiter,
+                    clock=clock,
+                    sleep=(lambda _s: None) if no_gemini else sleep,
+                ),
+                records=records,
+                attempts=attempts,
+                before_send=(
+                    (lambda tokens: 0.0)
+                    if no_gemini
+                    else lambda tokens, name=system.name: pacer.wait(tokens, name)
+                ),
+                send=not no_gemini,
+            )
+            if job.run_id not in loaded:
+                loaded = {job.run_id: load_bundle(bundle_dir, job.run_id)}
+            bundle = loaded[job.run_id]
+            outcome = system.answer(
+                job, bundle.source, bundle.raw, bundle.derived, context
+            )
+            answer, quota = outcome.answer, outcome.quota
+        except Exception as exc:  # noqa: BLE001 -- one broken run, not the evaluation
+            first = (str(exc).splitlines() or [""])[0][:200]
+            calls = [] if no_gemini else calls_of(records.calls)
+            answer = _blank(
+                job, model, "failed", f"{type(exc).__name__}: {first}", calls
+            )
+            log(f"  {job.run_id} {job.system}: crashed with {type(exc).__name__}")
+
+        if not no_gemini:
+            attempts_sent = sum(c.status in SENT_STATUSES for c in records.calls)
+            sent += attempts_sent
+            if attempts_sent > 1:  # retries used input tokens too
+                pacer.note((attempts_sent - 1) * (answer.tokens.pack_est or 0))
+        save_answer(out, answer)
+        log(_summary(answer))
+        if quota:
+            stopped = answer.failures[0] if answer.failures else "quota"
+
+    manifest["finished_at"] = _now()
+    manifest["stopped"] = stopped
+    manifest["counts_by_status"] = dict(
+        sorted(Counter(a.status for a in current_answers(out)).items())
+    )
+    _write_manifest(out, manifest)
+    return manifest
+
+
+# ------------------------------------------------------------------ dry run
+
+
+def dry_run(
+    *,
+    systems: Sequence,
+    run_ids: Sequence[str],
+    k: int = 1,
+    bundle_dir: Path = BUNDLE_DIR,
+    log: Log = print,
+) -> dict:
+    """The plan: sizes and times only. No model, no key, no file written, and nothing
+    about what is in a run."""
+    now = [0.0]
+    pacer = Pacer(
+        clock=lambda: now[0],
+        sleep=lambda s: now.__setitem__(0, now[0] + s),
+        log=lambda _m: None,
+    )
+    log(
+        f"{'run':16} {'alerts':>6} {'derived from':14} {'RT tokens':>9} "
+        f"{'B1 lines':>8} {'B1 tokens':>9} {'trimmed':7} {'wall s':>6}"
+    )
+    calls = worst = 0
+    rows = []
+    logging.disable(logging.WARNING)  # a warning could name what is in a run
+    try:
+        for run_id in run_ids:
+            started = now[0]
+            row = {"run_id": run_id, "errors": []}
+            try:
+                bundle = load_bundle(bundle_dir, run_id)
+                row["alerts"] = len(bundle.derived.alerts)
+                row["derivation"] = bundle.derived.derivation
+            except Exception as exc:  # noqa: BLE001
+                row["errors"].append(f"bundle: {type(exc).__name__}")
+                rows.append(row)
+                log(f"{run_id:16} ERROR {type(exc).__name__}")
+                continue
+            for system in systems:
+                try:
+                    estimate = system.estimate(
+                        bundle.source, bundle.raw, bundle.derived
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    row["errors"].append(f"{system.name}: {type(exc).__name__}")
+                    continue
+                row[system.name] = estimate
+                for _ in range(k if system.uses_gemini else 1):
+                    pacer.wait(estimate.tokens, system.name)
+                    now[0] += ASSUMED_LATENCY_S.get(system.name, 10.0)
+                    calls += 1
+                    worst += system.max_attempts
+            row["wall_s"] = now[0] - started
+            rows.append(row)
+            rt, b1 = row.get("RT"), row.get("B1")
+            log(
+                f"{run_id:16} {row['alerts']:>6} {row['derivation']:14} "
+                f"{rt.tokens if rt else '-':>9} {b1.lines if b1 else '-':>8} "
+                f"{b1.tokens if b1 else '-':>9} "
+                f"{('yes' if b1.trimmed else 'no') if b1 else '-':7} "
+                f"{row['wall_s']:>6.0f}"
+            )
+            for error in row["errors"]:
+                log(f"{'':16} ERROR {error}")
+    finally:
+        logging.disable(logging.NOTSET)
+    log(
+        f"totals: {calls} calls ({worst} if every attempt is used), "
+        f"about {now[0] / 60:.0f} min assuming "
+        + ", ".join(f"{n} {s:.0f} s" for n, s in ASSUMED_LATENCY_S.items())
+        + " per call"
+    )
+    return {"rows": rows, "calls": calls, "worst_calls": worst, "seconds": now[0]}
+
+
+# ------------------------------------------------------------------ CLI
+
+
+def _parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description="Evaluate systems on frozen bundles.")
+    p.add_argument("--systems", default="RT,B1", help="comma list: RT, B1")
+    p.add_argument("--runs", required=True, help="core, dev, or run IDs")
+    p.add_argument("--k", type=int, default=1, help="repetitions per Gemini system")
+    p.add_argument("--model", choices=("light", "investigate"), default="light")
+    p.add_argument("--max-calls", type=int, help="HTTP requests this invocation")
+    p.add_argument("--out", type=Path, help="default eval/answers/<eval_id>/")
+    p.add_argument("--resume", action="store_true", help="needs --out")
+    p.add_argument("--no-gemini", action="store_true", help="build, send nothing")
+    p.add_argument("--dry-run", action="store_true", help="print the plan only")
+    return p
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        names = [n.strip() for n in args.systems.split(",") if n.strip()]
+        if not names or any(n not in SYSTEMS for n in names):
+            raise EvalError(f"--systems takes {', '.join(SYSTEMS)}")
+        if args.k < 1:
+            raise EvalError("--k must be at least 1")
+        systems = [SYSTEMS[n] for n in names]
+        run_ids = select_runs(args.runs, load_runs())
+        if args.dry_run:
+            dry_run(systems=systems, run_ids=run_ids, k=args.k)
+            return 0
+        if args.resume and args.out is None:
+            raise EvalError("--resume needs --out")
+        settings = GeminiSettings.from_env()
+        out = args.out
+        if out is None:
+            out = ANSWERS_DIR / eval_id(
+                settings.model_for(args.model), git_state()[0], args.no_gemini
+            )
+        manifest = run_eval(
+            systems=systems,
+            run_ids=run_ids,
+            settings=settings,
+            out=out.resolve(),
+            k=args.k,
+            role=args.model,
+            resume=args.resume,
+            no_gemini=args.no_gemini,
+            max_calls=args.max_calls,
+        )
+    except (EvalError, OSError, ValueError, RuntimeError) as exc:
+        print(f"run_eval: {exc}", file=sys.stderr)
+        return 1
+    print(f"answers in {out}")
+    print(f"counts: {manifest['counts_by_status']}")
+    if manifest["stopped"]:
+        print(f"stopped: {manifest['stopped']}. Resume with --resume --out {out}")
+        return 3
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,17 @@
+# The bundles in eval/bundles and what each set is for. IDs only: what happened in a
+# run is not recorded here. Every bundle is listed exactly once.
+core:
+  - r-20261205-001
+  - r-20261205-002
+  - r-20261205-003
+  - r-20261206-002
+  - r-20261206-003
+  - r-20261206-004
+  - r-20261206-005
+  - r-20261206-007
+  - r-20261206-008
+  - r-20261206-009
+  - r-20261207-001
+  - r-20261207-002
+dev_tuning:  # prompts were tuned on this one: never part of a result
+  - r-20261204-001

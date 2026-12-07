@@ -33,15 +33,14 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from app.ai import investigator, verifier
-from app.ai.evidence_pack import EvidencePack, build_pack
+from app.ai import investigator, pipeline, verifier
+from app.ai.evidence_pack import EvidencePack
 from app.ai.gemini_client import GeminiClient
 from app.ai.llm_calls import SENT_STATUSES, InMemorySink, JsonlSink
 from app.ai.llm_config import REPO_ROOT, GeminiSettings
 from app.ai.llm_db_sink import CombinedSink
 from app.ai.llm_policy import AttemptBudget, CircuitBreaker, GeminiUnavailable
-from app.ai.pack_collect import build_pack_inputs, edges_of
-from app.ai.pack_inputs import AlertInfo, IncidentInfo
+from app.ai.pack_inputs import AlertInfo
 from app.ai.prompting import (
     CONTENTS_PREFIX,
     PROMPT,
@@ -49,11 +48,9 @@ from app.ai.prompting import (
     load_prompt,
     payload_problems,
 )
-from app.ai.rca_adapter import choose_baseline, to_rca_inputs
 from app.ai.redaction import redact
 from app.ai.schemas import InvestigationResult, cited_evidence_ids
 from app.rca.anomaly import floor_minute
-from app.rca.scoring import score_candidates
 from app.rca.types import RcaResult
 from app.telemetry.bundle import BundleTelemetrySource
 
@@ -97,19 +94,8 @@ def build(bundle: str) -> tuple[EvidencePack, RcaResult, datetime]:
                 first_fired_at=a.active_at,
             ),
         )
-    alerts = list(first.values())
-    raw = investigator._collect(source, alerts)
-    baseline = choose_baseline(raw, min(a.first_fired_at for a in alerts))
-    edges = edges_of(raw)
-    rca = score_candidates(to_rca_inputs(raw, baseline, edges))
-    incident = IncidentInfo(
-        incident_id="INC-0001",
-        window_start=raw.window.start,
-        window_end=raw.window.end,
-        alerts=alerts,
-    )
-    pack = build_pack(build_pack_inputs(raw, rca, baseline, incident, edges))
-    return pack, rca, baseline.scoring_start
+    evidence = pipeline.build_evidence(source, list(first.values()))
+    return evidence.pack, evidence.rca, evidence.scoring_start
 
 
 def render_prompt(version: str, pack: EvidencePack) -> tuple[str, str]:
@@ -420,14 +406,13 @@ def run(
     _write_ledger(out_root, counts)
     answer = error = None
     try:
-        answer = client.generate(
+        answer = pipeline.generate(
+            system,
+            contents,
+            client=client,
             role=role,
-            system_instruction=system,
-            contents=contents,
             budget=AttemptBudget(1, use_demo_reserve=False),
-            purpose="investigate",
             investigation_id=f"devrun-{out.name}"[:64],
-            response_model=InvestigationResult,
         )
     except GeminiUnavailable as err:
         error = investigator.degraded_reason(err)
@@ -455,7 +440,9 @@ def run(
     if answer is None:
         _dump(out / "response.json", {"error": error})
         return out
-    verified = verifier.verify(answer, pack, rca, scoring_start=scoring_start)
+    verified = pipeline.verify_answer(
+        pipeline.Evidence(pack, rca, scoring_start), answer
+    )
     _dump(out / "response.json", answer)
     _dump(out / "verified.json", asdict(verified))
     title = f"{bundle}, {prompt_version}, {model}"

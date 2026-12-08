@@ -59,13 +59,13 @@ export function VerificationPanel({ action }: { action: ActionRecord }) {
               <div className="space-y-2">
                 <p className="text-muted-foreground">Executed at</p>
                 <p className="font-mono text-foreground">
-                  {formatUtcTimestamp(action.executed_at)}
+                  {formatUtcTimestamp(action.executed_at ?? null)}
                 </p>
               </div>
               <div className="space-y-2">
                 <p className="text-muted-foreground">Verified at</p>
                 <p className="font-mono text-foreground">
-                  {formatUtcTimestamp(action.verified_at)}
+                  {formatUtcTimestamp(action.verified_at ?? null)}
                 </p>
               </div>
             </div>

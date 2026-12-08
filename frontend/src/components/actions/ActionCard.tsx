@@ -1,9 +1,12 @@
+import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
+import { Textarea } from '@/components/ui/textarea'
 import { ApiError } from '@/lib/api'
 import { useDecideAction, useDryRunAction } from '@/lib/queries'
 import { cn } from '@/lib/utils'
@@ -28,12 +31,22 @@ const RISK_STYLES: Record<Risk, string> = {
   high: 'border-critical/50 text-critical',
 }
 
+function formatUtcTimestamp(iso: string | null): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return date.toISOString().replace('T', ' ').slice(0, 19) + 'Z'
+}
+
 interface ActionCardProps {
   action: ActionRecord
   onOpenApprove: (action: ActionRecord) => void
 }
 
 export function ActionCard({ action, onOpenApprove }: ActionCardProps) {
+  const [pendingDecision, setPendingDecision] = useState<'block' | 'cancel' | null>(null)
+  const [decisionReason, setDecisionReason] = useState('')
+
   const dryRunMutation = useDryRunAction(action.incident_id)
   const decideMutation = useDecideAction(action.incident_id)
 
@@ -51,24 +64,33 @@ export function ActionCard({ action, onOpenApprove }: ActionCardProps) {
     } catch (err) {
       if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
         toast.info('Dry-run endpoint is not yet available on backend')
+      } else if (err instanceof ApiError && err.status === 409) {
+        toast.error(err.message)
       } else {
         toast.error(err instanceof Error ? err.message : 'Dry run failed')
       }
     }
   }
 
-  const handleSimpleDecision = async (decision: 'block' | 'cancel') => {
+  const handleReasonSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    if (!pendingDecision || !decisionReason.trim()) return
+
     try {
       const updated = await decideMutation.mutateAsync({
         actionId: action.id,
-        payload: { decision },
+        payload: { decision: pendingDecision, reason: decisionReason.trim() },
       })
       toast.success(`Action ${updated.action_id} marked ${updated.status}`)
+      setPendingDecision(null)
+      setDecisionReason('')
     } catch (err) {
       if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
         toast.info('Action decision endpoint is not yet available on backend')
+      } else if (err instanceof ApiError && err.status === 409) {
+        toast.error(err.message)
       } else {
-        toast.error(err instanceof Error ? err.message : `Failed to ${decision} action`)
+        toast.error(err instanceof Error ? err.message : `Failed to ${pendingDecision} action`)
       }
     }
   }
@@ -119,6 +141,70 @@ export function ActionCard({ action, onOpenApprove }: ActionCardProps) {
           </div>
         ) : null}
 
+        {action.latest_approval ? (
+          <div className="space-y-2 rounded-lg border bg-background p-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium text-foreground">
+                Latest approval decision:{' '}
+                <span className="font-mono text-primary">{action.latest_approval.decision}</span>
+              </span>
+              {action.latest_approval.expires_at ? (
+                <span className="font-mono text-muted-foreground">
+                  expires {formatUtcTimestamp(action.latest_approval.expires_at)}
+                </span>
+              ) : null}
+            </div>
+            {action.latest_approval.typed_target ? (
+              <p className="font-mono text-muted-foreground">
+                typed_target: {action.latest_approval.typed_target}
+              </p>
+            ) : null}
+            {action.latest_approval.reason ? (
+              <p className="text-sm text-foreground">{action.latest_approval.reason}</p>
+            ) : null}
+          </div>
+        ) : null}
+
+        {pendingDecision ? (
+          <form onSubmit={handleReasonSubmit} className="grid gap-4 rounded-lg border bg-background p-4">
+            <div className="grid gap-2">
+              <Label htmlFor={`action-reason-${action.id}`} className="capitalize">
+                Reason to {pendingDecision} (required)
+              </Label>
+              <Textarea
+                id={`action-reason-${action.id}`}
+                placeholder={`Explain why you are ${pendingDecision}ing this action...`}
+                value={decisionReason}
+                onChange={(e) => setDecisionReason(e.target.value)}
+                required
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setPendingDecision(null)
+                  setDecisionReason('')
+                }}
+                disabled={isBusy}
+              >
+                Dismiss
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                variant={pendingDecision === 'block' ? 'destructive' : 'secondary'}
+                disabled={!decisionReason.trim() || isBusy}
+                className="capitalize"
+              >
+                Confirm {pendingDecision}
+              </Button>
+            </div>
+          </form>
+        ) : null}
+
         <Separator />
 
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -147,7 +233,10 @@ export function ActionCard({ action, onOpenApprove }: ActionCardProps) {
               type="button"
               variant="outline"
               disabled={!canBlockOrCancel || isBusy}
-              onClick={() => handleSimpleDecision('block')}
+              onClick={() => {
+                setPendingDecision('block')
+                setDecisionReason('')
+              }}
             >
               Block
             </Button>
@@ -155,7 +244,10 @@ export function ActionCard({ action, onOpenApprove }: ActionCardProps) {
               type="button"
               variant="ghost"
               disabled={!canBlockOrCancel || isBusy}
-              onClick={() => handleSimpleDecision('cancel')}
+              onClick={() => {
+                setPendingDecision('cancel')
+                setDecisionReason('')
+              }}
             >
               Cancel
             </Button>

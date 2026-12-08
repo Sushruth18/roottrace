@@ -2,6 +2,7 @@ import {
   computeMockAuditHash,
   GENESIS_AUDIT_HASH,
   s7AuditLog,
+  s7EvalResults,
   s7EvidenceItems,
   s7IncidentSummary,
   s7Investigation,
@@ -19,6 +20,7 @@ import type {
   AuditLogFilters,
   AuditVerifyResult,
   CitationVerification,
+  EvalResults,
   EvidenceFilters,
   EvidenceItem,
   HypothesisReviewPayload,
@@ -509,12 +511,28 @@ export async function mockDecideAction(
   const current = actionsState[idx]
   const nowIso = new Date().toISOString()
 
-  if (payload.decision === 'block' || payload.decision === 'cancel') {
+  if (payload.decision !== 'approve') {
+    if (!payload.reason.trim()) {
+      throw new Error(`Reason is required to ${payload.decision} an action`)
+    }
     const nextStatus = payload.decision === 'block' ? 'blocked' : 'cancelled'
+    const approval = {
+      id: `APR-${String(Date.now()).slice(-4)}`,
+      action_id: actionId,
+      user_id: 'USR-0001',
+      decision: payload.decision,
+      reason: payload.reason.trim(),
+      typed_target: null,
+      action_hash: current.action_hash,
+      nonce: null,
+      expires_at: null,
+      created_at: nowIso,
+    }
     const updated: ActionRecord = {
       ...current,
       status: nextStatus,
-      result: payload.reason ? { decision: payload.decision, reason: payload.reason } : null,
+      latest_approval: approval,
+      result: { decision: payload.decision, reason: payload.reason.trim() },
     }
     actionsState = actionsState.map((a, i) => (i === idx ? updated : a))
     appendAudit(
@@ -522,7 +540,7 @@ export async function mockDecideAction(
       `action.${payload.decision}`,
       'action',
       actionId,
-      { incident_id: current.incident_id, reason: payload.reason ?? null },
+      { incident_id: current.incident_id, reason: payload.reason.trim() },
       'USR-0001',
     )
     return { ...updated }
@@ -534,13 +552,24 @@ export async function mockDecideAction(
   if (payload.typed_target !== current.target) {
     throw new Error(`Typed target must exactly match '${current.target}'`)
   }
-  if (!payload.action_hash || payload.action_hash !== current.action_hash) {
-    throw new Error('Action hash mismatch; re-run dry-run before approving')
+
+  const approval = {
+    id: `APR-${String(Date.now()).slice(-4)}`,
+    action_id: actionId,
+    user_id: 'USR-0001',
+    decision: 'approve' as const,
+    reason: payload.reason?.trim() || null,
+    typed_target: payload.typed_target,
+    action_hash: current.action_hash,
+    nonce: `nonce-${Date.now().toString(16)}`,
+    expires_at: new Date(Date.now() + 5 * 60_000).toISOString(),
+    created_at: nowIso,
   }
 
   const updated: ActionRecord = {
     ...current,
     status: 'verified',
+    latest_approval: approval,
     executed_at: nowIso,
     verified_at: nowIso,
     result: {
@@ -590,7 +619,7 @@ export async function mockDecideAction(
     {
       incident_id: current.incident_id,
       typed_target: payload.typed_target,
-      action_hash: payload.action_hash,
+      action_hash: current.action_hash,
     },
     'USR-0001',
   )
@@ -659,4 +688,8 @@ export async function mockVerifyAuditChain(): Promise<AuditVerifyResult> {
     checked_entries: auditState.length,
     broken_at_id: null,
   }
+}
+
+export async function mockGetEvalResults(): Promise<EvalResults> {
+  return s7EvalResults
 }

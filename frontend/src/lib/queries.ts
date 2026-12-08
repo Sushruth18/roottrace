@@ -4,6 +4,7 @@ import {
   decideAction,
   dryRunAction,
   getEvidence,
+  getEvalResults,
   getIncident,
   getInvestigation,
   getStats,
@@ -47,6 +48,7 @@ export const queryKeys = {
   audit: (filters?: AuditLogFilters) =>
     ['audit', filters?.actor ?? 'all', filters?.entity ?? '', filters?.q ?? ''] as const,
   auditVerify: () => ['audit', 'verify'] as const,
+  evaluation: () => ['evaluation'] as const,
 }
 
 export function useIncidents(status?: IncidentStatus) {
@@ -222,5 +224,12 @@ export function useAuditLog(filters?: AuditLogFilters) {
 export function useVerifyAuditChain() {
   return useMutation({
     mutationFn: () => verifyAuditChain(),
+  })
+}
+
+export function useEvalResults() {
+  return useQuery({
+    queryKey: queryKeys.evaluation(),
+    queryFn: () => getEvalResults(),
   })
 }

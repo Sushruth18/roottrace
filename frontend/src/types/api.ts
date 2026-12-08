@@ -297,7 +297,19 @@ export interface HypothesisReviewResponse {
   hypothesis: HypothesisView
 }
 
-// PROVISIONAL (confirm with MS — actions router is still a stub)
+export interface ApprovalOut {
+  id: string
+  action_id: string
+  user_id: string
+  decision: ApprovalDecision
+  reason: string | null
+  typed_target: string | null
+  action_hash: string | null
+  nonce: string | null
+  expires_at: string | null
+  created_at: string
+}
+
 export interface ActionRecord {
   id: string
   incident_id: string
@@ -312,20 +324,172 @@ export interface ActionRecord {
   expected_effect: string | null
   dry_run_diff: Record<string, unknown> | null
   action_hash: string | null
-  result: Record<string, unknown> | null
-  verification: Record<string, unknown> | null
-  executed_at: string | null
-  verified_at: string | null
+  latest_approval?: ApprovalOut | null
+  result?: Record<string, unknown> | null
+  verification?: Record<string, unknown> | null
+  executed_at?: string | null
+  verified_at?: string | null
   created_at: string
 }
 
-// PROVISIONAL (confirm with MS — actions router is still a stub)
-export interface ActionApprovalPayload {
-  decision: ApprovalDecision
-  reason?: string
-  typed_target?: string
-  action_hash?: string
-  nonce?: string
+export type ActionApprovalPayload =
+  | {
+      decision: 'approve'
+      typed_target: string
+      reason?: string | null
+    }
+  | {
+      decision: 'block' | 'cancel'
+      reason: string
+    }
+
+export interface EvalCount {
+  correct: number
+  total: number
+}
+
+export interface EvalSplits {
+  test: EvalCount
+  dev: EvalCount
+  all: EvalCount
+}
+
+export interface EvalStats {
+  mean: number
+  median: number
+  max: number
+  n: number
+}
+
+export interface EvalCitationGrades {
+  sampled: number
+  graded: number
+  supports: number
+  partly: number
+  does_not_support: number
+}
+
+export interface EvalSystemSummary {
+  system: string
+  models: string[]
+  top1: EvalSplits
+  service_top1: EvalSplits
+  top3: EvalSplits
+  false_positives: {
+    count: number
+    total: number
+    unanswered: number
+  }
+  no_cause_correct: EvalCount
+  coincidental_ok: EvalCount
+  citations: {
+    verified_system: boolean
+    cited: number
+    invented: number
+    shown_invented: number | null
+    dropped_anywhere: number | null
+  }
+  tokens: {
+    input: EvalStats | null
+    output: EvalStats | null
+    thinking: EvalStats | null
+  }
+  cost_usd: {
+    stats: EvalStats | null
+    total: number | null
+    unknown: number
+  }
+  latency_s: EvalStats | null
+  api: {
+    calls: number
+    failed_calls: number
+    retries: number
+    blocked: number
+    injected: number
+    degraded: number
+    failed_runs: number
+    not_run_quota: number
+    missing: number
+  }
+}
+
+export type EvalRunSplit = 'dev' | 'test' | 'control' | 'unscored'
+export type EvalRunKind = 'fault' | 'no_cause' | 'coincidental' | 'unscored'
+export type EvalRunStatus = 'answered' | 'degraded' | 'failed' | 'not_run_quota' | 'missing'
+
+export interface EvalRun {
+  run_id: string
+  system: string
+  repetition: number
+  split: EvalRunSplit
+  kind: EvalRunKind
+  status: EvalRunStatus
+  model: string | null
+  answer: {
+    service: string
+    category: string
+    level: Confidence
+  } | null
+  truth: {
+    service: string | null
+    categories: string[]
+    harmless: string[]
+  } | null
+  rule_based: string | null
+  correct_top1: boolean | null
+  in_top3: boolean | null
+  control_correct: boolean | null
+  false_positive: boolean | null
+  coincidental_ok: boolean | null
+  cited: number
+  invented: number
+  tokens_input: number | null
+  tokens_output: number | null
+  cost_usd: number | null
+  latency_s: number | null
+  reason: string | null
+}
+
+export type EvalFailureKind =
+  | 'miss'
+  | 'false_positive'
+  | 'harmless_change'
+  | 'degraded'
+  | 'failed'
+  | 'not_run'
+  | 'missing'
+  | 'unscored'
+  | 'invented_citation'
+  | 'unsupported_citation'
+
+export interface EvalFailure {
+  run_id: string
+  system: string
+  repetition: number
+  split: EvalRunSplit
+  kind: EvalFailureKind
+  detail: string
+  answer: string
+  truth: string
+}
+
+export interface EvalResults {
+  version: 1
+  eval_id: string
+  generated_at: string
+  git_sha: string
+  git_dirty: boolean
+  k: number
+  b1_token_cap: number
+  prompts: Record<string, { version: string; sha256: string }>
+  summary: EvalSystemSummary[]
+  citation_grades: EvalCitationGrades | null
+  runs: EvalRun[]
+  failures: EvalFailure[]
+  excluded: string[]
+  unscored: string[]
+  b1_limitation: string
+  threats: string[]
 }
 
 export interface EvidenceFilters {

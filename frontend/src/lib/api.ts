@@ -3,6 +3,7 @@ import {
   mockDecideAction,
   mockDryRunAction,
   mockGetEvidence,
+  mockGetEvalResults,
   mockGetIncident,
   mockGetInvestigation,
   mockGetStats,
@@ -30,6 +31,7 @@ import type {
   CitationVerification,
   Confidence,
   CoverageMatrix,
+  EvalResults,
   EvidenceFilters,
   EvidenceId,
   EvidenceItem,
@@ -458,11 +460,34 @@ export async function decideAction(
   payload: ActionApprovalPayload,
 ): Promise<ActionRecord> {
   if (USE_MOCKS) return mockDecideAction(actionId, payload)
-  const { decision, ...body } = payload
-  return apiPost<Omit<ActionApprovalPayload, 'decision'>, ActionRecord>(
-    `/actions/${encodeURIComponent(actionId)}/${decision}`,
-    body,
+  if (payload.decision === 'approve') {
+    const res = await apiPost<
+      { typed_target: string; reason?: string | null },
+      { action: ActionRecord }
+    >(`/actions/${encodeURIComponent(actionId)}/approve`, {
+      typed_target: payload.typed_target,
+      reason: payload.reason ?? null,
+    })
+    return res.action
+  }
+  const res = await apiPost<{ reason: string }, { action: ActionRecord }>(
+    `/actions/${encodeURIComponent(actionId)}/${payload.decision}`,
+    { reason: payload.reason },
   )
+  return res.action
+}
+
+// PROVISIONAL (confirm with MS — evaluation router is still a stub)
+export async function getEvalResults(): Promise<EvalResults | null> {
+  if (USE_MOCKS) return mockGetEvalResults()
+  try {
+    return await apiGet<EvalResults>('/evaluation')
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
+      return null
+    }
+    throw err
+  }
 }
 
 export async function listAuditLog(

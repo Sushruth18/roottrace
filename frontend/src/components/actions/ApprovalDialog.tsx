@@ -48,8 +48,7 @@ export function ApprovalDialog({ action, open, onOpenChange }: ApprovalDialogPro
         payload: {
           decision: 'approve',
           typed_target: typedTarget.trim(),
-          action_hash: action.action_hash ?? undefined,
-          reason: reason.trim() || undefined,
+          reason: reason.trim() || null,
         },
       })
       toast.success(`Action ${updated.action_id} approved (${updated.status})`)
@@ -57,6 +56,8 @@ export function ApprovalDialog({ action, open, onOpenChange }: ApprovalDialogPro
     } catch (err) {
       if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
         toast.info('Approval endpoint is not yet available on backend')
+      } else if (err instanceof ApiError && err.status === 409) {
+        toast.error(err.message)
       } else {
         toast.error(err instanceof Error ? err.message : 'Failed to approve action')
       }

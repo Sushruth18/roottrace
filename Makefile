@@ -296,7 +296,7 @@ chaos-capture-test: ## Tests of scripts/capture_with_alert.py (backend environme
 	uv run --project backend pytest -q chaos/tests/test_capture_with_alert.py
 
 # ---------------------------------------------------------------- executor (Dec 7, SK)
-.PHONY: executor-dry-run executor-test
+.PHONY: executor-dry-run executor-test executor-verify
 
 executor-dry-run: ## Server-side dry run of a rollback, changes nothing: make executor-dry-run DEPLOY=<name>
 	@test -n "$(DEPLOY)" || { echo "usage: make executor-dry-run DEPLOY=<name>"; exit 1; }
@@ -304,3 +304,7 @@ executor-dry-run: ## Server-side dry run of a rollback, changes nothing: make ex
 
 executor-test: ## Executor tests (fake API server; the audit-table test skips without roottrace-pg)
 	$(RT_UV) pytest -q -rs executor/tests
+
+executor-verify: ## Check for recovery, read-only: make executor-verify DEPLOY=<name> [SINCE=<ISO>] [ARGS="--interval 10 --stable 30 --timeout 120"]
+	@test -n "$(DEPLOY)" || { echo "usage: make executor-verify DEPLOY=<name>"; exit 1; }
+	$(RT_UV) python -m executor verify --deployment "$(DEPLOY)" $(if $(SINCE),--since "$(SINCE)") $(ARGS)

@@ -10,6 +10,7 @@ endpoint of its own.
 ```
 make executor-dry-run DEPLOY=payment          # server-side dry run, changes nothing
 make executor-test                            # unit tests (fake API server)
+make executor-verify DEPLOY=payment           # recovery check, read-only (see Verification)
 cd backend && uv run python -m executor dry-run --deployment payment --out /tmp/a.json
 cd backend && uv run python -m executor execute --action-file /tmp/a.json --token <token>
 ```
@@ -245,3 +246,154 @@ All 14 exited 3, changed nothing (still revision 4, generation 4) and wrote an
 The dry run is audit row 5, the rollback row 20 (`action.executed`, `succeeded`) and the
 repeat row 21 (`action.executed`, `replayed`). The test approver id is on rows 12-14 and
 19-21, where the token passed; it is null on the others.
+
+## Verification
+
+Code: `executor/verify.py` (logic), `executor/verify_job.py` (database and job glue). After a
+successful execute it looks for recovery. It only reads, with the **roottrace-reader**
+identity (`RT_K8S_KUBECONFIG`), Prometheus, and RootTrace's `alerts` table. Not yet run by the
+worker: see "Wiring for MS".
+
+```
+make executor-verify DEPLOY=payment [SINCE=<ISO>] [ARGS="--interval 10 --stable 30 --timeout 120"]
+cd backend && uv run python -m executor verify --deployment payment --since <ISO> \
+    [--services a,b] [--first-alert <ISO>] [--image <image>] [--out record.json]
+```
+
+The CLI writes two audit records and nothing else. Exit status: 0 verified, 4 not_verified,
+5 unknown. It has no action row, so `verified` there only means "healthy now".
+
+### Success spec
+
+The action catalog defines no success query, so this default applies. All of it must hold, in
+one check, for every service checked:
+
+| Condition | Source |
+|---|---|
+| 5xx ratio < 1% | `ERROR_RATIO_Q` (`app/telemetry/collect.py`, `prom.error_ratio` in `queries.yaml`): the `HighErrorRate` expression for one service, plus `or ... * 0` so that no 5xx reads as 0 and not as no data |
+| p95 < 0.8 s | `LATENCY_P95_Q`: the `LatencyP95High` expression for one service; 0.8 is read from the rule file |
+| no `HighErrorRate` or `LatencyP95High` firing | `GET /api/v1/alerts` (pending does not count) |
+| no `OOMKilled`, `CrashLoopBackOff` or `ProbeFailing` firing | `alerts` rows with source `k8s`. Manual alerts are ignored: nothing resolves them |
+| target's pods: as many as `spec.replicas` (at least 1) Ready on `to_images`, none other | Deployment and pods; terminating pods are skipped |
+
+Services checked: the target and every service that calls into it, directly or not, from
+`app/telemetry/topology.yaml` (payment: payment, order, gateway).
+
+The conditions must hold for `RT_VERIFY_STABLE_S` without a break. One bad or unreadable check
+restarts the window, and so does a gap of more than two intervals between checks.
+
+### Settings
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `RT_VERIFY_INTERVAL_S` | 30 | between checks (5 to 300; 10 for the demo) |
+| `RT_VERIFY_STABLE_S` | 60 | how long everything must hold |
+| `RT_VERIFY_TIMEOUT_S` | 300 | give up after this, from the start of verification |
+| `RT_TELEMETRY_SOURCE` | live | `bundle:...`: `unknown`, "replay: no live telemetry", nothing is polled |
+
+Stable and interval must not exceed the timeout.
+
+### Outcomes and status mapping
+
+| Outcome | When | Action status | Hypothesis status |
+|---|---|---|---|
+| `verified` | the spec held for the stable window | `verified` | `confirmed_by_remediation` |
+| `not_verified` | at the deadline something was known to be bad (the reason names service, metric, last value); or the execute outcome was not `succeeded` ("action did not complete") | `verification_failed` | `remediation_inconclusive` |
+| `unknown` | data was missing: Prometheus or the cluster unreadable, no series for a checked service, replay | `verification_failed` | `remediation_inconclusive` |
+
+Inconclusive carries the next step "check the other ranked hypotheses; rollback may not be the
+fix". `unknown` never maps to green.
+
+No traffic means no series (probe routes are not counted), so **with the load generator
+stopped the result is `unknown`**.
+
+Verification shows that the services were healthy after the action, not that the action is why.
+A problem that ends by itself, or that any pod restart clears, also reads as recovered.
+
+### Audit
+
+Two records per verification: `action.verification_started`, then `action.verified` or
+`action.verification_failed` (outcome and reason in the payload). A job that is retried after a
+database error can repeat a record.
+
+### What is stored, and what the UI should show
+
+`actions.verification` holds one JSON object, updated after every check: `outcome` (null while
+running), `reason`, `started_at`, `deadline_at`, `finished_at`, `next_check_at`,
+`healthy_since`, `interval_s`, `stable_s`, `timeout_s`, `spec_source`, `thresholds`, `promql`
+(service -> metric -> query), `baseline` (median, max, points over the 30 minutes before the
+first alert), `baseline_window`, `samples` (`at`, `service`, `err_ratio`, `p95_s`, `alerts`),
+`checks` (`at`, `healthy`, `problems`, `pods_ready`, `pods_wanted`), `blockers`,
+`action_status`, `hypothesis_status`, `next_step`, `request`, `audited`.
+
+For SU (today's `VerificationPanel` prints each key as raw JSON):
+
+- while `outcome` is null: "Verifying", neutral colour, a countdown to `deadline_at`, and, once
+  `healthy_since` is set, "healthy for N of `stable_s` s";
+- per service: the latest sample against `thresholds`, next to the `baseline` median; link
+  each value to Prometheus with its `promql`; a null value is "no data", not 0;
+- at the end: the outcome and `reason`. Green only for `verified`. `unknown` and
+  `not_verified` are not green and show `next_step`.
+
+The baseline is for people only; it never changes the outcome.
+
+## Wiring for MS
+
+The job logic is written and tested in `backend/executor/verify_job.py`. The worker's registry
+is hard-coded, so these changes are needed in your files.
+
+**1. `backend/app/workers/handlers.py`**: replace the `verify_action` stub (it is already
+registered in `register_handlers()`):
+
+```python
+def verify_action(ctx: JobContext) -> None:
+    """One recovery check after an executed action (SK): executor/verify_job.py."""
+    from executor.verify_job import run_verify_job
+
+    run_verify_job(ctx.sessions, ctx.payload)
+```
+
+**2. `backend/tests/test_jobs.py`, `test_registered_kinds_and_stubs`**: move
+`"verify_action"` out of `stubs` and into the set of other kinds, or the test fails.
+
+**3. Where you call `executor.execute`** (your execute job; no route or job exists yet), store
+the result and start verification in one transaction:
+
+```python
+from executor.verify_job import enqueue_verification
+
+result = executor.execute(row, approval_token)          # outside the transaction
+with ctx.sessions.begin() as session:
+    action = session.get(Action, action_id, with_for_update=True)
+    action.result = result.to_dict()
+    action.status = "executed" if result.outcome == "succeeded" else "failed"
+    if result.outcome != "refused":
+        action.executed_at = datetime.now(UTC)
+    if result.outcome == "succeeded":
+        enqueue_verification(session, action.id)
+    events.publish(session, action.incident_id, events.ACTION_UPDATED,
+                   events.action_updated_payload(str(action.id), action.status))
+```
+
+**4. `backend/app/actions/schemas.py` (`ActionOut`) and `serialize_action`**: add `result`,
+`verification`, `executed_at` and `verified_at`. Without them the UI cannot see any of this.
+The GET routes for actions are also still to be built.
+
+**Already done by `run_verify_job`, so do not repeat it:**
+
+- `actions.verification` after every check; the next check is queued with `run_after` and the
+  dedupe key `verify:<id>:<n>`, so no worker is held for five minutes;
+- at the end, `actions.status` (`verified` / `verification_failed`), and `actions.verified_at`
+  **only when verified**;
+- `hypotheses.status`, only from `evidence_verified`, `human_confirmed` or `human_corrected`
+  (a rejection made meanwhile stands), and never green when the hypothesis names another
+  service than the action's target (a correction);
+- events `action.verified` or `action.verification_failed`, `hypothesis.updated`, and
+  `action.updated` after every check (the one the UI listens to today).
+
+`action.verification_failed` is not in `domain.EVENT_NAMES`. Nothing checks names against that
+list, and `test_blueprint.py` pins it, so adding it is your call. Incident status is not
+touched.
+
+If the worker gives up on a job (3 attempts), the action stays `executed` with `outcome` null:
+not green, and no verdict.

@@ -1,11 +1,14 @@
-# Citation check, 2026-12-05
+# Citation check — 2026-12-05
+
+Reviewed by TG on 2026-12-08: 29 rows checked, 0 corrected (Claude re-check assisted).
+
 
 Every citation in the answers of the final prompt, `investigate_v1`, on dev run
 `r-20261204-001`: the two gemini-3.5-flash-lite samples (identical prompt and pack).
 The one run on the investigate model (gemini-3.8-flash) returned HTTP 504 and no
 answer, so it has no table.
 
-- The column "item says the claim?" was **filled by Claude, to be reviewed by TG**.
+- The column "item says the claim?" was **filled by Claude, reviewed by TG on 2026-12-08**.
   It judges only whether the item states the claim, not whether the diagnosis is right.
 - "verified" means the item exists and is consistent with the claim's type, not that
   the claim is true.
@@ -15,7 +18,7 @@ answer, so it has no table.
 
 ## Sample 1 (20261205T130602Z, gemini-3.5-flash-lite)
 
-| rank | evidence_id | role | claim | V1 exists | type | service | onset | what the item is | item says the claim? (filled by Claude, to be reviewed by TG) | verifier status |
+| rank | evidence_id | role | claim | V1 exists | type | service | onset | what the item is | item says the claim? (filled by Claude, reviewed by TG on 2026-12-08) | verifier status |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 1 | E-C-001 | supports | Payment service was upgraded from version 1.4.0 to 1.5.0. | yes | change | payment | 16:09:13 | Deployment/payment rollout: image payment-1.4.0 -> payment-1.5.0, revision 10 | yes: rollout from payment 1.4.0 to 1.5.0 | verified |
 | 1 | E-L-003 | supports | Payment service logged currency rounding errors on charge requests. | yes | log_cluster | payment | 16:09:54 | new ERROR template, payment: charge failed on currency rounding | yes: payment logs a rounding error on charges | verified |
@@ -30,7 +33,7 @@ answer, so it has no table.
 | 1 | E-C-001 | in causality_note text | (statement in text) | yes | change | payment | 16:09:13 | Deployment/payment rollout: image payment-1.4.0 -> payment-1.5.0, revision 10 | partly: rollout time only; the error onset is not in this item | text; also listed |
 | 1 | E-V-001 | in causality_note text | (statement in text) | yes | version_split | payment | none | 5xx ratio by version: 1.4.0 0.0 of 4455, 1.5.0 0.6119 of 1202 | yes: only 1.5.0 has errors | text; also listed |
 | - | E-C-001 | in reason for E-C-001 | (statement in text) | yes | change | payment | 16:09:13 | Deployment/payment rollout: image payment-1.4.0 -> payment-1.5.0, revision 10 | partly: the rollout only; not when failures began | text; also listed |
-| - | E-L-003 | in reason for E-C-001 | (statement in text) | yes | log_cluster | payment | 16:09:54 | new ERROR template, payment: charge failed on currency rounding | yes: rounding errors first seen after the rollout | text; also listed |
+| - | E-L-003 | in reason for E-C-001 | (statement in text) | yes | log_cluster | payment | 16:09:54 | new ERROR template, payment: charge failed on currency rounding | partly: rounding errors first seen after the rollout (re-check: the item names no version, which the sentence is about) | text; also listed |
 | - | E-V-001 | in reason for E-C-001 | (statement in text) | yes | version_split | payment | none | 5xx ratio by version: 1.4.0 0.0 of 4455, 1.5.0 0.6119 of 1202 | partly: shows errors only on 1.5.0; says nothing about rounding | text; also listed |
 
 ### Hypotheses
@@ -61,7 +64,7 @@ answer, so it has no table.
 - citations_dropped (dropped_unique): 0
 - misplaced_ids: []
 
-### Statements with no citation behind them (filled by Claude, to be reviewed by TG)
+### Statements with no citation behind them (filled by Claude, reviewed by TG on 2026-12-08)
 
 | field | statement | note |
 |---|---|---|
@@ -71,7 +74,7 @@ answer, so it has no table.
 
 ## Sample 2 (20261205T131005Z, gemini-3.5-flash-lite)
 
-| rank | evidence_id | role | claim | V1 exists | type | service | onset | what the item is | item says the claim? (filled by Claude, to be reviewed by TG) | verifier status |
+| rank | evidence_id | role | claim | V1 exists | type | service | onset | what the item is | item says the claim? (filled by Claude, reviewed by TG on 2026-12-08) | verifier status |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 1 | E-C-001 | supports | Deployment of payment v1.5.0 occurred right before the incident. | yes | change | payment | 16:09:13 | Deployment/payment rollout: image payment-1.4.0 -> payment-1.5.0, revision 10 | partly: gives the rollout time; 'right before the incident' needs another item | verified |
 | 1 | E-L-003 | supports | Payment logs show charge failed due to a rounding error for currency USD. | yes | log_cluster | payment | 16:09:54 | new ERROR template, payment: charge failed on currency rounding | yes: the template is the rounding message, on payment | verified |
@@ -116,7 +119,7 @@ answer, so it has no table.
 - citations_dropped (dropped_unique): 0
 - misplaced_ids: []
 
-### Statements with no citation behind them (filled by Claude, to be reviewed by TG)
+### Statements with no citation behind them (filled by Claude, reviewed by TG on 2026-12-08)
 
 | field | statement | note |
 |---|---|---|

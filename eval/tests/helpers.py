@@ -5,6 +5,7 @@ import shutil
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpx
 from app.ai.gemini_client import APIError, TransportResult
 from app.ai.llm_config import GeminiSettings
 from app.telemetry.models import LogEntry
@@ -29,7 +30,8 @@ def settings(tmp_path: Path) -> GeminiSettings:
 
 
 class Transport:
-    """One script entry per request: an HTTP code, "bad", or an answer (default)."""
+    """One script entry per request: an HTTP code, "bad", "timeout", "reset" (the
+    connection fails), or an answer (default)."""
 
     def __init__(self, *script) -> None:
         self.script = list(script)
@@ -40,6 +42,10 @@ class Transport:
         step = self.script.pop(0) if self.script else None
         if isinstance(step, int):
             raise APIError(step, {"error": {"code": step, "message": "no"}})
+        if step == "timeout":
+            raise httpx.TimeoutException("slow")
+        if step == "reset":
+            raise httpx.ConnectError("reset")
         text = "not json" if step == "bad" else json.dumps(step or ANSWER)
         return TransportResult(text, "STOP", 5000, 700, 100)
 

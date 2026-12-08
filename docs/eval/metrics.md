@@ -96,6 +96,13 @@ Failed Gemini calls / all calls; retries; degraded investigations.
   answer that does not match the schema. Retries: attempt above 1. Calls stopped before
   sending (circuit open, quota) are counted apart.
 - Calls of answers replaced by `--resume` are included, and those answers are listed.
+- Re-run rule: transient API errors are re-run for every system; every replaced attempt is
+  reported. Transient means the job's last request, after the client's attempt budget, ended
+  in HTTP 429, 500, 503 or 504, a timeout or a connection error (no HTTP status: reset,
+  refused, DNS, TLS, read error). A job stopped by a quota and a crashed job are also run
+  again. Invalid output after any repair attempt, a refused prompt (canary or redaction
+  check) and a rejected request are results: they stay and are scored. So is any other HTTP
+  error.
 - Injected calls (robustness tests) are counted apart and never in M12.
 
 ## R3: Gemini unavailable

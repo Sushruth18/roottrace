@@ -32,17 +32,12 @@ for path in (ROOT / "backend", EVAL_DIR):
 import yaml
 from alerts import DerivedAlerts, derive_alerts
 from answer import (
-    DONE,
     Answer,
     answer_path,
     current_answers,
     load_answer,
     save_answer,
 )
-from systems import Context, Job, calls_of, tokens_of
-from systems.b1_rawlog import B1, B1_TOKEN_CAP
-from systems.rt import RT
-
 from app.ai import faults
 from app.ai.gemini_client import GeminiClient, RealTransport, Transport
 from app.ai.llm_calls import SENT_STATUSES, InMemorySink, JsonlSink
@@ -52,6 +47,9 @@ from app.ai.llm_policy import CircuitBreaker, RateLimiter
 from app.ai.rca_adapter import drop_tooling
 from app.telemetry.bundle import BundleTelemetrySource
 from app.telemetry.collect import RawTelemetry, collect_raw
+from systems import Context, Job, calls_of, tokens_of
+from systems.b1_rawlog import B1, B1_TOKEN_CAP
+from systems.rt import RT
 
 SYSTEMS = {s.name: s for s in (RT(), B1())}
 BUNDLE_DIR = ROOT / "eval" / "bundles"
@@ -66,6 +64,9 @@ MAX_OUTPUT_TOKENS = 4096
 TOKENS_PER_MINUTE = 200_000  # estimated input; Flash-Lite allows about 250K
 B1_GAP_S = 65.0
 ASSUMED_LATENCY_S = {"RT": 10.0, "B1": 30.0}  # for --dry-run's time estimate only
+
+RERUN_HTTP = frozenset({429, 500, 503, 504})  # Gemini's trouble, not the model's answer
+REFUSED_PROMPT = "redaction check failed"  # RT's and B1's wording
 
 Log = Callable[[str], None]
 
@@ -174,6 +175,27 @@ class Pacer:
         if system == "B1":
             self.last_b1 = self.clock()
         return seconds
+
+
+# ------------------------------------------------------------------ resume
+
+
+def runs_again(answer: Answer) -> bool:
+    """Whether --resume asks this job again. One rule for every system.
+
+    Yes after a quota stop, a crash, or when the last request ended in a transient API
+    error (RERUN_HTTP, a timeout or a connection error). Anything else that came of
+    asking is a result and stays: an answer, invalid output, a refused prompt or a
+    rejected request.
+    """
+    if answer.status in ("answered", "not_run_quota"):
+        return answer.status == "not_run_quota"
+    last = answer.calls[-1] if answer.calls else None
+    if last is not None and last.status != "ok":
+        return last.status in ("timeout", "transport_error") or (
+            last.status == "http_error" and last.http_code in RERUN_HTTP
+        )
+    return answer.status == "failed" and REFUSED_PROMPT not in answer.failures
 
 
 # ------------------------------------------------------------------ manifest
@@ -352,7 +374,7 @@ def run_eval(
     todo = []
     for job in jobs_for(run_ids, systems, k):
         path = answer_path(out, job.run_id, job.system, job.repetition)
-        if path.exists() and load_answer(path).status in DONE:
+        if path.exists() and not runs_again(load_answer(path)):
             continue
         todo.append(job)
     if transport is None:
@@ -363,20 +385,20 @@ def run_eval(
     pacer = Pacer(clock=clock, sleep=sleep, log=log)
     loaded: dict[str, Loaded] = {}
     sent, stopped = 0, None
-    for index, job in enumerate(todo):
+    for job in todo:
         system = by_name[job.system]
-        if stopped is None and max_calls is not None and sent >= max_calls:
-            stopped = "--max-calls reached"
+        # A job starts only if its whole attempt budget still fits.
+        capped = stopped is None and max_calls is not None and not offline
+        if capped and max_calls - sent < system.max_attempts:
+            stopped = (
+                f"--max-calls reached ({job.system} needs {system.max_attempts}, "
+                f"{max_calls - sent} left)"
+            )
         if stopped is not None:
             answer = _blank(job, model, "not_run_quota", f"not run (quota): {stopped}")
             save_answer(out, answer)
             log(_summary(answer))
             continue
-        attempts = system.max_attempts
-        if max_calls is not None:  # keep one call for every job still to come
-            later = len(todo) - index - 1
-            attempts = max(1, min(attempts, max_calls - sent - later))
-
         records = InMemorySink()
         # A call that is not sent must not count against the daily cap.
         sink = (
@@ -400,7 +422,7 @@ def run_eval(
                     sleep=(lambda _s: None) if no_gemini else sleep,
                 ),
                 records=records,
-                attempts=attempts,
+                attempts=system.max_attempts,
                 before_send=(
                     (lambda tokens: 0.0)
                     if offline

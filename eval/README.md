@@ -29,7 +29,7 @@ code differed from it.
 | `--runs` | `core`, `dev`, or IDs from [runs.yaml](runs.yaml) |
 | `--k` | repetitions per Gemini system |
 | `--model` | `light` (`RT_MODEL_LIGHT`) or `investigate` (`RT_MODEL_INVESTIGATE`) |
-| `--max-calls N` | at most N HTTP requests; one is kept back for each job still to come |
+| `--max-calls N` | at most N HTTP requests; a job starts only if its full attempt budget fits (RT 3, B1 1) |
 | `--out DIR` | default `eval/answers/<UTC date>-<model>-<git sha>/` |
 | `--resume` | carry on in `--out` (required) |
 | `--no-gemini` | build everything, send nothing |
@@ -50,9 +50,14 @@ timeout, no fallback model, never the demo reserve, a fresh circuit breaker per 
 | Status | Meaning | `--resume` |
 |---|---|---|
 | `answered` | the model answered | skipped |
-| `degraded` | RT only: no model answer; `rule_based_ranking` is the scorer's ranking, not hypotheses | skipped |
-| `failed` | a crash, a refused prompt, or B1 got no usable answer | run again |
+| `degraded` | RT only: no model answer; `rule_based_ranking` is the scorer's ranking, not hypotheses | run again after a transient API error, else skipped |
+| `failed` | a crash, a refused prompt, or B1 got no usable answer | run again after a crash or a transient API error, else skipped |
 | `not_run_quota` | stopped by a quota | run again |
+
+A transient API error is HTTP 429, 500, 503, 504, a timeout or a connection error on the
+job's last request. Invalid output, a refused prompt and a rejected request are results. The
+rule is the same for every system; a replaced answer is kept as `.prev-N`, listed in the report and counted in M12
+([metrics](../docs/eval/metrics.md#m12-api-failure-rate)).
 
 The console shows statuses and counts only, nothing a system said.
 

@@ -13,7 +13,6 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 Status = Literal["answered", "degraded", "failed", "not_run_quota"]
-DONE: frozenset[str] = frozenset({"answered", "degraded"})  # --resume skips these
 Level = Literal["low", "medium", "high"]
 
 

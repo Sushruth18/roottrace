@@ -7,6 +7,7 @@ import jsonschema
 import report
 import score
 import synthetic as syn
+from answer import save_answer
 from helpers import ROOT
 
 
@@ -129,6 +130,23 @@ def test_grades_are_folded_in(tmp_path):
     assert "supports 1 of 2 (50%), partly 0, no 1" in text
     assert data["citation_grades"]["does_not_support"] == 1
     assert any(f["kind"] == "unsupported_citation" for f in data["failures"])
+
+
+def test_a_replaced_attempt_is_listed_and_its_calls_count(tmp_path):
+    world = syn.build(tmp_path)
+    # What --resume does to the answer that a 503 degraded.
+    again = syn.answer(syn.S4_FIRST, "RT", ("payment", "network_latency", "high"))
+    save_answer(world.answers, again)
+    scores = score.score_all(world.answers, world.truth, **world.kwargs())
+    text = report.render(scores, tmp_path / "out")
+    replaced = section(text, "Earlier attempts replaced by --resume")
+    assert table_rows(replaced) == [
+        f"| {syn.S4_FIRST} | RT | degraded | gemini 503 after 3 attempts | 3 |"
+    ]
+    rt = next(s for s in scores.summary if s["system"] == "RT")["api"]
+    # 6 current answers with one call each, and the 3 of the replaced one.
+    assert (rt["calls"], rt["failed_calls"], rt["retries"]) == (9, 3, 2)
+    assert rt["degraded"] == 0
 
 
 def test_results_match_the_schema(tmp_path):

@@ -47,8 +47,9 @@ incident. The prompt then says how many older lines were left out, per service.
 ## Differences from RT that affect a comparison
 
 - **Attempts:** B1 gets 1 HTTP attempt; RT gets up to 3, including one repair of invalid
-  output. A quick retry of a large prompt would hit the token limit. A failed B1 job is run
-  again by `--resume`; a degraded RT job is not.
+  output. A quick retry of a large prompt would hit the token limit. `--resume` runs a B1 or
+  RT job again after a transient API error (429, 500, 503, 504, timeout, connection error);
+  invalid output and rejected requests stay as results for both systems.
 - RT's confidence is computed from verification; B1's is the model's label. The two numbers
   are not the same measure.
 

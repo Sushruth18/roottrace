@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 import run_eval as harness
 from answer import Answer, current_answers, load_answer, save_answer
+from app.ai import investigator
 from helpers import (
     DEV_BUNDLE,
     DEV_RUN,
@@ -17,7 +18,7 @@ from helpers import (
     copies_of_the_dev_bundle,
     settings,
 )
-from systems.b1_rawlog import B1
+from systems.b1_rawlog import B1, Prompt
 from systems.rt import RT
 
 RUNS = ("r-20990101-001", "r-20990101-002", "r-20990101-003")
@@ -144,10 +145,83 @@ def test_degraded_and_failed_answers_do_not_stop(evaluate):
     )
     assert answers[(RUNS[1], "RT")].status == "answered"  # a fresh breaker
 
+
+# ------------------------------------------------------------------ what resume re-runs
+
+
+@pytest.mark.parametrize(
+    ("system", "script", "status", "reason"),
+    [
+        (RT(), (503, 503, 503), "degraded", "gemini 503 after 3 attempts"),
+        (RT(), (500, 500, 500), "degraded", "gemini 500 after 3 attempts"),
+        (RT(), (504, 504, 504), "degraded", "gemini 504 after 3 attempts"),
+        (RT(), ("timeout",) * 3, "degraded", "gemini timeout after 3 attempts"),
+        (RT(), ("reset",) * 3, "degraded", "gemini transport error after 3 attempts"),
+        (RT(), ("bad", 503, 503), "degraded", "gemini 503 after 3 attempts"),
+        (B1(), (503,), "failed", "gemini 503 after 1 attempt"),
+        (B1(), (500,), "failed", "gemini 500 after 1 attempt"),
+        (B1(), (504,), "failed", "gemini 504 after 1 attempt"),
+        (B1(), ("timeout",), "failed", "gemini timeout after 1 attempt"),
+        (B1(), ("reset",), "failed", "gemini transport error after 1 attempt"),
+        (B1(), (429,), "not_run_quota", "gemini 429 after 1 attempt"),
+    ],
+)
+def test_resume_reruns_a_transient_error(
+    evaluate, tmp_path, system, script, status, reason
+):
+    run = {"runs": RUNS[:1], "systems": (system,)}
+    _, answers, _ = evaluate(Transport(*script), **run)
+    first = answers[(RUNS[0], system.name)]
+    assert (first.status, first.failures) == (status, [reason])
+
     again = Transport()
-    _, answers, _ = evaluate(again, runs=RUNS[:2], resume=True)
-    assert len(again.requests) == 1  # failed is re-run, degraded is not
-    assert answers[(RUNS[0], "B1")].status == "answered"
+    _, answers, _ = evaluate(again, resume=True, **run)
+    assert len(again.requests) == 1
+    assert answers[(RUNS[0], system.name)].status == "answered"
+    kept = tmp_path / "out" / system.name / f"{RUNS[0]}.r1.prev-1.json"
+    assert load_answer(kept) == first  # with its reason and its calls
+    assert len(first.calls) == len(script)
+
+
+@pytest.mark.parametrize(
+    ("system", "script", "status", "reason"),
+    [
+        (RT(), ("bad", "bad"), "degraded", "invalid output"),
+        (RT(), (503, "bad", "bad"), "degraded", "invalid output"),
+        (B1(), ("bad",), "failed", "invalid output"),
+        (RT(), (400,), "degraded", "gemini rejected the request (400)"),
+        (B1(), (400,), "failed", "gemini rejected the request (400)"),
+        (RT(), (403,), "degraded", "gemini rejected the request (403)"),
+        (B1(), (403,), "failed", "gemini rejected the request (403)"),
+    ],
+)
+def test_resume_keeps_a_result(evaluate, system, script, status, reason):
+    run = {"runs": RUNS[:1], "systems": (system,)}
+    _, answers, _ = evaluate(Transport(*script), **run)
+    first = answers[(RUNS[0], system.name)]
+    assert (first.status, first.failures) == (status, [reason])
+
+    again = Transport()
+    _, answers, _ = evaluate(again, resume=True, **run)
+    assert again.requests == []
+    assert answers[(RUNS[0], system.name)] == first
+
+
+def test_resume_keeps_a_refused_prompt(evaluate, monkeypatch):
+    def refuse(_pack):
+        raise investigator.InvestigationError("redaction check failed")
+
+    monkeypatch.setattr(investigator, "_checked_prompt", refuse)
+    monkeypatch.setattr(Prompt, "refused", lambda _self: True)
+    _, answers, _ = evaluate(Transport(), runs=RUNS[:1])
+    assert [(a.status, a.failures) for a in answers.values()] == [
+        ("failed", ["redaction check failed"])
+    ] * 2
+
+    monkeypatch.undo()
+    again = Transport()
+    evaluate(again, runs=RUNS[:1], resume=True)
+    assert again.requests == []
 
 
 def test_a_crash_in_one_run_is_recorded_and_the_rest_go_on(evaluate, tmp_path):
@@ -160,31 +234,42 @@ def test_a_crash_in_one_run_is_recorded_and_the_rest_go_on(evaluate, tmp_path):
         assert answers[(RUNS[1], system)].status == "answered"
     assert any("crashed with BadGzipFile" in line for line in logged)
 
+    copies_of_the_dev_bundle(tmp_path / "bundles", RUNS[0])
+    again = Transport()
+    _, answers, _ = evaluate(again, runs=RUNS[:2], resume=True)
+    assert len(again.requests) == 2  # a crash is run again
+    assert answers[(RUNS[0], "RT")].status == "answered"
+
 
 @pytest.mark.parametrize(
-    ("max_calls", "sent", "expected"),
-    [
-        (2, 2, ["answered", "answered", "not_run_quota", "not_run_quota"]),
-        (1, 1, ["answered", "not_run_quota", "not_run_quota", "not_run_quota"]),
-        (0, 0, ["not_run_quota"] * 4),
-    ],
+    ("max_calls", "sent"), [(0, 0), (2, 0), (3, 2), (4, 2), (5, 4)]
 )
-def test_max_calls_counts_requests(evaluate, max_calls, sent, expected):
+def test_max_calls_starts_only_jobs_with_a_full_budget(evaluate, max_calls, sent):
+    # RT needs 3 calls left to start, B1 needs 1. Jobs: RT, B1, RT, B1, one call each.
     transport = Transport()
     manifest, answers, _ = evaluate(transport, runs=RUNS[:2], max_calls=max_calls)
     assert len(transport.requests) == sent
     got = [answers[(r, s)].status for r in RUNS[:2] for s in ("RT", "B1")]
-    assert got == expected
-    assert manifest["stopped"] == "--max-calls reached"
+    assert got == ["answered"] * sent + ["not_run_quota"] * (4 - sent)
+    stopped = manifest["stopped"]
+    assert stopped is None if sent == 4 else stopped.startswith("--max-calls reached")
 
 
-def test_max_calls_keeps_one_for_each_job_to_come(evaluate):
-    # RT may try 3 times, but one of the 2 requests is B1's.
-    transport = Transport(503)
-    _, answers, _ = evaluate(transport, runs=RUNS[:1], max_calls=2)
-    assert len(transport.requests) == 2
-    assert answers[(RUNS[0], "RT")].status == "degraded"
+def test_max_calls_never_cuts_a_budget(evaluate):
+    transport = Transport(503, 503, 503)
+    manifest, answers, _ = evaluate(transport, runs=RUNS[:1], max_calls=4)
+    assert answers[(RUNS[0], "RT")].degraded_reason == "gemini 503 after 3 attempts"
     assert answers[(RUNS[0], "B1")].status == "answered"
+    assert len(transport.requests) == 4 and manifest["stopped"] is None
+
+    # Too few for RT's re-run: nothing is sent, and a later resume still runs it.
+    transport = Transport()
+    manifest, answers, _ = evaluate(transport, runs=RUNS[:1], max_calls=2, resume=True)
+    assert transport.requests == []
+    assert answers[(RUNS[0], "RT")].status == "not_run_quota"
+    assert manifest["stopped"] == "--max-calls reached (RT needs 3, 2 left)"
+    _, answers, _ = evaluate(transport, runs=RUNS[:1], resume=True)
+    assert answers[(RUNS[0], "RT")].status == "answered"
 
 
 def test_repetitions(evaluate, tmp_path):

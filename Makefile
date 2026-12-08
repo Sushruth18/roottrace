@@ -324,3 +324,18 @@ check-demo: ## make check, plus: demo profile active and >= 5 Flash calls left t
 
 scripts-test: ## scripts/ tests (alert profile switch, health table); no cluster
 	uv run --no-project --with pytest --with pyyaml pytest -q scripts/tests
+
+# ---------------------------------------------------------------- ShopLite console (Dec 8, SK)
+.PHONY: console console-test
+
+CONSOLE_PORT ?= 8090
+
+console: ## ShopLite console: demo buttons + shop health on http://127.0.0.1:8090 (docs/console.md); log .local/logs/console.log
+	@mkdir -p .local/logs
+	@echo "ShopLite console on http://127.0.0.1:$(CONSOLE_PORT) (Ctrl+C stops; log .local/logs/console.log)"
+	cd chaos && OTEL_SDK_DISABLED=true uv run --no-project --with fastapi --with uvicorn --with pyyaml \
+	  python -m console --port $(CONSOLE_PORT) >> ../.local/logs/console.log 2>&1
+
+console-test: ## Console tests (fake inject backend, Prometheus, kubectl, RootTrace API); no cluster, no network
+	cd chaos && uv run --no-project --with pytest --with pyyaml --with fastapi --with httpx \
+	  pytest -q -p no:warnings tests/test_console.py

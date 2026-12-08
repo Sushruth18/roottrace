@@ -1,0 +1,132 @@
+# ShopLite console
+
+A local page for the live demo: the shop's health per service, the fault buttons, and a
+timeline that times the demo (injected -> first alert -> RootTrace incident). It sits in the
+left half of the screen, RootTrace in the right half.
+
+```
+make console        # http://127.0.0.1:8090 (Ctrl+C stops); process log .local/logs/console.log
+make console-test   # tests with fakes: no cluster, no network
+```
+
+Code: `chaos/console/` (FastAPI + uvicorn, run with `uv run --no-project --with ...`, so it uses
+neither the backend's environment nor its code). Page: `chaos/console/static/index.html`, one
+file, vanilla JS, inline CSS, no CDN and no build step, so it works offline.
+
+## Boundary rules
+
+- **RootTrace never reads the console.** Nothing scrapes it, it exports no telemetry (no
+  OpenTelemetry; `make console` sets `OTEL_SDK_DISABLED=true`), and its words (fault, S7,
+  chaos) stay in this page, its log and `.local/console/`. The console reads RootTrace's
+  `GET /api/incidents` (and `GET /api/incidents/{id}` once per new incident); it never writes
+  to RootTrace's API or database. If the API is down, the incident events are skipped.
+- **Localhost only.** It binds 127.0.0.1 (other hosts are refused at start-up) and answers only
+  `Host: 127.0.0.1` or `localhost`. Every POST needs the header `X-Console: 1` (403 without
+  it): another site cannot send that header without a CORS preflight, which the console does
+  not answer.
+- **Cluster writes go through `chaos/inject.py` only.** A fault is `inject.inject()` as a dev
+  run without `--capture`. Its ground truth goes to `.local/console/runs/` with run IDs
+  `r-YYYYMMDD-9NN`, never to `eval/`. The console never reads or writes eval ground truth.
+  Its own reads are `kubectl get`, Prometheus GET and RootTrace GET.
+- It does not import `backend/app`.
+
+## Buttons
+
+| Button | What inject.py changes | Expected | Ends |
+|---|---|---|---|
+| S7 | payment 1.4.0 -> 1.5.0 + release note | 5xx on order and gateway, HighErrorRate | Clear, or RootTrace's rollback |
+| S4 | NetworkChaos payment -> order 600 ms +-100 ms (chaos-testing) | p95 > 800 ms on order and gateway, LatencyP95High | by itself after 5 min; Clear deletes the object |
+| S1 | inventory admin call: exits, start-up fails for 300 s | inventory CrashLoopBackOff, 500/502 on orders | by itself after 300 s |
+| S3 | order admin call: 340 KiB per paid order kept | order OOMKilled about every 2 min | by itself after 600 s; Clear calls DELETE /state |
+| S6 | order-config `PAYMENT_TIMEOUT_MS=40`, order restarted | about half the orders fail on payment timeouts | Clear |
+| catalog-rollout | catalog 2.3.0 -> 2.3.1 + release note (C2's first step) | nothing | Undo |
+
+One fault at a time: a second gets 409, and so does any fault while `inject.py` has an open
+run (the console and the command line share `.local/inject_state.json`). The catalog rollout
+does not take that slot, so it can run next to one fault. Clicking a button opens a confirm
+panel in the page; nothing happens until Inject is pressed.
+
+Before injecting, the console runs inject.py's quiet-baseline check with `capture=False`: as
+for `inject.py run` without `--capture`, a noisy baseline only gives a warning (logged, and
+shown on the banner). It never refuses. No `allow_quiet_skip` was needed.
+
+## Reconcile
+
+At start-up and on every status poll the console compares its state
+(`.local/console/state.json`) with inject.py's open run and the cluster:
+
+- Its own S7 run is open but payment is back on 1.4.0 (RootTrace's executor rolled it back):
+  "cleared by rollback". The console closes the run (notes `cleared_at` in the dev run's
+  ground truth, frees inject.py's slot) **without touching the cluster**, and never rolls back
+  again. The same applies to S6 if `PAYMENT_TIMEOUT_MS` is back.
+- A run cleared with `inject.py clear` while the console was running or stopped: forgotten.
+- A run started from the command line (`inject.py`, `batch.py`): shown, never cleared from
+  here (its ground truth may be an eval run's).
+
+## Baseline
+
+**Check baseline** lists what differs from `deploy/shop` and from no fault: an open run,
+images, `<service>-config` values, NetworkChaos objects in chaos-testing, PodNetworkChaos
+left in shop, order's admin `/state` (read with `kubectl exec`), and pods not ready.
+**Restore baseline** works only from a check made in the last 10 minutes, once per check.
+It clears the open run with `inject.clear()`, checks again, then puts the rest back through
+inject.py's handlers: image + release note (the newest ReplicaSet with the baseline image),
+ConfigMap value + restart, delete NetworkChaos + PodNetworkChaos cleanup, order's
+`DELETE /state`. Pods not ready (S1) are reported, not restarted: the switch ends by itself,
+and `kubectl -n shop rollout restart deployment/inventory` is the emergency fix.
+
+## Health
+
+The 5xx ratio and p95 are the alert rules' own expressions
+(`deploy/observability/prometheus/rules/standard.yaml`) without `> threshold`; the thresholds
+come from the same file (5 %, 800 ms).
+
+| Tile | When |
+|---|---|
+| bad (red) | over a threshold, an alert firing, no ready pod, CrashLoopBackOff / image pull error |
+| warn (amber) | over half a threshold, an alert pending, fewer pods ready than desired, a restart in 15 min |
+| ok (green) | none of those; the only place the console uses green |
+| unknown (grey) | no metrics |
+
+Restarts in 15 min come from the pods' restart counts as the console has watched them (plus a
+termination the pod reports, while it has watched for less than 15 min).
+
+## API
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/status` | services, loadgen (rps = gateway's), alerts, active fault, alert profile, sources |
+| GET | `/api/series?service=x` | 10 min of rps / 5xx ratio / p95 ms, 15 s step (all services without `service`) |
+| GET | `/api/events` | last 30 events (console actions, version changes, alerts firing/resolved, RootTrace incidents) and the timeline |
+| GET | `/api/faults` | the buttons |
+| POST | `/api/faults/{id}/inject` | `{"params": {...}}` optional, e.g. S6 `payment_timeout_ms` |
+| POST | `/api/faults/clear` | the fault; `{"id": "catalog-rollout"}` undoes the rollout |
+| POST | `/api/baseline/check` | |
+| POST | `/api/baseline/restore` | 409 without a fresh check |
+
+Version changes come from each deployment's revision as the console sees it change (a rollback
+reuses an old ReplicaSet, so creation times cannot tell); "rollback" is added when the
+ReplicaSet is older than the revision it replaced. "Incident opened" is when RootTrace received
+the incident's first alert.
+
+## Demo layout
+
+```
++---------------------------+---------------------------+
+| ShopLite console (:8090)  | RootTrace UI (:5173)      |
+| tiles, timeline, buttons  | Inbox -> incident -> Act  |
++---------------------------+---------------------------+
+```
+
+1. `make check-demo` (demo alert profile), `make rt-api`, `make rt-worker`, `make rt-watcher`,
+   the UI, then `make console`. Both windows half width (~900 px).
+2. **Check baseline**: clean (or **Restore baseline**).
+3. **catalog-rollout**, wait 2 min, **S7**. Watch payment's tile, then the timeline fill:
+   first alert, then RootTrace's incident.
+4. Approve the rollback in RootTrace. payment returns to 1.4.0, the console shows "cleared by
+   rollback" and the event "payment 1.5.0 -> 1.4.0 ... (rollback)".
+5. Undo the catalog rollout (or Restore baseline).
+
+Files: `.local/console/state.json` (state), `.local/console/console.log` (what the console
+did, including inject.py's output), `.local/console/runs/` (dev run ground truth),
+`.local/logs/console.log` (the process's own output).

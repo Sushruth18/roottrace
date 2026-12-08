@@ -26,6 +26,22 @@ uv run chaos/inject.py cleanup [--namespace shop]   # empty PodNetworkChaos left
 
 Tests (no cluster): `cd chaos && uv run --no-project --with pytest --with pyyaml pytest -q tests`.
 
+## Console (`console/`)
+
+`make console` serves a page on http://127.0.0.1:8090 for the live demo: health per service,
+buttons for S7, S4, S1, S3, S6 and the catalog rollout (C2's first step), and a timeline
+(injected -> first alert -> RootTrace incident). Each button runs `inject.inject()` as a dev
+run without `--capture` (ground truth in `.local/console/runs/`, run IDs `r-YYYYMMDD-9NN`,
+never `eval/`); Clear runs `inject.clear()`. One fault at a time, shared with this command
+line through `.local/inject_state.json`; the console never clears a run started here.
+
+Rules: localhost only, `X-Console: 1` on every POST, no telemetry (RootTrace never reads it),
+no `backend/app` import, reads only `kubectl get`, Prometheus and RootTrace's
+`GET /api/incidents`. After RootTrace's rollback of S7 the console marks the run "cleared by
+rollback" without touching the cluster. Details and demo layout (console left, RootTrace
+right): `docs/console.md`. Tests: `make console-test` (fakes only; `make chaos-test` skips
+them without FastAPI).
+
 ## Quiet baseline (`run`)
 
 Why: a bundle's window starts 45 minutes before its first alert (capture's

@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShopLite console</title>
+<style>
+  /* Colour tokens from frontend/UI_RULES.md. Healthy green: a healthy service tile only. */
+  :root {
+    --bg: #0B0F14; --surface: #111827; --raised: #1F2937; --border: #2A3441;
+    --text: #E5E7EB; --muted: #9CA3AF; --accent: #38BDF8;
+    --critical: #F87171; --warning: #FBBF24; --healthy: #34D399;
+    --sans: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 var(--sans); }
+  main { max-width: 920px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+  .mono { font-family: var(--mono); }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  h2 { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+       color: var(--muted); margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+  h2 .spacer { flex: 1; }
+  section { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+
+  /* header */
+  header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0 8px 0 0; font-weight: 650; letter-spacing: -.01em; }
+  .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px;
+           border: 1px solid var(--border); background: var(--raised); font-size: 12px; white-space: nowrap; }
+  .badge.accent { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+  .badge.warning { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 45%, var(--border)); }
+  .badge.critical { color: var(--critical); border-color: color-mix(in srgb, var(--critical) 50%, var(--border)); }
+  header .grow { flex: 1; }
+  #clock { font-size: 16px; }
+
+  /* service grid */
+  .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .tile { --hc: var(--muted); border: 1px solid var(--border); border-top: 3px solid var(--hc);
+          border-radius: 8px; padding: 8px; background: var(--bg); min-width: 0; }
+  .tile.ok { --hc: var(--healthy); }
+  .tile.warn { --hc: var(--warning); }
+  .tile.bad { --hc: var(--critical); background: color-mix(in srgb, var(--critical) 9%, var(--bg)); }
+  .tile .top { display: flex; align-items: baseline; gap: 8px; }
+  .tile .name { font-weight: 650; font-size: 14px; }
+  .tile .ver { color: var(--muted); font-size: 12px; }
+  .tile .state { margin-left: auto; color: var(--hc); font-size: 12px; font-weight: 600; }
+  .tile .state::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+                         background: var(--hc); margin-right: 4px; vertical-align: 0; }
+  .nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 8px 0 4px; }
+  .num b { display: block; font: 600 14px var(--mono); }
+  .num span { color: var(--muted); font-size: 11px; }
+  .num.over b { color: var(--critical); }
+  .pods { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 4px; }
+  .pods .warn { color: var(--warning); }
+  .reasons { font-size: 11px; color: var(--hc); margin-top: 4px; min-height: 16px;
+             overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .spark { display: grid; grid-template-columns: 28px 1fr; align-items: center; gap: 4px; margin-top: 4px; }
+  .spark span { font-size: 10px; color: var(--muted); }
+  .spark svg { width: 100%; height: 20px; display: block; }
+  .legend { font-size: 11px; color: var(--muted); font-weight: 400; text-transform: none; letter-spacing: 0; }
+
+  /* faults */
+  .banner { border: 1px solid var(--critical); background: color-mix(in srgb, var(--critical) 10%, var(--surface));
+            border-radius: 8px; padding: 8px 16px; display: flex; align-items: center; gap: 16px; margin-bottom: 8px; }
+  .banner.rollout { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+  .banner .what { flex: 1; min-width: 0; }
+  .banner .title { font-weight: 650; }
+  .banner .timer { font: 600 20px var(--mono); }
+  .err { color: var(--critical); font-size: 12px; }
+  .faults { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  @media (max-width: 760px) { .faults { grid-template-columns: 1fr; } }
+  .fault { text-align: left; color: var(--text); background: var(--bg); border: 1px solid var(--border);
+           border-radius: 8px; padding: 8px; cursor: pointer; font: inherit; display: grid; gap: 2px; }
+  .fault:hover:not(:disabled) { border-color: var(--accent); background: var(--raised); }
+  .fault:disabled { opacity: .45; cursor: not-allowed; }
+  .fault.selected { border-color: var(--accent); }
+  .fault .row { display: flex; gap: 8px; align-items: baseline; }
+  .fault .id { font: 600 12px var(--mono); color: var(--accent); }
+  .fault .t { font-weight: 600; }
+  .fault .tgt { margin-left: auto; font-size: 11px; color: var(--muted); }
+  .fault .d { font-size: 12px; color: var(--muted); }
+  .confirm { border: 1px solid var(--warning); border-radius: 8px; padding: 8px 16px; margin-top: 8px;
+             background: color-mix(in srgb, var(--warning) 6%, var(--surface)); display: grid; gap: 8px; }
+  .confirm .q { font-weight: 600; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button.btn { font: 600 13px var(--sans); border-radius: 6px; padding: 4px 16px; cursor: pointer;
+               border: 1px solid var(--border); background: var(--raised); color: var(--text); }
+  button.btn:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #0B0F14; }
+  button.danger { background: var(--critical); border-color: var(--critical); color: #0B0F14; }
+  button.outline-warn { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 60%, var(--border)); background: transparent; }
+  .baseline { margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--border); }
+  .diffs { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 12px; }
+  .diffs li { display: flex; gap: 8px; }
+  .diffs .k { font-family: var(--mono); color: var(--warning); min-width: 64px; }
+  .diffs .fix { margin-left: auto; color: var(--muted); white-space: nowrap; }
+
+  /* timeline */
+  .steps { display: flex; align-items: stretch; gap: 0; overflow-x: auto; }
+  .step { flex: 1; min-width: 120px; border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: var(--bg); }
+  .step.done { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+  .step.alert.done { border-color: var(--critical); }
+  .step .l { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .step .v { font: 600 14px var(--mono); }
+  .step .s { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gap { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 4px; min-width: 56px; }
+  .gap b { font: 600 13px var(--mono); color: var(--accent); }
+  .gap i { color: var(--muted); font-style: normal; }
+
+  /* events */
+  .events { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow-y: auto; }
+  .events li { display: grid; grid-template-columns: 64px 104px 1fr; gap: 8px; padding: 4px 0;
+               border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); font-size: 12px; }
+  .chip { font: 600 10px var(--mono); text-transform: uppercase; padding: 1px 6px; border-radius: 4px;
+          border: 1px solid var(--border); color: var(--muted); justify-self: start; }
+  .chip.inject, .chip.restore { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 50%, var(--border)); }
+  .chip.alert_firing, .chip.inject_failed, .chip.clear_failed { color: var(--critical); border-color: color-mix(in srgb, var(--critical) 50%, var(--border)); }
+  .chip.clear, .chip.version, .chip.incident { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+  footer { color: var(--muted); font-size: 11px; display: flex; gap: 16px; flex-wrap: wrap; }
+  footer .down { color: var(--warning); }
+  #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); max-width: 640px;
+           background: var(--raised); border: 1px solid var(--critical); color: var(--text);
+           padding: 8px 16px; border-radius: 8px; display: none; }
+  #toast.show { display: block; }
+  #toast.info { border-color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>ShopLite console</h1>
+    <span id="profile" class="badge">alert profile …</span>
+    <span id="loadgen" class="badge">loadgen …</span>
+    <span id="firing" class="badge">alerts …</span>
+    <span class="grow"></span>
+    <span id="clock" class="mono"></span>
+  </header>
+
+  <section>
+    <h2>Services <span class="spacer"></span>
+      <span class="legend" id="legend">sparklines: last 10 min · dashed line = alert threshold</span></h2>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <section>
+    <h2>Demo timeline</h2>
+    <div id="timeline"></div>
+  </section>
+
+  <section>
+    <h2>Faults <span class="spacer"></span><span class="legend">one at a time; the catalog rollout may run next to one</span></h2>
+    <div id="banners"></div>
+    <div class="faults" id="faults"></div>
+    <div id="confirm"></div>
+    <div class="baseline">
+      <div class="actions">
+        <button class="btn" id="check">Check baseline</button>
+        <button class="btn outline-warn" id="restore" disabled>Restore baseline</button>
+        <span class="muted small" id="baseline-note"></span>
+      </div>
+      <div id="baseline"></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Events <span class="spacer"></span><span class="legend">console actions, versions, alerts, RootTrace incidents</span></h2>
+    <ul class="events" id="events"></ul>
+  </section>
+
+  <footer id="sources"></footer>
+</main>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const S = { status: null, events: null, series: null, faults: [], confirm: null, pending: false };
+const SVG = "http://www.w3.org/2000/svg";
+
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid == null || kid === false) continue;
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+const $ = (id) => document.getElementById(id);
+const fill = (id, ...kids) => $(id).replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
+
+async function getJSON(url) {
+  const r = await fetch(url, { cache: "no-store" });
+  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+  return r.json();
+}
+async function post(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "X-Console": "1", "Content-Type": "application/json" },
+                               body: JSON.stringify(body || {}) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : `HTTP ${r.status}`);
+  return data;
+}
+let toastTimer;
+function toast(text, kind) {
+  const t = $("toast");
+  t.textContent = text; t.className = "show " + (kind || "");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = ""; }, 6000);
+}
+
+const fmtRps = (v) => v == null ? "–" : v < 10 ? v.toFixed(1) : String(Math.round(v));
+const fmtPct = (r) => r == null ? "–" : (r * 100 < 10 ? (r * 100).toFixed(1) : Math.round(r * 100)) + "%";
+const fmtMs = (v) => v == null ? "–" : String(Math.round(v));
+const clock = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour12: false }) : "–";
+function dur(s) {
+  if (s == null) return "–";
+  s = Math.max(0, Math.round(s));
+  const m = Math.floor(s / 60), r = s % 60;
+  return m >= 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}m` : `${m}:${String(r).padStart(2, "0")}`;
+}
+const since = (iso) => iso ? (Date.now() - new Date(iso).getTime()) / 1000 : null;
+
+/* ---------------------------------------------------------------- header */
+function renderHeader() {
+  const s = S.status; if (!s) return;
+  const p = s.alert_profile || {};
+  const prof = $("profile");
+  const name = p.loaded || p.annotation;
+  prof.textContent = "alert profile: " + (name || "unknown");
+  prof.className = "badge " + (!name || (p.annotation && p.loaded && p.annotation !== p.loaded) ? "warning"
+                              : name === "demo" ? "accent" : "");
+  prof.title = p.error || `annotation ${p.annotation || "none"}, loaded ${p.loaded || "unknown"}`;
+  const lg = s.loadgen || {};
+  const lgEl = $("loadgen");
+  lgEl.textContent = lg.replicas === 0 ? "loadgen stopped" : `loadgen ${fmtRps(lg.rps)} rps`;
+  lgEl.className = "badge " + (lg.replicas === 0 || lg.ready === 0 ? "warning" : "");
+  const firing = s.firing_alerts || 0, pending = (s.alerts || []).length - firing;
+  const f = $("firing");
+  f.textContent = firing ? `${firing} alert${firing > 1 ? "s" : ""} firing` : pending ? `${pending} pending` : "no alerts";
+  f.className = "badge " + (firing ? "critical" : pending ? "warning" : "");
+  f.title = (s.alerts || []).map((a) => `${a.name} ${a.state} on ${a.service}`).join("\n");
+}
+
+/* ---------------------------------------------------------------- service grid */
+function spark(values, threshold) {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 100 20"); svg.setAttribute("preserveAspectRatio", "none");
+  const nums = (values || []).filter((v) => v != null);
+  const top = Math.max(threshold * 1.25, ...nums, 1e-9);
+  const y = (v) => 19 - (v / top) * 18;
+  const line = (attrs) => { const el = document.createElementNS(SVG, "polyline");
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); svg.append(el); };
+  line({ points: `0,${y(threshold)} 100,${y(threshold)}`, stroke: "#9CA3AF", "stroke-width": "1",
+         "stroke-dasharray": "3 3", fill: "none", "vector-effect": "non-scaling-stroke", opacity: ".6" });
+  if (nums.length) {
+    const n = values.length; let seg = [];
+    const flush = () => { if (seg.length > 1) line({ points: seg.join(" "), fill: "none", "stroke-width": "1.5",
+      stroke: nums[nums.length - 1] > threshold ? "#F87171" : "#38BDF8", "vector-effect": "non-scaling-stroke" }); seg = []; };
+    values.forEach((v, i) => { if (v == null) flush(); else seg.push(`${(i / Math.max(1, n - 1)) * 100},${y(v)}`); });
+    flush();
+  }
+  return svg;
+}
+function renderGrid() {
+  const s = S.status; if (!s) return;
+  const th = s.thresholds || { error_ratio: 0.05, p95_ms: 800 };
+  const tiles = s.services.map((svc) => {
+    const http = "rps" in svc;
+    const ser = S.series && S.series.services && S.series.services[svc.name];
+    const podsWarn = svc.pods_desired != null && svc.pods_ready < svc.pods_desired;
+    return h("div", { class: "tile " + svc.health, title: (svc.commit ? "release note: " + svc.commit + "\n" : "") + (svc.image || "") },
+      h("div", { class: "top" }, h("span", { class: "name" }, svc.name),
+        h("span", { class: "ver mono" }, svc.version || "–"), h("span", { class: "state" }, svc.health)),
+      http ? h("div", { class: "nums" },
+        h("div", { class: "num" }, h("b", {}, fmtRps(svc.rps)), h("span", {}, "rps")),
+        h("div", { class: "num" + (svc.error_ratio > th.error_ratio ? " over" : "") }, h("b", {}, fmtPct(svc.error_ratio)), h("span", {}, "5xx")),
+        h("div", { class: "num" + (svc.p95_ms > th.p95_ms ? " over" : "") }, h("b", {}, fmtMs(svc.p95_ms)), h("span", {}, "p95 ms")))
+        : h("div", { class: "nums" }, h("div", { class: "num" }, h("b", {}, "—"), h("span", {}, "no HTTP metrics"))),
+      h("div", { class: "pods" },
+        h("span", { class: podsWarn ? "warn" : "" }, `${svc.pods_ready}/${svc.pods_desired ?? svc.pods_total} pods ready`),
+        h("span", { class: svc.restarts_15m ? "warn" : "" }, svc.restarts_15m ? `${svc.restarts_15m} restart${svc.restarts_15m > 1 ? "s" : ""}/15m` : "")),
+      http ? [h("div", { class: "spark" }, h("span", {}, "5xx"), spark(ser && ser.error_ratio, th.error_ratio)),
+              h("div", { class: "spark" }, h("span", {}, "p95"), spark(ser && ser.p95_ms, th.p95_ms))] : null,
+      h("div", { class: "reasons", title: (svc.reasons || []).join("\n") }, (svc.reasons || []).slice(0, 2).join(" · ")));
+  });
+  fill("grid", tiles);
+}
+
+/* ---------------------------------------------------------------- faults */
+function renderFaults() {
+  const s = S.status || {};
+  const fault = s.fault, cat = s.catalog_rollout, last = s.last_cleared;
+  const banners = [];
+  if (fault) {
+    const cli = fault.source === "command line";
+    const phase = fault.phase === "active" ? (fault.expired ? "lasted its time: clear to close the run" : "active") : fault.phase + "…";
+    const meta = S.faults.find((f) => f.id === fault.id);
+    banners.push(h("div", { class: "banner" },
+      h("div", { class: "what" },
+        h("div", { class: "title" }, `${fault.id} ${phase}`, meta ? ` · ${meta.title}` : "", ` · ${fault.target}`),
+        h("div", { class: "small muted" }, fault.run_id ? `dev run ${fault.run_id}` : "starting", cli ? " · started from the command line: clear it there" : "",
+          fault.expires_in_s != null && !fault.expired ? ` · ends by itself in ${dur(fault.expires_in_s)}` : "",
+          fault.baseline_quiet === false ? " · baseline was not quiet (dev run: warning only)" : ""),
+        fault.error ? h("div", { class: "err" }, fault.error) : null),
+      h("div", { class: "timer", title: "since injected" }, dur(fault.elapsed_s)),
+      !cli && fault.phase === "active" ? h("button", { class: "btn primary", onclick: () => ask({ kind: "clear" }) }, "Clear") : null));
+  }
+  if (cat) {
+    banners.push(h("div", { class: "banner rollout" },
+      h("div", { class: "what" }, h("div", { class: "title" }, `catalog rollout ${cat.phase === "active" ? "active" : cat.phase + "…"}`),
+        h("div", { class: "small muted" }, "catalog on 2.3.1 (harmless)"), cat.error ? h("div", { class: "err" }, cat.error) : null),
+      h("div", { class: "timer" }, dur(cat.elapsed_s)),
+      cat.phase === "active" ? h("button", { class: "btn", onclick: () => ask({ kind: "clear", id: "catalog-rollout" }) }, "Undo") : null));
+  }
+  if (!fault && last) {
+    banners.push(h("div", { class: "small muted", style: "margin-bottom:8px" },
+      `Last: ${last.id} cleared at ${clock(last.at)} (${last.how})${last.run_id ? " · run " + last.run_id : ""}`));
+  }
+  fill("banners", banners);
+  fill("faults", S.faults.map((f) => {
+    const disabled = S.pending || (f.coexists ? !!cat : !!fault);
+    const sel = S.confirm && S.confirm.kind === "inject" && S.confirm.id === f.id;
+    return h("button", { class: "fault" + (sel ? " selected" : ""), disabled, onclick: () => ask({ kind: "inject", id: f.id }) },
+      h("div", { class: "row" }, h("span", { class: "id" }, f.id), h("span", { class: "t" }, f.title), h("span", { class: "tgt" }, f.target)),
+      h("div", { class: "d" }, f.description));
+  }));
+  renderConfirm();
+  renderBaseline();
+}
+
+function ask(c) { S.confirm = c; renderFaults(); }
+function renderConfirm() {
+  const c = S.confirm;
+  if (!c) return fill("confirm");
+  let q, detail, label, cls = "btn danger";
+  if (c.kind === "inject") {
+    const f = S.faults.find((x) => x.id === c.id);
+    q = `Inject ${f.id} into ${f.target}?`;
+    detail = [h("div", {}, f.description), h("div", { class: "muted" }, "Expected: " + f.symptom),
+              f.lasts_s ? h("div", { class: "muted" }, `Ends by itself after ${dur(f.lasts_s)}; Clear ends it sooner.`) : null];
+    label = "Inject";
+  } else if (c.kind === "clear") {
+    q = c.id === "catalog-rollout" ? "Undo the catalog rollout (back to 2.3.0)?" : `Clear ${S.status.fault ? S.status.fault.id : "the fault"}?`;
+    detail = [h("div", { class: "muted" }, "Runs inject.py's clear: puts back what was there before and waits until it is in effect.")];
+    label = c.id ? "Undo" : "Clear"; cls = "btn primary";
+  } else if (c.kind === "restore") {
+    const chk = S.status.baseline_check;
+    q = "Restore the baseline?";
+    detail = [h("ul", { class: "diffs" }, (chk ? chk.differences : []).filter((d) => d.fix).map((d) => h("li", {}, h("span", { class: "k" }, d.kind), d.text)))];
+    label = "Restore";
+  }
+  fill("confirm", h("div", { class: "confirm" }, h("div", { class: "q" }, q), detail,
+    h("div", { class: "actions" },
+      h("button", { class: cls, disabled: S.pending, onclick: () => confirmGo(c) }, label),
+      h("button", { class: "btn", onclick: () => { S.confirm = null; renderFaults(); } }, "Cancel"))));
+}
+async function confirmGo(c) {
+  S.pending = true; renderFaults();
+  try {
+    if (c.kind === "inject") await post(`/api/faults/${encodeURIComponent(c.id)}/inject`);
+    else if (c.kind === "clear") await post("/api/faults/clear", c.id ? { id: c.id } : {});
+    else if (c.kind === "restore") { const r = await post("/api/baseline/restore"); if (!r.started) toast("Nothing to restore from here", "info"); }
+    S.confirm = null;
+  } catch (e) { toast(e.message); }
+  S.pending = false;
+  await pollStatus(); pollEvents();
+}
+
+function renderBaseline() {
+  const s = S.status || {};
+  const chk = s.baseline_check, rest = s.restore;
+  const fresh = chk && !chk.used && since(chk.checked_at) < 600;
+  const fixable = chk ? chk.differences.filter((d) => d.fix).length : 0;
+  $("restore").disabled = S.pending || !fresh || !fixable || (rest && rest.phase === "running") || busyPhase();
+  $("check").disabled = S.pending;
+  let note = "";
+  if (rest && rest.phase === "running") note = "restoring…";
+  else if (chk) note = `checked ${clock(chk.checked_at)}: ` + (chk.clean ? "baseline" : `${chk.differences.length} difference(s), ${fixable} restorable`) + (chk.used ? " (used)" : "");
+  $("baseline-note").textContent = note;
+  const kids = [];
+  if (chk && !chk.clean && !chk.used) kids.push(h("ul", { class: "diffs" }, chk.differences.map((d) =>
+    h("li", {}, h("span", { class: "k" }, d.kind), h("span", {}, d.text), h("span", { class: "fix" }, d.fix ? "restore puts back" : "left as is")))));
+  if (rest && rest.phase !== "running") kids.push(h("div", { class: "small " + (rest.phase === "failed" ? "err" : "muted"), style: "margin-top:8px" },
+    `Restore ${rest.phase} at ${clock(rest.finished_at)}: ` + [...(rest.done || []), ...(rest.failed || []).map((f) => "FAILED " + f)].join("; ")));
+  fill("baseline", kids);
+}
+function busyPhase() { const s = S.status || {}; return [s.fault, s.catalog_rollout].some((x) => x && (x.phase === "injecting" || x.phase === "clearing")); }
+$("check").addEventListener("click", async () => {
+  S.pending = true; renderFaults();
+  try { await post("/api/baseline/check"); } catch (e) { toast(e.message); }
+  S.pending = false; await pollStatus();
+});
+$("restore").addEventListener("click", () => ask({ kind: "restore" }));
+
+/* ---------------------------------------------------------------- timeline */
+function renderTimeline() {
+  const t = S.events && S.events.timeline;
+  if (!t) return fill("timeline", h("div", { class: "muted" }, "Inject a fault to start the timeline: injected → first alert firing → RootTrace incident opened."));
+  const sec = t.seconds || {};
+  const step = (label, at, sub, cls) => h("div", { class: "step " + (cls || "") + (at ? " done" : "") },
+    h("div", { class: "l" }, label), h("div", { class: "v" }, at ? clock(at) : "waiting…"), h("div", { class: "s", title: sub || "" }, sub || ""));
+  const gap = (s, fromAt) => h("div", { class: "gap" }, s != null ? h("b", {}, "+" + dur(s)) : h("i", {}, fromAt ? dur(since(fromAt)) + "…" : "→"), h("i", {}, "→"));
+  const parts = [];
+  if (t.catalog_at) parts.push(step("catalog 2.3.1", t.catalog_at, "harmless rollout"), gap(sec.catalog_to_inject));
+  parts.push(step("injected", t.injected_at, `${t.fault}${t.run_id ? " · " + t.run_id : ""}`));
+  parts.push(gap(sec.inject_to_alert, !t.first_alert_at && t.injected_at));
+  parts.push(step("first alert firing", t.first_alert_at, t.first_alert, "alert"));
+  parts.push(gap(sec.alert_to_incident, !t.incident_opened_at && t.first_alert_at));
+  parts.push(step("RootTrace incident", t.incident_opened_at, t.incident_id ? `${t.incident_id} · ${dur(sec.inject_to_incident)} after injection` : ""));
+  if (t.cleared_at) parts.push(gap(sec.incident_to_clear), step("cleared", t.cleared_at, t.cleared_how));
+  fill("timeline", h("div", { class: "steps" }, parts));
+}
+
+/* ---------------------------------------------------------------- events */
+function renderEvents() {
+  const e = S.events; if (!e) return;
+  if (!e.events.length) return fill("events", h("li", { class: "muted" }, h("span", {}), h("span", {}), h("span", {}, "No events in the last 30 min.")));
+  fill("events", e.events.map((ev) => h("li", {}, h("span", { class: "mono muted" }, clock(ev.at)),
+    h("span", { class: "chip " + ev.kind }, ev.kind.replace("_", " ")), h("span", {}, ev.text))));
+}
+function renderSources() {
+  const src = { ...(S.status ? S.status.sources : {}), ...(S.events ? { roottrace: S.events.sources.roottrace } : {}) };
+  fill("sources", Object.entries(src).map(([k, v]) => h("span", { class: v === "ok" ? "" : "down", title: v }, `${k}: ${v === "ok" ? "ok" : v.split(":")[0]}`)),
+    h("span", {}, "127.0.0.1 only · RootTrace never reads this page"));
+}
+
+/* ---------------------------------------------------------------- polling */
+async function pollStatus() {
+  try { S.status = await getJSON("/api/status"); renderHeader(); renderGrid(); renderFaults(); renderSources(); }
+  catch (e) { toast("status: " + e.message); }
+}
+async function pollEvents() {
+  try { S.events = await getJSON("/api/events"); renderTimeline(); renderEvents(); renderSources(); }
+  catch (e) { toast("events: " + e.message); }
+}
+async function pollSeries() {
+  try { S.series = await getJSON("/api/series"); renderGrid(); } catch (e) { /* sparklines stay as they were */ }
+}
+function tick() { $("clock").textContent = new Date().toLocaleTimeString([], { hour12: false }); if (S.events) renderTimeline(); }
+
+(async function start() {
+  tick(); setInterval(tick, 1000);
+  try { S.faults = (await getJSON("/api/faults")).faults; } catch (e) { toast("faults: " + e.message); }
+  await pollStatus(); pollEvents(); pollSeries();
+  setInterval(pollStatus, 5000); setInterval(pollEvents, 5000); setInterval(pollSeries, 15000);
+})();
+</script>
+</body>
+</html>

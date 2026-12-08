@@ -12,7 +12,7 @@ from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import ClassVar, Literal, Protocol
 
 from app.ai.llm_config import REPO_ROOT, GeminiConfigError, ModelPrice
 
@@ -50,11 +50,19 @@ class LlmCall:
     est_cost_usd: float | None
     pack_bytes: int
     created_at: datetime  # UTC
+    # Not a field: every field here is a column of llm_calls (see InjectedCall).
+    injected: ClassVar[bool] = False
 
     def to_json_dict(self) -> dict:
         data = asdict(self)
         data["created_at"] = self.created_at.isoformat()
         return data
+
+
+class InjectedCall(LlmCall):
+    """A forced failure (faults.py): nothing reached Gemini."""
+
+    injected: ClassVar[bool] = True
 
 
 class LlmCallSink(Protocol):
@@ -134,6 +142,8 @@ class JsonlSink:
         self._lock = threading.Lock()
 
     def record(self, call: LlmCall) -> None:
+        if call.injected:  # this file is the ledger of the daily cap
+            return
         line = json.dumps(call.to_json_dict(), sort_keys=True) + "\n"
         with self._lock:
             self.path.parent.mkdir(parents=True, exist_ok=True)

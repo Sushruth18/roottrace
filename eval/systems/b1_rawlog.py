@@ -25,7 +25,7 @@ from answer import (
     Truncation,
 )
 
-from app.ai import investigator
+from app.ai import faults, investigator
 from app.ai.confidence import MODEL_LABEL_VALUES
 from app.ai.evidence_pack import CHARS_PER_TOKEN, estimate_tokens
 from app.ai.llm_policy import AttemptBudget, GeminiUnavailable
@@ -46,6 +46,7 @@ from systems import (
     alerts_used,
     calls_of,
     is_quota,
+    short,
     tokens_of,
 )
 
@@ -107,13 +108,17 @@ def _shares(sizes: Mapping[str, int], budget: int) -> dict[str, int]:
 class Prompt:
     system: str
     contents: str
-    ids: frozenset[str]  # the line IDs in the contents
+    lines: dict[str, str]  # line ID -> the line, as in the contents
     lines_total: int
     omitted: dict[str, int]  # service -> older lines left out
 
     @property
+    def ids(self) -> frozenset[str]:
+        return frozenset(self.lines)
+
+    @property
     def lines_sent(self) -> int:
-        return len(self.ids)
+        return len(self.lines)
 
     @property
     def tokens(self) -> int:
@@ -185,7 +190,7 @@ def build_prompt(
     return Prompt(
         system=load_prompt(PROMPT_PATH),
         contents=head + note + (body or "(no lines)\n"),
-        ids=frozenset(f"B-{n}" for n in range(1, len(ordered) + 1)),
+        lines={f"B-{n}": text for n, (_, _, text) in enumerate(ordered, 1)},
         lines_total=total,
         omitted=omitted,
     )
@@ -197,7 +202,8 @@ def _line_id(cited: str) -> str:
     return m[1] if (m := _BRACKETS.match(cited)) else cited
 
 
-def answered_fields(response: InvestigationResult, ids: frozenset[str]) -> dict:
+def answered_fields(response: InvestigationResult, lines: Mapping[str, str]) -> dict:
+    """`lines`: the prompt's lines by ID."""
     hypotheses, citations = [], {}
     for rank, h in enumerate(sorted(response.hypotheses, key=lambda h: h.rank), 1):
         hypotheses.append(
@@ -224,8 +230,10 @@ def answered_fields(response: InvestigationResult, ids: frozenset[str]) -> dict:
                     id=line,
                     role=role,
                     verification="unverified",
-                    exists=line in ids,
+                    exists=line in lines,
                     source="model",
+                    claim=short(c.claim),
+                    item=short(lines[line]) if line in lines else None,
                 )
     action = response.proposed_action
     return {
@@ -296,15 +304,19 @@ class B1:
                     response_model=InvestigationResult,
                 )
             except GeminiUnavailable as err:
-                quota = is_quota(err)
+                reason = investigator.degraded_reason(err)
+                if context.client.injected:
+                    reason = faults.labelled(reason)
+                else:
+                    quota = is_quota(err)
                 fields = {
                     "status": "not_run_quota" if quota else "failed",
-                    "failures": [investigator.degraded_reason(err)],
+                    "failures": [reason],
                 }
             else:
                 fields = {
                     "status": "answered",
-                    **answered_fields(response, prompt.ids),
+                    **answered_fields(response, prompt.lines),
                 }
             sent_s = time.monotonic() - started
             calls = calls_of(context.records.calls[already:])

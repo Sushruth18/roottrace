@@ -18,7 +18,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from app.ai import investigator, verifier
+from app.ai import faults, investigator, verifier
 from app.ai.evidence_pack import EvidencePack, build_pack
 from app.ai.gemini_client import GeminiClient
 from app.ai.llm_calls import InMemorySink, LlmCall
@@ -190,6 +190,8 @@ def run_pipeline(
     except GeminiUnavailable as err:
         timings["gemini"] = clock() - started
         reason = investigator.degraded_reason(err)
+        if client.injected:
+            reason = faults.labelled(reason)
         return PipelineResult(
             **common,
             calls=tuple(records.calls[already:]),

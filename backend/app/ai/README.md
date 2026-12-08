@@ -89,6 +89,32 @@ runner records `failed`. Every write is its own short session.
 "half_open", "open_until": ...}`. The breaker is per process: calls run in the worker,
 so the same function in the API process always says closed.
 
+## Forced Gemini failures (R3 and the demo)
+
+`faults.py` replaces the transport, so retries, backoff, the repair attempt and the breaker
+run for real, and nothing is sent. Modes: `429`, `503`, `invalid_json`, `timeout`.
+
+**In the running app: replay only.** Set both in the worker's environment, not in `.env`:
+
+```bash
+RT_TELEMETRY_SOURCE=bundle:<run_id> RT_GEMINI_FAULT=429 make rt-worker
+```
+
+Then start an investigation. It ends degraded, "gemini 429 after 3 attempts (injected fault
+for robustness test)", with the evidence and the rule-based ranking kept.
+
+**To switch it off:** stop the worker and start it again without `RT_GEMINI_FAULT`
+(`unset RT_GEMINI_FAULT` if it was exported).
+
+- With live telemetry the variable is ignored, with a warning in the worker log.
+- The breaker counts failed attempts, so the first forced investigation opens it: others in
+  the next 2 minutes degrade with "circuit open (...)". This breaker is only for forced
+  failures; real calls have their own.
+- The fallback model is not used (it would be a further attempt).
+- The calls appear in the incident's call log with 0 tokens and 0 cost, which is how they are
+  told apart (`llm_calls` has no `injected` column) and left out of the daily cap. They are
+  never written to the JSONL ledger.
+
 ## Verifier and confidence (decisions)
 
 `verify(result, pack, rca_output, *, scoring_start, catalog=None, policy=None)` returns

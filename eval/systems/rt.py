@@ -3,6 +3,8 @@ the same attempt budget as the product and no fallback model."""
 
 from __future__ import annotations
 
+import json
+
 from alerts import DerivedAlerts
 from answer import (
     Answer,
@@ -29,26 +31,41 @@ from systems import (
     alerts_used,
     calls_of,
     is_quota,
+    short,
     tokens_of,
 )
 
 RANKING_ROWS = 5
 
 
+def _item_text(item: dict) -> str:
+    """The cited pack item as a grader needs it: what, where, when and its numbers."""
+    parts = [item["type"], item.get("service") or "-", item.get("summary", "")]
+    if item.get("at"):
+        parts.append(f"at {item['at']}")
+    if item.get("data"):
+        parts.append(json.dumps(item["data"], sort_keys=True, separators=(",", ":")))
+    return short(" | ".join(parts))
+
+
 def _citations(result: pipeline.PipelineResult) -> list[Citation]:
-    """The verifier's citations, plus the model's invented ones (which it dropped)."""
-    known = {item["id"] for item in result.pack.pack["evidence"]}
+    """The verifier's citations, plus the model's invented ones (which it dropped).
+    `exists` is looked up in the pack for every one, the verifier's included."""
+    known = {item["id"]: item for item in result.pack.pack["evidence"]}
     originals = sorted(result.response.hypotheses, key=lambda h: h.rank)
     out: dict[tuple, Citation] = {}
     for said, checked in zip(originals, result.verified.hypotheses, strict=True):
         for c in checked.citations:
+            item = known.get(c.evidence_id)
             out[(checked.rank, c.evidence_id, c.relation)] = Citation(
                 hypothesis_rank=checked.rank,
                 id=c.evidence_id,
                 role=c.relation,
                 verification=c.verification,
-                exists=True,
+                exists=item is not None,
                 source=c.source,
+                claim=short(c.claim),
+                item=None if item is None else _item_text(item),
             )
         for role, cited in (
             ("supports", said.supporting_evidence),
@@ -63,6 +80,7 @@ def _citations(result: pipeline.PipelineResult) -> list[Citation]:
                         verification="hallucinated",
                         exists=False,
                         source="model",
+                        claim=short(c.claim),
                     )
     return list(out.values())
 
@@ -145,7 +163,9 @@ class RT:
             ),
         )
         calls = calls_of(result.calls) if context.send else []
-        quota = context.send and is_quota(result.error)
+        # An injected 429 is the failure under test, not a quota to stop for.
+        injected = context.client.injected
+        quota = context.send and not injected and is_quota(result.error)
         fields: dict = {"failures": list(result.failures)}
         if result.response is not None:
             fields |= {"status": "answered", **_verified_fields(result)}

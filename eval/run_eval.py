@@ -43,6 +43,7 @@ from systems import Context, Job, calls_of, tokens_of
 from systems.b1_rawlog import B1, B1_TOKEN_CAP
 from systems.rt import RT
 
+from app.ai import faults
 from app.ai.gemini_client import GeminiClient, RealTransport, Transport
 from app.ai.llm_calls import SENT_STATUSES, InMemorySink, JsonlSink
 from app.ai.llm_config import GeminiSettings
@@ -189,10 +190,15 @@ def git_state(root: Path = ROOT) -> tuple[str, bool]:
 
 
 def eval_id(
-    model: str, sha: str, no_gemini: bool, today: datetime | None = None
+    model: str,
+    sha: str,
+    no_gemini: bool,
+    fault: str | None = None,
+    today: datetime | None = None,
 ) -> str:
     date = (today or datetime.now(UTC)).strftime("%Y%m%d")
-    return f"{date}-{model}-{sha}" + ("-nogemini" if no_gemini else "")
+    suffix = "-nogemini" if no_gemini else f"-fault-{fault}" if fault else ""
+    return f"{date}-{model}-{sha}{suffix}"
 
 
 def _now() -> str:
@@ -218,6 +224,7 @@ def _resumed(old: dict, new: dict) -> dict:
             "thinking_level",
             "max_output_tokens",
             "no_gemini",
+            "fault",
         )
         if old.get(k) != new[k]
     ]
@@ -287,6 +294,7 @@ def run_eval(
     resume: bool = False,
     no_gemini: bool = False,
     max_calls: int | None = None,
+    fault: str | None = None,
     bundle_dir: Path = BUNDLE_DIR,
     transport: Transport | None = None,
     clock: Callable[[], float] = time.time,
@@ -295,15 +303,20 @@ def run_eval(
     log: Log = print,
 ) -> dict:
     """Returns the manifest. `stopped` in it says why jobs were left not run."""
+    if no_gemini and fault:
+        raise EvalError("--fault and --no-gemini exclude each other")
     if no_gemini:
         transport = _NotSent()
+    elif fault:
+        transport, max_calls = faults.FaultTransport(fault), None
     elif transport is None and os.environ.get("RT_ENV") == "test":
         raise EvalError("real Gemini calls are off when RT_ENV=test")
+    offline = no_gemini or fault is not None  # nothing reaches Gemini
     settings = harness_settings(settings)
     model = settings.model_for(role)
     sha, dirty = git or git_state()
     manifest = {
-        "eval_id": eval_id(model, sha, no_gemini),
+        "eval_id": eval_id(model, sha, no_gemini, fault),
         "git_sha": sha,
         "git_shas": [sha],
         "git_dirty": dirty,
@@ -321,6 +334,7 @@ def run_eval(
         "thinking_level": settings.thinking_level,
         "max_output_tokens": settings.max_output_tokens,
         "no_gemini": no_gemini,
+        "fault": fault,
         "started_at": _now(),
         "finished_at": None,
     }
@@ -367,7 +381,7 @@ def run_eval(
         # A call that is not sent must not count against the daily cap.
         sink = (
             records
-            if no_gemini
+            if offline
             else CombinedSink(JsonlSink(settings.call_log_path), records)
         )
         quota = False
@@ -380,15 +394,16 @@ def run_eval(
                     transport=transport,
                     sink=sink,
                     breaker=CircuitBreaker(),  # one run never degrades the next
-                    rate_limiter=RateLimiter() if no_gemini else limiter,
+                    rate_limiter=RateLimiter() if offline else limiter,
                     clock=clock,
+                    # A forced failure keeps the real backoff: it is under test.
                     sleep=(lambda _s: None) if no_gemini else sleep,
                 ),
                 records=records,
                 attempts=attempts,
                 before_send=(
                     (lambda tokens: 0.0)
-                    if no_gemini
+                    if offline
                     else lambda tokens, name=system.name: pacer.wait(tokens, name)
                 ),
                 send=not no_gemini,
@@ -408,7 +423,7 @@ def run_eval(
             )
             log(f"  {job.run_id} {job.system}: crashed with {type(exc).__name__}")
 
-        if not no_gemini:
+        if not offline:
             attempts_sent = sum(c.status in SENT_STATUSES for c in records.calls)
             sent += attempts_sent
             if attempts_sent > 1:  # retries used input tokens too
@@ -516,6 +531,11 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--out", type=Path, help="default eval/answers/<eval_id>/")
     p.add_argument("--resume", action="store_true", help="needs --out")
     p.add_argument("--no-gemini", action="store_true", help="build, send nothing")
+    p.add_argument(
+        "--fault",
+        choices=faults.MODES,
+        help=f"force every Gemini call to fail (also {faults.ENV_VAR}); sends nothing",
+    )
     p.add_argument("--dry-run", action="store_true", help="print the plan only")
     return p
 
@@ -535,11 +555,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if args.resume and args.out is None:
             raise EvalError("--resume needs --out")
+        fault = args.fault or faults.requested_fault(replay=True)  # bundles only
+        if fault:
+            print(f"FAULT MODE {fault}: every Gemini call fails on purpose")
         settings = GeminiSettings.from_env()
         out = args.out
         if out is None:
             out = ANSWERS_DIR / eval_id(
-                settings.model_for(args.model), git_state()[0], args.no_gemini
+                settings.model_for(args.model), git_state()[0], args.no_gemini, fault
             )
         manifest = run_eval(
             systems=systems,
@@ -551,6 +574,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             resume=args.resume,
             no_gemini=args.no_gemini,
             max_calls=args.max_calls,
+            fault=fault,
         )
     except (EvalError, OSError, ValueError, RuntimeError) as exc:
         print(f"run_eval: {exc}", file=sys.stderr)

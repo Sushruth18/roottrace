@@ -175,10 +175,12 @@ def test_citations_are_unverified_and_flagged_when_the_line_is_not_there(cited, 
         }
     ]
     fields = b1.answered_fields(
-        InvestigationResult.model_validate(body), frozenset({"B-1"})
+        InvestigationResult.model_validate(body), {"B-1": "order ERROR boom"}
     )
     (citation,) = fields["citations"]
     assert (citation.verification, citation.exists) == ("unverified", exists)
+    assert citation.claim == "c"
+    assert citation.item == ("order ERROR boom" if exists else None)
     (hypothesis,) = fields["hypotheses"]
     assert hypothesis.status == "not_verified"
     assert hypothesis.confidence.score == 0.6

@@ -4,7 +4,9 @@ Every system answers the same frozen telemetry bundle with the same Gemini model
 same output schema. A scorer compares the answers with the sealed ground truth, which is
 read only after all answers exist. Every run goes into the report, misses and crashes too.
 
-Built: the harness and two systems. Not built yet: `score.py`, `report.py`, `faults.py`.
+The order is **run_eval -> validate the ground truth -> score (which writes the report)**.
+Scoring is TG's step; nobody else opens the ground truth. Metrics:
+[docs/eval/metrics.md](../docs/eval/metrics.md).
 
 ## Run
 
@@ -31,6 +33,7 @@ code differed from it.
 | `--out DIR` | default `eval/answers/<UTC date>-<model>-<git sha>/` |
 | `--resume` | carry on in `--out` (required) |
 | `--no-gemini` | build everything, send nothing |
+| `--fault MODE` | every Gemini call fails on purpose (`429`, `503`, `invalid_json`, `timeout`) |
 
 Fixed for every run, whatever `.env` says: thinking `low`, 4096 output tokens, 120 s
 timeout, no fallback model, never the demo reserve, a fresh circuit breaker per job.
@@ -69,6 +72,41 @@ differ from the first invocation. A changed git SHA is noted in the manifest.
 Pacing: no rolling minute has more than 200,000 estimated input tokens, and B1 calls are at
 least 65 s apart. The quota day resets at midnight Pacific (1:30 pm IST). Limits:
 [model decision](../docs/ai/model-decision-2026-12-07.md).
+
+## Score and report
+
+After all answers exist, from the repo root:
+
+```bash
+# 1. Every file parses, has its fields and was injected inside its bundle's window.
+#    Prints run IDs and field names, never a value.
+uv run --project backend python eval/score.py --validate-ground-truth eval/ground_truth
+
+# 2. Score and write eval/reports/<UTC date>/{report.md, results.json, m5_grading.csv}.
+uv run --project backend python eval/score.py \
+    --answers eval/answers/<eval_id> --ground-truth eval/ground_truth
+
+# 3. After grading the "grade" column of m5_grading.csv, score again with it.
+uv run --project backend python eval/score.py \
+    --answers eval/answers/<eval_id> --ground-truth eval/ground_truth \
+    --out eval/reports/<date> --m5-graded eval/reports/<date>/m5_grading.csv
+```
+
+A graded `m5_grading.csv` is never overwritten. Answers made with `--no-gemini` or `--fault`
+are refused. Format of `results.json`: [results-format.md](../docs/eval/results-format.md).
+
+## R3: Gemini unavailable
+
+```bash
+uv run --project backend python eval/run_eval.py --systems RT --runs dev --k 1 --model light \
+    --fault 429 --out .local/r3/
+```
+
+Nothing is sent, no key is needed and the daily-cap ledger is not written. Expected: 3
+attempts with about 2 s and 4 s between them, status `degraded`, a reason ending "(injected
+fault for robustness test)", and the rule-based ranking. For the same thing in the running
+app, see [app/ai/README.md](../backend/app/ai/README.md#forced-gemini-failures-r3-and-the-demo).
+`RT_GEMINI_FAULT=<mode>` in the environment does the same as `--fault`.
 
 ## Alerts
 

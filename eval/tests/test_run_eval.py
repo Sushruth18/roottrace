@@ -72,6 +72,11 @@ def test_every_job_gets_an_answer_and_a_manifest(evaluate):
     assert b1.truncation.omitted == 0 and b1.truncation.lines_sent == 1500
     assert b1.hallucinated_dropped is None
     assert not any(c.exists for c in b1.citations)  # the fixture cites E- IDs
+    # What a person needs to grade a citation is kept, and `exists` is looked up.
+    for cited in (rt.citations, b1.citations):
+        assert cited and all(c.claim for c in cited)
+        assert all((c.item is not None) == c.exists for c in cited)
+    assert any(c.exists for c in rt.citations)
     assert manifest["counts_by_status"] == {"answered": 2}
     assert manifest["stopped"] is None and manifest["finished_at"]
     assert manifest["model"] == LITE and manifest["timeout_ms"] == 120_000

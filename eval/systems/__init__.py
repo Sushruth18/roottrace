@@ -17,8 +17,15 @@ from app.ai.gemini_client import GeminiClient
 from app.ai.llm_calls import InMemorySink, LlmCall
 from app.ai.llm_config import GeminiSettings
 from app.ai.llm_policy import GeminiUnavailable
+from app.ai.redaction import redact
 
 NOT_SENT = "not sent (--no-gemini)"
+ITEM_CHARS = 700  # of a cited item, kept in an answer for grading
+
+
+def short(text: str) -> str:
+    """Redacted and cut, for text kept in an answer."""
+    return redact(text).text[:ITEM_CHARS]
 
 
 @dataclass(frozen=True)
@@ -71,6 +78,7 @@ def calls_of(calls: Sequence[LlmCall]) -> list[Call]:
             output_tokens=c.output_tokens,
             thinking_tokens=c.thinking_tokens,
             est_cost_usd=c.est_cost_usd,
+            injected=c.injected,
         )
         for c in calls
     ]

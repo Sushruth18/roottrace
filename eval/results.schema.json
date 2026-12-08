@@ -1,0 +1,235 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://roottrace.local/eval/results.schema.json",
+  "title": "RootTrace evaluation results",
+  "description": "eval/reports/<date>/results.json, written by eval/report.py. See docs/eval/results-format.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version", "eval_id", "generated_at", "git_sha", "git_dirty", "k", "b1_token_cap",
+    "prompts", "summary", "citation_grades", "runs", "failures", "excluded", "unscored",
+    "b1_limitation", "threats"
+  ],
+  "properties": {
+    "version": {"const": 1},
+    "eval_id": {"type": "string"},
+    "generated_at": {"type": "string", "format": "date-time"},
+    "git_sha": {"type": "string"},
+    "git_dirty": {"type": "boolean"},
+    "k": {"type": "integer", "minimum": 1},
+    "b1_token_cap": {"type": "integer"},
+    "prompts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["version", "sha256"],
+        "properties": {"version": {"type": "string"}, "sha256": {"type": "string"}}
+      }
+    },
+    "summary": {"type": "array", "items": {"$ref": "#/$defs/system"}},
+    "citation_grades": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["sampled", "graded", "supports", "partly", "does_not_support"],
+      "properties": {
+        "sampled": {"type": "integer"},
+        "graded": {"type": "integer"},
+        "supports": {"type": "integer"},
+        "partly": {"type": "integer"},
+        "does_not_support": {"type": "integer"}
+      }
+    },
+    "runs": {"type": "array", "items": {"$ref": "#/$defs/run"}},
+    "failures": {"type": "array", "items": {"$ref": "#/$defs/failure"}},
+    "excluded": {"type": "array", "items": {"type": "string"}},
+    "unscored": {"type": "array", "items": {"type": "string"}},
+    "b1_limitation": {"type": "string"},
+    "threats": {"type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {
+    "count": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["correct", "total"],
+      "properties": {
+        "correct": {"type": "integer", "minimum": 0},
+        "total": {"type": "integer", "minimum": 0}
+      }
+    },
+    "splits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["test", "dev", "all"],
+      "properties": {
+        "test": {"$ref": "#/$defs/count"},
+        "dev": {"$ref": "#/$defs/count"},
+        "all": {"$ref": "#/$defs/count"}
+      }
+    },
+    "stats": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["mean", "median", "max", "n"],
+      "properties": {
+        "mean": {"type": "number"},
+        "median": {"type": "number"},
+        "max": {"type": "number"},
+        "n": {"type": "integer"}
+      }
+    },
+    "system": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "system", "models", "top1", "service_top1", "top3", "false_positives",
+        "no_cause_correct", "coincidental_ok", "citations", "tokens", "cost_usd",
+        "latency_s", "api"
+      ],
+      "properties": {
+        "system": {"type": "string"},
+        "models": {"type": "array", "items": {"type": "string"}},
+        "top1": {"$ref": "#/$defs/splits"},
+        "service_top1": {"$ref": "#/$defs/splits"},
+        "top3": {"$ref": "#/$defs/splits"},
+        "false_positives": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["count", "total", "unanswered"],
+          "properties": {
+            "count": {"type": "integer"},
+            "total": {"type": "integer"},
+            "unanswered": {"type": "integer"}
+          }
+        },
+        "no_cause_correct": {"$ref": "#/$defs/count"},
+        "coincidental_ok": {"$ref": "#/$defs/count"},
+        "citations": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["verified_system", "cited", "invented", "shown_invented", "dropped_anywhere"],
+          "properties": {
+            "verified_system": {"type": "boolean"},
+            "cited": {"type": "integer"},
+            "invented": {"type": "integer"},
+            "shown_invented": {"type": ["integer", "null"]},
+            "dropped_anywhere": {"type": ["integer", "null"]}
+          }
+        },
+        "tokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["input", "output", "thinking"],
+          "properties": {
+            "input": {"$ref": "#/$defs/stats"},
+            "output": {"$ref": "#/$defs/stats"},
+            "thinking": {"$ref": "#/$defs/stats"}
+          }
+        },
+        "cost_usd": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["stats", "total", "unknown"],
+          "properties": {
+            "stats": {"$ref": "#/$defs/stats"},
+            "total": {"type": ["number", "null"]},
+            "unknown": {"type": "integer"}
+          }
+        },
+        "latency_s": {"$ref": "#/$defs/stats"},
+        "api": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "calls", "failed_calls", "retries", "blocked", "injected", "degraded",
+            "failed_runs", "not_run_quota", "missing"
+          ],
+          "properties": {
+            "calls": {"type": "integer"},
+            "failed_calls": {"type": "integer"},
+            "retries": {"type": "integer"},
+            "blocked": {"type": "integer"},
+            "injected": {"type": "integer"},
+            "degraded": {"type": "integer"},
+            "failed_runs": {"type": "integer"},
+            "not_run_quota": {"type": "integer"},
+            "missing": {"type": "integer"}
+          }
+        }
+      }
+    },
+    "pick": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["service", "category", "level"],
+      "properties": {
+        "service": {"type": "string"},
+        "category": {"type": "string"},
+        "level": {"enum": ["low", "medium", "high"]}
+      }
+    },
+    "split": {"enum": ["dev", "test", "control", "unscored"]},
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run_id", "system", "repetition", "split", "kind", "status", "model", "answer",
+        "truth", "rule_based", "correct_top1", "in_top3", "control_correct",
+        "false_positive", "coincidental_ok", "cited", "invented", "tokens_input",
+        "tokens_output", "cost_usd", "latency_s", "reason"
+      ],
+      "properties": {
+        "run_id": {"type": "string"},
+        "system": {"type": "string"},
+        "repetition": {"type": "integer", "minimum": 1},
+        "split": {"$ref": "#/$defs/split"},
+        "kind": {"enum": ["fault", "no_cause", "coincidental", "unscored"]},
+        "status": {"enum": ["answered", "degraded", "failed", "not_run_quota", "missing"]},
+        "model": {"type": ["string", "null"]},
+        "answer": {"$ref": "#/$defs/pick"},
+        "truth": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["service", "categories", "harmless"],
+          "properties": {
+            "service": {"type": ["string", "null"]},
+            "categories": {"type": "array", "items": {"type": "string"}},
+            "harmless": {"type": "array", "items": {"type": "string"}}
+          }
+        },
+        "rule_based": {"type": ["string", "null"]},
+        "correct_top1": {"type": ["boolean", "null"]},
+        "in_top3": {"type": ["boolean", "null"]},
+        "control_correct": {"type": ["boolean", "null"]},
+        "false_positive": {"type": ["boolean", "null"]},
+        "coincidental_ok": {"type": ["boolean", "null"]},
+        "cited": {"type": "integer"},
+        "invented": {"type": "integer"},
+        "tokens_input": {"type": ["integer", "null"]},
+        "tokens_output": {"type": ["integer", "null"]},
+        "cost_usd": {"type": ["number", "null"]},
+        "latency_s": {"type": ["number", "null"]},
+        "reason": {"type": ["string", "null"]}
+      }
+    },
+    "failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run_id", "system", "repetition", "split", "kind", "detail", "answer", "truth"],
+      "properties": {
+        "run_id": {"type": "string"},
+        "system": {"type": "string"},
+        "repetition": {"type": "integer"},
+        "split": {"$ref": "#/$defs/split"},
+        "kind": {
+          "enum": [
+            "miss", "false_positive", "harmless_change", "degraded", "failed", "not_run",
+            "missing", "unscored", "invented_citation", "unsupported_citation"
+          ]
+        },
+        "detail": {"type": "string"},
+        "answer": {"type": "string"},
+        "truth": {"type": "string"}
+      }
+    }
+  }
+}

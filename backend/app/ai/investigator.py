@@ -18,18 +18,24 @@ import time
 import uuid
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
+from app.ai import faults
 from app.ai.evidence_pack import EvidencePack, build_pack
 from app.ai.gemini_client import RETRYABLE_HTTP, GeminiClient
 from app.ai.llm_calls import JsonlSink
 from app.ai.llm_config import GeminiSettings
 from app.ai.llm_db_sink import CombinedSink, DbSink
-from app.ai.llm_policy import AttemptBudget, CircuitBreaker, GeminiUnavailable
+from app.ai.llm_policy import (
+    AttemptBudget,
+    CircuitBreaker,
+    GeminiUnavailable,
+    RateLimiter,
+)
 from app.ai.pack_collect import (
     build_pack_inputs,
     coverage_of,
@@ -79,6 +85,8 @@ REPLAY_NAMESPACE = "replay"  # keeps replayed rows out of live reads and the wat
 # The breaker the primary model's failures open is process-wide; the fallback call
 # needs its own, or it could never be sent.
 _FALLBACK_BREAKER = CircuitBreaker()
+# Forced failures (replay only) open this one, never the real calls' breaker.
+_FAULT_BREAKER = CircuitBreaker()
 
 # Seams for tests.
 _load_gemini_settings: Callable[[], GeminiSettings] = GeminiSettings.from_env
@@ -232,10 +240,25 @@ def _primary_unavailable(err: GeminiUnavailable) -> bool:
 
 
 def _ask_gemini(
-    sessions: SessionFactory, investigation_id: str, system: str, contents: str
+    sessions: SessionFactory,
+    investigation_id: str,
+    system: str,
+    contents: str,
+    fault: str | None = None,
 ) -> _Answer:
     config = _load_gemini_settings()
     sink = CombinedSink(JsonlSink(config.call_log_path), DbSink(sessions))
+    forced: dict[str, Any] = {}
+    if fault is not None:
+        # No fallback (it would be a further attempt), a breaker and a rate limit of
+        # its own, and the database only: the calls show there, marked by zeros.
+        config = replace(config, fallback_enabled=False)
+        sink = faults.UncountedSink(DbSink(sessions))
+        forced = {
+            "transport": faults.FaultTransport(fault),
+            "breaker": _FAULT_BREAKER,
+            "rate_limiter": RateLimiter(),
+        }
     started = time.monotonic()
 
     def call(client: GeminiClient, role: str, attempts: int) -> InvestigationResult:
@@ -250,10 +273,13 @@ def _ask_gemini(
         )
 
     try:
-        result = call(_make_client(config, sink=sink), "investigate", ATTEMPTS)
+        client = _make_client(config, sink=sink, **forced)
+        result = call(client, "investigate", ATTEMPTS)
         return _Answer(result, config.model_investigate)
     except GeminiUnavailable as err:
         reason = degraded_reason(err)
+        if fault is not None:
+            reason = faults.labelled(reason)
         worst = RATE_WAIT_MAX_S + config.timeout_ms / 1000
         if not (
             config.fallback_enabled
@@ -473,9 +499,11 @@ def investigate(
     sessions: SessionFactory,
     settings: Settings,
 ) -> None:
+    fault = faults.requested_fault(replay=source.mode == "bundle")
     # A test run must never spend quota, even one that does not know about Gemini
-    # (any test that runs an investigate job reaches this code).
-    if settings.env == "test" and _make_client is GeminiClient:
+    # (any test that runs an investigate job reaches this code). A forced failure
+    # sends nothing.
+    if settings.env == "test" and _make_client is GeminiClient and fault is None:
         raise InvestigationError("real Gemini calls are off when RT_ENV=test")
     inv_id = uuid.UUID(str(investigation_id))
     clock = _Clock(str(inv_id))
@@ -532,7 +560,7 @@ def investigate(
 
     # ---- Gemini
     report_step("gemini", {"evidence": len(pack.index)})
-    answer = _ask_gemini(sessions, str(inv_id), system, contents)
+    answer = _ask_gemini(sessions, str(inv_id), system, contents, fault)
     _update(sessions, inv_id, model=answer.model)
     clock.done(
         "gemini",

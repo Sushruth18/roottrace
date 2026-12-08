@@ -42,6 +42,9 @@ class Citation(_Model):
     verification: Literal["verified", "unverified", "contradicted", "hallucinated"]
     exists: bool  # the ID is in what the system was given
     source: Literal["model", "verifier"]  # verifier: not the model's own citation
+    # For grading whether the item supports the claim. Redacted.
+    claim: str | None = None  # what the citer says the item shows
+    item: str | None = None  # what it cites; None when there is no such item
 
 
 class ConsideredChange(_Model):

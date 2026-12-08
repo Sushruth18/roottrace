@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 
 from app.ai.llm_calls import SENT_STATUSES, LlmCall, LlmCallSink
 from app.db.models import LlmCall as LlmCallRow
@@ -44,10 +44,18 @@ class DbSink:
             )
 
     def count_attempts(self, model: str, since: datetime) -> int:
+        # llm_calls has no `injected` column. A forced failure (faults.py) is stored
+        # with 0 tokens and 0 cost, where a real failed call has NULL in all three.
+        forced = and_(
+            func.coalesce(LlmCallRow.input_tokens, -1) == 0,
+            func.coalesce(LlmCallRow.output_tokens, -1) == 0,
+            func.coalesce(LlmCallRow.est_cost_usd, -1) == 0,
+        )
         query = select(func.count()).where(
             LlmCallRow.model == model,
             LlmCallRow.status.in_(sorted(SENT_STATUSES)),
             LlmCallRow.created_at >= since,
+            ~forced,
         )
         with self._sessions() as session:
             return session.scalar(query) or 0

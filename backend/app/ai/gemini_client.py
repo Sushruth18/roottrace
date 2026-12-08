@@ -37,6 +37,7 @@ from pydantic import BaseModel, ValidationError
 
 from app.ai.llm_calls import (
     CallStatus,
+    InjectedCall,
     JsonlSink,
     LlmCall,
     LlmCallSink,
@@ -302,6 +303,15 @@ class GeminiClient:
         self._sleep = sleep
         self._rng = rng if rng is not None else random.Random()
 
+    @property
+    def injected(self) -> bool:
+        """True when the transport forces failures (faults.py) and sends nothing."""
+        return getattr(self._transport, "injected", False)
+
+    @property
+    def _record_type(self) -> type[LlmCall]:
+        return InjectedCall if self.injected else LlmCall
+
     def generate(
         self,
         *,
@@ -458,7 +468,9 @@ class GeminiClient:
         in_tok = res.input_tokens if res else None
         out_tok = res.output_tokens if res else None
         think_tok = res.thinking_tokens if res else None
-        call = LlmCall(
+        if self.injected:  # zeros, where a real failure has no count at all
+            in_tok = out_tok = think_tok = 0
+        call = self._record_type(
             id=str(uuid.uuid4()),
             investigation_id=ctx["investigation_id"],
             purpose=ctx["purpose"],
@@ -470,8 +482,12 @@ class GeminiClient:
             input_tokens=in_tok,
             output_tokens=out_tok,
             thinking_tokens=think_tok,
-            est_cost_usd=estimate_cost(
-                self._prices.get(ctx["model"]), in_tok, out_tok, think_tok
+            est_cost_usd=(
+                0.0
+                if self.injected
+                else estimate_cost(
+                    self._prices.get(ctx["model"]), in_tok, out_tok, think_tok
+                )
             ),
             pack_bytes=ctx["pack_bytes"],
             created_at=datetime.fromtimestamp(started, UTC),
@@ -491,7 +507,7 @@ class GeminiClient:
         self._safe_record(call)
 
     def _record_blocked(self, ctx: dict, attempt: int, status: CallStatus) -> None:
-        call = LlmCall(
+        call = self._record_type(
             id=str(uuid.uuid4()),
             investigation_id=ctx["investigation_id"],
             purpose=ctx["purpose"],

@@ -1,7 +1,8 @@
 """LLM call records: one per HTTP attempt to Gemini, plus blocked calls.
 
-Records hold counts, codes and timings only: never the API key, prompt,
-response text or raw exception messages.
+Records hold counts, codes and timings: never the API key, prompt or response text.
+The one text kept is the start of an API error message, redacted, in the JSONL log
+only (FailedCall). Messages of other exceptions are never kept.
 """
 
 from __future__ import annotations
@@ -63,6 +64,14 @@ class InjectedCall(LlmCall):
     """A forced failure (faults.py): nothing reached Gemini."""
 
     injected: ClassVar[bool] = True
+
+
+@dataclass(frozen=True)
+class FailedCall(LlmCall):
+    """An error the API explained. A subclass, so that the message reaches the JSONL
+    log and is not a column of llm_calls."""
+
+    error_message: str  # redacted and cut by the client
 
 
 class LlmCallSink(Protocol):

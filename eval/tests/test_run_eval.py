@@ -98,7 +98,7 @@ def test_purposes_and_the_call_log(evaluate, tmp_path):
 
 def test_a_429_stops_and_resume_finishes_the_rest(evaluate, tmp_path):
     # RT and B1 of the first run answer; B1 of the second gets a 429.
-    manifest, answers, _ = evaluate(Transport(None, None, None, 429))
+    manifest, answers, _ = evaluate(Transport(None, None, None, 429, 429, 429))
     assert statuses(answers) == [
         "answered",
         "answered",
@@ -107,8 +107,8 @@ def test_a_429_stops_and_resume_finishes_the_rest(evaluate, tmp_path):
         "not_run_quota",
         "not_run_quota",
     ]
-    assert manifest["stopped"] == "gemini 429 after 1 attempt"
-    assert len(answers[(RUNS[1], "B1")].calls) == 1
+    assert manifest["stopped"] == "gemini 429 after 3 attempts"
+    assert len(answers[(RUNS[1], "B1")].calls) == 3
     assert answers[(RUNS[2], "RT")].calls == []
 
     again = Transport()
@@ -132,8 +132,8 @@ def test_an_rt_429_after_its_retries_is_quota_not_degraded(evaluate):
 
 
 def test_degraded_and_failed_answers_do_not_stop(evaluate):
-    # RT: three 503s. B1: one 503.
-    _, answers, _ = evaluate(Transport(503, 503, 503, 503), runs=RUNS[:2])
+    # RT: three 503s. B1: three 503s.
+    _, answers, _ = evaluate(Transport(*[503] * 6), runs=RUNS[:2])
     rt, b1 = answers[(RUNS[0], "RT")], answers[(RUNS[0], "B1")]
     assert (rt.status, rt.degraded, rt.hypotheses) == ("degraded", True, [])
     assert rt.degraded_reason == "gemini 503 after 3 attempts"
@@ -141,7 +141,7 @@ def test_degraded_and_failed_answers_do_not_stop(evaluate):
     assert (b1.status, b1.degraded, b1.failures) == (
         "failed",
         False,
-        ["gemini 503 after 1 attempt"],
+        ["gemini 503 after 3 attempts"],
     )
     assert answers[(RUNS[1], "RT")].status == "answered"  # a fresh breaker
 
@@ -158,12 +158,12 @@ def test_degraded_and_failed_answers_do_not_stop(evaluate):
         (RT(), ("timeout",) * 3, "degraded", "gemini timeout after 3 attempts"),
         (RT(), ("reset",) * 3, "degraded", "gemini transport error after 3 attempts"),
         (RT(), ("bad", 503, 503), "degraded", "gemini 503 after 3 attempts"),
-        (B1(), (503,), "failed", "gemini 503 after 1 attempt"),
-        (B1(), (500,), "failed", "gemini 500 after 1 attempt"),
-        (B1(), (504,), "failed", "gemini 504 after 1 attempt"),
-        (B1(), ("timeout",), "failed", "gemini timeout after 1 attempt"),
-        (B1(), ("reset",), "failed", "gemini transport error after 1 attempt"),
-        (B1(), (429,), "not_run_quota", "gemini 429 after 1 attempt"),
+        (B1(), (503,) * 3, "failed", "gemini 503 after 3 attempts"),
+        (B1(), (500,) * 3, "failed", "gemini 500 after 3 attempts"),
+        (B1(), (504,) * 3, "failed", "gemini 504 after 3 attempts"),
+        (B1(), ("timeout",) * 3, "failed", "gemini timeout after 3 attempts"),
+        (B1(), ("reset",) * 3, "failed", "gemini transport error after 3 attempts"),
+        (B1(), (429,) * 3, "not_run_quota", "gemini 429 after 3 attempts"),
     ],
 )
 def test_resume_reruns_a_transient_error(
@@ -188,7 +188,8 @@ def test_resume_reruns_a_transient_error(
     [
         (RT(), ("bad", "bad"), "degraded", "invalid output"),
         (RT(), (503, "bad", "bad"), "degraded", "invalid output"),
-        (B1(), ("bad",), "failed", "invalid output"),
+        (B1(), ("bad", "bad"), "failed", "invalid output"),
+        (B1(), (503, "bad", "bad"), "failed", "invalid output"),
         (RT(), (400,), "degraded", "gemini rejected the request (400)"),
         (B1(), (400,), "failed", "gemini rejected the request (400)"),
         (RT(), (403,), "degraded", "gemini rejected the request (403)"),
@@ -241,11 +242,38 @@ def test_a_crash_in_one_run_is_recorded_and_the_rest_go_on(evaluate, tmp_path):
     assert answers[(RUNS[0], "RT")].status == "answered"
 
 
+def test_both_systems_get_the_same_attempts():
+    assert B1.max_attempts == RT.max_attempts == investigator.ATTEMPTS == 3
+
+
+class Timed(Transport):
+    """Also notes when each request was sent."""
+
+    def __init__(self, clock, *script):
+        super().__init__(*script)
+        self.clock, self.at = clock, []
+
+    def send(self, request):
+        self.at.append(self.clock())
+        return super().send(request)
+
+
+def test_b1_retries_on_backoff_and_is_paced_between_jobs(evaluate):
+    clock = Clock()
+    transport = Timed(clock, 503, 503, 503)
+    _, answers, _ = evaluate(transport, runs=RUNS[:2], systems=(B1(),), clock=clock)
+    assert answers[(RUNS[0], "B1")].failures == ["gemini 503 after 3 attempts"]
+    assert answers[(RUNS[1], "B1")].status == "answered"
+    first, second, third, next_job = transport.at
+    assert 2 <= second - first < 3 and 4 <= third - second < 5  # backoff and jitter
+    assert next_job - first >= harness.B1_GAP_S
+
+
 @pytest.mark.parametrize(
-    ("max_calls", "sent"), [(0, 0), (2, 0), (3, 2), (4, 2), (5, 4)]
+    ("max_calls", "sent"), [(0, 0), (2, 0), (3, 1), (4, 2), (5, 3), (6, 4)]
 )
 def test_max_calls_starts_only_jobs_with_a_full_budget(evaluate, max_calls, sent):
-    # RT needs 3 calls left to start, B1 needs 1. Jobs: RT, B1, RT, B1, one call each.
+    # Every job needs 3 calls left to start. Jobs: RT, B1, RT, B1, one call each.
     transport = Transport()
     manifest, answers, _ = evaluate(transport, runs=RUNS[:2], max_calls=max_calls)
     assert len(transport.requests) == sent
@@ -256,20 +284,28 @@ def test_max_calls_starts_only_jobs_with_a_full_budget(evaluate, max_calls, sent
 
 
 def test_max_calls_never_cuts_a_budget(evaluate):
-    transport = Transport(503, 503, 503)
-    manifest, answers, _ = evaluate(transport, runs=RUNS[:1], max_calls=4)
+    transport = Transport(*[503] * 6)
+    manifest, answers, _ = evaluate(transport, runs=RUNS[:1], max_calls=6)
     assert answers[(RUNS[0], "RT")].degraded_reason == "gemini 503 after 3 attempts"
-    assert answers[(RUNS[0], "B1")].status == "answered"
-    assert len(transport.requests) == 4 and manifest["stopped"] is None
+    assert answers[(RUNS[0], "B1")].failures == ["gemini 503 after 3 attempts"]
+    assert len(transport.requests) == 6 and manifest["stopped"] is None
 
-    # Too few for RT's re-run: nothing is sent, and a later resume still runs it.
+    # Too few for a re-run: nothing is sent, and a later resume still runs both.
     transport = Transport()
     manifest, answers, _ = evaluate(transport, runs=RUNS[:1], max_calls=2, resume=True)
     assert transport.requests == []
     assert answers[(RUNS[0], "RT")].status == "not_run_quota"
     assert manifest["stopped"] == "--max-calls reached (RT needs 3, 2 left)"
     _, answers, _ = evaluate(transport, runs=RUNS[:1], resume=True)
-    assert answers[(RUNS[0], "RT")].status == "answered"
+    assert [a.status for a in answers.values()] == ["answered", "answered"]
+
+
+def test_max_calls_reserves_three_for_b1(evaluate):
+    transport = Transport(503, 503, 503)  # RT uses its three
+    manifest, answers, _ = evaluate(transport, runs=RUNS[:1], max_calls=5)
+    assert len(transport.requests) == 3
+    assert answers[(RUNS[0], "B1")].status == "not_run_quota"
+    assert manifest["stopped"] == "--max-calls reached (B1 needs 3, 2 left)"
 
 
 def test_repetitions(evaluate, tmp_path):
@@ -361,7 +397,7 @@ def test_dry_run_writes_nothing_and_names_no_service(tmp_path):
         bundle_dir=bundles,
         log=logged.append,
     )
-    assert plan["calls"] == 4 and plan["worst_calls"] == 8
+    assert plan["calls"] == 4 and plan["worst_calls"] == 12
     assert [r["alerts"] for r in plan["rows"]] == [3, 3]
     assert not any(r["errors"] for r in plan["rows"])
     text = "\n".join(logged)

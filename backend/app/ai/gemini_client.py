@@ -37,6 +37,7 @@ from pydantic import BaseModel, ValidationError
 
 from app.ai.llm_calls import (
     CallStatus,
+    FailedCall,
     InjectedCall,
     JsonlSink,
     LlmCall,
@@ -60,6 +61,7 @@ from app.ai.llm_policy import (
     RateLimiter,
     Reason,
 )
+from app.ai.redaction import redact
 from app.ai.schemas import InvestigationResult
 
 __all__ = [
@@ -234,6 +236,7 @@ class RealTransport:
 
 RETRYABLE_HTTP = frozenset({408, 429, 500, 503, 504})
 BAD_REQUEST_HTTP = frozenset({400, 403})
+ERROR_CHARS = 300  # of an API error message, kept in the JSONL log
 _TIMEOUT_EXC: tuple[type[BaseException], ...] = (httpx.TimeoutException,)
 _TRANSPORT_EXC: tuple[type[BaseException], ...] = (httpx.TransportError,)
 if httpx2 is not None:
@@ -269,6 +272,17 @@ class _Outcome:
     result: TransportResult | None = None
     parsed: BaseModel | None = None
     error_type: str | None = None
+    error_message: str | None = None  # API errors only
+
+
+def _error_message(err: APIError, api_key: str) -> str | None:
+    """The start of what the API said. Secrets go first, then the cut."""
+    if not err.message:
+        return None
+    text = str(err.message)
+    if api_key:
+        text = text.replace(api_key, "[REDACTED]")
+    return redact(text).text[:ERROR_CHARS]
 
 
 class GeminiClient:
@@ -439,12 +453,16 @@ class GeminiClient:
         try:
             result = self._transport.send(request)
         except APIError as err:
-            outcome = _Outcome("http_error", http_code=err.code)
+            outcome = _Outcome(
+                "http_error",
+                http_code=err.code,
+                error_message=_error_message(err, self.settings.api_key),
+            )
         except _TIMEOUT_EXC:
             outcome = _Outcome("timeout")
         except _TRANSPORT_EXC:
             outcome = _Outcome("transport_error")
-        except Exception as err:  # noqa: BLE001 -- keep only the type; never the raw message
+        except Exception as err:  # noqa: BLE001 -- unexpected: keep the type, never its message
             outcome = _Outcome("transport_error", error_type=type(err).__name__)
         else:
             parsed = _parse(result, response_model)
@@ -470,7 +488,12 @@ class GeminiClient:
         think_tok = res.thinking_tokens if res else None
         if self.injected:  # zeros, where a real failure has no count at all
             in_tok = out_tok = think_tok = 0
-        call = self._record_type(
+        record_type, explained = self._record_type, {}
+        if outcome.error_message and not self.injected:
+            record_type = FailedCall
+            explained = {"error_message": outcome.error_message}
+        call = record_type(
+            **explained,
             id=str(uuid.uuid4()),
             investigation_id=ctx["investigation_id"],
             purpose=ctx["purpose"],

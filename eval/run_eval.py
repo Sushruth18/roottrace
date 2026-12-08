@@ -62,7 +62,7 @@ THINKING_LEVEL = "low"
 MAX_OUTPUT_TOKENS = 4096
 
 TOKENS_PER_MINUTE = 200_000  # estimated input; Flash-Lite allows about 250K
-B1_GAP_S = 65.0
+B1_GAP_S = 65.0  # between B1 jobs; retries within a job use the client's backoff only
 ASSUMED_LATENCY_S = {"RT": 10.0, "B1": 30.0}  # for --dry-run's time estimate only
 
 RERUN_HTTP = frozenset({429, 500, 503, 504})  # Gemini's trouble, not the model's answer

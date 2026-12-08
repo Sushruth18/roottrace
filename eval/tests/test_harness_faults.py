@@ -3,12 +3,11 @@
 import pytest
 import run_eval as harness
 from answer import current_answers
+from app.ai import gemini_client
+from app.ai.faults import LABEL
 from helpers import Clock, copies_of_the_dev_bundle, settings
 from systems.b1_rawlog import B1
 from systems.rt import RT
-
-from app.ai import gemini_client
-from app.ai.faults import LABEL
 
 RUN = "r-20990101-001"
 
@@ -55,11 +54,12 @@ def test_r3_a_forced_429_degrades_rt(tmp_path):
         (2, True, 0),
         (3, True, 0),
     ]
-    assert [round(s) for s in slept] in ([2, 4], [2, 5], [3, 4], [3, 5])
+    assert len(slept) == 4  # RT's two backoffs, then B1's two
+    assert all(2 <= s < 3 for s in slept[::2]) and all(4 <= s < 5 for s in slept[1::2])
     # An injected 429 is not a quota: B1 still runs, and fails the same way.
     assert (b1.status, b1.failures) == (
         "failed",
-        [f"gemini 429 after 1 attempt {LABEL}"],
+        [f"gemini 429 after 3 attempts {LABEL}"],
     )
     assert manifest["stopped"] is None and manifest["fault"] == "429"
     assert manifest["eval_id"].endswith("-fault-429")

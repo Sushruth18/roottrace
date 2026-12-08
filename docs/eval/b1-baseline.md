@@ -1,6 +1,6 @@
 # B1: the raw-log baseline
 
-B1 is the primary baseline: one Gemini call on the raw log lines and the alert list. It asks
+B1 is the primary baseline: one Gemini request on the raw log lines and the alert list. It asks
 what a capable model makes of the logs without RootTrace's collection, scoring, evidence
 pack or verifier.
 
@@ -8,7 +8,13 @@ pack or verifier.
   Its rules mirror the generic rules of RootTrace's own instruction, restated for log lines.
 - Code: [`eval/systems/b1_rawlog.py`](../../eval/systems/b1_rawlog.py).
 - Same as RootTrace (RT): model, output schema (`InvestigationResult`), thinking level `low`,
-  4096 output tokens.
+  4096 output tokens, 3 attempts per run.
+- **Attempts allowed:** RT and B1 both get 3 per run, from the same client: backoff of 2 s and
+  4 s plus jitter, at most one repair of invalid output, and a circuit breaker per job. B1 jobs
+  start at least 65 s apart; retries within a job are not spaced further.
+- `--resume` runs a B1 or RT job again after a transient API error (429, 500, 503, 504,
+  timeout, connection error); invalid output and rejected requests stay as results for both
+  systems.
 
 ## What it is given
 
@@ -46,10 +52,6 @@ incident. The prompt then says how many older lines were left out, per service.
 
 ## Differences from RT that affect a comparison
 
-- **Attempts:** B1 gets 1 HTTP attempt; RT gets up to 3, including one repair of invalid
-  output. A quick retry of a large prompt would hit the token limit. `--resume` runs a B1 or
-  RT job again after a transient API error (429, 500, 503, 504, timeout, connection error);
-  invalid output and rejected requests stay as results for both systems.
 - RT's confidence is computed from verification; B1's is the model's label. The two numbers
   are not the same measure.
 

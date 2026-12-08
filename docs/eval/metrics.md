@@ -96,6 +96,7 @@ Failed Gemini calls / all calls; retries; degraded investigations.
   answer that does not match the schema. Retries: attempt above 1. Calls stopped before
   sending (circuit open, quota) are counted apart.
 - Calls of answers replaced by `--resume` are included, and those answers are listed.
+- RT and B1 both get 3 attempts per run.
 - Re-run rule: transient API errors are re-run for every system; every replaced attempt is
   reported. Transient means the job's last request, after the client's attempt budget, ended
   in HTTP 429, 500, 503 or 504, a timeout or a connection error (no HTTP status: reset,

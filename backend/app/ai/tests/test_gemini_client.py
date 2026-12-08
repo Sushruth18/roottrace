@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import json
 import logging
@@ -553,6 +554,38 @@ def test_fake_key_never_leaks(caplog):
         str(err3.__context__),
     ]
     assert not any(FAKE_KEY in t for t in texts)
+
+
+def explained(code: int, message: str) -> gemini_client.APIError:
+    return gemini_client.APIError(
+        code, {"error": {"code": code, "message": message, "status": "UNAVAILABLE"}}
+    )
+
+
+def test_an_api_error_message_is_redacted_cut_and_in_the_jsonl_log(tmp_path, caplog):
+    caplog.set_level(logging.DEBUG)
+    said = f"The model is overloaded. key={FAKE_KEY} password=hunter2 " + "x" * 400
+    path = tmp_path / "calls.jsonl"
+    h = Harness(explained(503, said), ok(), sink=JsonlSink(path))
+    h.generate()
+    failed, answered = [json.loads(x) for x in path.read_text().splitlines()]
+    message = failed["error_message"]
+    assert message.startswith("The model is overloaded. key=")
+    assert len(message) == 300
+    assert FAKE_KEY not in message and "hunter2" not in message
+    assert "error_message" not in answered
+    assert "overloaded" not in caplog.text  # the log file only
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [httpx.ReadTimeout("slow"), httpx.ConnectError("reset"), RuntimeError("boom")],
+)
+def test_only_an_api_error_keeps_a_message(failure):
+    h = Harness(failure, ok())
+    with contextlib.suppress(GeminiUnavailable):
+        h.generate()
+    assert "error_message" not in h.sink.calls[0].to_json_dict()
 
 
 # ------------------------------------------------------------------ SDK client and config

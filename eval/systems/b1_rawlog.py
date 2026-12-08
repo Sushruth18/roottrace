@@ -24,7 +24,6 @@ from answer import (
     ProposedAction,
     Truncation,
 )
-
 from app.ai import faults, investigator
 from app.ai.confidence import MODEL_LABEL_VALUES
 from app.ai.evidence_pack import CHARS_PER_TOKEN, estimate_tokens
@@ -37,6 +36,7 @@ from app.ai.schemas import InvestigationResult
 from app.telemetry.collect import RawTelemetry
 from app.telemetry.models import LogEntry
 from app.telemetry.source import TelemetrySource
+
 from systems import (
     NOT_SENT,
     Context,
@@ -258,7 +258,7 @@ def answered_fields(response: InvestigationResult, lines: Mapping[str, str]) -> 
 class B1:
     name = "B1"
     uses_gemini = True
-    max_attempts = 1  # a quick retry of a large prompt would hit the token limit
+    max_attempts = investigator.ATTEMPTS  # as RT: same backoff, repair and breaker
     prompt_version = PROMPT_VERSION
 
     def prompt_sha256(self) -> str:

@@ -22,6 +22,8 @@ class FakeCluster:
 
     def __init__(self):
         self.calls: list[tuple[str, ...]] = []
+        # ns observability: the rules ConfigMap Prometheus mounts, and its profile annotation.
+        self.profile_annotation: str | None = "standard"
         self.image = "shoplite:payment-1.4.0"
         self.annotation = "e207e70 payment: release 1.4.0"
         self.revision = 1
@@ -145,6 +147,13 @@ class FakeCluster:
         self.calls.append(args)
         if stdin is not None:
             self.stdin.append(stdin)
+        if args[:3] == ("get", "deployment", "prometheus"):
+            return json.dumps({"spec": {"template": {"spec": {"volumes": [
+                {"name": "rules", "configMap": {"name": "prometheus-rules-abc"}}]}}}})
+        if args[:3] == ("get", "configmap", "prometheus-rules-abc"):
+            annotation = self.profile_annotation
+            return json.dumps({"metadata": {"annotations": {
+                "roottrace.io/alert-profile": annotation} if annotation else {}}})
         if args[0] == "exec":
             return self._exec(args)
         if args[:2] == ("get", "pods"):
@@ -207,12 +216,21 @@ class FakeCluster:
         return [call for call in self.calls if call[0] == "patch"]
 
 
+def rules_body(timings: dict) -> dict:
+    """GET /api/v1/rules for {alert: (for seconds, interval seconds)}, one group per alert."""
+    return {"status": "success", "data": {"groups": [
+        {"interval": every, "rules": [{"type": "alerting", "name": name, "duration": wait}]}
+        for name, (wait, every) in timings.items()]}}
+
+
 class FakeTelemetry:
     """Prometheus and Jaeger as the quiet-baseline check asks them: query_range on the 5xx
     counters and on ALERTS, an instant query for the services, Jaeger's v3 trace search.
 
+    It also answers /api/v1/rules with the timings of `profile` (what Prometheus has loaded).
+
     Quiet by default. `counters`, `alerts` and `traces` hold what a test plants; `down` names
-    stores that do not answer."""
+    stores that do not answer ("rules": only /api/v1/rules)."""
 
     SERVICES = ("auth", "catalog", "gateway", "inventory", "order", "payment")
 
@@ -221,6 +239,7 @@ class FakeTelemetry:
         self.alerts: list[dict] = []
         self.traces: dict[str, dict] = {}  # service -> Jaeger v3 body
         self.down: set[str] = set()  # "prometheus", "jaeger"
+        self.profile = "standard"  # which rules file is loaded
         self.requests: list[tuple[str, dict]] = []
 
     @staticmethod
@@ -229,6 +248,11 @@ class FakeTelemetry:
 
     def __call__(self, url: str, params: dict) -> tuple[int, object]:
         self.requests.append((url, dict(params)))
+        if url == f"{inject.PROMETHEUS_URL}/api/v1/rules":
+            # Its own switch ("rules"): "prometheus" down is about the quiet-baseline queries.
+            if "rules" in self.down:
+                raise inject.urllib.error.URLError("connection refused")
+            return 200, rules_body(inject.alert_profile.expected(self.profile))
         if url.startswith(inject.PROMETHEUS_URL):
             if "prometheus" in self.down:
                 raise inject.urllib.error.URLError("connection refused")

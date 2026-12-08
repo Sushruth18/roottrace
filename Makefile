@@ -146,7 +146,8 @@ obs-smoke-down: ## Delete the stand-in namespace and its image from the kind nod
 up: cluster-up ## Everything for the demo. Today: cluster only. Adds ShopLite, telemetry, Chaos Mesh, RBAC, RootTrace as they land
 	@echo "make up: cluster ready. Still to add here: images (Dec 2), observability (Dec 1), rbac (Dec 3), chaos-mesh (Dec 5), compose."
 
-check: tools cluster-status ## Health of tools and cluster (later also: telemetry, RootTrace, one Gemini call)
+check: ## One read-only health table (cluster, shop, stores, RootTrace, alert profile); exit 0 only if all required rows are OK
+	@uv run scripts/check.py
 
 down: cluster-down ## Tear everything down
 
@@ -308,3 +309,18 @@ executor-test: ## Executor tests (fake API server; the audit-table test skips wi
 executor-verify: ## Check for recovery, read-only: make executor-verify DEPLOY=<name> [SINCE=<ISO>] [ARGS="--interval 10 --stable 30 --timeout 120"]
 	@test -n "$(DEPLOY)" || { echo "usage: make executor-verify DEPLOY=<name>"; exit 1; }
 	$(RT_UV) python -m executor verify --deployment "$(DEPLOY)" $(if $(SINCE),--since "$(SINCE)") $(ARGS)
+
+# ---------------------------------------------------------------- demo alert profile (Dec 8, SK)
+.PHONY: demo-profile standard-profile check-demo scripts-test
+
+demo-profile: ## Shorter alert for: durations for the live demo (docs/demo-profile.md); restarts Prometheus; [FORCE=1]
+	@uv run scripts/alert_profile.py demo $(if $(FORCE),--force)
+
+standard-profile: ## Back to the standard alert rules (needed for every capture); [FORCE=1]
+	@uv run scripts/alert_profile.py standard $(if $(FORCE),--force)
+
+check-demo: ## make check, plus: demo profile active and >= 5 Flash calls left today
+	@uv run scripts/check.py --demo
+
+scripts-test: ## scripts/ tests (alert profile switch, health table); no cluster
+	uv run --no-project --with pytest --with pyyaml pytest -q scripts/tests

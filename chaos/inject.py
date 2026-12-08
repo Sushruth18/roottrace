@@ -18,6 +18,9 @@ before the clear (backend: python -m app.telemetry.capture), next to the ground 
 eval/bundles/<run_id>.json.gz, or .local/bundles/ for a --gt-dir under .local. A failed
 capture is noted in the ground truth ("capture_failed") and the run goes on.
 
+Alert profile: `run --capture` refuses to start unless Prometheus runs the standard alert
+rules (scripts/alert_profile.py, docs/demo-profile.md). Without --capture either profile is fine.
+
 Quiet baseline: right before injecting, `run` asks Prometheus (and Jaeger) whether the app's
 namespace had any 5xx, any pending or firing alert, or any error trace in the last 45 minutes
 (the part of the bundle's window before the injection: capture starts it 45 minutes before the
@@ -93,6 +96,9 @@ from typing import Any
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import alert_profile  # scripts/: which alert rules Prometheus runs)
+
 SCENARIO_DIR = Path(__file__).resolve().parent / "scenarios"
 DEFAULT_GT_DIR = ROOT / "eval" / "ground_truth"
 LOCAL_DIR = ROOT / ".local"
@@ -1241,6 +1247,12 @@ def check_baseline(scenario: dict, target: str, capture: bool, allow_noisy: bool
     return record
 
 
+def require_standard_alert_profile() -> None:
+    """A bundle is only captured under the standard alert rules, never the demo timings."""
+    if problem := alert_profile.standard_problem(kubectl, http_get_json, PROMETHEUS_URL):
+        raise InjectError(f"refusing --capture: {problem}. Nothing was changed")
+
+
 # ----------------------------------------------------------------------------- commands
 def inject(scenario_id: str, target: str, run_id: str | None = None, gt_dir: Path | None = None,
            notes: str = "", baseline_start: str | None = None,
@@ -1483,6 +1495,8 @@ def run(scenario_id: str, target: str, baseline: int, observe: int, recover: int
     if gap and observe <= gap:
         raise InjectError(f"--observe ({observe} s, counted from the first change) must be "
                           f"longer than the {gap} s between the steps")
+    if capture:  # before the baseline wait: nothing is spent on a run that cannot be kept
+        require_standard_alert_profile()
     baseline_start = now()
     print(f"baseline from {baseline_start} for {baseline} s")
     sleep_until(time.time() + baseline, "baseline", sleep)

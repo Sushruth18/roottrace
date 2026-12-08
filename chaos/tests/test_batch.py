@@ -67,6 +67,7 @@ class FakeProbe(batch.Probe):
         self.database = True
         self.reader = True
         self.open: str | None = None
+        self.profile_problem: str | None = None
         self.load_started = START - 2 * 3600
         self.reads = 0
         self.on_read = None
@@ -124,6 +125,9 @@ class FakeProbe(batch.Probe):
 
     def http_ready(self, url):
         return True, "HTTP 200"
+
+    def alert_profile_problem(self):
+        return self.profile_problem
 
     def process_alive(self, pattern):
         return self.watcher

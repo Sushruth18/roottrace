@@ -1,0 +1,30 @@
+# Alert rules, DEMO timings (live demo only; make demo-profile / make standard-profile).
+# Same alerts as ../prometheus/rules/standard.yaml: names, expressions, thresholds, labels and
+# annotations are identical (a test compares them). Only the timing differs: the group is
+# evaluated every 10s and `for:` is shorter. The summaries still read "for 1m" / "for 2m".
+# Never capture evaluation bundles with these rules (inject.py and batch.py refuse).
+groups:
+  - name: service-health
+    interval: 10s
+    rules:
+      - alert: HighErrorRate
+        expr: |
+          sum by (service_name) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[1m]))
+            /
+          sum by (service_name) (rate(http_server_request_duration_seconds_count[1m]))
+            > 0.05
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.service_name }} 5xx ratio {{ $value | humanizePercentage }} > 5% for 1m"
+      - alert: LatencyP95High
+        expr: |
+          histogram_quantile(0.95,
+            sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket[1m]))
+          ) > 0.8
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service_name }} p95 latency {{ $value | humanizeDuration }} > 800ms for 2m"

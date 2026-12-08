@@ -1,0 +1,12 @@
+# The demo variant of the prometheus-rules ConfigMap, and nothing else. Do not `kubectl apply -k`
+# this folder: it only renders the ConfigMap; `make demo-profile` applies it and points
+# Prometheus at it. `make standard-profile` (or `make obs-up`) goes back.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: observability
+
+configMapGenerator:
+  - name: prometheus-rules
+    files: [rules.yaml]
+    options:
+      annotations: {roottrace.io/alert-profile: demo}

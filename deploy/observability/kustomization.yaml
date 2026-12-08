@@ -25,6 +25,8 @@ configMapGenerator:
     files: [prometheus.yml=prometheus/prometheus.yml]
   - name: prometheus-rules
     files: [rules.yaml=prometheus/rules/standard.yaml]
+    options:
+      annotations: {roottrace.io/alert-profile: standard}
   - name: loki-config
     files: [loki.yaml=loki/loki.yaml]
   - name: jaeger-config

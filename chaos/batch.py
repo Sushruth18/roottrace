@@ -13,7 +13,7 @@ For every plan entry, in order:
    for a manual alert, catalog on 2.3.0 for a catalog release): the shop is as a fresh deploy leaves it (all Ready, no restart
    since the last run, payment on 1.4.0, order's timeouts 1500, no switch left in order or
    inventory, no NetworkChaos), the load generator has run long enough, Prometheus, Loki and
-   Jaeger answer, the change watcher runs and its database answers, the reader identity works,
+   Jaeger answer, Prometheus runs the standard alert rules (not the demo profile), the change watcher runs and its database answers, the reader identity works,
    the node has no pressure and the disk has room. Then a 30 s wall-vs-monotonic clock sample
    (recorded, never a failure: the WSL clock drifts). Failing checks are read again every
    minute for up to 15 minutes, then the batch stops. The driver never changes the cluster.
@@ -335,6 +335,10 @@ class Probe:
         except (OSError, ValueError) as exc:
             return False, type(exc).__name__
 
+    def alert_profile_problem(self) -> str | None:
+        return inject.alert_profile.standard_problem(inject.kubectl, inject.http_get_json,
+                                                     inject.PROMETHEUS_URL)
+
     def process_alive(self, pattern: str) -> bool:
         result = subprocess.run(["pgrep", "-f", pattern], capture_output=True, text=True,
                                 check=False, timeout=30)
@@ -579,6 +583,11 @@ def preflight(probe: Probe, reference: dict[str, int] | None, now: float,
 
     for store, url in STORES.items():
         run(f"{store} answers", lambda s=store, u=url: Check(f"{s} answers", *probe.http_ready(u)))
+
+    def profile() -> Check:
+        problem = probe.alert_profile_problem()
+        return Check("alert profile = standard", problem is None, problem or "")
+    run("alert profile = standard", profile)
 
     def watcher() -> list[Check]:
         host, port = _db_address()

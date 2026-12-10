@@ -1,0 +1,127 @@
+{
+  "run_id": "r-20261207-001",
+  "system": "RT",
+  "repetition": 1,
+  "model": "gemini-3.5-flash-lite",
+  "status": "answered",
+  "degraded": false,
+  "degraded_reason": null,
+  "prompt_version": "investigate_v1",
+  "prompt_sha256": "a04c24ed8502e8752c240d5c413c7e033e5d1190840bcaa4d174f885bad42cab",
+  "hypotheses": [
+    {
+      "rank": 1,
+      "service": "order",
+      "category": "dependency_unavailable",
+      "confidence": {
+        "score": 0.235,
+        "level": "low",
+        "source": "computed"
+      },
+      "status": "unsupported"
+    }
+  ],
+  "citations": [
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-001",
+      "role": "supports",
+      "verification": "unverified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway logged create_order failed due to order timing out after 2000 ms.",
+      "item": "log_cluster | gateway | New template 'create_order failed: order: timed out after <*> ms' | {\"count_prior_window\":0,\"count_window\":1,\"examples\":[{\"line\":\"create_order failed: order: timed out after 2000 ms\",\"trace_id\":\"5aa154a662db18c176ecc85bfcc37e61\"}],\"first_seen\":\"2026-12-07T14:20:42Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-002",
+      "role": "supports",
+      "verification": "unverified",
+      "exists": true,
+      "source": "model",
+      "claim": "Order service logged a timeout calling payment.",
+      "item": "log_cluster | order | New template 'timeout calling payment' | {\"count_prior_window\":0,\"count_window\":1,\"examples\":[{\"line\":\"timeout calling payment\",\"trace_id\":\"5aa154a662db18c176ecc85bfcc37e61\"}],\"first_seen\":\"2026-12-07T14:20:43Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-T-004",
+      "role": "supports",
+      "verification": "unverified",
+      "exists": true,
+      "source": "model",
+      "claim": "Trace shows gateway returning 504 and order returning 500.",
+      "item": "trace | gateway | POST /api/orders 504 in 2059.52ms; deepest error span is order.POST /orders | at 2026-12-07T14:20:40Z | {\"kind\":\"error\",\"spans\":[[\"gateway\",\"POST /api/orders\",504,{\"duration_ms\":2059.52,\"self_ms\":5.706,\"version\":\"3.1.0\"}],[\"order\",\"POST /orders\",500,{\"duration_ms\":3078.457,\"self_ms\":12.368,\"version\":\"2.0.1\"}]],\"trace_id\":\"5aa154a662db18c176ecc85bfcc37e61\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-002",
+      "role": "contradicts",
+      "verification": "contradicted",
+      "exists": true,
+      "source": "verifier",
+      "claim": "the cause starts more than 60 s after the symptoms: cause onset 14:20:43Z, symptom onset 14:16:43Z",
+      "item": "log_cluster | order | New template 'timeout calling payment' | {\"count_prior_window\":0,\"count_window\":1,\"examples\":[{\"line\":\"timeout calling payment\",\"trace_id\":\"5aa154a662db18c176ecc85bfcc37e61\"}],\"first_seen\":\"2026-12-07T14:20:43Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    }
+  ],
+  "considered_changes": [],
+  "proposed_actions": [
+    {
+      "action_id": "none",
+      "target": "order",
+      "status": "none"
+    }
+  ],
+  "hallucinated_dropped": 0,
+  "rule_based_ranking": [],
+  "tokens": {
+    "input": 9660,
+    "output": 618,
+    "thinking": null,
+    "pack_est": 6881
+  },
+  "calls": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 1,
+      "status": "http_error",
+      "http_code": 503,
+      "latency_ms": 8005,
+      "input_tokens": null,
+      "output_tokens": null,
+      "thinking_tokens": null,
+      "est_cost_usd": null,
+      "injected": false
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 2,
+      "status": "http_error",
+      "http_code": 503,
+      "latency_ms": 1828,
+      "input_tokens": null,
+      "output_tokens": null,
+      "thinking_tokens": null,
+      "est_cost_usd": null,
+      "injected": false
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 3,
+      "status": "ok",
+      "http_code": null,
+      "latency_ms": 44932,
+      "input_tokens": 9660,
+      "output_tokens": 618,
+      "thinking_tokens": null,
+      "est_cost_usd": 0.004443,
+      "injected": false
+    }
+  ],
+  "latency_s": 61.633,
+  "failures": [],
+  "alerts_used": {
+    "count": 1,
+    "derivation": "manual"
+  },
+  "truncation": null
+}

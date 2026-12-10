@@ -1,0 +1,91 @@
+{
+  "run_id": "r-20261205-002",
+  "system": "RT",
+  "repetition": 1,
+  "model": "gemini-3.5-flash-lite",
+  "status": "degraded",
+  "degraded": true,
+  "degraded_reason": "gemini 503 after 3 attempts",
+  "prompt_version": "investigate_v1",
+  "prompt_sha256": "a04c24ed8502e8752c240d5c413c7e033e5d1190840bcaa4d174f885bad42cab",
+  "hypotheses": [],
+  "citations": [],
+  "considered_changes": [],
+  "proposed_actions": [],
+  "hallucinated_dropped": null,
+  "rule_based_ranking": [
+    {
+      "service": "order",
+      "score": 0.8
+    },
+    {
+      "service": "gateway",
+      "score": 0.2
+    },
+    {
+      "service": "payment",
+      "score": 0.176
+    },
+    {
+      "service": "inventory",
+      "score": 0.139
+    },
+    {
+      "service": "auth",
+      "score": 0.013
+    }
+  ],
+  "tokens": {
+    "input": null,
+    "output": null,
+    "thinking": null,
+    "pack_est": 9094
+  },
+  "calls": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 1,
+      "status": "http_error",
+      "http_code": 503,
+      "latency_ms": 1315,
+      "input_tokens": null,
+      "output_tokens": null,
+      "thinking_tokens": null,
+      "est_cost_usd": null,
+      "injected": false
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 2,
+      "status": "http_error",
+      "http_code": 503,
+      "latency_ms": 1598,
+      "input_tokens": null,
+      "output_tokens": null,
+      "thinking_tokens": null,
+      "est_cost_usd": null,
+      "injected": false
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 3,
+      "status": "http_error",
+      "http_code": 503,
+      "latency_ms": 1372,
+      "input_tokens": null,
+      "output_tokens": null,
+      "thinking_tokens": null,
+      "est_cost_usd": null,
+      "injected": false
+    }
+  ],
+  "latency_s": 11.158,
+  "failures": [
+    "gemini 503 after 3 attempts"
+  ],
+  "alerts_used": {
+    "count": 4,
+    "derivation": "history"
+  },
+  "truncation": null
+}

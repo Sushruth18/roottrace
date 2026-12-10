@@ -1,0 +1,103 @@
+{
+  "run_id": "r-20261206-009",
+  "system": "RT",
+  "repetition": 1,
+  "model": "gemini-3.5-flash-lite",
+  "status": "answered",
+  "degraded": false,
+  "degraded_reason": null,
+  "prompt_version": "investigate_v1",
+  "prompt_sha256": "a04c24ed8502e8752c240d5c413c7e033e5d1190840bcaa4d174f885bad42cab",
+  "hypotheses": [
+    {
+      "rank": 1,
+      "service": "order",
+      "category": "pod_failure",
+      "confidence": {
+        "score": 0.86,
+        "level": "high",
+        "source": "computed"
+      },
+      "status": "evidence_verified"
+    }
+  ],
+  "citations": [
+    {
+      "hypothesis_rank": 1,
+      "id": "E-K-001",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Readiness probes failed on the order service pod multiple times.",
+      "item": "k8s_event | order | Unhealthy on Pod/order-544b4c859-nbt6c, 13 times | at 2026-12-06T05:59:49Z | {\"count\":13,\"first_at\":\"2026-12-06T05:59:49Z\",\"first_message\":\"Readiness probe failed: Get \\\"http://10.244.0.33:8000/readyz\\\": dial tcp 10.244.0.33:8000: connect: connection refused\",\"last_at\":\"2026-12-06T07:57:59Z\",\"last_message\":\"Readiness probe failed: Get \\\"http://10.244.0.33:8000/readyz\\\": dial tcp 10.244.0.33:8000: connect: connection refused\",\"object\":\"Pod/order-544b4c859-nbt6c\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-K-002",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "The order service container repeatedly entered back-off restart loops.",
+      "item": "k8s_event | order | BackOff on Pod/order-544b4c859-nbt6c, 25 times | at 2026-12-06T06:53:03Z | {\"count\":25,\"first_at\":\"2026-12-06T06:53:03Z\",\"first_message\":\"Back-off restarting failed container order in pod order-544b4c859-nbt6c_shop(e25ffa14-81a4-43e6-bb02-65cc4f9065c2)\",\"last_at\":\"2026-12-06T07:57:42Z\",\"last_message\":\"Back-off restarting failed container order in pod order-544b4c859-nbt6c_shop(e25ffa14-81a4-43e6-bb02-65cc4f9065c2)\",\"object\":\"Pod/order-544b4c859-nbt6c\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-002",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway logs showed connection refused errors when calling the order service.",
+      "item": "log_cluster | gateway | New template 'create_order failed: order: connection refused' | {\"count_prior_window\":0,\"count_window\":143,\"examples\":[{\"line\":\"create_order failed: order: connection refused\",\"trace_id\":\"616a6abc7a7e24132121e933e7b0224f\"},{\"line\":\"create_order failed: order: connection refused\",\"trace_id\":\"07060b4b9b750eb03f4799c3257c6d39\"}],\"first_seen\":\"2026-12-06T07:51:18Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-M-001",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway experienced a spike in 5xx error rates.",
+      "item": "metric | gateway | gateway 5xx ratio (1m rate) | {\"baseline\":{\"max\":0.0,\"mean\":0.0},\"onset\":\"2026-12-06T07:52:00Z\",\"points\":[[\"07:39\",0.0],[\"07:40\",0.0],[\"07:41\",0.0],[\"07:42\",0.0],[\"07:43\",0.0],[\"07:44\",0.0],[\"07:45\",0.0],[\"07:46\",0.0],[\"07:47\",0.0],[\"07:48\",0.0],[\"07:49\",0.0],[\"07:50\",0.0],[\"07:51\",0.0],[\"07:52\",0.0707],[\"07:53\",0.1247],[\"07:54\",0.2807],[\"07:55\",0.097],[\"07:56\",0.2632],[\"07:57\",0.161],[\"07:58\",0.3164]],\"unit\":\"ratio\",\"window\":{\"max\":0.3164,\"mean\":0.0571},\"z\":63.2768}"
+    }
+  ],
+  "considered_changes": [],
+  "proposed_actions": [
+    {
+      "action_id": "restart_deployment",
+      "target": "order",
+      "status": "blocked"
+    }
+  ],
+  "hallucinated_dropped": 0,
+  "rule_based_ranking": [],
+  "tokens": {
+    "input": 11239,
+    "output": 752,
+    "thinking": null,
+    "pack_est": 8380
+  },
+  "calls": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 1,
+      "status": "ok",
+      "http_code": null,
+      "latency_ms": 39451,
+      "input_tokens": 11239,
+      "output_tokens": 752,
+      "thinking_tokens": null,
+      "est_cost_usd": 0.0052517,
+      "injected": false
+    }
+  ],
+  "latency_s": 39.508,
+  "failures": [],
+  "alerts_used": {
+    "count": 1,
+    "derivation": "history"
+  },
+  "truncation": null
+}

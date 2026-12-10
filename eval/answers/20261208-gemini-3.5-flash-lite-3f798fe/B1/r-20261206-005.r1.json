@@ -1,0 +1,66 @@
+{
+  "run_id": "r-20261206-005",
+  "system": "B1",
+  "repetition": 1,
+  "model": "gemini-3.5-flash-lite",
+  "status": "answered",
+  "degraded": false,
+  "degraded_reason": null,
+  "prompt_version": "b1_rawlog_v1",
+  "prompt_sha256": "63b2d0cee319a36177bdfbaa5db55a0c331a5046543896cbb915c1ef49497f11",
+  "hypotheses": [
+    {
+      "rank": 1,
+      "service": "order",
+      "category": "unknown",
+      "confidence": {
+        "score": 0.2,
+        "level": "low",
+        "source": "model label, not computed"
+      },
+      "status": "not_verified"
+    }
+  ],
+  "citations": [],
+  "considered_changes": [],
+  "proposed_actions": [
+    {
+      "action_id": "none",
+      "target": "order",
+      "status": "none"
+    }
+  ],
+  "hallucinated_dropped": null,
+  "rule_based_ranking": [],
+  "tokens": {
+    "input": 690,
+    "output": 442,
+    "thinking": null,
+    "pack_est": 125
+  },
+  "calls": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 1,
+      "status": "ok",
+      "http_code": null,
+      "latency_ms": 2106,
+      "input_tokens": 690,
+      "output_tokens": 442,
+      "thinking_tokens": null,
+      "est_cost_usd": 0.001312,
+      "injected": false
+    }
+  ],
+  "latency_s": 2.116,
+  "failures": [],
+  "alerts_used": {
+    "count": 2,
+    "derivation": "history"
+  },
+  "truncation": {
+    "lines_total": 0,
+    "lines_sent": 0,
+    "omitted": 0
+  }
+}

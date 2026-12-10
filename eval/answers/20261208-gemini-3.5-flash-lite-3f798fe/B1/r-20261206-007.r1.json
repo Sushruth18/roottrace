@@ -1,0 +1,87 @@
+{
+  "run_id": "r-20261206-007",
+  "system": "B1",
+  "repetition": 1,
+  "model": "gemini-3.5-flash-lite",
+  "status": "answered",
+  "degraded": false,
+  "degraded_reason": null,
+  "prompt_version": "b1_rawlog_v1",
+  "prompt_sha256": "63b2d0cee319a36177bdfbaa5db55a0c331a5046543896cbb915c1ef49497f11",
+  "hypotheses": [
+    {
+      "rank": 1,
+      "service": "payment",
+      "category": "dependency_unavailable",
+      "confidence": {
+        "score": 0.9,
+        "level": "high",
+        "source": "model label, not computed"
+      },
+      "status": "not_verified"
+    }
+  ],
+  "citations": [
+    {
+      "hypothesis_rank": 1,
+      "id": "B-3",
+      "role": "supports",
+      "verification": "unverified",
+      "exists": true,
+      "source": "model",
+      "claim": "Order service logs a timeout error calling the payment service.",
+      "item": "2026-12-06T05:54:53.141Z order ERROR timeout calling payment error=timed out after 30 ms upstream=payment duration_ms=69.44 version=2.0.1 operation=charge trace=e1d699c5"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "B-4",
+      "role": "supports",
+      "verification": "unverified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway logs a create_order failure due to payment timeout via order service.",
+      "item": "2026-12-06T05:54:53.147Z gateway ERROR create_order failed: order: HTTP 500 timeout calling payment error=HTTP 500 timeout calling payment status=502 upstream=order duration_ms=87.18 version=3.1.0 operation=create_order trace=e1d699c5"
+    }
+  ],
+  "considered_changes": [],
+  "proposed_actions": [
+    {
+      "action_id": "none",
+      "target": "payment",
+      "status": "none"
+    }
+  ],
+  "hallucinated_dropped": null,
+  "rule_based_ranking": [],
+  "tokens": {
+    "input": 88682,
+    "output": 578,
+    "thinking": null,
+    "pack_est": 91541
+  },
+  "calls": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 1,
+      "status": "ok",
+      "http_code": null,
+      "latency_ms": 3768,
+      "input_tokens": 88682,
+      "output_tokens": 578,
+      "thinking_tokens": null,
+      "est_cost_usd": 0.028049599999999997,
+      "injected": false
+    }
+  ],
+  "latency_s": 3.935,
+  "failures": [],
+  "alerts_used": {
+    "count": 2,
+    "derivation": "history"
+  },
+  "truncation": {
+    "lines_total": 1000,
+    "lines_sent": 1000,
+    "omitted": 0
+  }
+}

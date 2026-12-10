@@ -3,41 +3,69 @@
   "system": "RT",
   "repetition": 1,
   "model": "gemini-3.5-flash-lite",
-  "status": "degraded",
-  "degraded": true,
-  "degraded_reason": "gemini 503 after 3 attempts",
+  "status": "answered",
+  "degraded": false,
+  "degraded_reason": null,
   "prompt_version": "investigate_v1",
   "prompt_sha256": "a04c24ed8502e8752c240d5c413c7e033e5d1190840bcaa4d174f885bad42cab",
-  "hypotheses": [],
-  "citations": [],
-  "considered_changes": [],
-  "proposed_actions": [],
-  "hallucinated_dropped": null,
-  "rule_based_ranking": [
+  "hypotheses": [
     {
+      "rank": 1,
       "service": "order",
-      "score": 0.492
-    },
-    {
-      "service": "payment",
-      "score": 0.067
-    },
-    {
-      "service": "gateway",
-      "score": 0.05
-    },
-    {
-      "service": "catalog",
-      "score": 0.013
-    },
-    {
-      "service": "auth",
-      "score": 0.012
+      "category": "unknown",
+      "confidence": {
+        "score": 0.985,
+        "level": "high",
+        "source": "computed"
+      },
+      "status": "evidence_verified"
     }
   ],
+  "citations": [
+    {
+      "hypothesis_rank": 1,
+      "id": "E-M-002",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Order p95 latency spiked starting at 2026-12-06T04:00:00Z.",
+      "item": "metric | order | order p95 latency (ms) | {\"baseline\":{\"max\":150.1316,\"mean\":101.0298},\"onset\":\"2026-12-06T04:00:00Z\",\"points\":[[\"03:49\",97.9955],[\"03:50\",98.9352],[\"03:51\",147.9167],[\"03:52\",175.0],[\"03:53\",142.3529],[\"03:54\",176.5],[\"03:55\",125.2273],[\"03:56\",145.4167],[\"03:57\",184.3103],[\"03:58\",136.5],[\"03:59\",142.6563],[\"04:00\",211.8182],[\"04:01\",208.0],[\"04:02\",158.9773],[\"04:03\",99.3354],[\"04:04\",996.7692],[\"04:05\",1993.75],[\"04:06\",1862.5],[\"04:07\",1788.8889],[\"04:08\",1675.0]],\"unit\":\"ms\",\"window\":{\"max\":1993.75,\"mean\":507.9876},\"z\":91.2472}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-T-001",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway traces show POST /api/orders taking over 3 seconds, mostly spent inside the order service.",
+      "item": "trace | gateway | POST /api/orders 201 in 3225.46ms; largest self time payment.POST /charge (43.382ms) | at 2026-12-06T04:06:24Z | {\"kind\":\"slow\",\"spans\":[[\"gateway\",\"POST /api/orders\",201,{\"duration_ms\":3225.458,\"self_ms\":3.46,\"version\":\"3.1.0\"}],[\"order\",\"POST /orders\",201,{\"duration_ms\":3216.02,\"self_ms\":9.993,\"version\":\"2.0.1\"}],[\"payment\",\"POST /charge\",200,{\"duration_ms\":43.382,\"self_ms\":43.382,\"version\":\"1.4.0\"}]],\"trace_id\":\"168a75c7f00a474c413a13d517fa433d\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-M-001",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway p95 latency spiked subsequently at 2026-12-06T04:04:00Z.",
+      "item": "metric | gateway | gateway p95 latency (ms) | {\"baseline\":{\"max\":162.1094,\"mean\":115.9131},\"onset\":\"2026-12-06T04:04:00Z\",\"points\":[[\"03:49\",116.25],[\"03:50\",115.5172],[\"03:51\",154.661],[\"03:52\",156.25],[\"03:53\",135.2041],[\"03:54\",163.4615],[\"03:55\",147.5568],[\"03:56\",160.5952],[\"03:57\",184.4186],[\"03:58\",172.3214],[\"03:59\",157.7869],[\"04:00\",178.9474],[\"04:01\",189.0833],[\"04:02\",167.0588],[\"04:03\",98.9148],[\"04:04\",936.8116],[\"04:05\",999.1195],[\"04:06\",994.4144],[\"04:07\",996.5315],[\"04:08\",985.3933]],\"unit\":\"ms\",\"window\":{\"max\":999.1195,\"mean\":348.2144},\"z\":22.5768}"
+    }
+  ],
+  "considered_changes": [],
+  "proposed_actions": [
+    {
+      "action_id": "none",
+      "target": "order",
+      "status": "none"
+    }
+  ],
+  "hallucinated_dropped": 0,
+  "rule_based_ranking": [],
   "tokens": {
-    "input": null,
-    "output": null,
+    "input": 8517,
+    "output": 765,
     "thinking": null,
     "pack_est": 5839
   },
@@ -45,44 +73,18 @@
     {
       "model": "gemini-3.5-flash-lite",
       "attempt": 1,
-      "status": "http_error",
-      "http_code": 503,
-      "latency_ms": 7695,
-      "input_tokens": null,
-      "output_tokens": null,
+      "status": "ok",
+      "http_code": null,
+      "latency_ms": 3050,
+      "input_tokens": 8517,
+      "output_tokens": 765,
       "thinking_tokens": null,
-      "est_cost_usd": null,
-      "injected": false
-    },
-    {
-      "model": "gemini-3.5-flash-lite",
-      "attempt": 2,
-      "status": "http_error",
-      "http_code": 503,
-      "latency_ms": 12437,
-      "input_tokens": null,
-      "output_tokens": null,
-      "thinking_tokens": null,
-      "est_cost_usd": null,
-      "injected": false
-    },
-    {
-      "model": "gemini-3.5-flash-lite",
-      "attempt": 3,
-      "status": "http_error",
-      "http_code": 503,
-      "latency_ms": 1982,
-      "input_tokens": null,
-      "output_tokens": null,
-      "thinking_tokens": null,
-      "est_cost_usd": null,
+      "est_cost_usd": 0.0044676,
       "injected": false
     }
   ],
-  "latency_s": 29.542,
-  "failures": [
-    "gemini 503 after 3 attempts"
-  ],
+  "latency_s": 3.083,
+  "failures": [],
   "alerts_used": {
     "count": 2,
     "derivation": "history"

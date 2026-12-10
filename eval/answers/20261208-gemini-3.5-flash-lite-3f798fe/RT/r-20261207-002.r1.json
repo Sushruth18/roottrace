@@ -3,28 +3,108 @@
   "system": "RT",
   "repetition": 1,
   "model": "gemini-3.5-flash-lite",
-  "status": "not_run_quota",
+  "status": "answered",
   "degraded": false,
   "degraded_reason": null,
-  "prompt_version": null,
-  "prompt_sha256": null,
-  "hypotheses": [],
-  "citations": [],
-  "considered_changes": [],
-  "proposed_actions": [],
-  "hallucinated_dropped": null,
+  "prompt_version": "investigate_v1",
+  "prompt_sha256": "a04c24ed8502e8752c240d5c413c7e033e5d1190840bcaa4d174f885bad42cab",
+  "hypotheses": [
+    {
+      "rank": 1,
+      "service": "catalog",
+      "category": "deployment_regression",
+      "confidence": {
+        "score": 0.56,
+        "level": "medium",
+        "source": "computed"
+      },
+      "status": "unsupported"
+    }
+  ],
+  "citations": [
+    {
+      "hypothesis_rank": 1,
+      "id": "E-C-001",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Catalog deployment rollout to version 2.3.1.",
+      "item": "change | catalog | Deployment/catalog rollout: image catalog-2.3.0 -> catalog-2.3.1, revision 2 | at 2026-12-07T15:48:47Z | {\"commit\":\"7c9e2f1 catalog: sort search results by name\",\"from\":\"shoplite:catalog-2.3.0\",\"kind\":\"rollout\",\"object\":\"Deployment/catalog\",\"revision\":2,\"to\":\"shoplite:catalog-2.3.1\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-K-001",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Readiness probe failed on catalog pod with connection refused.",
+      "item": "k8s_event | catalog | Unhealthy on Pod/catalog-566b947846-2pb6k, once | at 2026-12-07T15:48:58Z | {\"count\":1,\"first_at\":\"2026-12-07T15:48:58Z\",\"first_message\":\"Readiness probe failed: Get \\\"http://10.244.0.20:8000/readyz\\\": dial tcp 10.244.0.20:8000: connect: connection refused\",\"last_at\":\"2026-12-07T15:48:58Z\",\"last_message\":\"Readiness probe failed: Get \\\"http://10.244.0.20:8000/readyz\\\": dial tcp 10.244.0.20:8000: connect: connection refused\",\"object\":\"Pod/catalog-566b947846-2pb6k\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-001",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway logged connection refused errors for catalog.",
+      "item": "log_cluster | gateway | New template 'list_products failed: catalog: connection refused' | {\"count_prior_window\":0,\"count_window\":1,\"examples\":[{\"line\":\"list_products failed: catalog: connection refused\",\"trace_id\":\"0fc0d632a58dac3c4c2a6728e21217a7\"}],\"first_seen\":\"2026-12-07T15:49:03Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-V-001",
+      "role": "contradicts",
+      "verification": "contradicted",
+      "exists": true,
+      "source": "verifier",
+      "claim": "errors do not concentrate on the new version: error share 0.0000 on 2.3.1, 0.0000 on older versions",
+      "item": "version_split | catalog | catalog requests, 5xx ratio and p95 by pod version | {\"2.3.0\":{\"ratio_5xx\":0.0,\"requests\":24185},\"2.3.1\":{\"ratio_5xx\":0.0,\"requests\":3299}}"
+    }
+  ],
+  "considered_changes": [
+    {
+      "id": "E-C-001",
+      "service": "catalog",
+      "verdict": "likely_causal",
+      "reason": "Directly precedes the catalog readiness failure and connection refused errors observed in the gateway [E-C-001, E-K-001, E-L-001]."
+    }
+  ],
+  "proposed_actions": [
+    {
+      "action_id": "rollback_deployment",
+      "target": "catalog",
+      "status": "blocked"
+    }
+  ],
+  "hallucinated_dropped": 0,
   "rule_based_ranking": [],
   "tokens": {
-    "input": null,
-    "output": null,
+    "input": 10802,
+    "output": 771,
     "thinking": null,
-    "pack_est": null
+    "pack_est": 8044
   },
-  "calls": [],
-  "latency_s": null,
-  "failures": [
-    "not run (quota): --max-calls reached (RT needs 3, 0 left)"
+  "calls": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 1,
+      "status": "ok",
+      "http_code": null,
+      "latency_ms": 2908,
+      "input_tokens": 10802,
+      "output_tokens": 771,
+      "thinking_tokens": null,
+      "est_cost_usd": 0.0051681,
+      "injected": false
+    }
   ],
-  "alerts_used": null,
+  "latency_s": 2.947,
+  "failures": [],
+  "alerts_used": {
+    "count": 1,
+    "derivation": "history"
+  },
   "truncation": null
 }

@@ -1,0 +1,97 @@
+{
+  "run_id": "r-20261206-003",
+  "system": "B1",
+  "repetition": 1,
+  "model": "gemini-3.5-flash-lite",
+  "status": "answered",
+  "degraded": false,
+  "degraded_reason": null,
+  "prompt_version": "b1_rawlog_v1",
+  "prompt_sha256": "63b2d0cee319a36177bdfbaa5db55a0c331a5046543896cbb915c1ef49497f11",
+  "hypotheses": [
+    {
+      "rank": 1,
+      "service": "payment",
+      "category": "config_error",
+      "confidence": {
+        "score": 0.9,
+        "level": "high",
+        "source": "model label, not computed"
+      },
+      "status": "not_verified"
+    }
+  ],
+  "citations": [
+    {
+      "hypothesis_rank": 1,
+      "id": "B-1",
+      "role": "supports",
+      "verification": "unverified",
+      "exists": true,
+      "source": "model",
+      "claim": "Payment service logs a charge failure due to rounding error for currency USD.",
+      "item": "2026-12-06T02:12:05.677Z payment ERROR Charge failed: rounding error for currency USD duration_ms=0.12 version=1.5.0 trace=ecf2d65c"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "B-2",
+      "role": "supports",
+      "verification": "unverified",
+      "exists": true,
+      "source": "model",
+      "claim": "Order service logs an HTTP 500 error returning from payment.",
+      "item": "2026-12-06T02:12:05.679Z order ERROR payment returned HTTP 500 error=charge failed status=500 upstream=payment duration_ms=7.97 version=2.0.1 operation=charge trace=ecf2d65c"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "B-3",
+      "role": "supports",
+      "verification": "unverified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway service logs a failure in create_order due to payment request failure via order.",
+      "item": "2026-12-06T02:12:05.683Z gateway ERROR create_order failed: order: HTTP 502 payment request failed error=HTTP 502 payment request failed status=502 upstream=order duration_ms=29.33 version=3.1.0 operation=create_order trace=ecf2d65c"
+    }
+  ],
+  "considered_changes": [],
+  "proposed_actions": [
+    {
+      "action_id": "rollback_deployment",
+      "target": "payment",
+      "status": "unchecked"
+    }
+  ],
+  "hallucinated_dropped": null,
+  "rule_based_ranking": [],
+  "tokens": {
+    "input": 124312,
+    "output": 693,
+    "thinking": null,
+    "pack_est": 122676
+  },
+  "calls": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 1,
+      "status": "ok",
+      "http_code": null,
+      "latency_ms": 4831,
+      "input_tokens": 124312,
+      "output_tokens": 693,
+      "thinking_tokens": null,
+      "est_cost_usd": 0.0390261,
+      "injected": false
+    }
+  ],
+  "latency_s": 5.042,
+  "failures": [],
+  "alerts_used": {
+    "count": 3,
+    "derivation": "history"
+  },
+  "truncation": {
+    "lines_total": 1500,
+    "lines_sent": 1500,
+    "omitted": 0
+  }
+}

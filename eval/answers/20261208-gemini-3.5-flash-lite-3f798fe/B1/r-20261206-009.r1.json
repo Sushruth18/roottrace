@@ -1,0 +1,97 @@
+{
+  "run_id": "r-20261206-009",
+  "system": "B1",
+  "repetition": 1,
+  "model": "gemini-3.5-flash-lite",
+  "status": "answered",
+  "degraded": false,
+  "degraded_reason": null,
+  "prompt_version": "b1_rawlog_v1",
+  "prompt_sha256": "63b2d0cee319a36177bdfbaa5db55a0c331a5046543896cbb915c1ef49497f11",
+  "hypotheses": [
+    {
+      "rank": 1,
+      "service": "order",
+      "category": "pod_failure",
+      "confidence": {
+        "score": 0.9,
+        "level": "high",
+        "source": "model label, not computed"
+      },
+      "status": "not_verified"
+    }
+  ],
+  "citations": [
+    {
+      "hypothesis_rank": 1,
+      "id": "B-1",
+      "role": "supports",
+      "verification": "unverified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway fails to connect to the order service with a connection reset.",
+      "item": "2026-12-06T07:51:17.999Z gateway ERROR create_order failed: order: connection reset error=connection reset status=502 upstream=order duration_ms=45.63 version=3.1.0 operation=create_order trace=9f7128ec"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "B-5",
+      "role": "supports",
+      "verification": "unverified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway receives connection refused from the order service.",
+      "item": "2026-12-06T07:51:18.039Z gateway ERROR create_order failed: order: connection refused error=connection refused status=502 upstream=order duration_ms=6.72 version=3.1.0 operation=create_order trace=616a6abc"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "B-15",
+      "role": "supports",
+      "verification": "unverified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway requests to the order service time out after 2000 ms.",
+      "item": "2026-12-06T07:51:24.851Z gateway ERROR create_order failed: order: timed out after 2000 ms error=timed out after 2000 ms status=504 upstream=order duration_ms=2003.71 version=3.1.0 operation=create_order trace=e5433bea"
+    }
+  ],
+  "considered_changes": [],
+  "proposed_actions": [
+    {
+      "action_id": "restart_deployment",
+      "target": "order",
+      "status": "unchecked"
+    }
+  ],
+  "hallucinated_dropped": null,
+  "rule_based_ranking": [],
+  "tokens": {
+    "input": 49036,
+    "output": 594,
+    "thinking": null,
+    "pack_est": 48534
+  },
+  "calls": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 1,
+      "status": "ok",
+      "http_code": null,
+      "latency_ms": 3226,
+      "input_tokens": 49036,
+      "output_tokens": 594,
+      "thinking_tokens": null,
+      "est_cost_usd": 0.0161958,
+      "injected": false
+    }
+  ],
+  "latency_s": 3.308,
+  "failures": [],
+  "alerts_used": {
+    "count": 1,
+    "derivation": "history"
+  },
+  "truncation": {
+    "lines_total": 500,
+    "lines_sent": 500,
+    "omitted": 0
+  }
+}

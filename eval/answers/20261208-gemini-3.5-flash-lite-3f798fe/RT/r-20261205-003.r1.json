@@ -3,41 +3,69 @@
   "system": "RT",
   "repetition": 1,
   "model": "gemini-3.5-flash-lite",
-  "status": "degraded",
-  "degraded": true,
-  "degraded_reason": "gemini 503 after 3 attempts",
+  "status": "answered",
+  "degraded": false,
+  "degraded_reason": null,
   "prompt_version": "investigate_v1",
   "prompt_sha256": "a04c24ed8502e8752c240d5c413c7e033e5d1190840bcaa4d174f885bad42cab",
-  "hypotheses": [],
-  "citations": [],
-  "considered_changes": [],
-  "proposed_actions": [],
-  "hallucinated_dropped": null,
-  "rule_based_ranking": [
+  "hypotheses": [
     {
+      "rank": 1,
       "service": "order",
-      "score": 0.55
-    },
-    {
-      "service": "gateway",
-      "score": 0.4
-    },
-    {
-      "service": "inventory",
-      "score": 0.012
-    },
-    {
-      "service": "catalog",
-      "score": 0.011
-    },
-    {
-      "service": "payment",
-      "score": 0.009
+      "category": "cpu_saturation",
+      "confidence": {
+        "score": 0.535,
+        "level": "medium",
+        "source": "computed"
+      },
+      "status": "unsupported"
     }
   ],
+  "citations": [
+    {
+      "hypothesis_rank": 1,
+      "id": "E-M-002",
+      "role": "supports",
+      "verification": "unverified",
+      "exists": true,
+      "source": "model",
+      "claim": "order p95 latency spiked at 23:24 UTC.",
+      "item": "metric | order | order p95 latency (ms) | {\"baseline\":{\"max\":99.9569,\"mean\":98.2828},\"onset\":\"2026-12-05T23:24:00Z\",\"points\":[[\"23:09\",97.9531],[\"23:10\",98.0],[\"23:11\",98.8717],[\"23:12\",98.1164],[\"23:13\",97.5563],[\"23:14\",97.9211],[\"23:15\",97.429],[\"23:16\",98.5969],[\"23:17\",99.2157],[\"23:18\",98.4976],[\"23:19\",99.2206],[\"23:20\",97.5],[\"23:21\",98.3625],[\"23:22\",121.25],[\"23:23\",99.4814],[\"23:24\",782.5],[\"23:25\",1520.0],[\"23:26\",1442.1053],[\"23:27\",1109.6154],[\"23:28\",1444.6429]],\"unit\":\"ms\",\"window\":{\"max\":1520.0,\"mean\":389.8418},\"z\":68.1423}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-M-001",
+      "role": "supports",
+      "verification": "unverified",
+      "exists": true,
+      "source": "model",
+      "claim": "gateway p95 latency spiked at 23:24 UTC.",
+      "item": "metric | gateway | gateway p95 latency (ms) | {\"baseline\":{\"max\":154.9153,\"mean\":109.8916},\"onset\":\"2026-12-05T23:24:00Z\",\"points\":[[\"23:09\",97.2059],[\"23:10\",109.375],[\"23:11\",99.8649],[\"23:12\",99.0851],[\"23:13\",109.1875],[\"23:14\",96.9729],[\"23:15\",125.0],[\"23:16\",105.9615],[\"23:17\",114.0323],[\"23:18\",121.8182],[\"23:19\",101.5789],[\"23:20\",97.2222],[\"23:21\",105.9615],[\"23:22\",132.3437],[\"23:23\",131.5789],[\"23:24\",637.8049],[\"23:25\",786.3095],[\"23:26\",787.8889],[\"23:27\",785.6667],[\"23:28\",783.6404]],\"unit\":\"ms\",\"window\":{\"max\":787.8889,\"mean\":271.4249},\"z\":29.8315}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-T-002",
+      "role": "supports",
+      "verification": "unverified",
+      "exists": true,
+      "source": "model",
+      "claim": "Trace shows POST /api/orders taking over 2.5 seconds with significant self-time in order.",
+      "item": "trace | gateway | POST /api/orders 201 in 2575.02ms; largest self time order.POST /orders (94.794ms) | at 2026-12-05T23:25:08Z | {\"kind\":\"slow\",\"spans\":[[\"gateway\",\"POST /api/orders\",201,{\"duration_ms\":2575.023,\"self_ms\":3.818,\"version\":\"3.1.0\"}],[\"order\",\"POST /orders\",201,{\"duration_ms\":2566.481,\"self_ms\":94.794,\"version\":\"2.0.1\"}],[\"payment\",\"POST /charge\",200,{\"duration_ms\":48.56,\"self_ms\":48.56,\"version\":\"1.4.0\"}]],\"trace_id\":\"0077a969a37f4846cad19ca20d66f07c\"}"
+    }
+  ],
+  "considered_changes": [],
+  "proposed_actions": [
+    {
+      "action_id": "none",
+      "target": "order",
+      "status": "none"
+    }
+  ],
+  "hallucinated_dropped": 0,
+  "rule_based_ranking": [],
   "tokens": {
-    "input": null,
-    "output": null,
+    "input": 8445,
+    "output": 620,
     "thinking": null,
     "pack_est": 5784
   },
@@ -45,44 +73,18 @@
     {
       "model": "gemini-3.5-flash-lite",
       "attempt": 1,
-      "status": "http_error",
-      "http_code": 503,
-      "latency_ms": 7387,
-      "input_tokens": null,
-      "output_tokens": null,
+      "status": "ok",
+      "http_code": null,
+      "latency_ms": 2868,
+      "input_tokens": 8445,
+      "output_tokens": 620,
       "thinking_tokens": null,
-      "est_cost_usd": null,
-      "injected": false
-    },
-    {
-      "model": "gemini-3.5-flash-lite",
-      "attempt": 2,
-      "status": "http_error",
-      "http_code": 503,
-      "latency_ms": 1340,
-      "input_tokens": null,
-      "output_tokens": null,
-      "thinking_tokens": null,
-      "est_cost_usd": null,
-      "injected": false
-    },
-    {
-      "model": "gemini-3.5-flash-lite",
-      "attempt": 3,
-      "status": "http_error",
-      "http_code": 503,
-      "latency_ms": 1032,
-      "input_tokens": null,
-      "output_tokens": null,
-      "thinking_tokens": null,
-      "est_cost_usd": null,
+      "est_cost_usd": 0.0040835,
       "injected": false
     }
   ],
-  "latency_s": 17.415,
-  "failures": [
-    "gemini 503 after 3 attempts"
-  ],
+  "latency_s": 2.903,
+  "failures": [],
   "alerts_used": {
     "count": 1,
     "derivation": "history"

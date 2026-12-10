@@ -2,7 +2,9 @@
   "eval_id": "20261208-gemini-3.5-flash-lite-3f798fe",
   "git_sha": "3f798fe",
   "git_shas": [
-    "3f798fe"
+    "3f798fe",
+    "ef22e02",
+    "06997f6"
   ],
   "git_dirty": false,
   "role": "light",
@@ -11,9 +13,14 @@
     "RT": {
       "version": "investigate_v1",
       "sha256": "a04c24ed8502e8752c240d5c413c7e033e5d1190840bcaa4d174f885bad42cab"
+    },
+    "B1": {
+      "version": "b1_rawlog_v1",
+      "sha256": "63b2d0cee319a36177bdfbaa5db55a0c331a5046543896cbb915c1ef49497f11"
     }
   },
   "systems": [
+    "B1",
     "RT"
   ],
   "runs": [
@@ -38,11 +45,9 @@
   "no_gemini": false,
   "fault": null,
   "started_at": "2026-12-08T14:30:54+00:00",
-  "finished_at": "2026-12-08T14:36:44+00:00",
-  "stopped": "--max-calls reached (RT needs 3, 0 left)",
+  "finished_at": "2026-12-10T02:59:48+00:00",
+  "stopped": null,
   "counts_by_status": {
-    "answered": 3,
-    "degraded": 8,
-    "not_run_quota": 1
+    "answered": 24
   }
 }

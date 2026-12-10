@@ -1,0 +1,30 @@
+{
+  "run_id": "r-20261207-002",
+  "system": "RT",
+  "repetition": 1,
+  "model": "gemini-3.5-flash-lite",
+  "status": "not_run_quota",
+  "degraded": false,
+  "degraded_reason": null,
+  "prompt_version": null,
+  "prompt_sha256": null,
+  "hypotheses": [],
+  "citations": [],
+  "considered_changes": [],
+  "proposed_actions": [],
+  "hallucinated_dropped": null,
+  "rule_based_ranking": [],
+  "tokens": {
+    "input": null,
+    "output": null,
+    "thinking": null,
+    "pack_est": null
+  },
+  "calls": [],
+  "latency_s": null,
+  "failures": [
+    "not run (quota): --max-calls reached (RT needs 3, 0 left)"
+  ],
+  "alerts_used": null,
+  "truncation": null
+}

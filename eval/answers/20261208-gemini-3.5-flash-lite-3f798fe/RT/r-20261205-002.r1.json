@@ -3,41 +3,79 @@
   "system": "RT",
   "repetition": 1,
   "model": "gemini-3.5-flash-lite",
-  "status": "degraded",
-  "degraded": true,
-  "degraded_reason": "gemini 503 after 3 attempts",
+  "status": "answered",
+  "degraded": false,
+  "degraded_reason": null,
   "prompt_version": "investigate_v1",
   "prompt_sha256": "a04c24ed8502e8752c240d5c413c7e033e5d1190840bcaa4d174f885bad42cab",
-  "hypotheses": [],
-  "citations": [],
-  "considered_changes": [],
-  "proposed_actions": [],
-  "hallucinated_dropped": null,
-  "rule_based_ranking": [
+  "hypotheses": [
     {
-      "service": "order",
-      "score": 0.8
-    },
-    {
-      "service": "gateway",
-      "score": 0.2
-    },
-    {
-      "service": "payment",
-      "score": 0.176
-    },
-    {
+      "rank": 1,
       "service": "inventory",
-      "score": 0.139
-    },
-    {
-      "service": "auth",
-      "score": 0.013
+      "category": "pod_failure",
+      "confidence": {
+        "score": 0.735,
+        "level": "high",
+        "source": "computed"
+      },
+      "status": "evidence_verified"
     }
   ],
+  "citations": [
+    {
+      "hypothesis_rank": 1,
+      "id": "E-K-001",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Inventory pod experienced readiness probe failures.",
+      "item": "k8s_event | inventory | Unhealthy on Pod/inventory-77555989f5-5p6z7, 12 times | at 2026-12-05T19:19:18Z | {\"count\":12,\"first_at\":\"2026-12-05T19:19:18Z\",\"first_message\":\"Readiness probe failed: Get \\\"http://10.244.0.20:8000/readyz\\\": dial tcp 10.244.0.20:8000: connect: connection refused\",\"last_at\":\"2026-12-05T22:29:17Z\",\"last_message\":\"Readiness probe failed: Get \\\"http://10.244.0.20:8000/readyz\\\": dial tcp 10.244.0.20:8000: connect: connection refused\",\"object\":\"Pod/inventory-77555989f5-5p6z7\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-K-002",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Inventory container experienced restart back-offs.",
+      "item": "k8s_event | inventory | BackOff on Pod/inventory-77555989f5-5p6z7, 23 times | at 2026-12-05T19:52:52Z | {\"count\":23,\"first_at\":\"2026-12-05T19:52:52Z\",\"first_message\":\"Back-off restarting failed container inventory in pod inventory-77555989f5-5p6z7_shop(a061b1d5-e1c7-4468-91ba-369c48d36002)\",\"last_at\":\"2026-12-05T22:30:38Z\",\"last_message\":\"Back-off restarting failed container inventory in pod inventory-77555989f5-5p6z7_shop(a061b1d5-e1c7-4468-91ba-369c48d36002)\",\"object\":\"Pod/inventory-77555989f5-5p6z7\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-005",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Inventory logged a failed to load stock index segment checksum mismatch error.",
+      "item": "log_cluster | inventory | New template 'failed to load stock index: segment checksum mismatch' | {\"count_prior_window\":0,\"count_window\":5,\"examples\":[{\"line\":\"failed to load stock index: segment checksum mismatch\"},{\"line\":\"failed to load stock index: segment checksum mismatch\"}],\"first_seen\":\"2026-12-05T22:25:48Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-001",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway and order logged timeout errors calling inventory.",
+      "item": "log_cluster | gateway | New template 'create_order failed: order: HTTP <*> timeout calling inventory' | {\"count_prior_window\":0,\"count_window\":386,\"examples\":[{\"line\":\"create_order failed: order: HTTP 500 timeout calling inventory\",\"trace_id\":\"6eb67f85703d53023bb3a408aab6756f\"},{\"line\":\"create_order failed: order: HTTP 500 timeout calling inventory\",\"trace_id\":\"e29369a08d10709521aa881e9fcddb45\"}],\"first_seen\":\"2026-12-05T22:25:43Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    }
+  ],
+  "considered_changes": [],
+  "proposed_actions": [
+    {
+      "action_id": "restart_deployment",
+      "target": "inventory",
+      "status": "blocked"
+    }
+  ],
+  "hallucinated_dropped": 0,
+  "rule_based_ranking": [],
   "tokens": {
-    "input": null,
-    "output": null,
+    "input": 11910,
+    "output": 663,
     "thinking": null,
     "pack_est": 9094
   },
@@ -45,44 +83,18 @@
     {
       "model": "gemini-3.5-flash-lite",
       "attempt": 1,
-      "status": "http_error",
-      "http_code": 503,
-      "latency_ms": 1315,
-      "input_tokens": null,
-      "output_tokens": null,
+      "status": "ok",
+      "http_code": null,
+      "latency_ms": 2758,
+      "input_tokens": 11910,
+      "output_tokens": 663,
       "thinking_tokens": null,
-      "est_cost_usd": null,
-      "injected": false
-    },
-    {
-      "model": "gemini-3.5-flash-lite",
-      "attempt": 2,
-      "status": "http_error",
-      "http_code": 503,
-      "latency_ms": 1598,
-      "input_tokens": null,
-      "output_tokens": null,
-      "thinking_tokens": null,
-      "est_cost_usd": null,
-      "injected": false
-    },
-    {
-      "model": "gemini-3.5-flash-lite",
-      "attempt": 3,
-      "status": "http_error",
-      "http_code": 503,
-      "latency_ms": 1372,
-      "input_tokens": null,
-      "output_tokens": null,
-      "thinking_tokens": null,
-      "est_cost_usd": null,
+      "est_cost_usd": 0.0052305,
       "injected": false
     }
   ],
-  "latency_s": 11.158,
-  "failures": [
-    "gemini 503 after 3 attempts"
-  ],
+  "latency_s": 2.824,
+  "failures": [],
   "alerts_used": {
     "count": 4,
     "derivation": "history"

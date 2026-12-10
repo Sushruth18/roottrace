@@ -1,0 +1,97 @@
+{
+  "run_id": "r-20261206-002",
+  "system": "B1",
+  "repetition": 1,
+  "model": "gemini-3.5-flash-lite",
+  "status": "answered",
+  "degraded": false,
+  "degraded_reason": null,
+  "prompt_version": "b1_rawlog_v1",
+  "prompt_sha256": "63b2d0cee319a36177bdfbaa5db55a0c331a5046543896cbb915c1ef49497f11",
+  "hypotheses": [
+    {
+      "rank": 1,
+      "service": "payment",
+      "category": "dependency_unavailable",
+      "confidence": {
+        "score": 0.9,
+        "level": "high",
+        "source": "model label, not computed"
+      },
+      "status": "not_verified"
+    }
+  ],
+  "citations": [
+    {
+      "hypothesis_rank": 1,
+      "id": "B-1",
+      "role": "supports",
+      "verification": "unverified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway encounters connection refused trying to reach order service.",
+      "item": "2026-12-06T01:15:50.702Z gateway ERROR create_order failed: order: connection refused error=connection refused status=502 upstream=order duration_ms=5.15 version=3.1.0 operation=create_order trace=d82a4e11"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "B-4",
+      "role": "supports",
+      "verification": "unverified",
+      "exists": true,
+      "source": "model",
+      "claim": "Order service times out calling payment service.",
+      "item": "2026-12-06T01:15:51.652Z order ERROR timeout calling payment error=timed out after 40 ms upstream=payment duration_ms=94.11 version=2.0.1 operation=charge trace=02abd128"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "B-5",
+      "role": "supports",
+      "verification": "unverified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway fails create_order due to payment timeout.",
+      "item": "2026-12-06T01:15:51.658Z gateway ERROR create_order failed: order: HTTP 500 timeout calling payment error=HTTP 500 timeout calling payment status=502 upstream=order duration_ms=242.52 version=3.1.0 operation=create_order trace=02abd128"
+    }
+  ],
+  "considered_changes": [],
+  "proposed_actions": [
+    {
+      "action_id": "restart_deployment",
+      "target": "payment",
+      "status": "unchecked"
+    }
+  ],
+  "hallucinated_dropped": null,
+  "rule_based_ranking": [],
+  "tokens": {
+    "input": 89093,
+    "output": 579,
+    "thinking": null,
+    "pack_est": 91734
+  },
+  "calls": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 1,
+      "status": "ok",
+      "http_code": null,
+      "latency_ms": 3912,
+      "input_tokens": 89093,
+      "output_tokens": 579,
+      "thinking_tokens": null,
+      "est_cost_usd": 0.028175399999999996,
+      "injected": false
+    }
+  ],
+  "latency_s": 4.042,
+  "failures": [],
+  "alerts_used": {
+    "count": 2,
+    "derivation": "history"
+  },
+  "truncation": {
+    "lines_total": 1000,
+    "lines_sent": 1000,
+    "omitted": 0
+  }
+}

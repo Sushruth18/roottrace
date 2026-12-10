@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.engine import make_url
 
-from app.actions.hashing import compute_action_hash
+from app.actions.hashing import canonical_action_json, compute_action_hash
 from app.actions.service import approve_action, block_action, cancel_action
 from app.actions.tokens import TokenVerificationError, verify_action_token
 from app.api.deps import get_current_user
@@ -30,8 +30,34 @@ from app.db.models import (
 from app.db.seed import seed_services
 from app.ingest.alerts import AlertIn, ingest_alert
 from app.main import create_app
+from executor.approval import (
+    action_hash as executor_action_hash,
+)
+from executor.approval import (
+    load_key as executor_load_key,
+)
+from executor.approval import (
+    verify_token as executor_verify_token,
+)
+from executor.models import ActionSpec
 
 NOW = datetime(2026, 12, 6, 14, 0, 0, tzinfo=UTC)
+_UNSET = object()
+
+
+def _default_dry_run_diff(target: str = "payment") -> dict:
+    return {
+        "resource": f"Deployment/{target}",
+        "namespace": "shop",
+        "from_revision": 2,
+        "to_revision": 1,
+        "expected": {
+            "from_revision": 2,
+            "from_images": {target: f"shoplite:{target}-1.5.0"},
+            "to_revision": 1,
+            "to_images": {target: f"shoplite:{target}-1.4.0"},
+        },
+    }
 
 
 @pytest.fixture
@@ -44,12 +70,22 @@ def app_and_client(make_settings, sessions):
         yield app, test_client, settings
 
 
-def _seed_user(sessions, *, username: str, role: str, is_active: bool = True) -> User:
+def _seed_user(
+    sessions,
+    *,
+    username: str,
+    role: str,
+    display_name: str | None = _UNSET,  # type: ignore[assignment]
+    is_active: bool = True,
+) -> User:
+    resolved_display = (
+        f"{role.title()} User" if display_name is _UNSET else display_name
+    )
     with sessions.begin() as session:
         user = User(
             username=username,
             role=role,
-            display_name=f"{role.title()} User",
+            display_name=resolved_display,
             is_active=is_active,
         )
         session.add(user)
@@ -69,7 +105,7 @@ def _seed_action(
     hyp_service: str | None = None,
     with_hypothesis: bool = True,
     corrected_service: str | None = None,
-    dry_run_diff: dict | None = None,
+    dry_run_diff: dict | None = _UNSET,  # type: ignore[assignment]
     action_hash: str | None = None,
 ) -> tuple[str, str, str | None]:
     hyp_svc = hyp_service or target
@@ -139,6 +175,9 @@ def _seed_action(
                 )
                 session.flush()
 
+        resolved_diff = (
+            _default_dry_run_diff(target) if dry_run_diff is _UNSET else dry_run_diff
+        )
         action = Action(
             incident_id=incident_id,
             hypothesis_id=hyp_id,
@@ -147,7 +186,7 @@ def _seed_action(
             params=dict(params or {}),
             status=status,
             risk="low",
-            dry_run_diff=dry_run_diff,
+            dry_run_diff=resolved_diff,
             action_hash=action_hash,
             rationale="rollback latest release",
             expected_effect="error rate drops",
@@ -174,7 +213,6 @@ def test_approve_action_success_token_audit_and_sse(
         sessions,
         settings,
         status="dry_run_done",
-        dry_run_diff={"image": "shoplite/payment:1.4.0"},
     )
 
     dsn = (
@@ -222,9 +260,22 @@ def test_approve_action_success_token_audit_and_sse(
             token, action_row, hmac_key=settings.approval_hmac_key
         )
         assert claims.nonce == body["approval"]["nonce"]
+        assert claims.approver == "Approver User"
+        assert claims.user_id == str(approver.id)
+
+        # HTTP approval_token passes SK's executor.approval.verify_token directly
+        spec = ActionSpec.model_validate(json.loads(canonical_action_json(action_row)))
+        exec_approval = executor_verify_token(
+            token,
+            executor_load_key(settings.approval_hmac_key),
+            executor_action_hash(spec),
+            datetime.now(UTC),
+        )
+        assert exec_approval.approver == "Approver User"
+        assert exec_approval.action_hash == action_row.action_hash
 
         # Tampering with action execution fields invalidates the token
-        action_row.params = {"tampered": True}
+        action_row.target = "order"
         with pytest.raises(TokenVerificationError, match="hash"):
             verify_action_token(token, action_row, hmac_key=settings.approval_hmac_key)
 
@@ -677,3 +728,97 @@ def test_audit_hash_chain_across_block_approve_cancel(app_and_client, sessions):
             payload=row.payload,
         )
         expected_prev = row.hash
+
+
+def test_approve_rejects_missing_or_malformed_expected_state_without_side_effects(
+    app_and_client, sessions
+):
+    app, client, settings = app_and_client
+    approver = _seed_user(sessions, username="approver-1", role="approver")
+    _override_user(app, approver)
+
+    for bad_diff in (
+        None,
+        {},
+        {"expected": None},
+        {"expected": {"from_revision": 2}},
+        {
+            "expected": {
+                "from_revision": True,
+                "from_images": {"payment": "img"},
+                "to_revision": 1,
+                "to_images": {"payment": "img"},
+            }
+        },
+    ):
+        _, act_id, _ = _seed_action(
+            sessions,
+            settings,
+            status="dry_run_done",
+            dry_run_diff=bad_diff,
+        )
+        resp = client.post(
+            f"/api/actions/{act_id}/approve",
+            json={"typed_target": "payment"},
+        )
+        assert resp.status_code == 409, (bad_diff, resp.text)
+        assert resp.json()["error"]["code"] == "missing_dry_run_expected"
+
+        with sessions() as session:
+            action_row = session.get(Action, uuid.UUID(act_id))
+            assert action_row is not None
+            assert action_row.status == "dry_run_done"
+            assert action_row.action_hash is None
+
+    with sessions() as session:
+        assert session.scalar(select(func.count()).select_from(Approval)) == 0
+        assert session.scalar(select(func.count()).select_from(AuditLog)) == 0
+
+
+@pytest.mark.parametrize(
+    ("display_name", "expected_approver"),
+    [
+        (None, "alice.oncall"),
+        ("   ", "bob.oncall"),
+        ("  Cara Lead  ", "Cara Lead"),
+    ],
+)
+def test_approve_resolves_approver_display_name_or_username(
+    app_and_client, sessions, display_name, expected_approver
+):
+    app, client, settings = app_and_client
+    username = expected_approver if display_name in (None, "   ") else "cara.oncall"
+    approver = _seed_user(
+        sessions,
+        username=username,
+        role="approver",
+        display_name=display_name,
+    )
+    _override_user(app, approver)
+    _, act_id, _ = _seed_action(sessions, settings, status="dry_run_done")
+
+    resp = client.post(
+        f"/api/actions/{act_id}/approve",
+        json={"typed_target": "payment"},
+    )
+    assert resp.status_code == 200, resp.text
+    token = resp.json()["approval_token"]
+
+    with sessions() as session:
+        action_row = session.get(Action, uuid.UUID(act_id))
+        assert action_row is not None
+        claims = verify_action_token(
+            token, action_row, hmac_key=settings.approval_hmac_key
+        )
+        assert claims.approver == expected_approver
+        assert claims.user_id == str(approver.id)
+
+        spec = ActionSpec.model_validate(json.loads(canonical_action_json(action_row)))
+        exec_approval = executor_verify_token(
+            token,
+            executor_load_key(settings.approval_hmac_key),
+            executor_action_hash(spec),
+            datetime.now(UTC),
+        )
+        assert exec_approval.approver == expected_approver
+        assert exec_approval.action_hash == action_row.action_hash

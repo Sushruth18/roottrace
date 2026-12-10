@@ -12,6 +12,7 @@ from app.actions.catalog import (
     validate_action_params,
 )
 from app.actions.hashing import (
+    MissingExpectedStateError,
     canonical_action_json,
     canonical_action_payload,
     compute_action_hash,
@@ -59,6 +60,7 @@ __all__ = [
     "ApprovalTokenClaims",
     "HypothesisContext",
     "InvalidActionTransitionError",
+    "MissingExpectedStateError",
     "ParamSpec",
     "PolicyDecision",
     "PolicyDeniedError",

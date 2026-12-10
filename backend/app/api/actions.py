@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
+from app.actions.hashing import MissingExpectedStateError
 from app.actions.schemas import (
     ActionDecisionResponse,
     ActionReasonRequest,
@@ -70,6 +71,8 @@ def _error_for_exception(session: Session, exc: Exception) -> JSONResponse:
             str(exc),
             rule=exc.decision.rule,
         )
+    if isinstance(exc, MissingExpectedStateError):
+        return error_response(409, "missing_dry_run_expected", str(exc))
     if isinstance(exc, ActionHashMismatchError):
         return error_response(409, "action_hash_mismatch", str(exc))
     raise exc
@@ -100,6 +103,7 @@ def post_approve_action(
         ActionValidationError,
         InvalidActionTransitionError,
         PolicyDeniedError,
+        MissingExpectedStateError,
         ActionHashMismatchError,
     ) as exc:
         return _error_for_exception(session, exc)

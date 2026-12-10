@@ -227,10 +227,12 @@ def approve_action(
             "stored action_hash does not match canonical action payload"
         )
 
+    approver = (user.display_name or "").strip() or user.username
     token, claims, expires_at = issue_approval_token(
         action_id=action.id,
         action_hash=computed_hash,
         user_id=user.id,
+        approver=approver,
         hmac_key=settings.approval_hmac_key,
         ttl_seconds=settings.approval_ttl_seconds,
         now=now,

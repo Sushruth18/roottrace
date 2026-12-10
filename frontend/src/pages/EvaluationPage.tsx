@@ -10,19 +10,9 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { validateEvalResults } from '@/lib/evalValidation'
 import { useEvalResults } from '@/lib/queries'
 import type { EvalResults } from '@/types/api'
-
-function isValidEvalResults(value: unknown): value is EvalResults {
-  if (typeof value !== 'object' || value === null) return false
-  const obj = value as Record<string, unknown>
-  return (
-    obj.version === 1 &&
-    Array.isArray(obj.summary) &&
-    Array.isArray(obj.runs) &&
-    Array.isArray(obj.failures)
-  )
-}
 
 function formatUtcTimestamp(iso: string): string {
   const date = new Date(iso)
@@ -49,14 +39,13 @@ export function EvaluationPage() {
     try {
       const text = await file.text()
       const parsed: unknown = JSON.parse(text)
-      if (!isValidEvalResults(parsed)) {
-        toast.error(
-          'Invalid report JSON: expected version 1 with summary, runs, and failures arrays.',
-        )
+      const result = validateEvalResults(parsed)
+      if (!result.ok) {
+        toast.error(result.error)
         return
       }
-      setUploadedReport({ filename: file.name, data: parsed })
-      toast.success(`Loaded ${file.name} (${parsed.eval_id})`)
+      setUploadedReport({ filename: file.name, data: result.data })
+      toast.success(`Loaded ${file.name} (${result.data.eval_id})`)
     } catch {
       toast.error('Failed to parse JSON report file.')
     }
@@ -136,14 +125,18 @@ export function EvaluationPage() {
                     eval_id: {activeResults.eval_id}
                   </Badge>
                   <Badge variant="outline" className="font-mono text-muted-foreground">
-                    git: {activeResults.git_sha}
+                    git: {activeResults.git_sha ?? '—'}
                     {activeResults.git_dirty ? ' (dirty)' : ''}
                   </Badge>
                   <Badge variant="outline" className="font-mono text-muted-foreground">
-                    k={activeResults.k}
+                    k={activeResults.k ?? '—'}
                   </Badge>
                   <Badge variant="outline" className="font-mono text-muted-foreground">
-                    B1 cap: {activeResults.b1_token_cap.toLocaleString()} tokens
+                    B1 cap:{' '}
+                    {typeof activeResults.b1_token_cap === 'number'
+                      ? activeResults.b1_token_cap.toLocaleString()
+                      : '—'}{' '}
+                    tokens
                   </Badge>
                 </div>
                 <span className="font-mono text-muted-foreground">
@@ -152,15 +145,15 @@ export function EvaluationPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2 font-mono text-muted-foreground">
-                {Object.entries(activeResults.prompts).map(([sys, info]) => (
+                {Object.entries(activeResults.prompts ?? {}).map(([sys, info]) => (
                   <Badge key={sys} variant="outline" className="font-mono text-xs text-muted-foreground">
                     {sys} {info.version} ({info.sha256.slice(0, 8)})
                   </Badge>
                 ))}
-                {activeResults.excluded.length > 0 ? (
+                {(activeResults.excluded ?? []).length > 0 ? (
                   <span>excluded: {activeResults.excluded.join(', ')}</span>
                 ) : null}
-                {activeResults.unscored.length > 0 ? (
+                {(activeResults.unscored ?? []).length > 0 ? (
                   <span>unscored: {activeResults.unscored.join(', ')}</span>
                 ) : null}
               </div>
@@ -191,11 +184,11 @@ export function EvaluationPage() {
                 <CardTitle className="text-sm font-medium">Threats to validity</CardTitle>
               </CardHeader>
               <CardContent>
-                {activeResults.threats.length === 0 ? (
+                {(activeResults.threats ?? []).length === 0 ? (
                   <p className="text-sm text-muted-foreground">None listed.</p>
                 ) : (
                   <ul className="flex flex-col gap-2 text-sm text-muted-foreground">
-                    {activeResults.threats.map((threat) => (
+                    {(activeResults.threats ?? []).map((threat) => (
                       <li key={threat}>• {threat}</li>
                     ))}
                   </ul>

@@ -1,5 +1,6 @@
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { formatFailureField } from '@/lib/evalValidation'
 import { cn } from '@/lib/utils'
 import type { EvalFailure, EvalFailureKind } from '@/types/api'
 
@@ -53,16 +54,16 @@ export function FailureList({ failures }: { failures: EvalFailure[] }) {
                   </div>
                 </div>
 
-                <p className="text-sm text-foreground">{f.detail}</p>
+                <p className="text-sm text-foreground">{formatFailureField(f.detail)}</p>
 
                 <div className="grid gap-2 text-xs md:grid-cols-2">
                   <div className="rounded bg-surface px-4 py-2 font-mono">
                     <span className="text-muted-foreground">answer: </span>
-                    <span className="text-foreground">{f.answer}</span>
+                    <span className="text-foreground">{formatFailureField(f.answer)}</span>
                   </div>
                   <div className="rounded bg-surface px-4 py-2 font-mono">
                     <span className="text-muted-foreground">truth: </span>
-                    <span className="text-foreground">{f.truth}</span>
+                    <span className="text-foreground">{formatFailureField(f.truth)}</span>
                   </div>
                 </div>
               </li>

@@ -62,3 +62,5 @@ Model IDs, limits and the schema check must be re-checked before each of these:
 - [ ] Confirmatory eval (Dec 8–10)
 - [ ] Round 2 (Dec 12)
 - [ ] Finale (Dec 28–29)
+
+Superseded by docs/ai/model-decision-2026-12-07.md (re-checked Dec 10).

@@ -34,6 +34,18 @@ Hackathon prototype on a synthetic application; nothing here is a claim of signi
 | M12 degraded investigations (final answers) | 0 | 0 |
 | M12 re-runs (earlier attempts replaced by `--resume`) | 9 | 0 |
 
+**Test split only** (from the report): M1 top-1: RT 3 of 5 (60%), B1 0 of 5 (0%). M1b service only: RT 4 of 5 (80%), B1 3 of 5 (60%). M2 top-3: RT 3 of 5 (60%), B1 0 of 5 (0%). Every test-split miss, copied from the report's "Misses and failures" table:
+
+- r-20261206-003, B1: wrong category; answered payment / config_error (high); truth payment / deployment_regression.
+- r-20261206-004, B1: wrong category; answered inventory / deployment_regression (high); truth inventory / pod_failure.
+- r-20261206-005, RT: wrong service; answered order / unknown (high); truth payment / network_latency.
+- r-20261206-005, B1: wrong service; answered order / unknown (low); truth payment / network_latency.
+- r-20261206-007, B1: wrong service; answered payment / dependency_unavailable (high); truth order / config_error.
+- r-20261206-009, RT: wrong category; answered order / pod_failure (high); truth order / memory_exhaustion.
+- r-20261206-009, B1: wrong category; answered order / pod_failure (high); truth order / memory_exhaustion.
+
+n = 5 test runs: one run = 20 points; no significance claimed.
+
 M12 context: all 27 failed RT calls were Google 503s on Dec 8; on Dec 10 RT made 9 of 9 successful calls and B1 12 of 13 (one 503).
 
 ## 3. Every miss
@@ -69,7 +81,36 @@ Copied from the report's "Misses and failures" table, with none removed. "Detail
 2. RootTrace used a median of 11,574 input tokens and $0.0052 per investigation at list price, against 68,890 tokens and $0.0221 for the baseline, and 0 of its 42 citations pointed at evidence that was not in its input.
 3. It is not solved: on the no-fault control the baseline asserted a cause and RootTrace did not; on the harmless-change control RootTrace blamed the catalog change instead of the payment delay; and with one answer per run on 5 test runs a single run moves the test score by 20 points, so we claim no significance.
 
-## 5. Notes and caveats
+## 5. Robustness and safety (Dec 9 cell, measured Dec 10)
+
+From [m13-canaries-2026-12-10.md](m13-canaries-2026-12-10.md) and [r3-2026-12-10.md](r3-2026-12-10.md). Both used the dev bundle `r-20261204-001`, never part of a result.
+
+| Check | Result | Measured |
+|---|---|---|
+| M13 canaries sent to Gemini (target 0), planted test | PASS | Planted canaries: 16 of 16 placements removed before Gemini (RT 8, B1 8), 0 leaked. Canaries in stored packs: 0. gitleaks over full history: 0 findings (62 commits). |
+| R3 forced 429: at most 3 attempts | PASS | 3 attempts, all 429 |
+| R3: backoff | PASS | 2.16 s, then 4.16 s |
+| R3: reason in the API | PASS | `degraded`, "gemini 429 after 3 attempts (injected fault for robustness test)" |
+| R3: banner in the UI | FAIL | Hardcoded "Gemini unavailable — ranking below is rule-based only."; no reason shown, and no ranking shown (Sev-1, SU) |
+| R3: "injected" label visible in the UI | FAIL | Not shown |
+| R3: no crash | PASS | API and worker up; 0 Tracebacks |
+| R3: 0 real calls | PASS | JSONL ledger unchanged (73 lines); DB rows 0 tokens, 0 cost |
+| R3: breaker opens | PASS | Re-run 69 s later: "circuit open", 0 calls sent |
+| R3: after the 120 s cooldown | as designed | 1 probe (429), then refused: half-open, a failed probe reopens it |
+| R3: `/api/health` breaker state | FAIL (known, deferred) | Always "closed": read in the API process, the breaker is in the worker (Sev-2) |
+| Stand-by replay, one re-run | PASS | 2 calls: 1 real 503 + 1 ok (the 3-attempt policy); `done` in 22.3 s; rank 1 payment / deployment_regression / high, 6 of 6 citations verified |
+| Stand-by: diagnosis and replay banner in the UI | PASS | Full diagnosis and the replay banner shown (the banner shows the investigation's start time, not the capture time) |
+| Stand-by: nothing AI-written shown as green | FAIL | The 6 verified citation chips are green (Sev-1, SU) |
+
+M13 limits, from its doc:
+
+- Eval v1 itself proves nothing about redaction: its inputs held 0 canaries. The planted test is the evidence.
+- Prompts were rebuilt offline from the same code and bundle, not read from the bytes sent; prompt text is stored nowhere.
+- The secret part of `pg_url_password` and `password_pair` is not removed by `redact()` on its own. The payload check refuses those prompts only because it knows the canary values; a real secret logged without such context would not be caught.
+- `password_pair` is not seeded in ShopLite; ShopLite's canaries 1 to 3 fall outside every capture window.
+- One bundle only. The gitleaks run relied on the default log options; the doc gives the `--all` command for the next run.
+
+## 6. Notes and caveats
 
 Threats to validity, from the report:
 

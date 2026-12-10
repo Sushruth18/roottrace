@@ -93,3 +93,17 @@ It also needs time: it is skipped unless the time already spent, plus 30 s, plus
 - Drop the uncommitted `gemini-3.6-flash` edit in `backend/app/ai/limits.toml` before pulling.
 - In `.env`: `RT_MODEL_INVESTIGATE=gemini-3.6-flash`, `RT_GEMINI_FALLBACK=true`, and check
   `RT_GEMINI_TIMEOUT_MS` against the table above.
+
+## Re-checked Dec 10
+
+Source: AI Studio Rate Limit page (free tier) and Google's pricing page, read by TG on Thu 2026-12-10.
+
+| Model | Listed | Published RPM / RPD / input TPM, Dec 7 | Dec 10 | Price in / out per 1M, Dec 7 | Dec 10 |
+|---|---|---|---|---|---|
+| `gemini-3.6-flash` | yes | 5 / 20 / 250,000 | 5 / 20 / 250,000 (no change) | 1.50 / 7.50 (intro 0.75 / 3.75 until Dec 31) | 1.50 / 7.50 (intro 0.75 / 3.75 until Dec 31) (no change) |
+| `gemini-3.5-flash-lite` | yes | 15 / 50 / 250,000 | 15 / 50 / 250,000 (no change) | 0.30 / 2.50 | 0.30 / 2.50 (no change) |
+| `gemini-3.8-flash` (not used) | not re-checked | 5 / 20 / 250,000 | not re-checked | blank | not re-checked |
+
+- No change: no published limit went down, so `backend/app/ai/limits.toml` is unchanged (rpm one under the published limit, demo reserves kept).
+- `backend/app/ai/prices.toml` is unchanged. Eval v1 cost is reported at the Dec 7 list prices, which are also the Dec 10 prices.
+- `.env` on TG's machine: `RT_MODEL_INVESTIGATE=gemini-3.6-flash` (fixed on Dec 10 from `gemini-3.8-flash`; the R3 investigations recorded 3.8 from the old value, see `docs/eval/r3-2026-12-10.md`), `RT_MODEL_LIGHT=gemini-3.5-flash-lite`.

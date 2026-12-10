@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import hashlib
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -39,15 +40,12 @@ from app.actions.tokens import (
 from app.ai.verifier import ActionRequest
 from app.core import domain
 from executor.approval import (
-    action_hash as executor_action_hash,
+    check_token as executor_check_token,
 )
 from executor.approval import (
     load_key as executor_load_key,
 )
-from executor.approval import (
-    verify_token as executor_verify_token,
-)
-from executor.models import ActionSpec, Refused
+from executor.models import Refused
 
 NOW = datetime(2026, 12, 6, 12, 0, 0, tzinfo=UTC)
 KEY = SecretStr("test-approval-hmac-key-material-32bytes")
@@ -353,16 +351,18 @@ def test_action_hash_is_deterministic_and_matches_executor_spec():
     assert canonical_action_json(a1) == canonical_action_json(a2)
     assert '"namespace":"shop"' in canonical_action_json(a1)
 
-    # Exact documented executor test vector from docs/executor.md
+    # Exact documented canonical JSON & SHA-256 hash vector from docs/executor.md
     doc_action = _fake_action(id="act-1")
-    doc_vector = "81df38e6b40081f391c79883e5882cb7e4bb6d16b59095ad55b6b1e5511a3996"
-    assert compute_action_hash(doc_action) == doc_vector
-    assert (
-        executor_action_hash(
-            ActionSpec.model_validate(json.loads(canonical_action_json(doc_action)))
-        )
-        == doc_vector
+    doc_canonical = (
+        '{"action_id":"act-1","expected":{"from_images":{"payment":'
+        '"shoplite:payment-1.5.0"},"from_revision":2,"to_images":{"payment":'
+        '"shoplite:payment-1.4.0"},"to_revision":1},"kind":"Deployment",'
+        '"name":"payment","namespace":"shop","params":{},"type":"rollback"}'
     )
+    doc_vector = "81df38e6b40081f391c79883e5882cb7e4bb6d16b59095ad55b6b1e5511a3996"
+    assert canonical_action_json(doc_action) == doc_canonical
+    assert compute_action_hash(doc_action) == doc_vector
+    assert hashlib.sha256(doc_canonical.encode("utf-8")).hexdigest() == doc_vector
 
     # Mutating execution-relevant fields changes the hash
     assert compute_action_hash(_fake_action(id="act-2")) != doc_vector
@@ -422,7 +422,6 @@ def test_action_hash_rejects_missing_expected_and_unsupported_actions():
 
 
 def test_hmac_token_round_trip_and_rejection_cases():
-    import hashlib
     import hmac as stdlib_hmac
 
     action = _fake_action()
@@ -458,17 +457,19 @@ def test_hmac_token_round_trip_and_rejection_cases():
     assert verified == claims
 
     # Executor verification accepts the API-issued v2 token directly
-    exec_spec = ActionSpec.model_validate(json.loads(canonical_action_json(action)))
-    exec_approval = executor_verify_token(
+    exec_claims = executor_check_token(
         token,
         executor_load_key(KEY),
-        executor_action_hash(exec_spec),
-        NOW + timedelta(seconds=299),
+        action_id=str(action.id),
+        action_hash=compute_action_hash(action),
+        now=NOW + timedelta(seconds=299),
     )
-    assert exec_approval.approver == "Alice Approver"
-    assert exec_approval.action_hash == action_hash
-    assert exec_approval.approved_at == NOW
-    assert exec_approval.expires_at == NOW + timedelta(seconds=300)
+    assert exec_claims == claims
+    assert exec_claims.approver == "Alice Approver"
+    assert exec_claims.action_id == str(action.id)
+    assert exec_claims.action_hash == action_hash
+    assert exec_claims.approved_at == "2026-12-06T12:00:00Z"
+    assert exec_claims.expires_at == "2026-12-06T12:05:00Z"
 
     # All invalid/tampered token rejection scenarios
     payload_b64, sig_b64 = token.split(".")
@@ -503,6 +504,9 @@ def test_hmac_token_round_trip_and_rejection_cases():
     with pytest.raises(TokenVerificationError) as exc_short_verify:
         verify_approval_token(token, hmac_key=short_key, now=NOW)
     assert exc_short_verify.value.code == "invalid_key"
+    with pytest.raises(Refused) as exc_exec_short_key:
+        executor_load_key(short_key)
+    assert exc_exec_short_key.value.code == "key_missing"
 
     # 3. Malformed / missing signature part
     for bad in (
@@ -545,15 +549,16 @@ def test_hmac_token_round_trip_and_rejection_cases():
         verify_approval_token(token, hmac_key=KEY, now=NOW + timedelta(seconds=300))
     assert exc_exp.value.code == "expired_token"
     with pytest.raises(Refused) as exc_exec_exp:
-        executor_verify_token(
+        executor_check_token(
             token,
             executor_load_key(KEY),
-            executor_action_hash(exec_spec),
-            NOW + timedelta(seconds=300),
+            action_id=str(action.id),
+            action_hash=compute_action_hash(action),
+            now=NOW + timedelta(seconds=300),
         )
     assert exc_exec_exp.value.code == "token_expired"
 
-    # 7. Action ID mismatch
+    # 7. Action ID mismatch (API and executor)
     other_id = uuid.UUID("33333333-3333-3333-3333-333333333333")
     with pytest.raises(TokenVerificationError) as exc_act:
         verify_approval_token(
@@ -564,8 +569,17 @@ def test_hmac_token_round_trip_and_rejection_cases():
             now=NOW,
         )
     assert exc_act.value.code == "action_mismatch"
+    with pytest.raises(Refused) as exc_exec_act:
+        executor_check_token(
+            token,
+            executor_load_key(KEY),
+            action_id=str(other_id),
+            action_hash=compute_action_hash(action),
+            now=NOW,
+        )
+    assert exc_exec_act.value.code == "action_mismatch"
 
-    # 8. Action hash mismatch
+    # 8. Action hash mismatch (API and executor)
     with pytest.raises(TokenVerificationError) as exc_hash:
         verify_approval_token(
             token,
@@ -575,6 +589,15 @@ def test_hmac_token_round_trip_and_rejection_cases():
             now=NOW,
         )
     assert exc_hash.value.code == "hash_mismatch"
+    with pytest.raises(Refused) as exc_exec_hash:
+        executor_check_token(
+            token,
+            executor_load_key(KEY),
+            action_id=str(action.id),
+            action_hash="0" * 64,
+            now=NOW,
+        )
+    assert exc_exec_hash.value.code == "hash_mismatch"
 
     # 9. Signed custom tokens: legacy v1, unsupported v, invalid claims/timestamps
     def _sign_raw(obj: object) -> str:

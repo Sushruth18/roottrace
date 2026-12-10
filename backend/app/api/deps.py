@@ -20,7 +20,15 @@ _RESPONDER_OR_HIGHER = ("responder", "approver")
 def get_current_user(session: SessionDep) -> User:
     """Return the active dev responder/approver user from the users table.
 
-    TODO(auth): replace with the session cookie from POST /api/auth/login.
+    This is a development shim and does not reliably identify the actual
+    requester. Per-user API rate limiting is deferred until real authentication
+    replaces this shim.
+
+    TODO(auth): replace with real authentication (POST /api/auth/login), then add
+    per-user rate limiting (60 requests per 60 seconds per authenticated user, shared
+    PostgreSQL atomic counter, fail closed with HTTP 503 on storage failure, scoped
+    to routes using real authenticated user identity; keep GET /api/health and SSE
+    exempt; do not use IP-based rate limiting).
     """
     role_priority = case((User.role == "responder", 0), else_=1)
     user = session.scalars(

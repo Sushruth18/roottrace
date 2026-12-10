@@ -241,17 +241,27 @@ def test_registered_kinds_and_stubs(sessions, make_settings):
     registry = register_handlers(settings)
     stubs = {
         "retry_degraded",
-        "verify_action",
     }
     assert set(registry.handlers) == stubs | {
         "close_incidents",
+        "dry_run_action",
+        "execute_action",
+        "health_check",
         "investigate",
         "poll_alerts",
+        "reconcile_action",
+        "verify_action",
         "noop",
         "sleep",
     }
-    assert registry.recurring == {"poll_alerts": 10, "close_incidents": 60.0}
-    off = register_handlers(make_settings(poll_alerts_enabled=False))
+    assert registry.recurring == {
+        "poll_alerts": 10,
+        "health_check": 15.0,
+        "close_incidents": 60.0,
+    }
+    off = register_handlers(
+        make_settings(poll_alerts_enabled=False, health_check_enabled=False)
+    )
     assert off.recurring == {"close_incidents": 60.0}
     for kind in stubs:
         job_id = _add(sessions, kind, max_attempts=1)

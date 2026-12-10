@@ -25,20 +25,28 @@ from sqlalchemy.orm import Session
 from app.actions.hashing import MissingExpectedStateError
 from app.actions.schemas import (
     ActionDecisionResponse,
+    ActionOut,
     ActionReasonRequest,
     ApproveActionRequest,
     ApproveActionResponse,
+    QueuedActionResponse,
 )
 from app.actions.service import (
     ActionHashMismatchError,
     ActionNotFoundError,
     ActionValidationError,
+    ApprovalTokenUnavailableError,
+    IncidentNotFoundError,
     InvalidActionTransitionError,
     PolicyDeniedError,
     approval_to_out,
     approve_action,
     block_action,
     cancel_action,
+    get_action,
+    list_incident_actions,
+    queue_dry_run_action,
+    queue_execute_action,
     serialize_action,
 )
 from app.api.deps import SessionDep, require_role
@@ -53,7 +61,7 @@ ResponderOrApproverDep = Annotated[User, Depends(require_role("responder", "appr
 
 def _error_for_exception(session: Session, exc: Exception) -> JSONResponse:
     session.rollback()
-    if isinstance(exc, ActionNotFoundError):
+    if isinstance(exc, (ActionNotFoundError, IncidentNotFoundError)):
         return error_response(404, "not_found", str(exc))
     if isinstance(exc, ActionValidationError):
         return error_response(422, "validation_error", str(exc))
@@ -75,7 +83,68 @@ def _error_for_exception(session: Session, exc: Exception) -> JSONResponse:
         return error_response(409, "missing_dry_run_expected", str(exc))
     if isinstance(exc, ActionHashMismatchError):
         return error_response(409, "action_hash_mismatch", str(exc))
+    if isinstance(exc, ApprovalTokenUnavailableError):
+        return error_response(409, exc.code, str(exc))
     raise exc
+
+
+@router.get(
+    "/incidents/{incident_id}/actions",
+    response_model=list[ActionOut],
+)
+def get_incident_actions(
+    incident_id: str,
+    session: SessionDep,
+) -> list[ActionOut] | JSONResponse:
+    try:
+        return list_incident_actions(session, incident_id)
+    except IncidentNotFoundError as exc:
+        return _error_for_exception(session, exc)
+
+
+@router.get(
+    "/actions/{action_id}",
+    response_model=ActionOut,
+)
+def get_action_detail(
+    action_id: str,
+    session: SessionDep,
+) -> ActionOut | JSONResponse:
+    try:
+        return get_action(session, action_id)
+    except ActionNotFoundError as exc:
+        return _error_for_exception(session, exc)
+
+
+@router.post(
+    "/actions/{action_id}/dry-run",
+    status_code=202,
+    response_model=QueuedActionResponse,
+)
+def post_dry_run_action(
+    action_id: str,
+    request: Request,
+    session: SessionDep,
+    user: ResponderOrApproverDep,
+) -> QueuedActionResponse | JSONResponse:
+    try:
+        action, job = queue_dry_run_action(
+            session,
+            action_id,
+            user=user,
+            settings=request.app.state.settings,
+        )
+    except (
+        ActionNotFoundError,
+        InvalidActionTransitionError,
+        PolicyDeniedError,
+    ) as exc:
+        return _error_for_exception(session, exc)
+
+    session.commit()
+    out = serialize_action(session, action.id)
+    assert out is not None
+    return QueuedActionResponse(job_id=job.id, status=job.status, action=out)
 
 
 @router.post(
@@ -90,7 +159,7 @@ def post_approve_action(
     user: ApproverUserDep,
 ) -> ApproveActionResponse | JSONResponse:
     try:
-        action, approval, token = approve_action(
+        action, approval = approve_action(
             session,
             action_id,
             typed_target=body.typed_target,
@@ -114,8 +183,39 @@ def post_approve_action(
     return ApproveActionResponse(
         action=out,
         approval=approval_to_out(approval),
-        approval_token=token,
     )
+
+
+@router.post(
+    "/actions/{action_id}/execute",
+    status_code=202,
+    response_model=QueuedActionResponse,
+)
+def post_execute_action(
+    action_id: str,
+    request: Request,
+    session: SessionDep,
+    user: ApproverUserDep,
+) -> QueuedActionResponse | JSONResponse:
+    try:
+        action, job = queue_execute_action(
+            session,
+            action_id,
+            user=user,
+            settings=request.app.state.settings,
+        )
+    except (
+        ActionNotFoundError,
+        InvalidActionTransitionError,
+        ApprovalTokenUnavailableError,
+        ActionHashMismatchError,
+    ) as exc:
+        return _error_for_exception(session, exc)
+
+    session.commit()
+    out = serialize_action(session, action.id)
+    assert out is not None
+    return QueuedActionResponse(job_id=job.id, status=job.status, action=out)
 
 
 @router.post(

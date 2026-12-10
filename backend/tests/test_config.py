@@ -33,6 +33,7 @@ def test_defaults():
     assert (settings.group_window_s, settings.group_max_hops) == (300, 2)
     assert settings.auto_investigate is False
     assert (settings.poll_alerts_enabled, settings.poll_alerts_every_s) == (True, 10)
+    assert settings.approval_ttl_seconds == 600
     assert settings.alert_default_severity == "warning"
 
 

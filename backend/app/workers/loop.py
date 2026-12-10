@@ -13,9 +13,10 @@ import signal
 import socket
 import threading
 import time
+import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
-from datetime import timedelta
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from types import FrameType
 from typing import Any
 
@@ -23,10 +24,11 @@ from sqlalchemy import case, func, null, select, update
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.db.models import Job
+from app.core import events
+from app.db.models import Action, Job
 from app.db.session import SessionFactory
 from app.workers.handlers import JobContext, Registry
-from app.workers.jobs import recurring_key, schedule_recurring
+from app.workers.jobs import enqueue, recurring_key, schedule_recurring
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +45,79 @@ class ClaimedJob:
     max_attempts: int
     worker_id: str
     dedupe_key: str | None
+    approval_token: str | None = field(default=None, repr=False, compare=False)
+    lease_token: str | None = field(default=None, repr=False, compare=False)
+
+
+def _fail_stale_executing_action(
+    session: Session,
+    action: Action,
+    *,
+    code: str,
+    reason: str,
+) -> None:
+    action.status = "failed"
+    action.result = {
+        "outcome": "failed" if code == "worker_lost_lock" else "refused",
+        "code": code,
+        "reason": reason,
+    }
+    events.publish(
+        session,
+        action.incident_id,
+        events.ACTION_UPDATED,
+        events.action_updated_payload(str(action.id), action.status),
+    )
+
+
+def _claim_execute_token(
+    session: Session, job: Job
+) -> tuple[str | None, str | None, str | None]:
+    """Atomically consume approval_token and mint an execution lease_token."""
+    raw_action_id = job.payload.get("action_id")
+    try:
+        action_uuid = uuid.UUID(str(raw_action_id))
+    except (TypeError, ValueError):
+        return None, None, "execute_action payload missing valid action_id"
+
+    action = session.scalars(
+        select(Action).where(Action.id == action_uuid).with_for_update()
+    ).one_or_none()
+    if action is None:
+        return None, None, f"action {action_uuid} not found"
+
+    token = action.approval_token
+    expires_at = action.approval_token_expires_at
+    # Clear token and any prior lease unconditionally so failed claims leave neither.
+    action.approval_token = None
+    action.approval_token_expires_at = None
+    action.lease_token = None
+
+    if action.status != "executing":
+        return None, None, f"action status is {action.status!r}, expected 'executing'"
+
+    if not isinstance(token, str) or not token.strip():
+        _fail_stale_executing_action(
+            session,
+            action,
+            code="approval_token_missing",
+            reason="approval token missing on executing action",
+        )
+        return None, None, "approval token missing on executing action"
+
+    now = session.scalar(select(func.now()))
+    if expires_at is None or (isinstance(now, datetime) and expires_at <= now):
+        _fail_stale_executing_action(
+            session,
+            action,
+            code="token_expired",
+            reason="approval token expired before execution claim",
+        )
+        return None, None, "approval token expired before execution claim"
+
+    lease_token = str(uuid.uuid4())
+    action.lease_token = lease_token
+    return token, lease_token, None
 
 
 def claim_job(sessions: SessionFactory, worker_id: str) -> ClaimedJob | None:
@@ -57,8 +132,24 @@ def claim_job(sessions: SessionFactory, worker_id: str) -> ClaimedJob | None:
         ).one_or_none()
         if job is None:
             return None
-        job.status = "running"
+
         job.attempts += 1
+        token: str | None = None
+        lease_token: str | None = None
+        if job.kind == "execute_action":
+            token, lease_token, failure_reason = _claim_execute_token(session, job)
+            if failure_reason is not None:
+                job.status = "failed"
+                job.locked_at = None
+                job.locked_by = None
+                job.error = failure_reason[:MAX_ERROR_CHARS]
+                job.finished_at = func.now()
+                logger.warning(
+                    "job %s (execute_action) claim failed: %s", job.id, failure_reason
+                )
+                return None
+
+        job.status = "running"
         job.locked_at = func.now()
         job.locked_by = worker_id
         return ClaimedJob(
@@ -69,6 +160,8 @@ def claim_job(sessions: SessionFactory, worker_id: str) -> ClaimedJob | None:
             max_attempts=job.max_attempts,
             worker_id=worker_id,
             dedupe_key=job.dedupe_key,
+            approval_token=token,
+            lease_token=lease_token,
         )
 
 
@@ -133,7 +226,18 @@ def run_job(
         return
 
     try:
-        function(JobContext(job.id, job.kind, job.payload, job.attempts, sessions))
+        function(
+            JobContext(
+                job.id,
+                job.kind,
+                job.payload,
+                job.attempts,
+                sessions,
+                worker_id=job.worker_id,
+                approval_token=job.approval_token,
+                lease_token=job.lease_token,
+            )
+        )
     except Exception as exc:  # any handler error is a job failure
         error = f"{type(exc).__name__}: {exc}".replace("\x00", "")[:MAX_ERROR_CHARS]
         final = job.attempts >= job.max_attempts
@@ -173,7 +277,12 @@ def run_job(
     _record(sessions, job, then=schedule_next, status="done", finished_at=func.now())
 
 
-def recover_stale_jobs(sessions: SessionFactory, lock_timeout_s: float) -> int:
+def recover_stale_jobs(
+    sessions: SessionFactory,
+    lock_timeout_s: float,
+    *,
+    max_reconcile_attempts: int | None = None,
+) -> int:
     """Re-queue running jobs whose lock is too old (their worker probably crashed).
 
     A job that has already used all its attempts is failed instead, so one that
@@ -195,9 +304,38 @@ def recover_stale_jobs(sessions: SessionFactory, lock_timeout_s: float) -> int:
                 locked_by=None,
                 error=STALE_ERROR,
             )
-            .returning(Job.id, Job.status)
+            .returning(Job.id, Job.kind, Job.payload, Job.status)
         ).all()
-    for job_id, status in rows:
+        for _job_id, kind, payload, status in rows:
+            if kind != "execute_action" or status != "failed":
+                continue
+            try:
+                action_uuid = uuid.UUID(str((payload or {}).get("action_id")))
+            except (TypeError, ValueError):
+                continue
+            action = session.scalars(
+                select(Action).where(Action.id == action_uuid).with_for_update()
+            ).one_or_none()
+            if action is None:
+                continue
+            action.approval_token = None
+            action.approval_token_expires_at = None
+            action.lease_token = None
+            if action.status == "executing":
+                _fail_stale_executing_action(
+                    session,
+                    action,
+                    code="worker_lost_lock",
+                    reason="execution worker lost its job lock before reporting an outcome",
+                )
+                enqueue(
+                    session,
+                    "reconcile_action",
+                    {"action_id": str(action.id)},
+                    dedupe_key=f"reconcile:{action.id}",
+                    max_attempts=max_reconcile_attempts,
+                )
+    for job_id, _kind, _payload, status in rows:
         logger.warning("job %s: stale lock recovered, now %s", job_id, status)
     return len(rows)
 
@@ -286,7 +424,11 @@ def run_worker(
             if time.monotonic() >= next_recovery:
                 next_recovery = time.monotonic() + recovery_every
                 try:
-                    recover_stale_jobs(sessions, settings.job_lock_timeout_s)
+                    recover_stale_jobs(
+                        sessions,
+                        settings.job_lock_timeout_s,
+                        max_reconcile_attempts=settings.job_max_attempts,
+                    )
                     ensure_recurring(sessions, registry, settings)
                 except Exception:
                     logger.exception("queue maintenance failed; will try again")

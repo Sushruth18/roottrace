@@ -482,6 +482,13 @@ class Action(Base):
     verification: Mapped[JsonDict | None]
     executed_at: Mapped[datetime | None]
     verified_at: Mapped[datetime | None]
+    # Single-use HMAC approval token cleared atomically on execution claim or cancel;
+    # never returned in API responses or copied into jobs/logs/audit_log.
+    approval_token: Mapped[str | None] = mapped_column(Text)
+    approval_token_expires_at: Mapped[datetime | None]
+    # Execution attempt lease token and durable pre-rollout patch timestamp.
+    lease_token: Mapped[str | None] = mapped_column(String(64))
+    patch_sent_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = created_at()
 
 
@@ -517,9 +524,9 @@ class Approval(Base):
 
 
 class AuditLog(Base):
-    """APPEND-ONLY: never UPDATE or DELETE a row. Not yet enforced by the database,
-    and the hash chain (hash covers prev_hash + this row) is not yet computed by
-    any code. If the hash covers `at`, set `at` yourself before hashing."""
+    """APPEND-ONLY: never UPDATE or DELETE a row. Not yet enforced by the database;
+    app.core.audit.record() computes the SHA-256 hash chain (setting `at` before
+    hashing) under a PostgreSQL transaction advisory lock."""
 
     __tablename__ = "audit_log"
     __table_args__ = (
@@ -536,7 +543,8 @@ class AuditLog(Base):
     entity: Mapped[str] = mapped_column(String(64))
     entity_id: Mapped[str] = mapped_column(String(64))
     payload: Mapped[JsonDict] = json_object()
-    prev_hash: Mapped[str | None] = mapped_column(String(64))  # NULL on the first row
+    # audit.record() sets GENESIS_PREV_HASH ("0"*64) on the first row; nullable for blueprint inserts.
+    prev_hash: Mapped[str | None] = mapped_column(String(64))
     hash: Mapped[str] = mapped_column(String(64))
     actor_user_id: Mapped[uuid.UUID | None] = mapped_column(  # extra: which user
         ForeignKey("users.id")

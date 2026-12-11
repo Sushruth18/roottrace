@@ -240,7 +240,7 @@ def test_type_reason_is_the_words_type_not_allowed():
 
 
 def _changed_hash() -> str:
-    return token(approved(incident_id="INC-0002"))
+    return token(approved(dry_run_diff=diff(expected=EXPECTED | {"to_revision": 7})))
 
 
 def _forged() -> str:
@@ -282,8 +282,6 @@ def test_bad_tokens_are_refused_and_audited(code, bad):
     "change",
     [
         {"target": "order", "dry_run_diff": diff(resource="Deployment/order")},
-        {"incident_id": "INC-0002"},
-        {"dry_run_diff": diff(changes=["- something else"])},
         {"dry_run_diff": diff(expected=EXPECTED | {"to_revision": 7})},
         {"dry_run_diff": diff(expected=EXPECTED | {"to_images": {"payment": "x:1"}})},
     ],
@@ -292,6 +290,18 @@ def test_an_action_changed_after_approval_is_refused(change):
     executor, kube, _ = make_executor()
     done = executor.execute(approved(**change), token())
     assert done.code == "hash_mismatch" and kube.patches == []
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"incident_id": "INC-0002"}, {"dry_run_diff": diff(changes=["- other text"])}],
+)
+def test_fields_outside_the_hash_do_not_block(change):
+    """MS's hash covers id, target, params and dry_run_diff.expected (the canonical
+    payload of app.actions.hashing); what the cluster must match is in `expected`."""
+    executor, kube, _ = make_executor()
+    assert executor.execute(approved(**change), token()).outcome == "succeeded"
+    assert len(kube.real_patches) == 1
 
 
 @pytest.mark.parametrize(
@@ -576,16 +586,19 @@ def test_an_unknown_outcome_is_not_called_refused():
         raise K8sError("gone")
 
     original = kube.patch_deployment
+    sent: list[bool] = []
 
     def patch(*args, **kw):
+        sent.append(kw["dry_run"])
         kube.get_deployment = die
         return original(*args, **kw)
 
     kube.patch_deployment = patch
     executor, _, audit = make_executor(kube)
     done = executor.execute(approved(), token())
-    assert (done.outcome, done.code) == ("failed", "outcome_unknown")
-    assert audit.records[0].event == "action.executed"
+    assert (done.outcome, done.code) == ("indeterminate", "outcome_unknown")
+    assert audit.records[0].outcome == "indeterminate"
+    assert sent == [False]  # sent once, never again
 
 
 def test_an_unexpected_error_still_leaves_a_record():

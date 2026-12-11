@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hmac
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Final
 
 from sqlalchemy import select
@@ -13,14 +13,21 @@ from sqlalchemy.orm import Session
 from app.actions.hashing import compute_action_hash
 from app.actions.policy import HypothesisContext, PolicyDecision, evaluate_policy
 from app.actions.schemas import ActionOut, ApprovalOut
-from app.actions.tokens import issue_approval_token
+from app.actions.tokens import (
+    TokenVerificationError,
+    issue_approval_token,
+    verify_action_token,
+)
 from app.config import Settings, get_settings
 from app.core import audit, events
-from app.db.models import Action, Approval, Hypothesis, Review, User
+from app.db.models import Action, Approval, Hypothesis, Incident, Job, Review, User
+from app.workers.jobs import enqueue
 
 MAX_REASON_CHARS: Final[int] = 2000
 
+DRY_RUN_ALLOWED_STATUSES: Final[tuple[str, ...]] = ("proposed",)
 APPROVE_ALLOWED_STATUSES: Final[tuple[str, ...]] = ("dry_run_done",)
+EXECUTE_ALLOWED_STATUSES: Final[tuple[str, ...]] = ("approved",)
 BLOCK_ALLOWED_STATUSES: Final[tuple[str, ...]] = ("proposed", "dry_run_done")
 CANCEL_ALLOWED_STATUSES: Final[tuple[str, ...]] = (
     "proposed",
@@ -31,6 +38,10 @@ CANCEL_ALLOWED_STATUSES: Final[tuple[str, ...]] = (
 
 class ActionNotFoundError(LookupError):
     """Raised when the target action does not exist."""
+
+
+class IncidentNotFoundError(LookupError):
+    """Raised when the target incident does not exist."""
 
 
 class ActionValidationError(ValueError):
@@ -62,6 +73,14 @@ class PolicyDeniedError(RuntimeError):
 
 class ActionHashMismatchError(RuntimeError):
     """Raised when a pre-stamped action_hash no longer matches canonical payload."""
+
+
+class ApprovalTokenUnavailableError(RuntimeError):
+    """Raised when an approved action lacks a valid unexpired approval token."""
+
+    def __init__(self, code: str, message: str) -> None:
+        self.code = code
+        super().__init__(message)
 
 
 def _clean_text(value: str | None, *, field: str) -> str | None:
@@ -138,16 +157,7 @@ def approval_to_out(approval: Approval) -> ApprovalOut:
     )
 
 
-def serialize_action(session: Session, action_id: uuid.UUID) -> ActionOut | None:
-    action = session.get(Action, action_id)
-    if action is None:
-        return None
-    latest = session.scalars(
-        select(Approval)
-        .where(Approval.action_id == action.id)
-        .order_by(Approval.created_at.desc(), Approval.id.desc())
-        .limit(1)
-    ).first()
+def _serialize_action_row(action: Action, latest: Approval | None) -> ActionOut:
     return ActionOut(
         id=str(action.id),
         incident_id=action.incident_id,
@@ -166,9 +176,101 @@ def serialize_action(session: Session, action_id: uuid.UUID) -> ActionOut | None
         action_hash=action.action_hash,
         rationale=action.rationale,
         expected_effect=action.expected_effect,
+        result=dict(action.result) if action.result is not None else None,
+        verification=(
+            dict(action.verification) if action.verification is not None else None
+        ),
+        executed_at=action.executed_at,
+        verified_at=action.verified_at,
         created_at=action.created_at,
         latest_approval=approval_to_out(latest) if latest is not None else None,
     )
+
+
+def serialize_action(session: Session, action_id: uuid.UUID) -> ActionOut | None:
+    action = session.get(Action, action_id)
+    if action is None:
+        return None
+    latest = session.scalars(
+        select(Approval)
+        .where(Approval.action_id == action.id)
+        .order_by(Approval.created_at.desc(), Approval.id.desc())
+        .limit(1)
+    ).first()
+    return _serialize_action_row(action, latest)
+
+
+def get_action(session: Session, action_id: uuid.UUID | str) -> ActionOut:
+    """Return a single serialized action or raise ActionNotFoundError."""
+    action_uuid = _parse_action_uuid(action_id)
+    out = serialize_action(session, action_uuid)
+    if out is None:
+        raise ActionNotFoundError(f"action {action_id!r} not found")
+    return out
+
+
+def list_incident_actions(session: Session, incident_id: str) -> list[ActionOut]:
+    if session.get(Incident, incident_id) is None:
+        raise IncidentNotFoundError(f"incident {incident_id!r} not found")
+    actions = list(
+        session.scalars(
+            select(Action)
+            .where(Action.incident_id == incident_id)
+            .order_by(Action.created_at, Action.id)
+        )
+    )
+    if not actions:
+        return []
+    action_ids = [action.id for action in actions]
+    approvals = session.scalars(
+        select(Approval)
+        .where(Approval.action_id.in_(action_ids))
+        .order_by(Approval.action_id, Approval.created_at.desc(), Approval.id.desc())
+    )
+    latest_by_action: dict[uuid.UUID, Approval] = {}
+    for approval in approvals:
+        latest_by_action.setdefault(approval.action_id, approval)
+    return [
+        _serialize_action_row(action, latest_by_action.get(action.id))
+        for action in actions
+    ]
+
+
+def queue_dry_run_action(
+    session: Session,
+    action_id: uuid.UUID | str,
+    *,
+    user: User,
+    settings: Settings | None = None,
+) -> tuple[Action, Job]:
+    """Queue a worker dry-run job for a ``proposed`` action. Does NOT commit."""
+    del user  # role checked by route dependency; executor records dry-run audit row
+    settings = settings or get_settings()
+    action = _lock_action(session, action_id)
+    if action.status not in DRY_RUN_ALLOWED_STATUSES:
+        raise InvalidActionTransitionError(
+            action.status, "dry_run", DRY_RUN_ALLOWED_STATUSES
+        )
+
+    hyp_ctx = _load_hypothesis_context(session, action.hypothesis_id)
+    policy_decision = evaluate_policy(
+        action_id=action.action_id,
+        target=action.target,
+        params=action.params,
+        hypothesis=hyp_ctx,
+        require_hypothesis=action.hypothesis_id is not None,
+    )
+    if not policy_decision.allowed:
+        raise PolicyDeniedError(policy_decision)
+
+    job = enqueue(
+        session,
+        "dry_run_action",
+        {"action_id": str(action.id)},
+        dedupe_key=f"dry_run:{action.id}",
+        max_attempts=settings.job_max_attempts,
+    )
+    return action, job
 
 
 def approve_action(
@@ -180,13 +282,18 @@ def approve_action(
     user: User,
     settings: Settings | None = None,
     now: datetime | None = None,
-) -> tuple[Action, Approval, str]:
-    """Approve an action in ``dry_run_done`` status and mint an HMAC approval token.
+) -> tuple[Action, Approval]:
+    """Approve an action in ``dry_run_done`` status and store its HMAC approval token.
 
     Acquires ``SELECT ... FOR UPDATE`` on the ``actions`` row, evaluates policy,
-    computes/verifies ``action_hash``, inserts an append-only ``approvals`` row,
-    records a hash-chained ``audit_log`` row, and publishes ``action.updated``.
-    Does NOT commit and never executes the action.
+    computes/verifies ``action_hash``, stores the single-use HMAC token on
+    ``Action.approval_token`` (with expiry), inserts an append-only ``approvals``
+    row, records a hash-chained ``audit_log`` row, and publishes ``action.updated``.
+    Does NOT commit, return the raw token, or execute the action.
+
+    Prototype limitation: the API and worker share ``RT_APPROVAL_HMAC_KEY``, so
+    the worker could also create valid HMAC tokens. Asymmetric Ed25519 key
+    separation is deferred to polish week.
     """
     settings = settings or get_settings()
     if settings.approval_hmac_key is None:
@@ -227,10 +334,12 @@ def approve_action(
             "stored action_hash does not match canonical action payload"
         )
 
+    approver = (user.display_name or "").strip() or user.username
     token, claims, expires_at = issue_approval_token(
         action_id=action.id,
         action_hash=computed_hash,
         user_id=user.id,
+        approver=approver,
         hmac_key=settings.approval_hmac_key,
         ttl_seconds=settings.approval_ttl_seconds,
         now=now,
@@ -239,6 +348,8 @@ def approve_action(
     previous_status = action.status
     action.action_hash = computed_hash
     action.status = "approved"
+    action.approval_token = token
+    action.approval_token_expires_at = expires_at
     approval = Approval(
         action_id=action.id,
         user_id=user.id,
@@ -279,7 +390,82 @@ def approve_action(
         events.action_updated_payload(str(action.id), action.status),
         at=now,
     )
-    return action, approval, token
+    return action, approval
+
+
+def queue_execute_action(
+    session: Session,
+    action_id: uuid.UUID | str,
+    *,
+    user: User,
+    settings: Settings | None = None,
+    now: datetime | None = None,
+) -> tuple[Action, Job]:
+    """Transition an ``approved`` action to ``executing`` and queue execution.
+
+    Validates that a non-expired, hash-consistent approval token is stored on the
+    row, transitions status to ``executing``, enqueues ``execute_action`` with
+    ``max_attempts=1`` (no automatic retries and no token in ``job.payload``),
+    and publishes ``action.updated``. Does NOT commit.
+    """
+    del user  # approver role enforced by route dependency; token carries approver claim
+    settings = settings or get_settings()
+    if settings.approval_hmac_key is None:
+        raise RuntimeError("RT_APPROVAL_HMAC_KEY is not configured")
+
+    action = _lock_action(session, action_id)
+    if action.status not in EXECUTE_ALLOWED_STATUSES:
+        raise InvalidActionTransitionError(
+            action.status, "execute", EXECUTE_ALLOWED_STATUSES
+        )
+
+    stored_token = action.approval_token
+    expires_at = action.approval_token_expires_at
+    if not isinstance(stored_token, str) or not stored_token.strip():
+        raise ApprovalTokenUnavailableError(
+            "approval_token_missing",
+            "action has no stored approval token for execution",
+        )
+
+    check_now = now or datetime.now(UTC)
+    if expires_at is None or expires_at <= check_now:
+        raise ApprovalTokenUnavailableError(
+            "approval_token_expired",
+            "stored approval token has expired",
+        )
+
+    try:
+        verify_action_token(
+            stored_token,
+            action,
+            hmac_key=settings.approval_hmac_key,
+            now=check_now,
+        )
+    except TokenVerificationError as exc:
+        code = (
+            "approval_token_expired"
+            if exc.code in ("expired_token", "token_expired")
+            else "approval_token_invalid"
+        )
+        raise ApprovalTokenUnavailableError(code, str(exc)) from exc
+
+    action.status = "executing"
+    action.lease_token = None
+    job = enqueue(
+        session,
+        "execute_action",
+        {"action_id": str(action.id)},
+        dedupe_key=f"execute:{action.id}",
+        max_attempts=1,
+    )
+    events.publish(
+        session,
+        action.incident_id,
+        events.ACTION_UPDATED,
+        events.action_updated_payload(str(action.id), action.status),
+        at=now,
+    )
+    return action, job
 
 
 def _record_negative_decision(
@@ -304,6 +490,9 @@ def _record_negative_decision(
 
     previous_status = action.status
     action.status = target_status
+    action.approval_token = None
+    action.approval_token_expires_at = None
+    action.lease_token = None
     approval = Approval(
         action_id=action.id,
         user_id=user.id,

@@ -30,8 +30,31 @@ from app.db.models import (
 from app.db.seed import seed_services
 from app.ingest.alerts import AlertIn, ingest_alert
 from app.main import create_app
+from executor.approval import (
+    check_token as executor_check_token,
+)
+from executor.approval import (
+    load_key as executor_load_key,
+)
+from executor.models import Refused
 
 NOW = datetime(2026, 12, 6, 14, 0, 0, tzinfo=UTC)
+_UNSET = object()
+
+
+def _default_dry_run_diff(target: str = "payment") -> dict:
+    return {
+        "resource": f"Deployment/{target}",
+        "namespace": "shop",
+        "from_revision": 2,
+        "to_revision": 1,
+        "expected": {
+            "from_revision": 2,
+            "from_images": {target: f"shoplite:{target}-1.5.0"},
+            "to_revision": 1,
+            "to_images": {target: f"shoplite:{target}-1.4.0"},
+        },
+    }
 
 
 @pytest.fixture
@@ -44,12 +67,22 @@ def app_and_client(make_settings, sessions):
         yield app, test_client, settings
 
 
-def _seed_user(sessions, *, username: str, role: str, is_active: bool = True) -> User:
+def _seed_user(
+    sessions,
+    *,
+    username: str,
+    role: str,
+    display_name: str | None = _UNSET,  # type: ignore[assignment]
+    is_active: bool = True,
+) -> User:
+    resolved_display = (
+        f"{role.title()} User" if display_name is _UNSET else display_name
+    )
     with sessions.begin() as session:
         user = User(
             username=username,
             role=role,
-            display_name=f"{role.title()} User",
+            display_name=resolved_display,
             is_active=is_active,
         )
         session.add(user)
@@ -69,7 +102,7 @@ def _seed_action(
     hyp_service: str | None = None,
     with_hypothesis: bool = True,
     corrected_service: str | None = None,
-    dry_run_diff: dict | None = None,
+    dry_run_diff: dict | None = _UNSET,  # type: ignore[assignment]
     action_hash: str | None = None,
 ) -> tuple[str, str, str | None]:
     hyp_svc = hyp_service or target
@@ -139,6 +172,9 @@ def _seed_action(
                 )
                 session.flush()
 
+        resolved_diff = (
+            _default_dry_run_diff(target) if dry_run_diff is _UNSET else dry_run_diff
+        )
         action = Action(
             incident_id=incident_id,
             hypothesis_id=hyp_id,
@@ -147,7 +183,7 @@ def _seed_action(
             params=dict(params or {}),
             status=status,
             risk="low",
-            dry_run_diff=dry_run_diff,
+            dry_run_diff=resolved_diff,
             action_hash=action_hash,
             rationale="rollback latest release",
             expected_effect="error rate drops",
@@ -174,7 +210,6 @@ def test_approve_action_success_token_audit_and_sse(
         sessions,
         settings,
         status="dry_run_done",
-        dry_run_diff={"image": "shoplite/payment:1.4.0"},
     )
 
     dsn = (
@@ -202,14 +237,15 @@ def test_approve_action_success_token_audit_and_sse(
     assert body["action"]["status"] == "approved"
     assert body["action"]["action_hash"] is not None
     assert len(body["action"]["action_hash"]) == 64
+    assert "approval_token" not in body
+    assert "approval_token" not in body["action"]
+    assert "approval_token_expires_at" not in body["action"]
     assert body["approval"]["decision"] == "approve"
     assert body["approval"]["typed_target"] == "payment"
     assert body["approval"]["reason"] == "verified dry run"
     assert body["approval"]["action_hash"] == body["action"]["action_hash"]
     assert body["approval"]["nonce"] is not None
     assert body["approval"]["expires_at"] is not None
-    token = body["approval_token"]
-    assert isinstance(token, str) and "." in token
 
     with sessions() as session:
         action_row = session.get(Action, uuid.UUID(act_id))
@@ -217,16 +253,48 @@ def test_approve_action_success_token_audit_and_sse(
         assert action_row.executed_at is None
         assert action_row.result is None
         assert action_row.action_hash == compute_action_hash(action_row)
+        token = action_row.approval_token
+        assert isinstance(token, str) and "." in token
+        assert action_row.approval_token_expires_at is not None
+        created_at = datetime.fromisoformat(body["approval"]["created_at"])
+        ttl = (action_row.approval_token_expires_at - created_at).total_seconds()
+        expected_ttl = settings.approval_ttl_seconds
+        assert expected_ttl - 5 <= ttl <= expected_ttl + 5
 
         claims = verify_action_token(
             token, action_row, hmac_key=settings.approval_hmac_key
         )
         assert claims.nonce == body["approval"]["nonce"]
+        assert claims.approver == "Approver User"
+        assert claims.user_id == str(approver.id)
 
-        # Tampering with action execution fields invalidates the token
-        action_row.params = {"tampered": True}
+        # HTTP approval_token passes SK's executor.approval.check_token directly
+        exec_claims = executor_check_token(
+            token,
+            executor_load_key(settings.approval_hmac_key),
+            action_id=str(action_row.id),
+            action_hash=compute_action_hash(action_row),
+            now=datetime.now(UTC),
+        )
+        assert exec_claims.approver == "Approver User"
+        assert exec_claims.user_id == str(approver.id)
+        assert exec_claims.action_id == str(action_row.id)
+        assert exec_claims.action_hash == action_row.action_hash
+        assert exec_claims.nonce == body["approval"]["nonce"]
+
+        # Tampering with action execution fields invalidates the token in API and executor
+        action_row.target = "order"
         with pytest.raises(TokenVerificationError, match="hash"):
             verify_action_token(token, action_row, hmac_key=settings.approval_hmac_key)
+        with pytest.raises(Refused) as exc_exec_mut:
+            executor_check_token(
+                token,
+                executor_load_key(settings.approval_hmac_key),
+                action_id=str(action_row.id),
+                action_hash=compute_action_hash(action_row),
+                now=datetime.now(UTC),
+            )
+        assert exc_exec_mut.value.code == "hash_mismatch"
 
         approval_row = session.scalars(select(Approval)).one()
         assert approval_row.user_id == approver.id
@@ -492,14 +560,19 @@ def test_block_and_cancel_workflows_and_token_invalidation(app_and_client, sessi
         assert r_can.status_code == 200
         assert r_can.json()["action"]["status"] == "cancelled"
 
-    # Cancel an approved action -> old token is rejected by verify_action_token
+    # Cancel an approved action -> token cleared from DB & old token rejected
     _override_user(app, approver)
     _, dry_id, _ = _seed_action(sessions, settings, status="dry_run_done")
     r_app = client.post(
         f"/api/actions/{dry_id}/approve", json={"typed_target": "payment"}
     )
     assert r_app.status_code == 200
-    issued_token = r_app.json()["approval_token"]
+    assert "approval_token" not in r_app.json()
+    with sessions() as session:
+        approved_row = session.get(Action, uuid.UUID(dry_id))
+        assert approved_row is not None
+        issued_token = approved_row.approval_token
+        assert isinstance(issued_token, str) and "." in issued_token
 
     _override_user(app, responder)
     r_can_app = client.post(
@@ -511,6 +584,8 @@ def test_block_and_cancel_workflows_and_token_invalidation(app_and_client, sessi
     with sessions() as session:
         cancelled_row = session.get(Action, uuid.UUID(dry_id))
         assert cancelled_row is not None
+        assert cancelled_row.approval_token is None
+        assert cancelled_row.approval_token_expires_at is None
         with pytest.raises(TokenVerificationError) as exc_can:
             verify_action_token(
                 issued_token, cancelled_row, hmac_key=settings.approval_hmac_key
@@ -677,3 +752,169 @@ def test_audit_hash_chain_across_block_approve_cancel(app_and_client, sessions):
             payload=row.payload,
         )
         expected_prev = row.hash
+
+
+def test_approve_rejects_missing_or_malformed_expected_state_without_side_effects(
+    app_and_client, sessions
+):
+    app, client, settings = app_and_client
+    approver = _seed_user(sessions, username="approver-1", role="approver")
+    _override_user(app, approver)
+
+    for bad_diff in (
+        None,
+        {},
+        {"expected": None},
+        {"expected": {"from_revision": 2}},
+        {
+            "expected": {
+                "from_revision": True,
+                "from_images": {"payment": "img"},
+                "to_revision": 1,
+                "to_images": {"payment": "img"},
+            }
+        },
+    ):
+        _, act_id, _ = _seed_action(
+            sessions,
+            settings,
+            status="dry_run_done",
+            dry_run_diff=bad_diff,
+        )
+        resp = client.post(
+            f"/api/actions/{act_id}/approve",
+            json={"typed_target": "payment"},
+        )
+        assert resp.status_code == 409, (bad_diff, resp.text)
+        assert resp.json()["error"]["code"] == "missing_dry_run_expected"
+
+        with sessions() as session:
+            action_row = session.get(Action, uuid.UUID(act_id))
+            assert action_row is not None
+            assert action_row.status == "dry_run_done"
+            assert action_row.action_hash is None
+
+    with sessions() as session:
+        assert session.scalar(select(func.count()).select_from(Approval)) == 0
+        assert session.scalar(select(func.count()).select_from(AuditLog)) == 0
+
+
+@pytest.mark.parametrize(
+    ("display_name", "expected_approver"),
+    [
+        (None, "alice.oncall"),
+        ("   ", "bob.oncall"),
+        ("  Cara Lead  ", "Cara Lead"),
+    ],
+)
+def test_approve_resolves_approver_display_name_or_username(
+    app_and_client, sessions, display_name, expected_approver
+):
+    app, client, settings = app_and_client
+    username = expected_approver if display_name in (None, "   ") else "cara.oncall"
+    approver = _seed_user(
+        sessions,
+        username=username,
+        role="approver",
+        display_name=display_name,
+    )
+    _override_user(app, approver)
+    _, act_id, _ = _seed_action(sessions, settings, status="dry_run_done")
+
+    resp = client.post(
+        f"/api/actions/{act_id}/approve",
+        json={"typed_target": "payment"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert "approval_token" not in resp.json()
+
+    with sessions() as session:
+        action_row = session.get(Action, uuid.UUID(act_id))
+        assert action_row is not None
+        token = action_row.approval_token
+        assert isinstance(token, str) and "." in token
+        claims = verify_action_token(
+            token, action_row, hmac_key=settings.approval_hmac_key
+        )
+        assert claims.approver == expected_approver
+        assert claims.user_id == str(approver.id)
+
+        exec_claims = executor_check_token(
+            token,
+            executor_load_key(settings.approval_hmac_key),
+            action_id=str(action_row.id),
+            action_hash=compute_action_hash(action_row),
+            now=datetime.now(UTC),
+        )
+        assert exec_claims.approver == expected_approver
+        assert exec_claims.user_id == str(approver.id)
+        assert exec_claims.action_id == str(action_row.id)
+        assert exec_claims.action_hash == action_row.action_hash
+
+
+def test_concurrent_audit_writers_form_valid_hash_chain(sessions, make_settings):
+    with sessions.begin() as session:
+        seed_services(session)
+    settings = make_settings(auto_investigate=False)
+    approver = _seed_user(sessions, username="approver-concurrent", role="approver")
+    _, act1, _ = _seed_action(sessions, settings, status="dry_run_done")
+    _, act2, _ = _seed_action(sessions, settings, status="dry_run_done")
+
+    barrier = threading.Barrier(2, timeout=10)
+    committed: list[str] = []
+    errors: list[tuple[str, BaseException]] = []
+    lock = threading.Lock()
+
+    def approve_independent(action_id: str) -> None:
+        try:
+            with sessions() as session:
+                try:
+                    barrier.wait()
+                    approve_action(
+                        session,
+                        action_id,
+                        typed_target="payment",
+                        reason="concurrent audit writer",
+                        user=approver,
+                        settings=settings,
+                        now=NOW,
+                    )
+                    session.commit()
+                except Exception:
+                    session.rollback()
+                    raise
+            with lock:
+                committed.append(action_id)
+        except Exception as exc:  # noqa: BLE001 - surface thread errors to test assertion
+            with lock:
+                errors.append((action_id, exc))
+
+    t1 = threading.Thread(target=approve_independent, args=(act1,))
+    t2 = threading.Thread(target=approve_independent, args=(act2,))
+    t1.start()
+    t2.start()
+    t1.join(timeout=15)
+    t2.join(timeout=15)
+
+    assert not t1.is_alive() and not t2.is_alive()
+    assert errors == []
+    assert sorted(committed) == sorted([act1, act2])
+
+    with sessions() as session:
+        rows = session.scalars(select(AuditLog).order_by(AuditLog.id)).all()
+
+    assert len(rows) == 2
+    assert {row.entity_id for row in rows} == {act1, act2}
+    assert all(row.event == "action.approved" for row in rows)
+    assert rows[0].prev_hash == audit.GENESIS_PREV_HASH
+    assert rows[1].prev_hash == rows[0].hash
+    for row in rows:
+        assert row.hash == audit.compute_hash(
+            row.prev_hash,
+            at=row.at,
+            actor=row.actor,
+            event=row.event,
+            entity=row.entity,
+            entity_id=row.entity_id,
+            payload=row.payload,
+        )

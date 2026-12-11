@@ -48,6 +48,10 @@ class ActionOut(BaseModel):
     action_hash: str | None
     rationale: str | None
     expected_effect: str | None
+    result: dict[str, Any] | None = None
+    verification: dict[str, Any] | None = None
+    executed_at: datetime | None = None
+    verified_at: datetime | None = None
     created_at: datetime
     latest_approval: ApprovalOut | None = None
 
@@ -55,9 +59,14 @@ class ActionOut(BaseModel):
 class ApproveActionResponse(BaseModel):
     action: ActionOut
     approval: ApprovalOut
-    approval_token: str
 
 
 class ActionDecisionResponse(BaseModel):
     action: ActionOut
     approval: ApprovalOut
+
+
+class QueuedActionResponse(BaseModel):
+    job_id: int
+    status: str
+    action: ActionOut

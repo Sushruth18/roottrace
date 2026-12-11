@@ -5,7 +5,7 @@ Hackathon prototype: it acts only on a person's approval.
 
 It does one thing: roll back a ShopLite Deployment in namespace `shop` to its previous
 ReplicaSet, like `kubectl rollout undo`. It is a library plus an operator CLI; it has no
-endpoint of its own.
+endpoint of its own. The RootTrace worker runs it in-process: see "Wiring (merged Dec 11)".
 
 ```
 make executor-dry-run DEPLOY=payment          # server-side dry run, changes nothing
@@ -64,32 +64,37 @@ The executor takes an `actions` row as `app/actions` has it: the ORM object, the
 
 The executor has no crypto of its own. It uses MS's code:
 
-- hash: `app.actions.hashing.compute_action_hash` (`id`, `incident_id`, `action_id`,
-  `target`, `params`, the whole `dry_run_diff`);
-- token: `app.actions.tokens.verify_approval_token` (what `issue_approval_token` makes:
-  signature, claims, expiry, action id, action hash), given the hash recomputed from the
-  action as it was passed in.
+- hash: `app.actions.hashing.compute_action_hash`, over MS's canonical payload: `id`,
+  type `rollback_deployment`, namespace `shop`, kind `Deployment`, name (`target`), `params`
+  (must be `{}`) and `dry_run_diff.expected`. `incident_id` and the rest of `dry_run_diff`
+  (`changes`, `warnings`) are not covered; what the cluster must match is in `expected`.
+  MS's hash refuses any other type or target, so the target checks run before it;
+- token: `app.actions.tokens.verify_approval_token` (v2, what `issue_approval_token` makes:
+  signature, claims incl. `approver`, expiry, action id, action hash), given the hash
+  recomputed from the action as it was passed in.
 
 The approver in the audit record is the token's `user_id`.
 
-## What the API calls
+## What the worker calls
 
 ```python
 from executor.__main__ import build_executor
 
 executor = build_executor()
-preview = executor.dry_run(row)              # row: status proposed
+preview = executor.dry_run(row)              # job dry_run_action; row: status proposed
 row.dry_run_diff = preview.ui_diff()         # and status dry_run_done, if preview.ok
-# POST /api/actions/{id}/approve computes the hash and returns approval_token
-result = executor.execute(row, approval_token)   # blocks up to about 180 s
+# POST /api/actions/{id}/approve stores the token on the row; the worker consumes it
+result = executor.execute(row, token, fence=fence)   # job execute_action; up to ~180 s
+observation = executor.observe_action(row)   # job reconcile_action; reads only
 ```
 
-Neither call raises for a refusal. `actions.action_hash` can be left for the approval to
-fill; `preview.action_hash` is the same value.
+None of them raises for a refusal. `execute` re-raises the fence's `Fenced` (after its
+audit record); `observe_action` raises `ObserveError` when the state is unknown.
+`preview.action_hash` is the value the approval recomputes.
 
-- **The executor refuses rows whose status is `cancelled`, `blocked`, `rejected` or `expired`** (`status_not_allowed`). `approved` and `executing` run. The API must still check status `approved` with `verify_action_token` before calling execute, because a token alone stays valid after a cancel.
-- Execute: store `result.to_dict()` in `actions.result` the first time. Run it from a job, not a request handler. The token is never stored or logged.
-- Only the process that executes needs the executor kubeconfig. The API must not have it just to read.
+- **The executor refuses rows whose status is `cancelled`, `blocked`, `rejected` or `expired`** (`status_not_allowed`). `approved` and `executing` run. A token alone stays valid after a cancel, so the API and `claim_job` check the status before the worker calls execute.
+- The token lives on the row only between approve and claim (MS's columns, never returned by the API, never in `jobs.payload`, logs or audit records); the executor gets it as an argument and does not store it.
+- Only the worker needs the executor kubeconfig. The API must not have it just to read.
 
 ### Dry run
 
@@ -117,10 +122,20 @@ After the token, two checks against `expected`, repeated if the patch has to be 
 2. the previous ReplicaSet, whose template the patch restores, is revision `to_revision`
    with `to_images` (`rollback_target_changed`).
 
-Then apply, and wait up to 180 s for the rollout. `outcome` is
-`succeeded`, `timeout`, `failed`, `superseded`, `in_progress` or `refused`; all but
-`refused` mean the patch was applied (`failed` with code `outcome_unknown`: it may have
-been).
+Then the PATCH, the only request that changes anything, inside the worker's fence (below),
+and a wait of up to 180 s for the rollout, outside it. `outcome` is `succeeded`, `timeout`,
+`failed`, `superseded`, `in_progress`, `indeterminate` or `refused`:
+
+- `refused`: nothing was sent;
+- `indeterminate`: the PATCH may have landed and nothing says whether (code
+  `outcome_unknown`: no answer, and the Deployment could not be read or does not carry the
+  action id yet; `fence_commit_failed`: sent, but the fence could not record it). It is
+  never sent again; the worker reconciles with `observe_action`;
+- every other outcome: the patch was applied, once.
+
+A 409/422 answer means the API server refused the patch because the Deployment changed
+after it was read: nothing was applied, so it is read and checked again (at most 3 times).
+A PATCH without an answer is never re-sent.
 
 The same action `id` never rolls twice. In one process the first result is returned.
 Another process finds the id on a ReplicaSet and reports it with `replayed: true`
@@ -147,10 +162,13 @@ The action-id annotation stays on the template until something replaces it.
 | `no_previous_revision`, `same_template`, `history_limit_too_low` | nothing to roll back to |
 | `paused`, `not_settled` | paused, or the controller has not caught up |
 | `kubernetes_error` | the API server refused or was unreachable (401: `make rbac-tokens`) |
+| `fence_unavailable` | the worker's fence could not be taken (not `Fenced`, e.g. database down): nothing was sent |
+| `fenced` | audit only: the fence raised `Fenced`, nothing was sent, and `Fenced` is re-raised to the worker |
 
 ## Audit
 
-Every `dry_run` and `execute` call, refused or not, writes one record through:
+Every `dry_run`, `execute` and `observe_action` call, refused or not, writes one record
+through:
 
 ```python
 class AuditSink(Protocol):
@@ -158,17 +176,19 @@ class AuditSink(Protocol):
     def write(self, record: AuditRecord) -> None: ...  # store durably, or raise
 ```
 
-`AuditRecord`: `at` (aware datetime), `operation` (`dry_run`|`execute`), `action_id`
+`AuditRecord`: `at` (aware datetime), `operation` (`dry_run`|`execute`|`observe`), `action_id`
 (the row's `id`), `type` (the row's `action_id`), `target` (`shop/Deployment/payment`), `outcome` (`ok`, `succeeded`, `replayed`,
-`timeout`, `failed`, `superseded`, `in_progress`, `refused`, `error`), `code`, `reason`,
+`timeout`, `failed`, `superseded`, `in_progress`, `indeterminate`, `refused`, `error`;
+observe: `observed` or `unknown`), `code`, `reason`,
 `approver` (only from a token that passed every check), `action_hash`, `actor`
 (`executor`). In a refused call, `action_id`, `type` and `target` come from unvalidated
 input, cut to 64 characters.
 
 `DbAuditSink` (the default) logs the record and appends it with `app.core.audit.record`:
 `actor="executor"`, `entity="action"`, `entity_id=action_id`, `event` =
-`action.dry_run`, `action.executed`, or `action.blocked` for any refusal; the rest is the
-payload. It commits in its own transaction. `LogAuditSink` only logs. A write that fails
+`action.dry_run`, `action.executed`, `action.blocked` for any refusal (including
+`fenced`), `action.observed` for every observation (its reason lists `applied`, `current`,
+`revision`, `rollout_complete`, `images_match`); the rest is the payload. It commits in its own transaction. `LogAuditSink` only logs. A write that fails
 sets `audited=False` on the result.
 
 ## Manual rollback test without the API
@@ -251,8 +271,8 @@ repeat row 21 (`action.executed`, `replayed`). The test approver id is on rows 1
 
 Code: `executor/verify.py` (logic), `executor/verify_job.py` (database and job glue). After a
 successful execute it looks for recovery. It only reads, with the **roottrace-reader**
-identity (`RT_K8S_KUBECONFIG`), Prometheus, and RootTrace's `alerts` table. Not yet run by the
-worker: see "Wiring for MS".
+identity (`RT_K8S_KUBECONFIG`), Prometheus, and RootTrace's `alerts` table. The worker runs
+it as job `verify_action`: see "Wiring (merged Dec 11)".
 
 ```
 make executor-verify DEPLOY=payment [SINCE=<ISO>] [ARGS="--interval 10 --stable 30 --timeout 120"]
@@ -337,49 +357,68 @@ For SU (today's `VerificationPanel` prints each key as raw JSON):
 
 The baseline is for people only; it never changes the outcome.
 
-## Wiring for MS
+## Wiring (merged Dec 11)
 
-The job logic is written and tested in `backend/executor/verify_job.py`. The worker's registry
-is hard-coded, so these changes are needed in your files.
+MS's `feat/approval-contract` runs the executor in-process in the worker
+(`backend/app/workers/handlers.py`, one `build_executor()` per job). The flow:
 
-**1. `backend/app/workers/handlers.py`**: replace the `verify_action` stub (it is already
-registered in `register_handlers()`):
+| Step | Route or job | What happens |
+|---|---|---|
+| 1 | `POST /api/actions/{id}/dry-run` -> job `dry_run_action` | `executor.dry_run(row)`; stores `ui_diff()` in `dry_run_diff`, `action_hash`, status `dry_run_done` (a refusal stays `proposed`) |
+| 2 | `POST /api/actions/{id}/approve` (approver, typed target) | MS recomputes the hash, issues the v2 token and stores it on the row (`approval_token`, `approval_token_expires_at`); the response never contains it. Status `approved` |
+| 3 | `POST /api/actions/{id}/execute` -> job `execute_action` (1 attempt) | status `executing` |
+| 4 | worker claims the job | `claim_job` takes the token off the row in the same transaction and mints a `lease_token` |
+| 5 | `execute_action` | `executor.execute(row, token, fence=action_patch_fence(sessions, id, lease_token))` |
+| 6 | `reconcile_action` (only after `indeterminate`) | `observe_action(row)` |
+| 7 | `verify_action` (after `succeeded`, or a reconcile that confirms it) | `run_verify_job`: see Verification |
 
-```python
-def verify_action(ctx: JobContext) -> None:
-    """One recovery check after an executed action (SK): executor/verify_job.py."""
-    from executor.verify_job import run_verify_job
+**The fence** (`app.actions.fencing.ActionExecutionFence`): entering it takes
+`SELECT ... FOR UPDATE NOWAIT` on the row and checks status `executing`, the worker's
+`lease_token` and `patch_sent_at IS NULL`, else raises `Fenced`; a clean exit sets
+`patch_sent_at` and commits, an exception exit rolls back. The executor runs every check
+(token, hash, policy, status, audit, `expected` state) before it, holds it around the one
+PATCH and nothing else (not the rollout wait), and leaves it cleanly when the PATCH got no
+answer, so `patch_sent_at` records that it may have landed. A replay (the action id is
+already in the cluster) never enters it. Without a fence (CLI) the same code runs under
+`nullcontext()`.
 
-    run_verify_job(ctx.sessions, ctx.payload)
-```
+**What the worker does with the result** (`execute_action_handler`):
 
-**2. `backend/tests/test_jobs.py`, `test_registered_kinds_and_stubs`**: move
-`"verify_action"` out of `stubs` and into the set of other kinds, or the test fails.
+| Executor | Action |
+|---|---|
+| `succeeded` | `executed`, `executed_at`, job `verify_action` queued (`verify:<id>:0`) |
+| `indeterminate` | stays `executing`, lease cleared, job `reconcile_action` queued (`reconcile:<id>`) |
+| `refused` | `failed` |
+| `timeout`, `failed`, `superseded`, `in_progress` | `failed` with `executed_at` (applied, not verified) |
+| raises `Fenced`, `patch_sent_at` NULL | `failed`, code `fenced_lock_contention` |
+| raises `Fenced`, `patch_sent_at` set | `indeterminate`, code `fenced_after_patch`, reconcile queued |
+| raises `Fenced`, lease or status changed meanwhile | left as the newer owner set it |
+| raises anything else | `indeterminate`, code `execution_error`, reconcile queued; the job fails |
 
-**3. Where you call `executor.execute`** (your execute job; no route or job exists yet), store
-the result and start verification in one transaction:
+`actions.result` is `result.to_dict()`. The execute job is never retried.
 
-```python
-from executor.verify_job import enqueue_verification
+**Reconcile** (`reconcile_action_handler`): `app.actions.fencing.default_observe_action`
+finds `executor.service.observe_action`, which builds an executor and calls
+`Executor.observe_action(row)`. It reads the Deployment and its ReplicaSets with the
+executor identity and returns MS's `Observation`:
 
-result = executor.execute(row, approval_token)          # outside the transaction
-with ctx.sessions.begin() as session:
-    action = session.get(Action, action_id, with_for_update=True)
-    action.result = result.to_dict()
-    action.status = "executed" if result.outcome == "succeeded" else "failed"
-    if result.outcome != "refused":
-        action.executed_at = datetime.now(UTC)
-    if result.outcome == "succeeded":
-        enqueue_verification(session, action.id)
-    events.publish(session, action.incident_id, events.ACTION_UPDATED,
-                   events.action_updated_payload(str(action.id), action.status))
-```
+| Field | Meaning |
+|---|---|
+| `applied` | the action id is on the Deployment template or on a ReplicaSet it owns |
+| `current` | the Deployment template still carries this action id (nothing replaced it) |
+| `revision` | the Deployment's current revision |
+| `images` | container -> image of the current template |
+| `rollout_complete` | observedGeneration caught up, all replicas updated and available |
+| `observed_at` | the executor's clock |
 
-**4. `backend/app/actions/schemas.py` (`ActionOut`) and `serialize_action`**: add `result`,
-`verification`, `executed_at` and `verified_at`. Without them the UI cannot see any of this.
-The GET routes for actions are also still to be built.
+The worker compares `images` with `dry_run_diff.expected.to_images` itself:
+all four true and equal -> `executed` + `verify_action`; not `applied` -> `failed`
+(needs inspection); anything else -> `failed` (needs inspection). `ObserveError` (Deployment
+missing, API server unreachable, an action the executor does not run) -> `result.outcome`
+`unknown`, status unchanged, the reconcile job retried with backoff. After its last attempt
+nothing makes the action terminal: it stays `executing` with outcome `unknown` (MS's side).
 
-**Already done by `run_verify_job`, so do not repeat it:**
+**What `run_verify_job` does** (`verify_action` only calls it):
 
 - `actions.verification` after every check; the next check is queued with `run_after` and the
   dedupe key `verify:<id>:<n>`, so no worker is held for five minutes;
@@ -392,8 +431,8 @@ The GET routes for actions are also still to be built.
   `action.updated` after every check (the one the UI listens to today).
 
 `action.verification_failed` is not in `domain.EVENT_NAMES`. Nothing checks names against that
-list, and `test_blueprint.py` pins it, so adding it is your call. Incident status is not
+list, and `test_blueprint.py` pins it, so adding it is MS's call. Incident status is not
 touched.
 
-If the worker gives up on a job (3 attempts), the action stays `executed` with `outcome` null:
+If the worker gives up on a verify job (3 attempts), the action stays `executed` with `outcome` null:
 not green, and no verdict.

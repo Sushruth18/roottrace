@@ -93,8 +93,11 @@ class DryRunResult:
 
 @dataclass
 class ExecuteResult:
-    """outcome: succeeded, timeout, failed, superseded, in_progress or refused.
-    Everything but `refused` means the patch was applied (once)."""
+    """outcome: succeeded, timeout, failed, superseded, in_progress, indeterminate or
+    refused. `refused`: no patch was sent. `indeterminate`: the patch may have been sent
+    and nobody knows (no answer, or the fence could not record it): the worker hands it
+    to reconcile_action, which calls observe_action. Everything else: the patch was
+    applied (once)."""
 
     outcome: str
     action_id: str

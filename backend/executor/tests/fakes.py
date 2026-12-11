@@ -164,6 +164,29 @@ class FakeKube:
             ]
 
 
+class NoAnswer(FakeKube):
+    """The PATCH leaves, and no answer comes back (it may or may not land)."""
+
+    def __init__(self, *, lands: bool, reads_fail: bool = False) -> None:
+        super().__init__()
+        self.lands, self.reads_fail = lands, reads_fail
+        self.sent = 0
+
+    def patch_deployment(self, namespace, name, operations, *, dry_run):
+        if dry_run:
+            return super().patch_deployment(namespace, name, operations, dry_run=True)
+        self.sent += 1
+        if self.lands:
+            super().patch_deployment(namespace, name, operations, dry_run=False)
+        if self.reads_fail:
+            self.get_deployment = self._down
+        raise K8sError("PATCH .../deployments/payment: ReadTimeout")
+
+    @staticmethod
+    def _down(*_: Any) -> dict:
+        raise K8sError("GET: ConnectError")
+
+
 class FakeAudit:
     def __init__(self) -> None:
         self.records: list[AuditRecord] = []

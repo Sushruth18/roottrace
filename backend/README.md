@@ -82,8 +82,8 @@ See `.github/CODEOWNERS`. Do not edit another area without its owner on the PR.
   not order inserts across tables.
 - `actions.action_id` is the catalog entry (`rollback_deployment`); `approvals.action_id` is the
   foreign key to `actions.id`.
-- `approvals` and `audit_log` are append-only by convention only. Enforcement and the audit hash
-  chain are still to be written.
+- `approvals` and `audit_log` are append-only by convention only (DB-level `UPDATE`/`DELETE`
+  enforcement is not yet configured); `app/core/audit.py` computes and serializes the audit hash chain.
 - Until something is deployed or merged, `0001_initial_schema.py` may be regenerated: run
   `alembic downgrade base` with the **old** file first.
 
@@ -293,11 +293,11 @@ adds about 8,600 a day).
 5. **Incident auto-close (`close_incidents` worker job every 60 s):**
    - Resolves non-resolved incidents (`status = "resolved"`, `resolved_at = now`) that have at least one alert, zero `"firing"` alerts, all alert `ends_at <= now - 10 min`, and zero active investigations (publishes no SSE event).
 6. Once TG's `app/ai/investigator.py` lands, set `RT_AUTO_INVESTIGATE=true`.
+7. **API Rate Limiting (deferred from Dec 7 — not implemented):**
+   - Per-user HTTP API rate limiting is deferred until real authentication replaces the `get_current_user()` development shim, which does not reliably identify the actual requester. IP-based rate limiting and session authentication are not added at this stage.
+   - Intended future design once real authentication exists: 60 requests per 60 seconds per authenticated user, backed by a shared PostgreSQL counter with atomic updates, failing closed with HTTP `503` if storage is unavailable, scoped initially to routes using real authenticated user identity (`GET /api/health` and SSE `GET /api/incidents/{id}/stream` remain exempt).
 
-Later (MS): review endpoint, Dec 5; action
-catalog, policy engine, approve/block/cancel and the HMAC token, Dec 6; hash-chained audit log,
-health checks and rate limits (60 requests a minute per user), Dec 7; dry-run to executor wiring
-with SK, Dec 8. Roles: viewer reads, responder reviews and requests dry runs, approver approves.
+Remaining / upcoming (MS): dry-run to executor wiring with SK, Dec 8; real authentication (`POST /api/auth/login`) and deferred per-user rate limiting thereafter. Roles: viewer reads, responder reviews and requests dry runs, approver approves.
 
 ## Telemetry (`app/telemetry`, SK)
 

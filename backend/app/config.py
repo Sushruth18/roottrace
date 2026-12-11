@@ -78,7 +78,7 @@ class Settings(BaseSettings):
     # processes do NOT share it: set both in .env once the executor verifies tokens.
     session_secret: SecretStr | None = None
     approval_hmac_key: SecretStr | None = None
-    approval_ttl_seconds: int = Field(default=300, gt=0)
+    approval_ttl_seconds: int = Field(default=600, gt=0)
 
     # Job loop (app/workers). A handler must finish within job_lock_timeout_s,
     # otherwise the job is treated as abandoned and run again.
@@ -98,6 +98,9 @@ class Settings(BaseSettings):
     # The worker's recurring "poll_alerts" job (app/ingest/alert_poller.py).
     poll_alerts_enabled: bool = True
     poll_alerts_every_s: float = Field(default=10.0, gt=0)
+    # The worker's recurring "health_check" job (app/workers/handlers.py).
+    health_check_enabled: bool = True
+    health_check_every_s: float = Field(default=15.0, gt=0)
     # For a Prometheus alert whose severity label is missing or not one of these.
     alert_default_severity: Literal["info", "warning", "critical"] = "warning"
 

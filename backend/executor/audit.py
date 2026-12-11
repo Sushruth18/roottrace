@@ -1,4 +1,4 @@
-"""One audit record per executor call, and two per verification (start, result). DbAuditSink appends it to RootTrace's
+"""One audit record per executor call (dry_run, execute, observe), and two per verification (start, result). DbAuditSink appends it to RootTrace's
 hash-chained audit_log through app.core.audit; LogAuditSink only logs it.
 """
 
@@ -27,15 +27,17 @@ EVENT_BLOCKED = "action.blocked"  # every refusal
 EVENT_VERIFICATION_STARTED = "action.verification_started"
 EVENT_VERIFIED = "action.verified"
 EVENT_VERIFICATION_FAILED = "action.verification_failed"  # not_verified or unknown
+EVENT_OBSERVED = "action.observed"  # a read-only look for reconcile_action
 
 OP_VERIFY_START = "verify_start"
 OP_VERIFY = "verify"
+OP_OBSERVE = "observe"
 
 
 @dataclass(frozen=True)
 class AuditRecord:
     at: datetime
-    operation: str  # dry_run | execute | verify_start | verify
+    operation: str  # dry_run | execute | observe | verify_start | verify
     action_id: str
     type: str
     target: str  # namespace/Kind/name
@@ -48,6 +50,8 @@ class AuditRecord:
 
     @property
     def event(self) -> str:
+        if self.operation == OP_OBSERVE:
+            return EVENT_OBSERVED  # reads only: never "blocked" or "executed"
         if self.outcome == "refused":
             return EVENT_BLOCKED
         if self.operation == OP_VERIFY_START:

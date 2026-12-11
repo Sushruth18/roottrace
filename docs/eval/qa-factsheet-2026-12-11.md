@@ -104,7 +104,7 @@ Levels: designed → built → tested on fixtures (unit tests) → tested live (
 | R3 (forced 429) | measured (dev bundle) | R3 `:27-53`. Fault modes built: `429`, `503`, `invalid_json`, `timeout` (`backend/app/ai/faults.py:27`); only 429 was run live |
 | Auto-retry of degraded runs (`retry_degraded`) | designed only (stub) | `backend/app/workers/handlers.py:128-134` raises `NotImplementedError`; nothing enqueues it |
 | `gemini-3.8-flash` table in `limits.toml` / `prices.toml` | not used in eval; not configured for demo in `.env.example` | `.env.example:8`, `:10` name 3.6-flash and 3.5-flash-lite; no code path names 3.8 (only a comment, `backend/app/ai/llm_config.py:54`). Demo PC `.env`: VERIFY WITH TEAM (SK) |
-| Fresh-clone re-score of the committed answers | not done | VERIFY: run tonight (answer o) |
+| Fresh-clone re-score of the committed answers | done Dec 11 | results.json identical to the committed report apart from generated_at (see answer o) |
 | B2 (scorer-only baseline), A0, A1 | not built, not measured | polish week |
 | k = 3, Brier / calibration | not measured | polish week |
 | R1, R2, R4 (incl. prompt injection) | not run | polish week |
@@ -329,7 +329,6 @@ Each answer has: **Say** (under 40 words), **Detail**, **If they push**, **Sourc
 - "Never secrets" or "secrets can't reach Gemini" (redaction is pattern-based: M13 `:144-149`).
 - "An unsupported hypothesis can't be medium" (it can: `confidence.py:94-96`; the drill's false positive was unsupported at 0.56).
 - "Network delay was read as pod failure" (it was a wrong-service miss: `report.md:115`, `:120`, `:129`).
-- "A fresh clone reproduces the report" (unless it was done tonight: answer o).
 - "Reproducible end to end" or "we re-ran the eval" (we re-score the saved answers; we don't claim identical model outputs: answer o).
 - Any number not in this sheet.
 

@@ -1,20 +1,26 @@
+import { Section, StateNote } from '@/components/layout/Section'
 import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { cn } from '@/lib/utils'
-import type { ActionRecord, ActionStatus } from '@/types/api'
+import { ACTION_STATUS_STYLES, capitalize, formatUtcTimestamp, humanize } from '@/lib/statusStyles'
+import type { ActionRecord } from '@/types/api'
 
-const VERIFICATION_BADGE_STYLES: Partial<Record<ActionStatus, string>> = {
-  verified: 'border-healthy/50 bg-healthy/10 text-healthy',
-  verification_failed: 'border-critical/50 bg-critical/10 text-critical',
-  failed: 'border-critical/50 bg-critical/10 text-critical',
-  executed: 'border-primary/50 bg-primary/10 text-primary',
+function renderValue(value: unknown): string {
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : JSON.stringify(value)
 }
 
-function formatUtcTimestamp(iso: string | null): string {
-  if (!iso) return '—'
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return date.toISOString().replace('T', ' ').slice(0, 19) + 'Z'
+function EntryList({ title, entries }: { title: string; entries: [string, unknown][] }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-xs text-muted-foreground">{title}</p>
+      <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
+        {entries.map(([key, value]) => (
+          <div key={key} className="flex flex-col">
+            <dt className="text-xs text-muted-foreground">{humanize(key)}</dt>
+            <dd className="break-words text-foreground">{renderValue(value)}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  )
 }
 
 export function VerificationPanel({ action }: { action: ActionRecord }) {
@@ -27,87 +33,39 @@ export function VerificationPanel({ action }: { action: ActionRecord }) {
     verificationEntries.length > 0
 
   return (
-    <Card className="gap-4">
-      <CardHeader className="gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="space-y-2">
-            <CardTitle className="text-sm font-medium">Execution &amp; verification</CardTitle>
-            <CardDescription>
-              Post-execution telemetry checks confirming recovery after human approval.
-            </CardDescription>
-          </div>
-          <Badge
-            variant="outline"
-            className={cn(
-              'font-mono text-xs',
-              VERIFICATION_BADGE_STYLES[action.status] ?? 'border-border text-muted-foreground',
-            )}
-          >
-            {action.status}
-          </Badge>
-        </div>
-      </CardHeader>
-
-      <CardContent>
-        {!hasOutput ? (
-          <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-            Waiting for action approval and execution.
-          </div>
-        ) : (
-          <div className="flex flex-col gap-4">
-            <div className="grid grid-cols-2 gap-4 rounded-lg border bg-background p-4 text-xs">
-              <div className="space-y-2">
-                <p className="text-muted-foreground">Executed at</p>
-                <p className="font-mono text-foreground">
-                  {formatUtcTimestamp(action.executed_at ?? null)}
-                </p>
-              </div>
-              <div className="space-y-2">
-                <p className="text-muted-foreground">Verified at</p>
-                <p className="font-mono text-foreground">
-                  {formatUtcTimestamp(action.verified_at ?? null)}
-                </p>
-              </div>
+    <Section
+      variant="subsection"
+      title="Execution and verification"
+      actions={
+        <Badge variant="outline" className={ACTION_STATUS_STYLES[action.status]}>
+          {capitalize(humanize(action.status))}
+        </Badge>
+      }
+    >
+      {!hasOutput ? (
+        <StateNote>Nothing has run yet. This fills in after approval and execution.</StateNote>
+      ) : (
+        <div className="flex flex-col gap-4">
+          <dl className="grid grid-cols-2 gap-4 text-sm">
+            <div className="flex flex-col">
+              <dt className="text-xs text-muted-foreground">Executed at</dt>
+              <dd className="text-foreground">{formatUtcTimestamp(action.executed_at ?? null)}</dd>
             </div>
+            <div className="flex flex-col">
+              <dt className="text-xs text-muted-foreground">Verified at</dt>
+              <dd className="text-foreground">{formatUtcTimestamp(action.verified_at ?? null)}</dd>
+            </div>
+          </dl>
 
-            {resultEntries.length > 0 ? (
-              <div className="space-y-2">
-                <p className="text-xs font-medium text-muted-foreground">Executor result</p>
-                <div className="grid gap-2 rounded-lg border bg-background p-4 sm:grid-cols-2">
-                  {resultEntries.map(([key, value]) => (
-                    <div key={key} className="space-y-2 text-xs">
-                      <p className="font-mono text-muted-foreground">{key}</p>
-                      <p className="font-mono text-foreground">
-                        {typeof value === 'string' || typeof value === 'number'
-                          ? String(value)
-                          : JSON.stringify(value)}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
+          {resultEntries.length > 0 ? (
+            <EntryList title="Executor result" entries={resultEntries} />
+          ) : null}
 
-            {verificationEntries.length > 0 ? (
-              <div className="space-y-2">
-                <p className="text-xs font-medium text-muted-foreground">Verification checks</p>
-                <div className="grid gap-2 rounded-lg border bg-background p-4 sm:grid-cols-2">
-                  {verificationEntries.map(([key, value]) => (
-                    <div key={key} className="space-y-2 text-xs">
-                      <p className="font-mono text-muted-foreground">{key}</p>
-                      <p className="font-mono text-foreground">
-                        {typeof value === 'string' || typeof value === 'number'
-                          ? String(value)
-                          : JSON.stringify(value)}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-          </div>
-        )}
-      </CardContent>
-    </Card>
+          {verificationEntries.length > 0 ? (
+            <EntryList title="Verification checks" entries={verificationEntries} />
+          ) : null}
+        </div>
+      )}
+    </Section>
   )
 }

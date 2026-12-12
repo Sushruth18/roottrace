@@ -1,7 +1,8 @@
-import { Link, NavLink } from 'react-router'
+import { Link, NavLink, useMatch } from 'react-router'
 
 import { ModelBadge } from '@/components/layout/ModelBadge'
 import { UserMenu } from '@/components/layout/UserMenu'
+import { useIncident, useInvestigation } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
 const LINKS = [
@@ -10,10 +11,23 @@ const LINKS = [
   { to: '/audit', label: 'Audit', end: false },
 ]
 
+/**
+ * Model of the current incident's latest investigation, from its last LLM call.
+ * Same query keys as the incident page, so this reads its cache rather than refetching.
+ */
+function useCurrentModel(): string | null {
+  const incidentId = useMatch('/incidents/:id')?.params.id ?? ''
+  const incident = useIncident(incidentId)
+  const investigation = useInvestigation(incident.data?.latest_investigation?.id ?? '')
+  const calls = investigation.data?.llm_calls ?? []
+  return calls.length > 0 ? calls[calls.length - 1].model : null
+}
+
 export function TopNav() {
+  const model = useCurrentModel()
   return (
-    <header className="sticky top-0 z-40 flex h-14 items-center gap-6 border-b bg-surface px-6">
-      <Link to="/" className="text-base font-semibold tracking-tight text-foreground">
+    <header className="sticky top-0 z-40 flex h-14 items-center gap-6 border-b bg-panel px-6">
+      <Link to="/" className="text-base font-bold text-foreground">
         RootTrace
       </Link>
       <nav aria-label="Main" className="flex items-center gap-2">
@@ -24,8 +38,8 @@ export function TopNav() {
             end={end}
             className={({ isActive }) =>
               cn(
-                'rounded-md px-2 py-1 text-sm transition-colors hover:bg-accent hover:text-foreground',
-                isActive ? 'bg-accent text-foreground' : 'text-muted-foreground',
+                'rounded-sm px-2 py-1 text-sm hover:bg-ground hover:text-foreground',
+                isActive ? 'bg-ground text-foreground' : 'text-muted-foreground',
               )
             }
           >
@@ -34,7 +48,7 @@ export function TopNav() {
         ))}
       </nav>
       <div className="ml-auto flex items-center gap-4">
-        <ModelBadge />
+        <ModelBadge model={model} />
         <UserMenu />
       </div>
     </header>

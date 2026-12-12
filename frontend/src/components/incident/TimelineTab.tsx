@@ -1,23 +1,38 @@
+import { Section, StateNote } from '@/components/layout/Section'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { cn } from '@/lib/utils'
+import { humanize } from '@/lib/statusStyles'
 import type {
   ActionRecord,
   Alert,
   CitationVerification,
   Investigation,
+  ReviewVerdict,
   Service,
   TimelineEvent,
   TimelineEventKind,
 } from '@/types/api'
 
 const KIND_STYLES: Record<TimelineEventKind, string> = {
-  alert: 'border-critical/50 bg-critical/10 text-critical',
-  change: 'border-warning/50 bg-warning/10 text-warning',
-  investigation: 'border-ai/50 bg-ai/10 text-ai',
-  review: 'border-primary/50 bg-primary/10 text-primary',
-  action: 'border-border bg-muted text-foreground',
+  alert: 'border-critical text-critical',
+  change: 'border-warning text-warning',
+  investigation: 'border-dashed border-ink-muted text-foreground',
+  review: 'border-primary text-primary',
+  action: 'border-rule text-foreground',
+}
+
+const KIND_LABELS: Record<TimelineEventKind, string> = {
+  alert: 'Alert',
+  change: 'Change',
+  investigation: 'Investigation',
+  review: 'Review',
+  action: 'Action',
+}
+
+const VERDICT_PAST: Record<ReviewVerdict, string> = {
+  confirm: 'confirmed',
+  correct: 'corrected',
+  reject: 'rejected',
 }
 
 function isValidTimestamp(iso: string | null | undefined): iso is string {
@@ -66,7 +81,7 @@ export function TimelineTab({
         at: investigation.started_at,
         kind: 'investigation',
         title: `Investigation started (${investigation.mode ?? 'live'})`,
-        detail: `Status: ${investigation.status}`,
+        detail: `Status: ${humanize(investigation.status)}`,
         badge: investigation.id.slice(0, 8),
       })
     }
@@ -75,9 +90,9 @@ export function TimelineTab({
         id: `inv-end-${investigation.id}`,
         at: investigation.finished_at,
         kind: 'investigation',
-        title: `Investigation ${investigation.status}`,
+        title: `Investigation ${humanize(investigation.status)}`,
         detail: investigation.model ? `Model: ${investigation.model}` : 'Completed',
-        badge: investigation.status,
+        badge: humanize(investigation.status),
       })
     }
 
@@ -88,10 +103,10 @@ export function TimelineTab({
         id: `change-${cc.change_event_id ?? cc.evidence_id ?? cc.at}`,
         at: cc.at,
         kind: 'change',
-        title: `Change evaluated (${cc.verdict})`,
+        title: `Change evaluated: ${humanize(cc.verdict)}`,
         detail: cc.reason,
         service: (cc.service as Service | null | undefined) ?? null,
-        badge: cc.verdict,
+        badge: humanize(cc.verdict),
         evidence_id: hasValidChip ? cc.evidence_id : null,
         verification: 'verified',
       })
@@ -103,10 +118,10 @@ export function TimelineTab({
           id: `review-${hyp.id}`,
           at: hyp.review.at,
           kind: 'review',
-          title: `Hypothesis #${hyp.rank} ${hyp.review.verdict} by ${hyp.review.user.name}`,
-          detail: hyp.review.note ?? `Status: ${hyp.status}`,
+          title: `Hypothesis ${hyp.rank} ${VERDICT_PAST[hyp.review.verdict] ?? hyp.review.verdict} by ${hyp.review.user.name}`,
+          detail: hyp.review.note ?? `Status: ${humanize(hyp.status)}`,
           service: hyp.suspected_service,
-          badge: hyp.status,
+          badge: humanize(hyp.status),
         })
       }
     }
@@ -118,10 +133,10 @@ export function TimelineTab({
         id: `action-created-${action.id}`,
         at: action.created_at,
         kind: 'action',
-        title: `Action proposed: ${action.action_id}`,
+        title: `Action proposed: ${humanize(action.action_id)}`,
         detail: action.rationale ?? `Target: ${action.target}`,
         service: action.target,
-        badge: action.risk,
+        badge: `${action.risk} risk`,
       })
     }
     if (isValidTimestamp(action.executed_at)) {
@@ -129,7 +144,7 @@ export function TimelineTab({
         id: `action-executed-${action.id}`,
         at: action.executed_at,
         kind: 'action',
-        title: `Action executed: ${action.action_id}`,
+        title: `Action executed: ${humanize(action.action_id)}`,
         detail: `Target: ${action.target}`,
         service: action.target,
         badge: 'executed',
@@ -140,10 +155,10 @@ export function TimelineTab({
         id: `action-verified-${action.id}`,
         at: action.verified_at,
         kind: 'action',
-        title: `Action ${action.status}: ${action.action_id}`,
+        title: `Action ${humanize(action.status)}: ${humanize(action.action_id)}`,
         detail: `Post-remediation checks on ${action.target}`,
         service: action.target,
-        badge: action.status,
+        badge: humanize(action.status),
       })
     }
   }
@@ -157,66 +172,45 @@ export function TimelineTab({
   )
 
   return (
-    <Card className="gap-4">
-      <CardHeader className="gap-2">
-        <CardTitle className="text-sm font-medium">Timeline</CardTitle>
-        <CardDescription>
-          Chronological sequence of alerts, considered changes, investigation milestones, reviews,
-          and actions.
-        </CardDescription>
-      </CardHeader>
-
-      <CardContent>
-        {sortedEvents.length === 0 ? (
-          <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-            No timestamped events recorded yet.
-          </div>
-        ) : (
-          <ol className="flex flex-col gap-4 border-l pl-6">
-            {sortedEvents.map((ev) => (
-              <li key={ev.id} className="flex flex-col gap-2 rounded-lg border bg-background p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs text-muted-foreground">
-                      {formatUtcTimestamp(ev.at)}
-                    </span>
-                    <Badge variant="outline" className={cn('capitalize', KIND_STYLES[ev.kind])}>
-                      {ev.kind}
-                    </Badge>
-                    {ev.service ? (
-                      <Badge variant="outline" className="font-mono text-xs text-muted-foreground">
-                        {ev.service}
-                      </Badge>
-                    ) : null}
-                  </div>
-                  {ev.badge ? (
-                    <Badge variant="outline" className="font-mono text-xs text-muted-foreground">
-                      {ev.badge}
-                    </Badge>
-                  ) : null}
-                </div>
-
-                <p className="text-sm font-medium text-foreground">{ev.title}</p>
-                <p className="text-xs text-muted-foreground">{ev.detail}</p>
-
-                {ev.evidence_id ? (
-                  <div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      className="font-mono text-primary"
-                      onClick={() => onSelectEvidence(ev.evidence_id!, ev.verification)}
-                    >
-                      Inspect {ev.evidence_id}
-                    </Button>
-                  </div>
+    <Section
+      title="Timeline"
+    >
+      {sortedEvents.length === 0 ? (
+        <StateNote>No timestamped events recorded yet.</StateNote>
+      ) : (
+        <ol className="flex flex-col border-l">
+          {sortedEvents.map((ev) => (
+            <li key={ev.id} className="flex flex-col gap-1 py-3 pl-6">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-muted-foreground">{formatUtcTimestamp(ev.at)}</span>
+                <Badge variant="outline" className={KIND_STYLES[ev.kind]}>
+                  {KIND_LABELS[ev.kind]}
+                </Badge>
+                {ev.service ? <span className="text-muted-foreground">{ev.service}</span> : null}
+                {ev.badge ? (
+                  <span className="ml-auto text-muted-foreground">{ev.badge}</span>
                 ) : null}
-              </li>
-            ))}
-          </ol>
-        )}
-      </CardContent>
-    </Card>
+              </div>
+
+              <p className="text-sm font-bold text-foreground">{ev.title}</p>
+              <p className="max-w-prose text-sm text-muted-foreground">{ev.detail}</p>
+
+              {ev.evidence_id ? (
+                <div className="pt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => onSelectEvidence(ev.evidence_id!, ev.verification)}
+                  >
+                    Open <span className="font-mono font-normal">{ev.evidence_id}</span>
+                  </Button>
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+      )}
+    </Section>
   )
 }

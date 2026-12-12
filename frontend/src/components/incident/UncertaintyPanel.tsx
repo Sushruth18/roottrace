@@ -1,6 +1,8 @@
+import { AlertTriangleIcon, CircleXIcon } from 'lucide-react'
+
+import { MechanismText } from '@/components/incident/CitationChip'
+import { FieldLabel, Section } from '@/components/layout/Section'
 import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Separator } from '@/components/ui/separator'
 import {
   Table,
   TableBody,
@@ -9,8 +11,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { cn } from '@/lib/utils'
+import { humanize } from '@/lib/statusStyles'
 import type {
+  CitationVerification,
   CoverageStatus,
   HypothesisView,
   Investigation,
@@ -18,20 +21,51 @@ import type {
 } from '@/types/api'
 import { SERVICES } from '@/types/domain'
 
-const COVERAGE_STYLES: Record<CoverageStatus, string> = {
-  available: 'border-primary/40 bg-primary/10 text-primary',
-  partial: 'border-warning/50 bg-warning/10 text-warning',
-  missing: 'border-critical/40 bg-critical/10 text-critical',
+// Only gaps get a box: "Available" is the expected state and stays plain text.
+const COVERAGE_GAP_STYLES: Record<Exclude<CoverageStatus, 'available'>, string> = {
+  partial: 'border-warning text-warning',
+  missing: 'border-critical text-critical',
+}
+
+const COVERAGE_GAP_ICONS = {
+  partial: AlertTriangleIcon,
+  missing: CircleXIcon,
+} as const
+
+const COVERAGE_LABELS: Record<CoverageStatus, string> = {
+  available: 'Available',
+  partial: 'Partial',
+  missing: 'Missing',
 }
 
 const SIGNAL_KEYS: (keyof ServiceCoverage)[] = ['metrics', 'logs', 'traces', 'events']
 
+function CoverageCell({ status }: { status: CoverageStatus }) {
+  if (status === 'available') {
+    return <span className="text-sm text-muted-foreground">{COVERAGE_LABELS.available}</span>
+  }
+  const Icon = COVERAGE_GAP_ICONS[status]
+  return (
+    <Badge variant="outline" className={COVERAGE_GAP_STYLES[status]}>
+      <Icon aria-hidden />
+      {COVERAGE_LABELS[status]}
+    </Badge>
+  )
+}
+
 interface UncertaintyPanelProps {
   investigation: Investigation
   activeHypothesis?: HypothesisView
+  validEvidenceIds: ReadonlySet<string>
+  onSelectEvidence: (evidenceId: string, verification?: CitationVerification) => void
 }
 
-export function UncertaintyPanel({ investigation, activeHypothesis }: UncertaintyPanelProps) {
+export function UncertaintyPanel({
+  investigation,
+  activeHypothesis,
+  validEvidenceIds,
+  onSelectEvidence,
+}: UncertaintyPanelProps) {
   const topHypothesis = activeHypothesis ?? investigation.hypotheses[0]
   const alternatives = investigation.hypotheses.filter(
     (h) => !topHypothesis || h.id !== topHypothesis.id,
@@ -44,178 +78,141 @@ export function UncertaintyPanel({ investigation, activeHypothesis }: Uncertaint
     })),
   )
 
+  const breakdown = topHypothesis?.confidence_breakdown
+
   return (
-    <Card className="gap-4">
-      <CardHeader className="gap-2">
-        <CardTitle className="text-sm font-medium">What we don&apos;t know</CardTitle>
-        <CardDescription>
-          Confidence breakdown, telemetry coverage gaps, and alternative explanations.
-        </CardDescription>
-      </CardHeader>
+    <Section title="What we don't know">
+      <div className="flex max-w-prose flex-col gap-1">
+        <FieldLabel>Key uncertainty</FieldLabel>
+        <p className="text-base text-foreground">
+          {investigation.uncertainty ?? 'Not reported by backend'}
+        </p>
+      </div>
 
-      <CardContent className="flex flex-col gap-6">
-        <div className="space-y-2 rounded-lg border bg-background p-4">
-          <p className="text-xs font-medium text-muted-foreground">Key uncertainty</p>
-          <p className="text-sm text-foreground">
-            {investigation.uncertainty ?? 'Not reported by backend'}
-          </p>
-        </div>
-
-        {topHypothesis ? (
-          <div className="space-y-2">
-            <p className="text-xs font-medium text-muted-foreground">
-              Confidence breakdown (rank #{topHypothesis.rank} · {topHypothesis.suspected_service})
-            </p>
-            {topHypothesis.confidence_breakdown ? (
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                <div className="rounded-lg border bg-background p-2">
-                  <p className="text-xs text-muted-foreground">Verified share</p>
-                  <p className="mt-2 font-mono text-sm font-medium text-foreground">
-                    {Math.round(topHypothesis.confidence_breakdown.verified_share * 100)}%
-                  </p>
-                </div>
-                <div className="rounded-lg border bg-background p-2">
-                  <p className="text-xs text-muted-foreground">Agreement</p>
-                  <p className="mt-2 font-mono text-sm font-medium text-foreground">
-                    {Math.round(topHypothesis.confidence_breakdown.scorer_agreement * 100)}%
-                  </p>
-                </div>
-                <div className="rounded-lg border bg-background p-2">
-                  <p className="text-xs text-muted-foreground">Coverage</p>
-                  <p className="mt-2 font-mono text-sm font-medium text-foreground">
-                    {Math.round(topHypothesis.confidence_breakdown.coverage * 100)}%
-                  </p>
-                </div>
-                <div className="rounded-lg border bg-background p-2">
-                  <p className="text-xs text-muted-foreground">Contradiction</p>
-                  <p className="mt-2 font-mono text-sm font-medium text-foreground">
-                    {Math.round(topHypothesis.confidence_breakdown.contradiction_penalty * 100)}%
-                  </p>
-                </div>
-                <div className="rounded-lg border bg-background p-2">
-                  <p className="text-xs text-muted-foreground">Model label</p>
-                  <p className="mt-2 font-mono text-sm font-medium text-ai">
-                    {topHypothesis.confidence_breakdown.model_label}
-                  </p>
-                </div>
+      {topHypothesis ? (
+        <div className="flex flex-col gap-2">
+          <FieldLabel>
+            Confidence breakdown for rank {topHypothesis.rank}, {topHypothesis.suspected_service}
+          </FieldLabel>
+          {breakdown ? (
+            <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
+              <div>
+                <dt className="text-xs text-muted-foreground">Verified share</dt>
+                <dd className="text-foreground">{Math.round(breakdown.verified_share * 100)}%</dd>
               </div>
-            ) : (
-              <p className="rounded-lg border bg-background p-4 text-xs text-muted-foreground">
-                Not reported by backend
-              </p>
-            )}
-          </div>
-        ) : null}
+              <div>
+                <dt className="text-xs text-muted-foreground">Agreement</dt>
+                <dd className="text-foreground">{Math.round(breakdown.scorer_agreement * 100)}%</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Coverage</dt>
+                <dd className="text-foreground">{Math.round(breakdown.coverage * 100)}%</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Contradiction</dt>
+                <dd className="text-foreground">
+                  {Math.round(breakdown.contradiction_penalty * 100)}%
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Model&apos;s own label</dt>
+                <dd className="text-foreground">{breakdown.model_label}</dd>
+              </div>
+            </dl>
+          ) : (
+            <p className="text-sm text-muted-foreground">Not reported by backend</p>
+          )}
+        </div>
+      ) : null}
 
-        <div className="space-y-2">
-          <p className="text-xs font-medium text-muted-foreground">Telemetry coverage</p>
-          <div className="rounded-lg border bg-background">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Service</TableHead>
-                  <TableHead>Metrics</TableHead>
-                  <TableHead>Logs</TableHead>
-                  <TableHead>Traces</TableHead>
-                  <TableHead>Events</TableHead>
+      <div className="flex flex-col gap-2">
+        <FieldLabel>Telemetry coverage</FieldLabel>
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Service</TableHead>
+              <TableHead>Metrics</TableHead>
+              <TableHead>Logs</TableHead>
+              <TableHead>Traces</TableHead>
+              <TableHead>Events</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {SERVICES.map((service) => {
+              const row = investigation.coverage[service]
+              return (
+                <TableRow key={service} className="hover:bg-transparent">
+                  <TableCell className="text-sm text-foreground">{service}</TableCell>
+                  {SIGNAL_KEYS.map((key) => {
+                    const status = row?.[key] ?? 'missing'
+                    return (
+                      <TableCell key={key}>
+                        <CoverageCell status={status} />
+                      </TableCell>
+                    )
+                  })}
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {SERVICES.map((service) => {
-                  const row = investigation.coverage[service]
-                  return (
-                    <TableRow key={service}>
-                      <TableCell className="font-mono text-xs text-foreground">{service}</TableCell>
-                      {SIGNAL_KEYS.map((key) => {
-                        const status = row?.[key] ?? 'missing'
-                        return (
-                          <TableCell key={key}>
-                            <Badge
-                              variant="outline"
-                              className={cn('font-mono text-xs', COVERAGE_STYLES[status])}
-                            >
-                              {status}
-                            </Badge>
-                          </TableCell>
-                        )
-                      })}
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          </div>
-        </div>
+              )
+            })}
+          </TableBody>
+        </Table>
+      </div>
 
-        <Separator />
-
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="space-y-2">
-            <p className="text-xs font-medium text-muted-foreground">
-              Data gaps ({investigation.data_gaps.length})
-            </p>
-            {investigation.data_gaps.length === 0 ? (
-              <p className="text-xs text-muted-foreground">No telemetry data gaps reported.</p>
-            ) : (
-              <ul className="flex flex-col gap-2 text-sm text-foreground">
-                {investigation.data_gaps.map((gap) => (
-                  <li key={gap} className="rounded-md border bg-background px-4 py-2">
-                    {gap}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          <div className="space-y-2">
-            <p className="text-xs font-medium text-muted-foreground">
-              Missing evidence ({hypothesisMissing.length})
-            </p>
-            {hypothesisMissing.length === 0 ? (
-              <p className="text-xs text-muted-foreground">No missing evidence items listed.</p>
-            ) : (
-              <ul className="flex flex-col gap-2 text-sm text-foreground">
-                {hypothesisMissing.map((item) => (
-                  <li
-                    key={`${item.rank}-${item.text}`}
-                    className="rounded-md border bg-background px-4 py-2"
-                  >
-                    <span className="mr-2 font-mono text-xs text-muted-foreground">
-                      #{item.rank} {item.service}
-                    </span>
-                    {item.text}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </div>
-
-        {alternatives.length > 0 ? (
-          <div className="space-y-2">
-            <p className="text-xs font-medium text-muted-foreground">
-              Alternative hypotheses ({alternatives.length})
-            </p>
-            <ul className="flex flex-col gap-2">
-              {alternatives.map((alt) => (
-                <li
-                  key={alt.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-background px-4 py-2 text-xs"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-muted-foreground">#{alt.rank}</span>
-                    <span className="font-mono text-foreground">{alt.suspected_service}</span>
-                    <span className="font-mono text-muted-foreground">{alt.fault_category}</span>
-                  </div>
-                  <Badge variant="outline" className="font-mono text-xs text-muted-foreground">
-                    confidence: {alt.confidence}
-                  </Badge>
+      <div className="grid gap-6 md:grid-cols-2">
+        <div className="flex flex-col gap-2">
+          <FieldLabel>Data gaps ({investigation.data_gaps.length})</FieldLabel>
+          {investigation.data_gaps.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No gaps in telemetry reported.</p>
+          ) : (
+            <ul className="flex flex-col divide-y text-sm text-foreground">
+              {investigation.data_gaps.map((gap) => (
+                <li key={gap} className="py-2">
+                  <MechanismText
+                    as="span"
+                    text={gap}
+                    validEvidenceIds={validEvidenceIds}
+                    onSelectEvidence={onSelectEvidence}
+                  />
                 </li>
               ))}
             </ul>
-          </div>
-        ) : null}
-      </CardContent>
-    </Card>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <FieldLabel>Missing evidence ({hypothesisMissing.length})</FieldLabel>
+          {hypothesisMissing.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No missing evidence listed.</p>
+          ) : (
+            <ul className="flex flex-col divide-y text-sm text-foreground">
+              {hypothesisMissing.map((item) => (
+                <li key={`${item.rank}-${item.text}`} className="py-2">
+                  <span className="mr-2 text-xs text-muted-foreground">
+                    Rank {item.rank}, {item.service}
+                  </span>
+                  {item.text}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+
+      {alternatives.length > 0 ? (
+        <div className="flex flex-col gap-2">
+          <FieldLabel>Alternative hypotheses ({alternatives.length})</FieldLabel>
+          <ul className="flex flex-col divide-y text-sm">
+            {alternatives.map((alt) => (
+              <li key={alt.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2">
+                <span className="w-14 text-muted-foreground">Rank {alt.rank}</span>
+                <span className="text-foreground">{alt.suspected_service}</span>
+                <span className="text-muted-foreground">{humanize(alt.fault_category)}</span>
+                <span className="ml-auto text-muted-foreground">{alt.confidence} confidence</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </Section>
   )
 }

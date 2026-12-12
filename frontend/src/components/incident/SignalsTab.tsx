@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
 import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Section, StateNote } from '@/components/layout/Section'
 import {
   Select,
   SelectContent,
@@ -9,7 +9,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
   TableBody,
@@ -19,15 +18,22 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useEvidenceList } from '@/lib/queries'
-import { cn } from '@/lib/utils'
+import { humanize } from '@/lib/statusStyles'
 import type { CitationVerification, EvidenceType, Service } from '@/types/api'
 import { EVIDENCE_TYPES, SERVICES } from '@/types/domain'
 
 const VERIFICATION_STYLES: Record<CitationVerification, string> = {
-  verified: 'border-healthy/50 bg-healthy/10 text-healthy',
-  contradicted: 'border-critical/50 bg-critical/10 text-critical',
-  unverified: 'border-border bg-muted text-muted-foreground',
-  hallucinated: 'border-critical/50 bg-critical/10 text-critical',
+  verified: 'border-healthy text-healthy',
+  contradicted: 'border-critical text-critical',
+  unverified: 'border-rule text-muted-foreground',
+  hallucinated: 'border-critical text-critical',
+}
+
+const VERIFICATION_LABELS: Record<CitationVerification, string> = {
+  verified: 'Verified',
+  contradicted: 'Contradicted',
+  unverified: 'Unverified',
+  hallucinated: 'Hallucinated',
 }
 
 function formatUtcWindow(start: string | null, end: string | null): string {
@@ -57,7 +63,7 @@ function formatSummaryPreview(summary: Record<string, unknown>): string {
           : JSON.stringify(value)
       return `${key}: ${rendered}`
     })
-  return entries.join(' · ') || '—'
+  return entries.join('; ') || '—'
 }
 
 interface SignalsTabProps {
@@ -83,24 +89,17 @@ export function SignalsTab({
 
   if (!investigationId) {
     return (
-      <Card>
-        <CardContent className="p-6 text-sm text-muted-foreground">
-          Run an investigation to inspect collected telemetry signals.
-        </CardContent>
-      </Card>
+      <Section
+        title="Signals"
+        description="Run an investigation to collect telemetry signals for this incident."
+      />
     )
   }
 
   return (
-    <Card className="gap-4">
-      <CardHeader className="flex flex-wrap items-center justify-between gap-4 sm:flex-row">
-        <div className="space-y-2">
-          <CardTitle className="text-sm font-medium">Signals</CardTitle>
-          <CardDescription>
-            Collected evidence items across metrics, log clusters, traces, k8s events, and changes.
-          </CardDescription>
-        </div>
-
+    <Section
+      title="Signals"
+      actions={
         <div className="flex flex-wrap items-center gap-2">
           <Select
             value={typeFilter}
@@ -113,7 +112,7 @@ export function SignalsTab({
               <SelectItem value="all">All types</SelectItem>
               {EVIDENCE_TYPES.map((t) => (
                 <SelectItem key={t} value={t}>
-                  {t}
+                  {humanize(t)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -137,26 +136,20 @@ export function SignalsTab({
             </SelectContent>
           </Select>
         </div>
-      </CardHeader>
-
-      <CardContent>
+      }
+    >
         {isLoading ? (
-          <div className="flex flex-col gap-4">
-            <Skeleton className="h-12 w-full" />
-            <Skeleton className="h-48 w-full" />
-          </div>
+          <StateNote>Loading signals…</StateNote>
         ) : isError ? (
-          <div className="rounded-lg border border-critical/40 bg-critical/5 p-4 text-sm text-critical">
-            {error instanceof Error ? error.message : 'Failed to load evidence signals.'}
-          </div>
+          <StateNote tone="critical">
+            {error instanceof Error ? error.message : 'Signals could not be loaded.'}
+          </StateNote>
         ) : !items || items.length === 0 ? (
-          <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-            No evidence signals match the selected filters.
-          </div>
+          <StateNote>No signals match these filters.</StateNote>
         ) : (
           <Table>
             <TableHeader>
-              <TableRow>
+              <TableRow className="hover:bg-transparent">
                 <TableHead>ID</TableHead>
                 <TableHead>Type</TableHead>
                 <TableHead>Service</TableHead>
@@ -178,33 +171,26 @@ export function SignalsTab({
                       onSelectEvidence(item.id, item.verification ?? undefined)
                     }
                   }}
-                  className="cursor-pointer focus-visible:bg-surface-raised focus-visible:outline-none"
+                  className="cursor-pointer focus-visible:bg-panel focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                 >
                   <TableCell className="font-mono text-xs text-primary">{item.id}</TableCell>
-                  <TableCell>
-                    <Badge variant="outline" className="font-mono text-xs text-foreground">
-                      {item.type}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="font-mono text-xs text-muted-foreground">
+                  <TableCell className="text-sm text-foreground">{humanize(item.type)}</TableCell>
+                  <TableCell className="text-sm text-muted-foreground">
                     {item.service ?? '—'}
                   </TableCell>
-                  <TableCell className="font-mono text-xs text-muted-foreground">
+                  <TableCell className="text-xs text-muted-foreground">
                     {formatUtcWindow(item.ts_start, item.ts_end)}
                   </TableCell>
                   <TableCell>
                     {item.verification ? (
-                      <Badge
-                        variant="outline"
-                        className={cn('capitalize', VERIFICATION_STYLES[item.verification])}
-                      >
-                        {item.verification}
+                      <Badge variant="outline" className={VERIFICATION_STYLES[item.verification]}>
+                        {VERIFICATION_LABELS[item.verification]}
                       </Badge>
                     ) : (
                       <span className="text-xs text-muted-foreground">—</span>
                     )}
                   </TableCell>
-                  <TableCell className="max-w-md truncate text-xs text-foreground">
+                  <TableCell className="max-w-md truncate text-sm text-foreground">
                     {formatSummaryPreview(item.summary)}
                   </TableCell>
                 </TableRow>
@@ -212,7 +198,6 @@ export function SignalsTab({
             </TableBody>
           </Table>
         )}
-      </CardContent>
-    </Card>
+    </Section>
   )
 }

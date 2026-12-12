@@ -18,9 +18,9 @@ export function InboxPage() {
 
       <StatsStrip stats={stats} isLoading={statsLoading} isError={statsError} />
 
-      <div className="grid flex-1 gap-6 lg:grid-cols-3">
+      <div className="grid flex-1 gap-8 lg:grid-cols-3">
         <IncidentList className="lg:col-span-2" />
-        <AlertFeed />
+        <AlertFeed className="lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8" />
       </div>
     </>
   )

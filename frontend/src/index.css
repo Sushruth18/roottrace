@@ -7,70 +7,73 @@
 
 /*
  * RootTrace design tokens (see UI_RULES.md). Raw hex lives in --rt-*;
- * shadcn's semantic variables below point at them.
+ * shadcn's semantic variables below point at them. Nine colours, no others.
  */
 :root {
   color-scheme: dark;
 
-  --rt-background: #0b0f14;
-  --rt-surface: #111827;
-  --rt-surface-raised: #1f2937;
-  --rt-border: #2a3441;
-  --rt-text: #e5e7eb;
-  --rt-text-muted: #9ca3af;
-  --rt-accent: #38bdf8;
-  --rt-ai: #a78bfa;
-  --rt-critical: #f87171;
-  --rt-warning: #fbbf24;
-  --rt-healthy: #34d399;
+  --rt-ground: #1b1e22;
+  --rt-panel: #23272c;
+  --rt-rule: #343a41;
+  --rt-ink: #e8e4dc;
+  --rt-ink-muted: #a09a90;
+  --rt-accent: #6ca0dc;
+  --rt-critical: #e2574c;
+  --rt-warning: #d9a441;
+  --rt-healthy: #5db37e;
 
   /* shadcn semantic variables */
-  --background: var(--rt-background);
-  --foreground: var(--rt-text);
-  --card: var(--rt-surface);
-  --card-foreground: var(--rt-text);
-  --popover: var(--rt-surface-raised);
-  --popover-foreground: var(--rt-text);
+  --background: var(--rt-ground);
+  --foreground: var(--rt-ink);
+  --card: var(--rt-ground);
+  --card-foreground: var(--rt-ink);
+  --popover: var(--rt-panel);
+  --popover-foreground: var(--rt-ink);
   --primary: var(--rt-accent);
-  --primary-foreground: var(--rt-background);
-  --secondary: var(--rt-surface-raised);
-  --secondary-foreground: var(--rt-text);
-  --muted: var(--rt-surface-raised);
-  --muted-foreground: var(--rt-text-muted);
+  --primary-foreground: var(--rt-ground);
+  --secondary: var(--rt-panel);
+  --secondary-foreground: var(--rt-ink);
+  /* Muted text passes AA on ground and panel, not on rule: fills stay panel. */
+  --muted: var(--rt-panel);
+  --muted-foreground: var(--rt-ink-muted);
   /* shadcn "accent" is the hover/selected surface, not the brand accent (that is --primary). */
-  --accent: var(--rt-surface-raised);
-  --accent-foreground: var(--rt-text);
+  --accent: var(--rt-panel);
+  --accent-foreground: var(--rt-ink);
   --destructive: var(--rt-critical);
-  --border: var(--rt-border);
-  --input: var(--rt-border);
+  --border: var(--rt-rule);
+  --input: var(--rt-rule);
   --ring: var(--rt-accent);
-  --radius: 0.5rem;
+  /* Controls only. Panels use rounded-none (radius-xl and up resolve to 0). */
+  --radius: 3px;
 
   --chart-1: var(--rt-accent);
-  --chart-2: var(--rt-ai);
+  --chart-2: var(--rt-ink-muted);
   --chart-3: var(--rt-healthy);
   --chart-4: var(--rt-warning);
   --chart-5: var(--rt-critical);
 
-  --sidebar: var(--rt-surface);
-  --sidebar-foreground: var(--rt-text);
+  --sidebar: var(--rt-panel);
+  --sidebar-foreground: var(--rt-ink);
   --sidebar-primary: var(--rt-accent);
-  --sidebar-primary-foreground: var(--rt-background);
-  --sidebar-accent: var(--rt-surface-raised);
-  --sidebar-accent-foreground: var(--rt-text);
-  --sidebar-border: var(--rt-border);
+  --sidebar-primary-foreground: var(--rt-ground);
+  --sidebar-accent: var(--rt-panel);
+  --sidebar-accent-foreground: var(--rt-ink);
+  --sidebar-border: var(--rt-rule);
   --sidebar-ring: var(--rt-accent);
 }
 
 @theme inline {
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  /* Atkinson Hyperlegible ships 400 and 700: font-medium renders 400, font-semibold 700. */
+  --font-sans: "Atkinson Hyperlegible", ui-sans-serif, system-ui, sans-serif;
   --font-heading: var(--font-sans);
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* RootTrace colours: bg-surface, border-ai, text-critical, text-healthy, ... */
-  --color-surface: var(--rt-surface);
-  --color-surface-raised: var(--rt-surface-raised);
-  --color-ai: var(--rt-ai);
+  /* RootTrace colours: bg-ground, bg-panel, border-rule, text-ink, text-ink-muted, text-critical, ... */
+  --color-ground: var(--rt-ground);
+  --color-panel: var(--rt-panel);
+  --color-rule: var(--rt-rule);
+  --color-ink: var(--rt-ink);
+  --color-ink-muted: var(--rt-ink-muted);
   --color-critical: var(--rt-critical);
   --color-warning: var(--rt-warning);
   --color-healthy: var(--rt-healthy);
@@ -108,13 +111,13 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
+  --radius-sm: var(--radius);
+  --radius-md: var(--radius);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-xl: 0px;
+  --radius-2xl: 0px;
+  --radius-3xl: 0px;
+  --radius-4xl: 0px;
 }
 
 @layer base {
@@ -123,8 +126,26 @@
   }
   html {
     @apply font-sans antialiased;
+    font-variant-numeric: tabular-nums;
   }
   body {
     @apply bg-background text-foreground;
+  }
+}
+
+/* React Flow picks #141414 under color-scheme: dark; the service map sits on ground instead. */
+.react-flow {
+  --xy-background-color-default: transparent;
+}
+
+/* Drawer and dialog open/close are the only motion left; turn even those off on request. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

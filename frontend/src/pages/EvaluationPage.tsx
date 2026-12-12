@@ -1,24 +1,17 @@
 import { useRef, useState, type ChangeEvent } from 'react'
-import { UploadIcon, XIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { FailureList } from '@/components/evaluation/FailureList'
 import { RunTable } from '@/components/evaluation/RunTable'
 import { SummaryTable } from '@/components/evaluation/SummaryTable'
 import { PageHeader } from '@/components/layout/PageHeader'
-import { Badge } from '@/components/ui/badge'
+import { Section, StateNote } from '@/components/layout/Section'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { validateEvalResults } from '@/lib/evalValidation'
 import { useEvalResults } from '@/lib/queries'
+import { formatUtcTimestamp } from '@/lib/statusStyles'
 import type { EvalResults } from '@/types/api'
-
-function formatUtcTimestamp(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return date.toISOString().replace('T', ' ').slice(0, 19) + 'Z'
-}
 
 export function EvaluationPage() {
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -47,7 +40,7 @@ export function EvaluationPage() {
       setUploadedReport({ filename: file.name, data: result.data })
       toast.success(`Loaded ${file.name} (${result.data.eval_id})`)
     } catch {
-      toast.error('Failed to parse JSON report file.')
+      toast.error('That file is not valid JSON.')
     }
   }
 
@@ -71,7 +64,6 @@ export function EvaluationPage() {
                 variant="ghost"
                 onClick={() => setUploadedReport(null)}
               >
-                <XIcon />
                 Clear uploaded report
               </Button>
             ) : null}
@@ -80,7 +72,6 @@ export function EvaluationPage() {
               variant="outline"
               onClick={() => fileInputRef.current?.click()}
             >
-              <UploadIcon />
               Load report JSON
             </Button>
           </div>
@@ -89,76 +80,81 @@ export function EvaluationPage() {
 
       {!uploadedReport && isLoading ? (
         <div className="grid gap-6">
+          <p className="text-sm text-muted-foreground">Loading evaluation results…</p>
           <Skeleton className="h-24 w-full" />
           <Skeleton className="h-64 w-full" />
           <Skeleton className="h-64 w-full" />
         </div>
       ) : !uploadedReport && isError ? (
-        <Card>
-          <CardContent className="p-6 text-sm text-critical">
-            {error instanceof Error ? error.message : 'Failed to load evaluation results.'}
-          </CardContent>
-        </Card>
+        <StateNote tone="critical">
+          {error instanceof Error ? error.message : 'Evaluation results could not be loaded.'}
+        </StateNote>
       ) : !activeResults ? (
-        <Card>
-          <CardContent className="flex flex-col gap-4 p-6 text-sm text-muted-foreground">
-            <p>Evaluation API endpoint is not yet available on backend.</p>
-            <p>
-              Use <span className="font-medium text-foreground">Load report JSON</span> above to
-              inspect any <span className="font-mono">eval/reports/*/results.json</span> file
-              directly in the browser.
-            </p>
-          </CardContent>
-        </Card>
+        <div className="flex max-w-prose flex-col gap-2 text-sm text-muted-foreground">
+          <p>The backend does not serve evaluation results yet.</p>
+          <p>
+            Use <span className="font-bold text-foreground">Load report JSON</span> to open any{' '}
+            <span className="text-foreground">eval/reports/*/results.json</span> file here in the
+            browser.
+          </p>
+        </div>
       ) : (
-        <div className="grid gap-6">
-          <Card>
-            <CardContent className="flex flex-col gap-4 p-4 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  {uploadedReport ? (
-                    <Badge variant="outline" className="border-primary/50 font-mono text-primary">
-                      file: {uploadedReport.filename}
-                    </Badge>
-                  ) : null}
-                  <Badge variant="outline" className="font-mono text-foreground">
-                    eval_id: {activeResults.eval_id}
-                  </Badge>
-                  <Badge variant="outline" className="font-mono text-muted-foreground">
-                    git: {activeResults.git_sha ?? '—'}
-                    {activeResults.git_dirty ? ' (dirty)' : ''}
-                  </Badge>
-                  <Badge variant="outline" className="font-mono text-muted-foreground">
-                    k={activeResults.k ?? '—'}
-                  </Badge>
-                  <Badge variant="outline" className="font-mono text-muted-foreground">
-                    B1 cap:{' '}
-                    {typeof activeResults.b1_token_cap === 'number'
-                      ? activeResults.b1_token_cap.toLocaleString()
-                      : '—'}{' '}
-                    tokens
-                  </Badge>
-                </div>
-                <span className="font-mono text-muted-foreground">
-                  generated {formatUtcTimestamp(activeResults.generated_at)}
-                </span>
+        <div className="flex flex-col gap-8">
+          <dl className="flex flex-wrap gap-x-8 gap-y-3 text-sm">
+            {uploadedReport ? (
+              <div>
+                <dt className="text-xs text-muted-foreground">File</dt>
+                <dd className="text-foreground">{uploadedReport.filename}</dd>
               </div>
-
-              <div className="flex flex-wrap items-center gap-2 font-mono text-muted-foreground">
-                {Object.entries(activeResults.prompts ?? {}).map(([sys, info]) => (
-                  <Badge key={sys} variant="outline" className="font-mono text-xs text-muted-foreground">
-                    {sys} {info.version} ({info.sha256.slice(0, 8)})
-                  </Badge>
-                ))}
-                {(activeResults.excluded ?? []).length > 0 ? (
-                  <span>excluded: {activeResults.excluded.join(', ')}</span>
-                ) : null}
-                {(activeResults.unscored ?? []).length > 0 ? (
-                  <span>unscored: {activeResults.unscored.join(', ')}</span>
-                ) : null}
+            ) : null}
+            <div>
+              <dt className="text-xs text-muted-foreground">Evaluation</dt>
+              <dd className="text-foreground">{activeResults.eval_id}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Generated</dt>
+              <dd className="text-foreground">{formatUtcTimestamp(activeResults.generated_at)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Git commit</dt>
+              <dd className="text-foreground">
+                {activeResults.git_sha ?? '—'}
+                {activeResults.git_dirty ? ' (uncommitted changes)' : ''}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Repetitions (k)</dt>
+              <dd className="text-foreground">{activeResults.k ?? '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">B1 token cap</dt>
+              <dd className="text-foreground">
+                {typeof activeResults.b1_token_cap === 'number'
+                  ? activeResults.b1_token_cap.toLocaleString()
+                  : '—'}
+              </dd>
+            </div>
+            {Object.entries(activeResults.prompts ?? {}).map(([sys, info]) => (
+              <div key={sys}>
+                <dt className="text-xs text-muted-foreground">{sys} prompt</dt>
+                <dd className="text-foreground">
+                  {info.version} ({info.sha256.slice(0, 8)})
+                </dd>
               </div>
-            </CardContent>
-          </Card>
+            ))}
+            {(activeResults.excluded ?? []).length > 0 ? (
+              <div>
+                <dt className="text-xs text-muted-foreground">Excluded</dt>
+                <dd className="text-foreground">{activeResults.excluded.join(', ')}</dd>
+              </div>
+            ) : null}
+            {(activeResults.unscored ?? []).length > 0 ? (
+              <div>
+                <dt className="text-xs text-muted-foreground">Unscored</dt>
+                <dd className="text-foreground">{activeResults.unscored.join(', ')}</dd>
+              </div>
+            ) : null}
+          </dl>
 
           <SummaryTable
             summary={activeResults.summary}
@@ -169,33 +165,25 @@ export function EvaluationPage() {
 
           <FailureList failures={activeResults.failures} />
 
-          <div className="grid gap-4 md:grid-cols-2">
-            <Card className="gap-2">
-              <CardHeader>
-                <CardTitle className="text-sm font-medium">B1 baseline limitation</CardTitle>
-              </CardHeader>
-              <CardContent className="text-sm text-muted-foreground">
-                {activeResults.b1_limitation}
-              </CardContent>
-            </Card>
+          <Section title="Limits of this evaluation">
+            <div className="grid gap-8 md:grid-cols-2">
+              <Section variant="subsection" title="B1 baseline limitation">
+                <p className="max-w-prose text-sm text-foreground">{activeResults.b1_limitation}</p>
+              </Section>
 
-            <Card className="gap-2">
-              <CardHeader>
-                <CardTitle className="text-sm font-medium">Threats to validity</CardTitle>
-              </CardHeader>
-              <CardContent>
+              <Section variant="subsection" title="Threats to validity">
                 {(activeResults.threats ?? []).length === 0 ? (
                   <p className="text-sm text-muted-foreground">None listed.</p>
                 ) : (
-                  <ul className="flex flex-col gap-2 text-sm text-muted-foreground">
+                  <ul className="flex max-w-prose list-disc flex-col gap-2 pl-5 text-sm text-foreground">
                     {(activeResults.threats ?? []).map((threat) => (
-                      <li key={threat}>• {threat}</li>
+                      <li key={threat}>{threat}</li>
                     ))}
                   </ul>
                 )}
-              </CardContent>
-            </Card>
-          </div>
+              </Section>
+            </div>
+          </Section>
         </div>
       )}
     </>

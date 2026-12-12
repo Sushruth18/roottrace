@@ -37,14 +37,14 @@ export function StepTracker({ status }: { status?: InvestigationStatus }) {
             : step.label
 
         const circleClass = isFailed
-          ? 'border-critical bg-critical/10 text-critical'
+          ? 'border-critical text-critical'
           : isDegraded
-            ? 'border-warning bg-warning/10 text-warning'
+            ? 'border-warning text-warning'
             : isDone
               ? 'border-primary bg-primary text-primary-foreground'
               : isCurrent
-                ? 'border-ai bg-ai/10 text-ai'
-                : 'border-border text-muted-foreground'
+                ? 'border-2 border-primary text-foreground'
+                : 'border-rule text-muted-foreground'
 
         const textClass = isFailed
           ? 'text-critical'
@@ -55,10 +55,10 @@ export function StepTracker({ status }: { status?: InvestigationStatus }) {
               : 'text-muted-foreground'
 
         return (
-          <li key={step.key} className="flex items-center gap-2 text-xs">
+          <li key={step.key} aria-current={isCurrent ? 'step' : undefined} className="flex items-center gap-2 text-sm">
             <span
               className={cn(
-                'flex size-6 items-center justify-center rounded-full border font-mono text-xs',
+                'flex size-6 items-center justify-center rounded-full border text-xs',
                 circleClass,
               )}
             >

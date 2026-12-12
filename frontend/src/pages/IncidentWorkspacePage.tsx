@@ -64,8 +64,9 @@ export function IncidentWorkspacePage() {
   if (incidentQuery.isLoading) {
     return (
       <div className="flex flex-col gap-6">
+        <p className="text-sm text-muted-foreground">Loading incident…</p>
         <Skeleton className="h-28 w-full" />
-        <div className="grid flex-1 gap-6 lg:grid-cols-[320px_1fr]">
+        <div className="grid flex-1 gap-8 lg:grid-cols-[320px_1fr]">
           <Skeleton className="h-[460px] w-full" />
           <Skeleton className="h-96 w-full" />
         </div>
@@ -81,12 +82,12 @@ export function IncidentWorkspacePage() {
           subtitle={
             incidentQuery.error instanceof Error
               ? incidentQuery.error.message
-              : 'Incident could not be found.'
+              : 'There is no incident with this ID.'
           }
         />
         <div>
           <Button asChild>
-            <Link to="/">Back to Inbox</Link>
+            <Link to="/">Back to inbox</Link>
           </Button>
         </div>
       </>
@@ -105,17 +106,17 @@ export function IncidentWorkspacePage() {
         connectionState={connectionState}
       />
 
-      <div className="grid flex-1 gap-6 lg:grid-cols-[320px_1fr]">
+      <div className="grid flex-1 gap-8 lg:grid-cols-[320px_1fr]">
         <ServiceMap
           incidentId={incident.id}
           selectedService={selectedService}
           onSelectService={setSelectedService}
         />
 
-        <Tabs value={tab} onValueChange={selectTab} className="gap-4">
-          <TabsList>
+        <Tabs value={tab} onValueChange={selectTab} className="min-w-0 gap-6">
+          <TabsList variant="line" className="w-full justify-start border-b pb-1">
             {WORKSPACE_TABS.map((t) => (
-              <TabsTrigger key={t} value={t}>
+              <TabsTrigger key={t} value={t} className="flex-none px-3">
                 {TAB_LABELS[t]}
               </TabsTrigger>
             ))}
@@ -124,6 +125,7 @@ export function IncidentWorkspacePage() {
           <TabsContent value="diagnosis">
             {latestInvestigationId && investigationQuery.isLoading ? (
               <div className="grid gap-4">
+                <p className="text-sm text-muted-foreground">Loading diagnosis…</p>
                 <Skeleton className="h-32 w-full" />
                 <Skeleton className="h-64 w-full" />
               </div>
@@ -138,7 +140,7 @@ export function IncidentWorkspacePage() {
             )}
           </TabsContent>
 
-          <TabsContent value="signals" className="grid gap-4">
+          <TabsContent value="signals" className="grid gap-8">
             <SignalsTab
               investigationId={investigation?.id ?? ''}
               selectedService={selectedService}
@@ -146,7 +148,7 @@ export function IncidentWorkspacePage() {
             />
           </TabsContent>
 
-          <TabsContent value="timeline" className="grid gap-4">
+          <TabsContent value="timeline" className="grid gap-8">
             <TimelineTab
               alerts={alerts}
               investigation={investigation}
@@ -156,7 +158,7 @@ export function IncidentWorkspacePage() {
             />
           </TabsContent>
 
-          <TabsContent value="actions" className="grid gap-4">
+          <TabsContent value="actions" className="grid gap-8">
             <ActionsTab incidentId={incident.id} />
           </TabsContent>
         </Tabs>

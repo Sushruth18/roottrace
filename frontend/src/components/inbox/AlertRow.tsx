@@ -1,51 +1,46 @@
 import { Link } from 'react-router'
 
 import { Badge } from '@/components/ui/badge'
-import { cn } from '@/lib/utils'
-import type { Alert, AlertSeverity } from '@/types/api'
+import {
+  SEVERITY_LABELS,
+  SEVERITY_STYLES,
+  formatUtcTimestamp,
+  isActiveIncident,
+} from '@/lib/statusStyles'
+import type { Alert, IncidentStatus } from '@/types/api'
 
-const SEVERITY_STYLES: Record<AlertSeverity, string> = {
-  critical: 'border-critical/50 bg-critical/10 text-critical',
-  warning: 'border-warning/50 bg-warning/10 text-warning',
-  info: 'border-border text-muted-foreground',
-}
-
-function formatUtcTimestamp(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return date.toISOString().replace('T', ' ').slice(0, 19) + 'Z'
-}
-
-export function AlertRow({ alert }: { alert: Alert }) {
+/** incidentStatus: status of the incident the alert joined; omitted when ungrouped or unknown. */
+export function AlertRow({
+  alert,
+  incidentStatus,
+}: {
+  alert: Alert
+  incidentStatus?: IncidentStatus
+}) {
   return (
-    <li className="flex flex-col gap-2 rounded-lg border bg-surface p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Badge variant="outline" className={cn('capitalize', SEVERITY_STYLES[alert.severity])}>
-            {alert.severity}
+    <li className="flex flex-col gap-1 py-4 first:pt-0">
+      <div className="flex flex-wrap items-center gap-2">
+        {isActiveIncident(incidentStatus) ? (
+          <Badge variant="outline" className={SEVERITY_STYLES[alert.severity]}>
+            {SEVERITY_LABELS[alert.severity]}
           </Badge>
-          <span className="font-mono text-sm font-medium text-foreground">{alert.name}</span>
-        </div>
-        <Badge variant="outline" className="font-mono text-xs text-muted-foreground">
-          {alert.service ?? '—'}
-        </Badge>
+        ) : (
+          <span className="text-xs text-muted-foreground">{SEVERITY_LABELS[alert.severity]}</span>
+        )}
+        <span className="text-sm font-bold text-foreground">{alert.name}</span>
+        <span className="text-xs text-muted-foreground">on {alert.service ?? 'unknown service'}</span>
       </div>
 
-      <p className="text-xs text-muted-foreground">{alert.summary || '—'}</p>
+      {alert.summary ? <p className="text-sm text-muted-foreground">{alert.summary}</p> : null}
 
-      <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="font-mono text-muted-foreground">
-          {formatUtcTimestamp(alert.started_at)}
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="text-muted-foreground">{formatUtcTimestamp(alert.started_at)}</span>
         {alert.incident_id ? (
-          <Link
-            to={`/incidents/${alert.incident_id}`}
-            className="font-mono text-primary hover:underline"
-          >
+          <Link to={`/incidents/${alert.incident_id}`} className="text-primary hover:underline">
             {alert.incident_id}
           </Link>
         ) : (
-          <span className="font-mono text-muted-foreground">Unassigned</span>
+          <span className="text-muted-foreground">Not grouped yet</span>
         )}
       </div>
     </li>

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
 import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Section, StateNote } from '@/components/layout/Section'
 import {
   Select,
   SelectContent,
@@ -21,33 +21,33 @@ import { cn } from '@/lib/utils'
 import type { EvalRun, EvalRunSplit, EvalRunStatus } from '@/types/api'
 
 const STATUS_STYLES: Record<EvalRunStatus, string> = {
-  answered: 'border-primary/40 text-primary',
-  degraded: 'border-warning/50 bg-warning/10 text-warning',
-  failed: 'border-critical/50 bg-critical/10 text-critical',
-  not_run_quota: 'border-warning/50 text-warning',
-  missing: 'border-border text-muted-foreground',
+  answered: 'border-rule text-foreground',
+  degraded: 'border-warning text-warning',
+  failed: 'border-critical text-critical',
+  not_run_quota: 'border-dashed border-warning text-warning',
+  missing: 'border-rule text-muted-foreground',
 }
 
 function formatOutcome(run: EvalRun): { label: string; style: string } {
   if (run.split === 'unscored' || run.kind === 'unscored') {
-    return { label: 'unscored', style: 'border-border text-muted-foreground' }
+    return { label: 'Unscored', style: 'border-rule text-muted-foreground' }
   }
   if (run.kind === 'no_cause') {
     if (run.control_correct === true) {
-      return { label: 'control ok', style: 'border-primary/50 bg-primary/10 text-primary' }
+      return { label: 'Control correct', style: 'border-primary text-primary' }
     }
     if (run.false_positive === true) {
-      return { label: 'false positive', style: 'border-critical/50 bg-critical/10 text-critical' }
+      return { label: 'False positive', style: 'border-critical text-critical' }
     }
-    return { label: 'unanswered', style: 'border-warning/50 text-warning' }
+    return { label: 'Unanswered', style: 'border-warning text-warning' }
   }
   if (run.correct_top1 === true) {
-    return { label: 'top-1', style: 'border-primary/50 bg-primary/10 text-primary' }
+    return { label: 'Top-1', style: 'border-primary text-primary' }
   }
   if (run.in_top3 === true) {
-    return { label: 'top-3', style: 'border-warning/50 bg-warning/10 text-warning' }
+    return { label: 'Top-3', style: 'border-warning text-warning' }
   }
-  return { label: 'miss', style: 'border-critical/50 bg-critical/10 text-critical' }
+  return { label: 'Miss', style: 'border-critical text-critical' }
 }
 
 export function RunTable({ runs }: { runs: EvalRun[] }) {
@@ -64,13 +64,9 @@ export function RunTable({ runs }: { runs: EvalRun[] }) {
   })
 
   return (
-    <Card className="gap-4">
-      <CardHeader className="flex flex-wrap items-center justify-between gap-4 sm:flex-row">
-        <div className="space-y-2">
-          <CardTitle className="text-sm font-medium">Runs ({filtered.length})</CardTitle>
-          <CardDescription>Every recorded run across systems and splits.</CardDescription>
-        </div>
-
+    <Section
+      title={`Runs (${filtered.length})`}
+      actions={
         <div className="flex flex-wrap items-center gap-2">
           <Select value={systemFilter} onValueChange={setSystemFilter}>
             <SelectTrigger aria-label="Filter runs by system" className="w-32">
@@ -114,25 +110,22 @@ export function RunTable({ runs }: { runs: EvalRun[] }) {
               <SelectItem value="answered">answered</SelectItem>
               <SelectItem value="degraded">degraded</SelectItem>
               <SelectItem value="failed">failed</SelectItem>
-              <SelectItem value="not_run_quota">not_run_quota</SelectItem>
+              <SelectItem value="not_run_quota">not run (quota)</SelectItem>
               <SelectItem value="missing">missing</SelectItem>
             </SelectContent>
           </Select>
         </div>
-      </CardHeader>
-
-      <CardContent>
+      }
+    >
         {filtered.length === 0 ? (
-          <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-            No runs match the selected filters.
-          </div>
+          <StateNote>No runs match these filters.</StateNote>
         ) : (
-          <div className="rounded-lg border bg-background">
+          <div>
             <Table>
               <TableHeader>
-                <TableRow>
+                <TableRow className="hover:bg-transparent">
                   <TableHead>Run ID</TableHead>
-                  <TableHead>Sys</TableHead>
+                  <TableHead>System</TableHead>
                   <TableHead>Split</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Truth</TableHead>
@@ -140,7 +133,8 @@ export function RunTable({ runs }: { runs: EvalRun[] }) {
                   <TableHead>Outcome</TableHead>
                   <TableHead>Citations</TableHead>
                   <TableHead>Tokens (in/out)</TableHead>
-                  <TableHead>Cost / Latency</TableHead>
+                  <TableHead>Cost</TableHead>
+                  <TableHead>Latency</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -148,27 +142,20 @@ export function RunTable({ runs }: { runs: EvalRun[] }) {
                   const outcome = formatOutcome(run)
                   return (
                     <TableRow key={`${run.run_id}-${run.system}-${run.repetition}`}>
-                      <TableCell className="font-mono text-xs text-primary">{run.run_id}</TableCell>
-                      <TableCell className="font-mono text-xs text-foreground">
-                        {run.system}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs text-muted-foreground">
-                        {run.split}
-                      </TableCell>
+                      <TableCell className="text-sm text-primary">{run.run_id}</TableCell>
+                      <TableCell className="text-sm text-foreground">{run.system}</TableCell>
+                      <TableCell className="text-sm text-muted-foreground">{run.split}</TableCell>
                       <TableCell>
-                        <Badge
-                          variant="outline"
-                          className={cn('font-mono text-xs', STATUS_STYLES[run.status])}
-                        >
-                          {run.status}
+                        <Badge variant="outline" className={STATUS_STYLES[run.status]}>
+                          {run.status === 'not_run_quota' ? 'not run (quota)' : run.status}
                         </Badge>
                       </TableCell>
-                      <TableCell className="font-mono text-xs text-muted-foreground">
+                      <TableCell className="text-sm text-muted-foreground">
                         {run.truth
                           ? `${run.truth.service ?? 'none'} / ${run.truth.categories.join(', ')}`
                           : '—'}
                       </TableCell>
-                      <TableCell className="font-mono text-xs text-foreground">
+                      <TableCell className="text-sm text-foreground">
                         {run.rule_based
                           ? `${run.rule_based} (rule-based, not scored)`
                           : run.answer
@@ -176,19 +163,21 @@ export function RunTable({ runs }: { runs: EvalRun[] }) {
                             : '—'}
                       </TableCell>
                       <TableCell>
-                        <Badge variant="outline" className={cn('font-mono text-xs', outcome.style)}>
+                        <Badge variant="outline" className={cn(outcome.style)}>
                           {outcome.label}
                         </Badge>
                       </TableCell>
-                      <TableCell className="font-mono text-xs text-muted-foreground">
-                        {run.cited} / {run.invented} inv
+                      <TableCell className="text-sm text-muted-foreground">
+                        {run.cited} cited, {run.invented} invented
                       </TableCell>
-                      <TableCell className="font-mono text-xs text-muted-foreground">
+                      <TableCell className="text-sm text-muted-foreground">
                         {run.tokens_input ?? '—'} / {run.tokens_output ?? '—'}
                       </TableCell>
-                      <TableCell className="font-mono text-xs text-muted-foreground">
-                        {run.cost_usd !== null ? `$${run.cost_usd.toFixed(4)}` : 'unknown'} ·{' '}
-                        {run.latency_s !== null ? `${run.latency_s.toFixed(1)}s` : '—'}
+                      <TableCell className="text-sm text-muted-foreground">
+                        {run.cost_usd !== null ? `$${run.cost_usd.toFixed(4)}` : 'unknown'}
+                      </TableCell>
+                      <TableCell className="text-sm text-muted-foreground">
+                        {run.latency_s !== null ? `${run.latency_s.toFixed(1)} s` : '—'}
                       </TableCell>
                     </TableRow>
                   )
@@ -197,7 +186,6 @@ export function RunTable({ runs }: { runs: EvalRun[] }) {
             </Table>
           </div>
         )}
-      </CardContent>
-    </Card>
+    </Section>
   )
 }

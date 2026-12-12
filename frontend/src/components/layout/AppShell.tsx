@@ -6,7 +6,7 @@ export function AppShell() {
   return (
     <div className="flex min-h-svh flex-col">
       <TopNav />
-      <main className="flex flex-1 flex-col px-6 py-6">
+      <main className="flex flex-1 flex-col px-6 py-8">
         <Outlet />
       </main>
     </div>

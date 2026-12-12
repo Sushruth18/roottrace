@@ -2,40 +2,20 @@ import { useNavigate } from 'react-router'
 
 import { Badge } from '@/components/ui/badge'
 import { TableCell, TableRow } from '@/components/ui/table'
-import { cn } from '@/lib/utils'
-import type { AlertSeverity, IncidentStatus, IncidentSummary } from '@/types/api'
-
-const STATUS_STYLES: Record<IncidentStatus, string> = {
-  open: 'border-critical/50 bg-critical/10 text-critical',
-  investigating: 'border-ai/50 bg-ai/10 text-ai',
-  diagnosed: 'border-warning/50 bg-warning/10 text-warning',
-  mitigating: 'border-primary/50 bg-primary/10 text-primary',
-  resolved: 'border-border text-muted-foreground',
-}
-
-const STATUS_LABELS: Record<IncidentStatus, string> = {
-  open: 'Open',
-  investigating: 'Investigating',
-  diagnosed: 'Diagnosed',
-  mitigating: 'Mitigating',
-  resolved: 'Resolved',
-}
-
-const SEVERITY_STYLES: Record<AlertSeverity, string> = {
-  critical: 'border-critical/50 bg-critical/10 text-critical',
-  warning: 'border-warning/50 bg-warning/10 text-warning',
-  info: 'border-border text-muted-foreground',
-}
-
-function formatUtcTimestamp(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return date.toISOString().replace('T', ' ').slice(0, 19) + 'Z'
-}
+import {
+  INCIDENT_STATUS_LABELS,
+  INCIDENT_STATUS_STYLES,
+  SEVERITY_LABELS,
+  SEVERITY_STYLES,
+  formatUtcTimestamp,
+  isActiveIncident,
+} from '@/lib/statusStyles'
+import type { IncidentSummary } from '@/types/api'
 
 export function IncidentRow({ incident }: { incident: IncidentSummary }) {
   const navigate = useNavigate()
   const openIncident = () => navigate(`/incidents/${incident.id}`)
+  const active = isActiveIncident(incident.status)
 
   return (
     <TableRow
@@ -48,35 +28,44 @@ export function IncidentRow({ incident }: { incident: IncidentSummary }) {
           openIncident()
         }
       }}
-      className="cursor-pointer focus-visible:bg-surface-raised focus-visible:outline-none"
+      className="cursor-pointer focus-visible:bg-panel focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
     >
       <TableCell className="whitespace-normal">
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-xs text-primary">{incident.id}</span>
-            <span className="font-medium text-foreground">{incident.title}</span>
+        <div className="flex flex-col gap-1 py-1">
+          <div className="flex flex-wrap items-baseline gap-2">
+            <span className="text-xs text-primary">{incident.id}</span>
+            <span className="font-bold text-foreground">{incident.title}</span>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {incident.services.map((service) => (
-              <Badge key={service} variant="outline" className="font-mono text-xs text-muted-foreground">
-                {service}
-              </Badge>
-            ))}
-          </div>
+          {incident.services.length > 0 ? (
+            <span className="text-xs text-muted-foreground">{incident.services.join(', ')}</span>
+          ) : null}
         </div>
       </TableCell>
-      <TableCell>
-        <Badge variant="outline" className={cn('capitalize', SEVERITY_STYLES[incident.severity])}>
-          {incident.severity}
-        </Badge>
-      </TableCell>
-      <TableCell>
-        <Badge variant="outline" className={STATUS_STYLES[incident.status]}>
-          {STATUS_LABELS[incident.status]}
-        </Badge>
-      </TableCell>
-      <TableCell className="font-mono text-xs text-foreground">{incident.alert_count}</TableCell>
-      <TableCell className="font-mono text-xs text-muted-foreground">
+      {active ? (
+        <>
+          <TableCell>
+            <Badge variant="outline" className={SEVERITY_STYLES[incident.severity]}>
+              {SEVERITY_LABELS[incident.severity]}
+            </Badge>
+          </TableCell>
+          <TableCell>
+            <Badge variant="outline" className={INCIDENT_STATUS_STYLES[incident.status]}>
+              {INCIDENT_STATUS_LABELS[incident.status]}
+            </Badge>
+          </TableCell>
+        </>
+      ) : (
+        <>
+          <TableCell className="text-xs text-muted-foreground">
+            {SEVERITY_LABELS[incident.severity]}
+          </TableCell>
+          <TableCell className="text-xs text-muted-foreground">
+            {INCIDENT_STATUS_LABELS[incident.status]}
+          </TableCell>
+        </>
+      )}
+      <TableCell className="text-sm text-foreground">{incident.alert_count}</TableCell>
+      <TableCell className="text-xs text-muted-foreground">
         {formatUtcTimestamp(incident.opened_at)}
       </TableCell>
     </TableRow>

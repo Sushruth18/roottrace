@@ -1,6 +1,5 @@
+import { Section, StateNote } from '@/components/layout/Section'
 import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
   TableBody,
@@ -11,6 +10,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useLlmCalls } from '@/lib/queries'
+import { humanize } from '@/lib/statusStyles'
 import { cn } from '@/lib/utils'
 import type { LlmCall } from '@/types/api'
 
@@ -40,106 +40,89 @@ export function GeminiCallLog({
     est_cost_usd: null,
   }
 
-  return (
-    <Card className="gap-4">
-      <CardHeader className="gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="space-y-2">
-            <CardTitle className="text-sm font-medium">Gemini call log</CardTitle>
-            <CardDescription>
-              Model attempts, token counts, latency, and dropped ungrounded citations.
-            </CardDescription>
-          </div>
-          <Badge
-            variant="outline"
-            className={cn(
-              'font-mono text-xs',
-              hallucinatedDropped !== null && hallucinatedDropped > 0
-                ? 'border-warning/50 bg-warning/10 text-warning'
-                : 'border-border text-muted-foreground',
-            )}
-          >
-            Hallucinated citations dropped: {hallucinatedDropped ?? '—'}
-          </Badge>
-        </div>
-      </CardHeader>
+  const dropped = hallucinatedDropped
 
-      <CardContent>
-        {isLoading && calls.length === 0 ? (
-          <Skeleton className="h-24 w-full" />
-        ) : calls.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No Gemini calls recorded for this investigation.</p>
-        ) : (
-          <div className="rounded-lg border bg-background">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Model</TableHead>
-                  <TableHead>Purpose</TableHead>
-                  <TableHead>Attempt</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>In / Out / Think</TableHead>
-                  <TableHead>Latency</TableHead>
-                  <TableHead>Est. cost</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {calls.map((call) => (
-                  <TableRow key={call.id}>
-                    <TableCell>
-                      <Badge variant="outline" className="border-ai/50 font-mono text-xs text-ai">
-                        {call.model}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="font-mono text-xs text-foreground">{call.purpose}</TableCell>
-                    <TableCell className="font-mono text-xs text-muted-foreground">
-                      #{call.attempt}
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        variant="outline"
-                        className={cn(
-                          'font-mono text-xs',
-                          call.status === 'ok'
-                            ? 'border-primary/40 text-primary'
-                            : 'border-warning/50 text-warning',
-                        )}
-                      >
-                        {call.status}
-                        {call.http_code !== null ? ` (${call.http_code})` : ''}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="font-mono text-xs text-muted-foreground">
-                      {call.input_tokens ?? '—'} / {call.output_tokens ?? '—'} /{' '}
-                      {call.thinking_tokens ?? '—'}
-                    </TableCell>
-                    <TableCell className="font-mono text-xs text-muted-foreground">
-                      {call.latency_ms !== null ? `${call.latency_ms}ms` : '—'}
-                    </TableCell>
-                    <TableCell className="font-mono text-xs text-muted-foreground">
-                      {formatCost(call.est_cost_usd)}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-              <TableFooter>
-                <TableRow>
-                  <TableCell colSpan={4} className="font-mono text-xs text-muted-foreground">
-                    Totals ({totals.calls} {totals.calls === 1 ? 'call' : 'calls'})
-                  </TableCell>
-                  <TableCell className="font-mono text-xs text-foreground">
-                    {totals.input_tokens} / {totals.output_tokens} / {totals.thinking_tokens}
-                  </TableCell>
-                  <TableCell />
-                  <TableCell className="font-mono text-xs text-foreground">
-                    {formatCost(totals.est_cost_usd)}
-                  </TableCell>
-                </TableRow>
-              </TableFooter>
-            </Table>
-          </div>
-        )}
-      </CardContent>
-    </Card>
+  return (
+    <Section
+      title="Gemini call log"
+      actions={
+        <span
+          className={cn(
+            'text-sm',
+            dropped !== null && dropped > 0 ? 'text-warning' : 'text-muted-foreground',
+          )}
+        >
+          {dropped === null
+            ? 'Dropped citations not reported'
+            : `${dropped} hallucinated ${dropped === 1 ? 'citation' : 'citations'} dropped`}
+        </span>
+      }
+    >
+      {isLoading && calls.length === 0 ? (
+        <StateNote>Loading Gemini calls…</StateNote>
+      ) : calls.length === 0 ? (
+        <StateNote>No Gemini calls recorded for this investigation.</StateNote>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Model</TableHead>
+              <TableHead>Purpose</TableHead>
+              <TableHead>Attempt</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Tokens in / out / thinking</TableHead>
+              <TableHead>Latency</TableHead>
+              <TableHead>Est. cost</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {calls.map((call) => (
+              <TableRow key={call.id} className="hover:bg-transparent">
+                <TableCell className="text-sm text-foreground">{call.model}</TableCell>
+                <TableCell className="text-sm text-foreground">{humanize(call.purpose)}</TableCell>
+                <TableCell className="text-sm text-muted-foreground">{call.attempt}</TableCell>
+                <TableCell>
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      call.status === 'ok'
+                        ? 'border-rule text-foreground'
+                        : 'border-warning text-warning',
+                    )}
+                  >
+                    {humanize(call.status)}
+                    {call.http_code !== null ? ` (${call.http_code})` : ''}
+                  </Badge>
+                </TableCell>
+                <TableCell className="text-sm text-muted-foreground">
+                  {call.input_tokens ?? '—'} / {call.output_tokens ?? '—'} /{' '}
+                  {call.thinking_tokens ?? '—'}
+                </TableCell>
+                <TableCell className="text-sm text-muted-foreground">
+                  {call.latency_ms !== null ? `${call.latency_ms} ms` : '—'}
+                </TableCell>
+                <TableCell className="text-sm text-muted-foreground">
+                  {formatCost(call.est_cost_usd)}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+          <TableFooter>
+            <TableRow className="hover:bg-transparent">
+              <TableCell colSpan={4} className="text-sm text-muted-foreground">
+                Total for {totals.calls} {totals.calls === 1 ? 'call' : 'calls'}
+              </TableCell>
+              <TableCell className="text-sm text-foreground">
+                {totals.input_tokens} / {totals.output_tokens} / {totals.thinking_tokens}
+              </TableCell>
+              <TableCell />
+              <TableCell className="text-sm text-foreground">
+                {formatCost(totals.est_cost_usd)}
+              </TableCell>
+            </TableRow>
+          </TableFooter>
+        </Table>
+      )}
+    </Section>
   )
 }

@@ -1,42 +1,32 @@
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 
+import { FieldLabel } from '@/components/layout/Section'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
-import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
 import { ApiError } from '@/lib/api'
 import { useDecideAction, useDryRunAction } from '@/lib/queries'
-import { cn } from '@/lib/utils'
-import type { ActionRecord, ActionStatus, Risk } from '@/types/api'
-
-const STATUS_STYLES: Record<ActionStatus, string> = {
-  proposed: 'border-warning/50 bg-warning/10 text-warning',
-  dry_run_done: 'border-primary/50 bg-primary/10 text-primary',
-  approved: 'border-primary/50 bg-primary/10 text-primary',
-  executing: 'border-primary/50 bg-primary/10 text-primary',
-  executed: 'border-primary/50 bg-primary/10 text-primary',
-  verified: 'border-healthy/50 bg-healthy/10 text-healthy',
-  blocked: 'border-critical/50 bg-critical/10 text-critical',
-  failed: 'border-critical/50 bg-critical/10 text-critical',
-  verification_failed: 'border-critical/50 bg-critical/10 text-critical',
-  cancelled: 'border-border bg-muted text-muted-foreground',
-}
+import {
+  ACTION_STATUS_STYLES,
+  actionNoun,
+  capitalize,
+  formatUtcTimestamp,
+  humanize,
+} from '@/lib/statusStyles'
+import type { ActionRecord, Risk } from '@/types/api'
 
 const RISK_STYLES: Record<Risk, string> = {
-  low: 'border-primary/40 text-primary',
-  medium: 'border-warning/50 text-warning',
-  high: 'border-critical/50 text-critical',
+  low: 'border-rule text-foreground',
+  medium: 'border-warning text-warning',
+  high: 'border-critical text-critical',
 }
 
-function formatUtcTimestamp(iso: string | null): string {
-  if (!iso) return '—'
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return date.toISOString().replace('T', ' ').slice(0, 19) + 'Z'
-}
+const DECISION_WORDS = {
+  block: { doing: 'blocking', done: 'blocked' },
+  cancel: { doing: 'cancelling', done: 'cancelled' },
+} as const
 
 interface ActionCardProps {
   action: ActionRecord
@@ -60,14 +50,14 @@ export function ActionCard({ action, onOpenApprove }: ActionCardProps) {
   const handleDryRun = async () => {
     try {
       const updated = await dryRunMutation.mutateAsync(action.id)
-      toast.success(`Dry run complete for ${updated.action_id} on ${updated.target}`)
+      toast.success(`Dry-run finished for ${humanize(updated.action_id)} on ${updated.target}`)
     } catch (err) {
       if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
-        toast.info('Dry-run endpoint is not yet available on backend')
+        toast.info('The backend does not offer dry-runs yet')
       } else if (err instanceof ApiError && err.status === 409) {
         toast.error(err.message)
       } else {
-        toast.error(err instanceof Error ? err.message : 'Dry run failed')
+        toast.error(err instanceof Error ? err.message : 'The dry-run failed')
       }
     }
   }
@@ -81,179 +71,179 @@ export function ActionCard({ action, onOpenApprove }: ActionCardProps) {
         actionId: action.id,
         payload: { decision: pendingDecision, reason: decisionReason.trim() },
       })
-      toast.success(`Action ${updated.action_id} marked ${updated.status}`)
+      toast.success(`${capitalize(humanize(updated.action_id))} is now ${humanize(updated.status)}`)
       setPendingDecision(null)
       setDecisionReason('')
     } catch (err) {
       if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
-        toast.info('Action decision endpoint is not yet available on backend')
+        toast.info('The backend does not accept action decisions yet')
       } else if (err instanceof ApiError && err.status === 409) {
         toast.error(err.message)
       } else {
-        toast.error(err instanceof Error ? err.message : `Failed to ${pendingDecision} action`)
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : `The action was not ${DECISION_WORDS[pendingDecision].done}`,
+        )
       }
     }
   }
 
+  const noun = actionNoun(action.action_id)
+
   return (
-    <Card className="gap-4">
-      <CardHeader className="gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-xl font-bold text-foreground">
+            {capitalize(humanize(action.action_id))} on {action.target}
+          </h2>
           <div className="flex flex-wrap items-center gap-2">
-            <CardTitle className="font-mono text-sm font-medium text-foreground">
-              {action.action_id}
-            </CardTitle>
-            <Badge variant="outline" className="font-mono text-xs text-primary">
-              target: {action.target}
+            <Badge variant="outline" className={ACTION_STATUS_STYLES[action.status]}>
+              {capitalize(humanize(action.status))}
             </Badge>
-            <Badge variant="outline" className={cn('capitalize', RISK_STYLES[action.risk])}>
-              risk: {action.risk}
+            <Badge variant="outline" className={RISK_STYLES[action.risk]}>
+              {capitalize(action.risk)} risk
             </Badge>
-          </div>
-          <Badge variant="outline" className={cn('font-mono text-xs', STATUS_STYLES[action.status])}>
-            {action.status}
-          </Badge>
-        </div>
-      </CardHeader>
-
-      <CardContent className="flex flex-col gap-4">
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="space-y-2 rounded-lg border bg-background p-4">
-            <p className="text-xs font-medium text-muted-foreground">Rationale</p>
-            <p className="text-sm text-foreground">{action.rationale ?? '—'}</p>
-          </div>
-          <div className="space-y-2 rounded-lg border bg-background p-4">
-            <p className="text-xs font-medium text-muted-foreground">Expected effect</p>
-            <p className="text-sm text-foreground">{action.expected_effect ?? '—'}</p>
           </div>
         </div>
+      </div>
 
-        {paramEntries.length > 0 ? (
-          <div className="space-y-2">
-            <p className="text-xs font-medium text-muted-foreground">Parameters</p>
-            <div className="flex flex-wrap gap-2 rounded-lg border bg-background p-4">
-              {paramEntries.map(([key, value]) => (
-                <Badge key={key} variant="outline" className="font-mono text-xs text-muted-foreground">
-                  {key}: {String(value)}
-                </Badge>
-              ))}
-            </div>
+      <div className="grid gap-6 md:grid-cols-2">
+        <div className="flex flex-col gap-1">
+          <FieldLabel>Rationale</FieldLabel>
+          <p className="max-w-prose text-sm text-foreground">{action.rationale ?? '—'}</p>
+        </div>
+        <div className="flex flex-col gap-1">
+          <FieldLabel>Expected effect</FieldLabel>
+          <p className="max-w-prose text-sm text-foreground">{action.expected_effect ?? '—'}</p>
+        </div>
+      </div>
+
+      {paramEntries.length > 0 ? (
+        <div className="flex flex-col gap-2">
+          <FieldLabel>Parameters</FieldLabel>
+          <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
+            {paramEntries.map(([key, value]) => (
+              <div key={key}>
+                <dt className="text-xs text-muted-foreground">{humanize(key)}</dt>
+                <dd className="text-foreground">{String(value)}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      ) : null}
+
+      {action.latest_approval ? (
+        <div className="flex flex-col gap-1 border-l-2 border-ink-muted pl-4 text-sm">
+          <p className="text-foreground">
+            Latest decision:{' '}
+            <span className="font-bold">{humanize(action.latest_approval.decision)}</span>
+          </p>
+          {action.latest_approval.expires_at ? (
+            <p className="text-xs text-muted-foreground">
+              Expires {formatUtcTimestamp(action.latest_approval.expires_at)}
+            </p>
+          ) : null}
+          {action.latest_approval.typed_target ? (
+            <p className="text-muted-foreground">
+              Typed target: {action.latest_approval.typed_target}
+            </p>
+          ) : null}
+          {action.latest_approval.reason ? (
+            <p className="max-w-prose text-foreground">{action.latest_approval.reason}</p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {pendingDecision ? (
+        <form
+          onSubmit={handleReasonSubmit}
+          className="grid gap-4 border-l-2 border-ink-muted pl-4"
+        >
+          <div className="grid gap-2">
+            <Label htmlFor={`action-reason-${action.id}`}>
+              Reason to {pendingDecision} this action (required)
+            </Label>
+            <Textarea
+              id={`action-reason-${action.id}`}
+              placeholder={`Explain why you are ${DECISION_WORDS[pendingDecision].doing} this action`}
+              value={decisionReason}
+              onChange={(e) => setDecisionReason(e.target.value)}
+              required
+            />
           </div>
-        ) : null}
-
-        {action.latest_approval ? (
-          <div className="space-y-2 rounded-lg border bg-background p-4 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-medium text-foreground">
-                Latest approval decision:{' '}
-                <span className="font-mono text-primary">{action.latest_approval.decision}</span>
-              </span>
-              {action.latest_approval.expires_at ? (
-                <span className="font-mono text-muted-foreground">
-                  expires {formatUtcTimestamp(action.latest_approval.expires_at)}
-                </span>
-              ) : null}
-            </div>
-            {action.latest_approval.typed_target ? (
-              <p className="font-mono text-muted-foreground">
-                typed_target: {action.latest_approval.typed_target}
-              </p>
-            ) : null}
-            {action.latest_approval.reason ? (
-              <p className="text-sm text-foreground">{action.latest_approval.reason}</p>
-            ) : null}
-          </div>
-        ) : null}
-
-        {pendingDecision ? (
-          <form onSubmit={handleReasonSubmit} className="grid gap-4 rounded-lg border bg-background p-4">
-            <div className="grid gap-2">
-              <Label htmlFor={`action-reason-${action.id}`} className="capitalize">
-                Reason to {pendingDecision} (required)
-              </Label>
-              <Textarea
-                id={`action-reason-${action.id}`}
-                placeholder={`Explain why you are ${pendingDecision}ing this action...`}
-                value={decisionReason}
-                onChange={(e) => setDecisionReason(e.target.value)}
-                required
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setPendingDecision(null)
-                  setDecisionReason('')
-                }}
-                disabled={isBusy}
-              >
-                Dismiss
-              </Button>
-              <Button
-                type="submit"
-                size="sm"
-                variant={pendingDecision === 'block' ? 'destructive' : 'secondary'}
-                disabled={!decisionReason.trim() || isBusy}
-                className="capitalize"
-              >
-                Confirm {pendingDecision}
-              </Button>
-            </div>
-          </form>
-        ) : null}
-
-        <Separator />
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {canDryRun ? (
-              <Button type="button" onClick={handleDryRun} disabled={isBusy}>
-                {dryRunMutation.isPending ? 'Running dry run...' : 'Run Dry Run'}
-              </Button>
-            ) : null}
-
-            {canApprove ? (
-              <Button type="button" onClick={() => onOpenApprove(action)} disabled={isBusy}>
-                Approve &amp; Execute
-              </Button>
-            ) : null}
-
-            {!canDryRun && !canApprove ? (
-              <Button type="button" variant="outline" disabled>
-                Status: {action.status}
-              </Button>
-            ) : null}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={!canBlockOrCancel || isBusy}
-              onClick={() => {
-                setPendingDecision('block')
-                setDecisionReason('')
-              }}
-            >
-              Block
-            </Button>
+          <div className="flex justify-end gap-2">
             <Button
               type="button"
               variant="ghost"
-              disabled={!canBlockOrCancel || isBusy}
+              size="sm"
               onClick={() => {
-                setPendingDecision('cancel')
+                setPendingDecision(null)
                 setDecisionReason('')
               }}
+              disabled={isBusy}
             >
-              Cancel
+              Back
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              variant={pendingDecision === 'block' ? 'destructive' : 'secondary'}
+              disabled={!decisionReason.trim() || isBusy}
+            >
+              {pendingDecision === 'block' ? 'Block action' : 'Cancel action'}
             </Button>
           </div>
+        </form>
+      ) : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+        <div className="flex flex-wrap items-center gap-2">
+          {canDryRun ? (
+            <Button type="button" onClick={handleDryRun} disabled={isBusy}>
+              {dryRunMutation.isPending ? 'Running dry-run…' : 'Request dry-run'}
+            </Button>
+          ) : null}
+
+          {canApprove ? (
+            <Button type="button" onClick={() => onOpenApprove(action)} disabled={isBusy}>
+              Approve {noun}
+            </Button>
+          ) : null}
+
+          {!canDryRun && !canApprove ? (
+            <span className="text-sm text-muted-foreground">
+              Nothing to do here while the action is {humanize(action.status)}.
+            </span>
+          ) : null}
         </div>
-      </CardContent>
-    </Card>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!canBlockOrCancel || isBusy}
+            onClick={() => {
+              setPendingDecision('block')
+              setDecisionReason('')
+            }}
+          >
+            Block action
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={!canBlockOrCancel || isBusy}
+            onClick={() => {
+              setPendingDecision('cancel')
+              setDecisionReason('')
+            }}
+          >
+            Cancel action
+          </Button>
+        </div>
+      </div>
+    </div>
   )
 }

@@ -1,13 +1,13 @@
-import { AlertTriangleIcon, HistoryIcon, XIcon } from 'lucide-react'
+import { AlertTriangleIcon } from 'lucide-react'
 
 import { ConsideredChangesList } from '@/components/incident/ConsideredChangesList'
 import { GeminiCallLog } from '@/components/incident/GeminiCallLog'
-import { HypothesisCard } from '@/components/incident/HypothesisCard'
+import { HypothesisCard, HypothesisRow, WrittenBy } from '@/components/incident/HypothesisCard'
 import { ReviewBar } from '@/components/incident/ReviewBar'
 import { UncertaintyPanel } from '@/components/incident/UncertaintyPanel'
-import { Badge } from '@/components/ui/badge'
+import { Section } from '@/components/layout/Section'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { formatUtcTimestamp, humanize } from '@/lib/statusStyles'
 import type {
   CitationVerification,
   IncidentSummary,
@@ -16,13 +16,6 @@ import type {
 } from '@/types/api'
 
 const DEFAULT_DEGRADED_BANNER = 'Gemini unavailable — ranking below is rule-based only.'
-
-function formatUtcTimestamp(iso: string | null | undefined): string {
-  if (!iso) return 'unknown time'
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return date.toISOString().replace('T', ' ').slice(0, 19) + 'Z'
-}
 
 interface DiagnosisTabProps {
   incident: IncidentSummary
@@ -41,19 +34,10 @@ export function DiagnosisTab({
 }: DiagnosisTabProps) {
   if (!investigation) {
     return (
-      <div className="grid gap-4">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm font-medium">No investigation yet</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-sm text-muted-foreground">
-              This incident does not have a completed investigation yet. Click &ldquo;Re-run
-              investigation&rdquo; in the header to generate hypotheses and citations.
-            </p>
-          </CardContent>
-        </Card>
-      </div>
+      <Section
+        title="No investigation yet"
+        description="Use Re-run investigation in the header to rank hypotheses with cited evidence."
+      />
     )
   }
 
@@ -64,7 +48,10 @@ export function DiagnosisTab({
       : ''
   const degradedMessage = degradedReason || DEFAULT_DEGRADED_BANNER
   const isReplay = investigation.mode === 'bundle'
-  const replayTime = formatUtcTimestamp(investigation.started_at ?? incident.window_start)
+  const replayTime = formatUtcTimestamp(
+    investigation.started_at ?? incident.window_start,
+    'unknown time',
+  )
   const validEvidenceIds = new Set<string>(investigation.evidence_ids)
   const rankedHypotheses = [...investigation.hypotheses].sort((a, b) => a.rank - b.rank)
 
@@ -76,110 +63,117 @@ export function DiagnosisTab({
       )
     : rankedHypotheses
 
+  // The overall rank-1 hypothesis is shown large; everything else is a compact row.
+  const lead =
+    filteredHypotheses[0] && filteredHypotheses[0].id === rankedHypotheses[0]?.id
+      ? filteredHypotheses[0]
+      : null
+  const others = lead ? filteredHypotheses.slice(1) : filteredHypotheses
+
   return (
-    <div className="grid gap-4">
-      {isDegraded ? (
-        <div
-          role="alert"
-          className="flex items-center gap-2 rounded-lg border border-warning/50 bg-warning/10 px-4 py-4 text-sm font-medium text-warning"
-        >
-          <AlertTriangleIcon className="size-4 shrink-0" aria-hidden />
-          <span>{degradedMessage}</span>
-        </div>
-      ) : null}
-
-      {isReplay ? (
-        <div
-          role="status"
-          className="flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-4 py-2 text-xs font-medium text-primary"
-        >
-          <HistoryIcon className="size-4 shrink-0" aria-hidden />
-          <span>Replay of telemetry captured at {replayTime}</span>
-        </div>
-      ) : null}
-
-      {selectedService ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/40 bg-primary/10 px-4 py-2 text-xs">
-          <span className="font-mono text-primary">Filtered by: {selectedService}</span>
-          <Button type="button" variant="ghost" size="xs" onClick={onClearServiceFilter}>
-            <XIcon className="size-3" />
-            Clear
-          </Button>
-        </div>
-      ) : null}
-
-      <Card>
-        <CardHeader className="gap-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle className="text-sm font-medium">Investigation summary</CardTitle>
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline" className="border-ai/50 font-mono text-xs text-ai">
-                {investigation.model ?? '—'}
-              </Badge>
-              <Badge variant="outline" className="font-mono text-xs text-muted-foreground">
-                status: {investigation.status}
-              </Badge>
+    <div className="flex flex-col gap-8">
+      {isDegraded || isReplay || selectedService ? (
+        <div className="flex flex-col gap-2">
+          {isDegraded ? (
+            <div
+              role="alert"
+              className="flex items-center gap-2 border border-warning bg-warning/10 px-4 py-3 text-sm font-bold text-foreground"
+            >
+              <AlertTriangleIcon className="size-4 shrink-0 text-warning" aria-hidden />
+              <span>{degradedMessage}</span>
             </div>
-          </div>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <p className="text-sm leading-relaxed text-foreground">
-            {investigation.summary ?? 'Not reported by backend'}
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-muted-foreground">Symptom services (downstream):</span>
-            {investigation.symptom_services.length === 0 ? (
-              <span className="text-xs text-muted-foreground">—</span>
-            ) : (
-              investigation.symptom_services.map((svc) => (
-                <Badge
-                  key={svc}
-                  variant="outline"
-                  className="bg-muted font-mono text-xs text-muted-foreground"
-                >
-                  {svc}
-                </Badge>
-              ))
-            )}
-          </div>
-        </CardContent>
-      </Card>
+          ) : null}
 
-      <div className="grid gap-4">
-        {filteredHypotheses.length === 0 ? (
-          <Card>
-            <CardContent className="flex items-center justify-between gap-4 py-6 text-sm text-muted-foreground">
-              <span>
-                {selectedService ? (
-                  <>
-                    No hypotheses target{' '}
-                    <span className="font-mono text-foreground">{selectedService}</span>.
-                  </>
-                ) : (
-                  'No hypotheses generated yet.'
-                )}
+          {isReplay ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              Replay of telemetry captured at {replayTime}.
+            </p>
+          ) : null}
+
+          {selectedService ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-foreground">
+                Showing hypotheses for <span className="font-bold">{selectedService}</span>.
               </span>
-              {selectedService ? (
-                <Button type="button" variant="outline" size="sm" onClick={onClearServiceFilter}>
-                  Show all hypotheses
-                </Button>
-              ) : null}
-            </CardContent>
-          </Card>
-        ) : (
-          filteredHypotheses.map((hypothesis) => (
-            <HypothesisCard
-              key={hypothesis.id}
-              hypothesis={hypothesis}
-              model={investigation.model}
-              validEvidenceIds={validEvidenceIds}
-              onSelectEvidence={onSelectEvidence}
-            />
-          ))
-        )}
-      </div>
+              <Button type="button" variant="ghost" size="xs" onClick={onClearServiceFilter}>
+                Show all services
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
-      <UncertaintyPanel investigation={investigation} activeHypothesis={rankedHypotheses[0]} />
+      <Section
+        title="Investigation summary"
+        actions={<WrittenBy model={investigation.model} />}
+      >
+        <p className="max-w-prose text-base leading-relaxed text-foreground">
+          {investigation.summary ?? 'Not reported by backend'}
+        </p>
+        <p className="text-sm text-muted-foreground">
+          {investigation.symptom_services.length === 0
+            ? 'No downstream symptom services reported.'
+            : `Symptoms seen downstream in ${investigation.symptom_services.join(', ')}.`}{' '}
+          Investigation status: {humanize(investigation.status)}.
+        </p>
+      </Section>
+
+      <section aria-label="Hypotheses" className="flex flex-col gap-6">
+        {filteredHypotheses.length === 0 ? (
+          <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
+            <span>
+              {selectedService ? (
+                <>
+                  No hypotheses point at{' '}
+                  <span className="font-bold text-foreground">{selectedService}</span>.
+                </>
+              ) : (
+                'No hypotheses generated yet.'
+              )}
+            </span>
+            {selectedService ? (
+              <Button type="button" variant="outline" size="sm" onClick={onClearServiceFilter}>
+                Show all hypotheses
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+
+        {lead ? (
+          <HypothesisCard
+            hypothesis={lead}
+            model={investigation.model}
+            validEvidenceIds={validEvidenceIds}
+            onSelectEvidence={onSelectEvidence}
+          />
+        ) : null}
+
+        {others.length > 0 ? (
+          <div className="flex flex-col gap-2">
+            <h3 className="text-sm text-muted-foreground">
+              {lead ? 'Other hypotheses' : 'Hypotheses'}
+            </h3>
+            <ul className="flex flex-col divide-y border-y">
+              {others.map((hypothesis) => (
+                <HypothesisRow
+                  key={hypothesis.id}
+                  hypothesis={hypothesis}
+                  model={investigation.model}
+                  validEvidenceIds={validEvidenceIds}
+                  onSelectEvidence={onSelectEvidence}
+                />
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </section>
+
+      <UncertaintyPanel
+        investigation={investigation}
+        activeHypothesis={rankedHypotheses[0]}
+        validEvidenceIds={validEvidenceIds}
+        onSelectEvidence={onSelectEvidence}
+      />
 
       <ConsideredChangesList
         changes={investigation.considered_changes}

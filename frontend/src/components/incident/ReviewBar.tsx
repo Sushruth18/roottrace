@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 
+import { Section } from '@/components/layout/Section'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -14,9 +14,16 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { ApiError } from '@/lib/api'
 import { useReviewHypothesis } from '@/lib/queries'
+import { humanize } from '@/lib/statusStyles'
 import { cn } from '@/lib/utils'
 import type { FaultCategory, HypothesisView, ReviewVerdict, Service } from '@/types/api'
 import { FAULT_CATEGORIES, SERVICES } from '@/types/domain'
+
+const VERDICT_LABELS: Record<ReviewVerdict, string> = {
+  confirm: 'Confirm',
+  correct: 'Correct',
+  reject: 'Reject',
+}
 
 interface ReviewBarProps {
   incidentId: string
@@ -73,7 +80,7 @@ export function ReviewBar({ incidentId, hypotheses }: ReviewBarProps) {
         },
       })
       toast.success(
-        `Hypothesis #${response.hypothesis.rank} marked ${response.hypothesis.status}`,
+        `Hypothesis ${response.hypothesis.rank} is now ${humanize(response.hypothesis.status)}`,
       )
       setNote('')
     } catch (err) {
@@ -82,21 +89,23 @@ export function ReviewBar({ incidentId, hypotheses }: ReviewBarProps) {
       } else if (err instanceof ApiError && err.status === 409) {
         toast.info(err.message)
       } else {
-        toast.error(err instanceof Error ? err.message : 'Failed to submit review')
+        toast.error(err instanceof Error ? err.message : 'The review was not saved')
       }
     }
   }
 
-  return (
-    <Card className="gap-4">
-      <CardHeader className="gap-2">
-        <CardTitle className="text-sm font-medium">Human review</CardTitle>
-        <CardDescription>
-          Confirm, correct, or reject the ranked root cause before proposing remediation.
-        </CardDescription>
-      </CardHeader>
+  const submitLabel =
+    effectiveVerdict === 'confirm'
+      ? `Confirm hypothesis ${selectedHypothesis?.rank ?? ''}`.trim()
+      : effectiveVerdict === 'reject'
+        ? `Reject hypothesis ${selectedHypothesis?.rank ?? ''}`.trim()
+        : 'Save correction'
 
-      <CardContent>
+  return (
+    <Section
+      title="Human review"
+      description="Confirm, correct or reject the ranked root cause before any remediation is proposed."
+    >
         <form onSubmit={handleSubmit} className="grid gap-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="grid gap-2">
@@ -108,7 +117,7 @@ export function ReviewBar({ incidentId, hypotheses }: ReviewBarProps) {
                 <SelectContent>
                   {hypotheses.map((h) => (
                     <SelectItem key={h.id} value={h.id}>
-                      #{h.rank} {h.suspected_service} ({h.fault_category})
+                      Rank {h.rank}: {h.suspected_service}, {humanize(h.fault_category)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -129,12 +138,9 @@ export function ReviewBar({ incidentId, hypotheses }: ReviewBarProps) {
                       variant={isSelected ? 'default' : 'outline'}
                       disabled={!isAllowed}
                       onClick={() => setVerdict(option)}
-                      className={cn(
-                        'capitalize',
-                        isSelected && option === 'reject' && 'bg-muted text-foreground',
-                      )}
+                      className={cn(isSelected && option === 'reject' && 'bg-ink text-ground')}
                     >
-                      {option}
+                      {VERDICT_LABELS[option]}
                     </Button>
                   )
                 })}
@@ -143,14 +149,17 @@ export function ReviewBar({ incidentId, hypotheses }: ReviewBarProps) {
           </div>
 
           {reviewLocked ? (
-            <div className="rounded-lg border bg-background p-4 text-xs text-muted-foreground">
-              Already reviewed or not reviewable in current state (status:{' '}
-              <span className="font-mono text-foreground">{selectedHypothesis?.status}</span>).
-            </div>
+            <p className="text-sm text-muted-foreground">
+              This hypothesis was already reviewed or cannot be reviewed in its current state (
+              <span className="text-foreground">
+                {selectedHypothesis ? humanize(selectedHypothesis.status) : 'unknown'}
+              </span>
+              ).
+            </p>
           ) : (
             <>
               {effectiveVerdict === 'correct' ? (
-                <div className="grid gap-4 rounded-lg border bg-background p-4 sm:grid-cols-2">
+                <div className="grid gap-4 border-l-2 border-ink-muted pl-4 sm:grid-cols-2">
                   <div className="grid gap-2">
                     <Label htmlFor="corrected-service">Corrected origin service</Label>
                     <Select
@@ -182,7 +191,7 @@ export function ReviewBar({ incidentId, hypotheses }: ReviewBarProps) {
                       <SelectContent>
                         {FAULT_CATEGORIES.map((cat) => (
                           <SelectItem key={cat} value={cat}>
-                            {cat}
+                            {humanize(cat)}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -199,10 +208,10 @@ export function ReviewBar({ incidentId, hypotheses }: ReviewBarProps) {
                   id="review-note"
                   placeholder={
                     effectiveVerdict === 'correct'
-                      ? 'Explain the true origin service/category and supporting signals...'
+                      ? 'Name the real origin and category, and the signals that show it'
                       : effectiveVerdict === 'reject'
-                        ? 'Explain why this hypothesis does not match telemetry...'
-                        : 'Optional confirmation notes for the audit log...'
+                        ? 'Explain why this hypothesis does not match the telemetry'
+                        : 'Anything the audit log should record about this confirmation'
                   }
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
@@ -211,13 +220,12 @@ export function ReviewBar({ incidentId, hypotheses }: ReviewBarProps) {
 
               <div className="flex justify-end">
                 <Button type="submit" disabled={!isValid || reviewMutation.isPending}>
-                  {reviewMutation.isPending ? 'Saving review...' : 'Submit review'}
+                  {reviewMutation.isPending ? 'Saving review…' : submitLabel}
                 </Button>
               </div>
             </>
           )}
         </form>
-      </CardContent>
-    </Card>
+    </Section>
   )
 }

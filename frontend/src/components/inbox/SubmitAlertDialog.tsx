@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { usePostAlert } from '@/lib/queries'
+import { SEVERITY_LABELS } from '@/lib/statusStyles'
 import { SERVICES, type AlertSeverity, type Service } from '@/types/domain'
 
 const SEVERITIES: readonly AlertSeverity[] = ['critical', 'warning', 'info'] as const
@@ -58,24 +59,24 @@ export function SubmitAlertDialog() {
         description: trimmedDescription,
         starts_at: startsAt.trim() || undefined,
       })
-      toast.success(`Alert ${response.alert.id} attached to ${response.incident_id}`)
+      toast.success(`Alert ${response.alert.id} added to ${response.incident_id}`)
       resetForm()
       setOpen(false)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to submit alert')
+      toast.error(err instanceof Error ? err.message : 'The alert was not added')
     }
   }
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline">Submit alert</Button>
+        <Button variant="outline">Add alert</Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Submit alert</DialogTitle>
+          <DialogTitle>Add an alert</DialogTitle>
           <DialogDescription>
-            Inject a synthetic or webhook alert into the RootTrace inbox.
+            RootTrace groups it into an incident like any other alert.
           </DialogDescription>
         </DialogHeader>
 
@@ -117,7 +118,7 @@ export function SubmitAlertDialog() {
                 <SelectContent>
                   {SEVERITIES.map((sev) => (
                     <SelectItem key={sev} value={sev}>
-                      {sev}
+                      {SEVERITY_LABELS[sev]}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -137,13 +138,12 @@ export function SubmitAlertDialog() {
           </div>
 
           <div className="grid gap-2">
-            <Label htmlFor="alert-starts-at">Starts at (optional ISO-8601)</Label>
+            <Label htmlFor="alert-starts-at">Start time, ISO 8601 (optional)</Label>
             <Input
               id="alert-starts-at"
               placeholder="2026-12-02T15:00:00Z"
               value={startsAt}
               onChange={(e) => setStartsAt(e.target.value)}
-              className="font-mono"
             />
           </div>
 
@@ -160,7 +160,7 @@ export function SubmitAlertDialog() {
               type="submit"
               disabled={postAlertMutation.isPending || !name.trim() || !description.trim()}
             >
-              {postAlertMutation.isPending ? 'Submitting...' : 'Submit alert'}
+              {postAlertMutation.isPending ? 'Adding alert…' : 'Add alert'}
             </Button>
           </DialogFooter>
         </form>

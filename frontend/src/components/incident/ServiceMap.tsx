@@ -1,5 +1,4 @@
 import {
-  Background,
   ReactFlow,
   type Edge,
   type Node,
@@ -9,7 +8,7 @@ import type { CSSProperties } from 'react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Section, StateNote } from '@/components/layout/Section'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useTopology } from '@/lib/queries'
 import type { Service, TopologyEdge, TopologyNode } from '@/types/api'
@@ -28,22 +27,23 @@ function nodeStyle(node: TopologyNode, isSelected: boolean): CSSProperties {
   const base: CSSProperties = {
     width: 96,
     padding: '6px 8px',
-    borderRadius: '0.5rem',
-    fontFamily: 'var(--font-mono)',
+    borderRadius: 'var(--radius)',
+    fontFamily: 'var(--font-sans)',
     fontSize: '12px',
     textAlign: 'center',
     cursor: 'pointer',
-    backgroundColor: 'var(--rt-surface)',
-    color: 'var(--rt-text)',
-    border: '1px solid var(--rt-border)',
+    backgroundColor: 'var(--rt-panel)',
+    color: 'var(--rt-ink)',
+    border: '1px solid var(--rt-rule)',
   }
 
   if (node.role === 'origin') {
     base.border = '2px solid var(--rt-critical)'
-    base.color = 'var(--rt-text)'
+    base.color = 'var(--rt-ink)'
+    base.fontWeight = 700
   } else if (node.role === 'symptom') {
-    base.backgroundColor = 'var(--rt-surface-raised)'
-    base.color = 'var(--rt-text-muted)'
+    base.backgroundColor = 'var(--rt-ground)'
+    base.color = 'var(--rt-ink-muted)'
     base.border =
       node.anomaly === 'critical'
         ? '1px dashed var(--rt-critical)'
@@ -51,7 +51,7 @@ function nodeStyle(node: TopologyNode, isSelected: boolean): CSSProperties {
   } else if (node.anomaly === 'warning') {
     base.border = '1px solid var(--rt-warning)'
   } else if (node.role === 'healthy') {
-    base.color = 'var(--rt-text-muted)'
+    base.color = 'var(--rt-ink-muted)'
   }
 
   if (isSelected) {
@@ -70,7 +70,7 @@ function formatEdgeLabel(edge: TopologyEdge): string | undefined {
   if (edge.p95 !== null) {
     parts.push(`${edge.p95}ms`)
   }
-  return parts.length > 0 ? parts.join(' · ') : undefined
+  return parts.length > 0 ? parts.join(', ') : undefined
 }
 
 interface ServiceMapProps {
@@ -105,16 +105,16 @@ export function ServiceMap({
       target: e.to,
       label: formatEdgeLabel(e),
       style: {
-        stroke: elevated ? 'var(--rt-critical)' : 'var(--rt-border)',
+        stroke: elevated ? 'var(--rt-critical)' : 'var(--rt-ink-muted)',
         strokeWidth: elevated ? 2 : 1,
       },
       labelStyle: {
-        fill: elevated ? 'var(--rt-critical)' : 'var(--rt-text-muted)',
+        fill: elevated ? 'var(--rt-critical)' : 'var(--rt-ink-muted)',
         fontSize: 10,
-        fontFamily: 'var(--font-mono)',
+        fontFamily: 'var(--font-sans)',
       },
       labelBgStyle: {
-        fill: 'var(--rt-background)',
+        fill: 'var(--rt-ground)',
         fillOpacity: 0.9,
       },
       animated: false,
@@ -122,84 +122,66 @@ export function ServiceMap({
   })
 
   return (
-    <Card className="gap-4 self-start">
-      <CardHeader className="gap-2">
-        <div className="flex items-center justify-between gap-2">
-          <CardTitle className="text-sm font-medium">Service map</CardTitle>
-          {selectedService ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              onClick={() => onSelectService(null)}
-            >
-              Clear
-            </Button>
-          ) : null}
-        </div>
-        <CardDescription>
-          Click a service node to filter hypotheses and changes.
-        </CardDescription>
-        {selectedService ? (
-          <div>
-            <Badge variant="outline" className="border-primary/50 font-mono text-xs text-primary">
-              Filtered by: {selectedService}
-            </Badge>
-          </div>
-        ) : null}
-      </CardHeader>
+    <Section
+      title="Service map"
+      description="Select a service to filter hypotheses, signals and the timeline."
+      className="self-start"
+      actions={
+        selectedService ? (
+          <Button type="button" variant="ghost" size="xs" onClick={() => onSelectService(null)}>
+            Show all services
+          </Button>
+        ) : null
+      }
+    >
+      {selectedService ? (
+        <p className="text-sm text-foreground">
+          Filtered to <span className="font-bold">{selectedService}</span>.
+        </p>
+      ) : null}
 
-      <CardContent className="flex flex-col gap-4">
-        {isLoading ? (
-          <Skeleton className="h-[460px] w-full" />
-        ) : isError ? (
-          <div className="flex h-[460px] items-center justify-center rounded-lg border border-critical/40 bg-critical/5 p-4 text-xs text-critical">
-            {error instanceof Error ? error.message : 'Failed to load service topology.'}
-          </div>
-        ) : !topology ? (
-          <div className="flex h-[460px] items-center justify-center rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
-            Service topology not yet available on backend.
-          </div>
-        ) : (
-          <div className="h-[460px] w-full overflow-hidden rounded-lg border bg-background">
-            <ReactFlow
-              nodes={nodes}
-              edges={edges}
-              fitView
-              fitViewOptions={{ padding: 0.16 }}
-              nodesDraggable={false}
-              nodesConnectable={false}
-              elementsSelectable={false}
-              panOnDrag={false}
-              zoomOnScroll={false}
-              zoomOnPinch={false}
-              zoomOnDoubleClick={false}
-              proOptions={{ hideAttribution: true }}
-              onNodeClick={(_event, node) => {
-                const svc = node.id as Service
-                onSelectService(selectedService === svc ? null : svc)
-              }}
-            >
-              <Background color="var(--rt-border)" gap={16} />
-            </ReactFlow>
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <Badge variant="outline" className="border-critical font-mono text-xs text-foreground">
-            origin
-          </Badge>
-          <Badge
-            variant="outline"
-            className="border-dashed border-critical bg-surface-raised font-mono text-xs text-muted-foreground"
-          >
-            symptom
-          </Badge>
-          <Badge variant="outline" className="font-mono text-xs text-muted-foreground">
-            healthy
-          </Badge>
+      {isLoading ? (
+        <Skeleton className="h-[460px] w-full" />
+      ) : isError ? (
+        <StateNote tone="critical">
+          {error instanceof Error ? error.message : 'The service map could not be loaded.'}
+        </StateNote>
+      ) : !topology ? (
+        <StateNote>Service topology is not available from the backend yet.</StateNote>
+      ) : (
+        <div className="h-[460px] w-full overflow-hidden border bg-ground">
+          <ReactFlow
+            nodes={nodes}
+            edges={edges}
+            fitView
+            fitViewOptions={{ padding: 0.16 }}
+            nodesDraggable={false}
+            nodesConnectable={false}
+            elementsSelectable={false}
+            panOnDrag={false}
+            zoomOnScroll={false}
+            zoomOnPinch={false}
+            zoomOnDoubleClick={false}
+            proOptions={{ hideAttribution: true }}
+            onNodeClick={(_event, node) => {
+              const svc = node.id as Service
+              onSelectService(selectedService === svc ? null : svc)
+            }}
+          />
         </div>
-      </CardContent>
-    </Card>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <Badge variant="outline" className="border-2 border-critical text-foreground">
+          Origin
+        </Badge>
+        <Badge variant="outline" className="border-dashed border-critical text-muted-foreground">
+          Symptom
+        </Badge>
+        <Badge variant="outline" className="border-rule text-muted-foreground">
+          Healthy
+        </Badge>
+      </div>
+    </Section>
   )
 }

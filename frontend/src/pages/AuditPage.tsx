@@ -6,7 +6,7 @@ import { AuditTable } from '@/components/audit/AuditTable'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
+import { StateNote } from '@/components/layout/Section'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -39,17 +39,17 @@ export function AuditPage() {
     try {
       const result = await verifyMutation.mutateAsync()
       if (result === null) {
-        toast.info('Audit verification endpoint is not yet available on backend')
+        toast.info('The backend cannot check the hash chain yet')
         return
       }
       setVerifyResult(result)
       if (result.valid) {
-        toast.success(`Hash chain valid (${result.checked_entries} entries)`)
+        toast.success(`Hash chain intact across ${result.checked_entries} entries`)
       } else {
-        toast.error(`Hash chain broken at entry #${result.broken_at_id ?? '?'}`)
+        toast.error(`Hash chain broken at entry ${result.broken_at_id ?? 'unknown'}`)
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to verify audit chain')
+      toast.error(err instanceof Error ? err.message : 'The hash chain check did not run')
     }
   }
 
@@ -64,10 +64,9 @@ export function AuditPage() {
               <Badge
                 variant="outline"
                 className={cn(
-                  'font-mono text-xs',
                   verifyResult.valid
-                    ? 'border-healthy/50 bg-healthy/10 text-healthy'
-                    : 'border-critical/50 bg-critical/10 text-critical',
+                    ? 'border-rule text-foreground'
+                    : 'border-critical text-critical',
                 )}
               >
                 {verifyResult.valid ? (
@@ -76,8 +75,8 @@ export function AuditPage() {
                   <ShieldAlertIcon className="size-3" />
                 )}
                 {verifyResult.valid
-                  ? `Verified (${verifyResult.checked_entries})`
-                  : `Broken at #${verifyResult.broken_at_id ?? '?'}`}
+                  ? `Intact, ${verifyResult.checked_entries} entries`
+                  : `Broken at entry ${verifyResult.broken_at_id ?? 'unknown'}`}
               </Badge>
             ) : null}
             <Button
@@ -86,7 +85,7 @@ export function AuditPage() {
               onClick={handleVerify}
               disabled={verifyMutation.isPending || entries === null}
             >
-              {verifyMutation.isPending ? 'Verifying...' : 'Verify Hash Chain'}
+              {verifyMutation.isPending ? 'Checking hash chain…' : 'Check hash chain'}
             </Button>
           </div>
         }
@@ -104,7 +103,7 @@ export function AuditPage() {
             <SelectItem value="all">All actors</SelectItem>
             {AUDIT_ACTORS.map((actor) => (
               <SelectItem key={actor} value={actor}>
-                {actor}
+                {actor.charAt(0).toUpperCase() + actor.slice(1)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -112,7 +111,7 @@ export function AuditPage() {
 
         <Input
           aria-label="Search audit events or entities"
-          placeholder="Search event, entity, ID, or payload..."
+          placeholder="Search events, entities, IDs and payloads"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           className="max-w-sm"
@@ -121,27 +120,18 @@ export function AuditPage() {
 
       {isLoading ? (
         <div className="flex flex-col gap-4">
+          <p className="text-sm text-muted-foreground">Loading audit log…</p>
           <Skeleton className="h-12 w-full" />
           <Skeleton className="h-64 w-full" />
         </div>
       ) : isError ? (
-        <Card>
-          <CardContent className="p-6 text-sm text-critical">
-            {error instanceof Error ? error.message : 'Failed to load audit log.'}
-          </CardContent>
-        </Card>
+        <StateNote tone="critical">
+          {error instanceof Error ? error.message : 'The audit log could not be loaded.'}
+        </StateNote>
       ) : entries === null || entries === undefined ? (
-        <Card>
-          <CardContent className="p-6 text-sm text-muted-foreground">
-            Audit log endpoint is not yet available on backend.
-          </CardContent>
-        </Card>
+        <StateNote>The backend does not serve the audit log yet.</StateNote>
       ) : entries.length === 0 ? (
-        <Card>
-          <CardContent className="p-6 text-sm text-muted-foreground">
-            No audit log entries match the current filters.
-          </CardContent>
-        </Card>
+        <StateNote>No audit entries match these filters.</StateNote>
       ) : (
         <AuditTable entries={entries} />
       )}

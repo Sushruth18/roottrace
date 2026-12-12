@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
 import { IncidentRow } from '@/components/inbox/IncidentRow'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Section, StateNote } from '@/components/layout/Section'
 import {
   Select,
   SelectContent,
@@ -9,7 +9,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useIncidents } from '@/lib/queries'
 import type { IncidentStatus } from '@/types/api'
@@ -32,12 +31,10 @@ export function IncidentList({ className }: { className?: string }) {
   )
 
   return (
-    <Card className={className}>
-      <CardHeader className="flex flex-row items-center justify-between gap-4">
-        <div className="space-y-2">
-          <CardTitle className="text-sm font-medium">Incidents</CardTitle>
-          <CardDescription>Grouped alert storms awaiting diagnosis or human review.</CardDescription>
-        </div>
+    <Section
+      title="Incidents"
+      className={className}
+      actions={
         <Select
           value={statusFilter}
           onValueChange={(value) => setStatusFilter(value as StatusFilter)}
@@ -53,42 +50,34 @@ export function IncidentList({ className }: { className?: string }) {
             ))}
           </SelectContent>
         </Select>
-      </CardHeader>
-
-      <CardContent className="flex flex-1 flex-col">
-        {isLoading ? (
-          <div className="flex flex-col gap-4">
-            {Array.from({ length: 3 }).map((_, index) => (
-              <Skeleton key={index} className="h-14 w-full" />
+      }
+    >
+      {isLoading ? (
+        <StateNote>Loading incidents…</StateNote>
+      ) : isError ? (
+        <StateNote tone="critical">
+          {error instanceof Error ? error.message : 'Incidents could not be loaded.'}
+        </StateNote>
+      ) : !incidents || incidents.length === 0 ? (
+        <StateNote>No incidents match this filter.</StateNote>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Incident</TableHead>
+              <TableHead>Severity</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Alerts</TableHead>
+              <TableHead>Opened</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {incidents.map((incident) => (
+              <IncidentRow key={incident.id} incident={incident} />
             ))}
-          </div>
-        ) : isError ? (
-          <div className="flex min-h-24 flex-1 items-center justify-center rounded-md border border-critical/40 bg-critical/5 p-4 text-sm text-critical">
-            {error instanceof Error ? error.message : 'Failed to load incidents.'}
-          </div>
-        ) : !incidents || incidents.length === 0 ? (
-          <div className="flex min-h-24 flex-1 items-center justify-center rounded-md border border-dashed p-6 text-sm text-muted-foreground">
-            No incidents match the selected filter.
-          </div>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Incident</TableHead>
-                <TableHead>Severity</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Alerts</TableHead>
-                <TableHead>Opened</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {incidents.map((incident) => (
-                <IncidentRow key={incident.id} incident={incident} />
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </CardContent>
-    </Card>
+          </TableBody>
+        </Table>
+      )}
+    </Section>
   )
 }

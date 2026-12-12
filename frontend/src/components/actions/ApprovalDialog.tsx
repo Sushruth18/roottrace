@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -16,6 +15,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { ApiError } from '@/lib/api'
 import { useDecideAction } from '@/lib/queries'
+import { actionNoun, capitalize, humanize } from '@/lib/statusStyles'
 import type { ActionRecord } from '@/types/api'
 
 interface ApprovalDialogProps {
@@ -51,59 +51,58 @@ export function ApprovalDialog({ action, open, onOpenChange }: ApprovalDialogPro
           reason: reason.trim() || null,
         },
       })
-      toast.success(`Action ${updated.action_id} approved (${updated.status})`)
+      toast.success(
+        `${capitalize(actionNoun(updated.action_id))} approved, now ${humanize(updated.status)}`,
+      )
       handleOpenChange(false)
     } catch (err) {
       if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
-        toast.info('Approval endpoint is not yet available on backend')
+        toast.info('The backend does not accept approvals yet')
       } else if (err instanceof ApiError && err.status === 409) {
         toast.error(err.message)
       } else {
-        toast.error(err instanceof Error ? err.message : 'Failed to approve action')
+        toast.error(err instanceof Error ? err.message : 'The action was not approved')
       }
     }
   }
+
+  const noun = action ? actionNoun(action.action_id) : 'action'
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Approve remediation action</DialogTitle>
+          <DialogTitle>Approve {noun}</DialogTitle>
           <DialogDescription>
-            Human approval issues a bound HMAC token for the executor. Type the exact target
-            service name to proceed.
+            Approving issues a signed token bound to this exact action; the executor accepts
+            nothing else. Type the target service name to continue.
           </DialogDescription>
         </DialogHeader>
 
         {action ? (
           <form onSubmit={handleSubmit} className="grid gap-4">
-            <div className="flex flex-col gap-2 rounded-lg border bg-background p-4 text-xs">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="outline" className="font-mono text-foreground">
-                  {action.action_id}
-                </Badge>
-                <Badge variant="outline" className="font-mono text-primary">
-                  target: {action.target}
-                </Badge>
-                <Badge variant="outline" className="capitalize text-warning">
-                  risk: {action.risk}
-                </Badge>
+            <dl className="grid gap-2 border-y py-4 text-sm">
+              <div className="flex flex-wrap gap-x-2">
+                <dt className="text-muted-foreground">Action</dt>
+                <dd className="text-foreground">
+                  {capitalize(humanize(action.action_id))} on {action.target}, {action.risk} risk
+                </dd>
               </div>
-              <p className="font-mono break-all text-muted-foreground">
-                hash: {action.action_hash ?? '—'}
-              </p>
-            </div>
+              <div className="flex flex-wrap gap-x-2">
+                <dt className="text-muted-foreground">Action hash</dt>
+                <dd className="break-all text-foreground">{action.action_hash ?? 'not issued'}</dd>
+              </div>
+            </dl>
 
             <div className="grid gap-2">
               <Label htmlFor="approve-typed-target">
-                Type target service (<span className="font-mono text-primary">{action.target}</span>)
+                Type <span className="font-bold">{action.target}</span> to confirm the target
               </Label>
               <Input
                 id="approve-typed-target"
                 placeholder={action.target}
                 value={typedTarget}
                 onChange={(e) => setTypedTarget(e.target.value)}
-                className="font-mono"
                 autoComplete="off"
                 required
               />
@@ -126,10 +125,10 @@ export function ApprovalDialog({ action, open, onOpenChange }: ApprovalDialogPro
                 onClick={() => handleOpenChange(false)}
                 disabled={decideMutation.isPending}
               >
-                Cancel
+                Don&apos;t approve
               </Button>
               <Button type="submit" disabled={!canSubmit}>
-                {decideMutation.isPending ? 'Approving...' : 'Confirm & Approve'}
+                {decideMutation.isPending ? 'Approving…' : `Approve ${noun}`}
               </Button>
             </DialogFooter>
           </form>

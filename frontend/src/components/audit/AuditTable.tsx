@@ -13,20 +13,23 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { formatUtcTimestamp, humanize } from '@/lib/statusStyles'
 import { cn } from '@/lib/utils'
 import type { AuditActor, AuditLogEntry } from '@/types/api'
 
+// Gemini gets the "proposed" line (dashed): AI output is marked by line style, not colour.
 const ACTOR_STYLES: Record<AuditActor, string> = {
-  user: 'border-primary/50 bg-primary/10 text-primary',
-  system: 'border-border bg-muted text-muted-foreground',
-  gemini: 'border-ai/50 bg-ai/10 text-ai',
-  executor: 'border-warning/50 bg-warning/10 text-warning',
+  user: 'border-primary text-primary',
+  system: 'border-rule text-muted-foreground',
+  gemini: 'border-dashed border-ink-muted text-foreground',
+  executor: 'border-warning text-warning',
 }
 
-function formatUtcTimestamp(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return date.toISOString().replace('T', ' ').slice(0, 19) + 'Z'
+const ACTOR_LABELS: Record<AuditActor, string> = {
+  user: 'User',
+  system: 'System',
+  gemini: 'Gemini',
+  executor: 'Executor',
 }
 
 function truncateHash(hash: string | null): string {
@@ -43,24 +46,24 @@ function AuditRow({ entry }: { entry: AuditLogEntry }) {
       await navigator.clipboard.writeText(hash)
       toast.success('Audit hash copied')
     } catch {
-      toast.error('Failed to copy audit hash')
+      toast.error('The audit hash was not copied')
     }
   }
 
   return (
     <>
       <TableRow>
-        <TableCell className="font-mono text-xs text-muted-foreground">
+        <TableCell className="text-xs text-muted-foreground">
           {formatUtcTimestamp(entry.at)}
         </TableCell>
         <TableCell>
-          <Badge variant="outline" className={cn('font-mono text-xs', ACTOR_STYLES[entry.actor])}>
-            {entry.actor}
+          <Badge variant="outline" className={cn(ACTOR_STYLES[entry.actor])}>
+            {ACTOR_LABELS[entry.actor]}
           </Badge>
         </TableCell>
-        <TableCell className="font-mono text-xs text-foreground">{entry.event}</TableCell>
-        <TableCell className="font-mono text-xs">
-          <span className="text-muted-foreground">{entry.entity}: </span>
+        <TableCell className="text-sm text-foreground">{humanize(entry.event)}</TableCell>
+        <TableCell className="text-sm">
+          <span className="text-muted-foreground">{humanize(entry.entity)} </span>
           {entry.entity === 'incident' ? (
             <Link to={`/incidents/${entry.entity_id}`} className="text-primary hover:underline">
               {entry.entity_id}
@@ -78,19 +81,19 @@ function AuditRow({ entry }: { entry: AuditLogEntry }) {
             aria-expanded={expanded}
           >
             {expanded ? <ChevronDownIcon className="size-3" /> : <ChevronRightIcon className="size-3" />}
-            {expanded ? 'Hide' : 'Payload'}
+            {expanded ? 'Hide payload' : 'Show payload'}
           </Button>
         </TableCell>
         <TableCell>
-          <div className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
-            <span title={`hash: ${entry.hash} | prev: ${entry.prev_hash ?? '—'}`}>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span title={`Hash ${entry.hash}, previous ${entry.prev_hash ?? 'none'}`}>
               {truncateHash(entry.hash)}
             </span>
             <Button
               type="button"
               variant="ghost"
               size="icon-xs"
-              aria-label="Copy hash"
+              aria-label="Copy audit hash"
               onClick={() => handleCopyHash(entry.hash)}
             >
               <CopyIcon className="size-3" />
@@ -100,15 +103,29 @@ function AuditRow({ entry }: { entry: AuditLogEntry }) {
       </TableRow>
       {expanded ? (
         <TableRow>
-          <TableCell colSpan={6} className="bg-background p-4 whitespace-normal">
+          <TableCell colSpan={6} className="p-4 whitespace-normal">
             <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap gap-4 font-mono text-xs text-muted-foreground">
-                <span>id: {entry.id}</span>
-                <span>prev_hash: {entry.prev_hash ?? '—'}</span>
-                <span>hash: {entry.hash}</span>
-                {entry.actor_user_id ? <span>user: {entry.actor_user_id}</span> : null}
-              </div>
-              <pre className="overflow-x-auto rounded-lg border bg-surface p-4 font-mono text-xs text-foreground">
+              <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs">
+                <div className="flex gap-1">
+                  <dt className="text-muted-foreground">Entry</dt>
+                  <dd className="text-foreground">{entry.id}</dd>
+                </div>
+                <div className="flex gap-1">
+                  <dt className="text-muted-foreground">Previous hash</dt>
+                  <dd className="break-all text-foreground">{entry.prev_hash ?? 'none'}</dd>
+                </div>
+                <div className="flex gap-1">
+                  <dt className="text-muted-foreground">Hash</dt>
+                  <dd className="break-all text-foreground">{entry.hash}</dd>
+                </div>
+                {entry.actor_user_id ? (
+                  <div className="flex gap-1">
+                    <dt className="text-muted-foreground">User</dt>
+                    <dd className="text-foreground">{entry.actor_user_id}</dd>
+                  </div>
+                ) : null}
+              </dl>
+              <pre className="overflow-x-auto border bg-ground p-4 font-mono text-xs text-foreground">
                 {JSON.stringify(entry.payload, null, 2)}
               </pre>
             </div>
@@ -121,10 +138,10 @@ function AuditRow({ entry }: { entry: AuditLogEntry }) {
 
 export function AuditTable({ entries }: { entries: AuditLogEntry[] }) {
   return (
-    <div className="rounded-lg border bg-card">
+    <div className="border-y">
       <Table>
         <TableHeader>
-          <TableRow>
+          <TableRow className="hover:bg-transparent">
             <TableHead>Time (UTC)</TableHead>
             <TableHead>Actor</TableHead>
             <TableHead>Event</TableHead>

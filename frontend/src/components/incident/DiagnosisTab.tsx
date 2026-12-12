@@ -15,6 +15,8 @@ import type {
   Service,
 } from '@/types/api'
 
+const DEFAULT_DEGRADED_BANNER = 'Gemini unavailable — ranking below is rule-based only.'
+
 function formatUtcTimestamp(iso: string | null | undefined): string {
   if (!iso) return 'unknown time'
   const date = new Date(iso)
@@ -56,6 +58,11 @@ export function DiagnosisTab({
   }
 
   const isDegraded = investigation.status === 'degraded' || investigation.degraded
+  const degradedReason =
+    typeof investigation.degraded_reason === 'string'
+      ? investigation.degraded_reason.trim()
+      : ''
+  const degradedMessage = degradedReason || DEFAULT_DEGRADED_BANNER
   const isReplay = investigation.mode === 'bundle'
   const replayTime = formatUtcTimestamp(investigation.started_at ?? incident.window_start)
   const validEvidenceIds = new Set<string>(investigation.evidence_ids)
@@ -77,7 +84,7 @@ export function DiagnosisTab({
           className="flex items-center gap-2 rounded-lg border border-warning/50 bg-warning/10 px-4 py-4 text-sm font-medium text-warning"
         >
           <AlertTriangleIcon className="size-4 shrink-0" aria-hidden />
-          <span>Gemini unavailable — ranking below is rule-based only.</span>
+          <span>{degradedMessage}</span>
         </div>
       ) : null}
 

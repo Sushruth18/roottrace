@@ -194,6 +194,7 @@ export interface LlmCallsResponse {
 export interface InvestigationSummary {
   id: string
   status: InvestigationStatus
+  degraded_reason?: string | null
   mode: string | null
   started_at: string | null
   finished_at: string | null
@@ -210,6 +211,7 @@ export interface Investigation {
   error: string | null
   model: string | null
   degraded: boolean
+  degraded_reason?: string | null
   summary: string | null
   symptom_services: Service[]
   uncertainty: string | null

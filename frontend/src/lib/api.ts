@@ -1,4 +1,5 @@
 import { API_BASE_URL, USE_MOCKS } from '@/lib/config'
+import { getStaticEvalResults } from '@/lib/evalStatic'
 import {
   mockDecideAction,
   mockDryRunAction,
@@ -191,6 +192,7 @@ interface RawInvestigationDetailOut {
   id: string
   incident_id: string
   status: InvestigationStatus
+  degraded_reason?: string | null
   mode: string | null
   started_at: string | null
   finished_at: string | null
@@ -337,6 +339,7 @@ export async function getInvestigation(id: string): Promise<Investigation> {
     error: raw.error,
     model: lastCallModel,
     degraded: raw.status === 'degraded',
+    degraded_reason: raw.degraded_reason ?? null,
     summary: raw.summary ?? null,
     symptom_services: (raw.symptom_services ?? []) as Service[],
     uncertainty: raw.uncertainty ?? null,
@@ -477,17 +480,10 @@ export async function decideAction(
   return res.action
 }
 
-// PROVISIONAL (confirm with MS — evaluation router is still a stub)
+// Statically bundled from eval/reports/2026-12-10/results.json while /api/evaluation is a stub.
 export async function getEvalResults(): Promise<EvalResults | null> {
   if (USE_MOCKS) return mockGetEvalResults()
-  try {
-    return await apiGet<EvalResults>('/evaluation')
-  } catch (err) {
-    if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
-      return null
-    }
-    throw err
-  }
+  return getStaticEvalResults()
 }
 
 export async function listAuditLog(

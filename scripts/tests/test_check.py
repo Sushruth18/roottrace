@@ -1,5 +1,7 @@
 """scripts/check.py against a fake machine: every row, exit codes, the demo requirements."""
 
+from types import SimpleNamespace
+
 import check
 import pytest
 
@@ -108,7 +110,9 @@ class FakeMachine(check.Source):
 
 
 @pytest.fixture
-def machine(stack):
+def machine(stack, monkeypatch):
+    # The fake token mtimes count back from NOW, so check.main must read the same clock.
+    monkeypatch.setattr(check, "time", SimpleNamespace(time=lambda: NOW))
     return FakeMachine(stack)
 
 

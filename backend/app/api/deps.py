@@ -30,7 +30,7 @@ def get_current_user(session: SessionDep) -> User:
     to routes using real authenticated user identity; keep GET /api/health and SSE
     exempt; do not use IP-based rate limiting).
     """
-    role_priority = case((User.role == "responder", 0), else_=1)
+    role_priority = case((User.role == "approver", 0), else_=1)
     user = session.scalars(
         select(User)
         .where(User.is_active.is_(True), User.role.in_(_RESPONDER_OR_HIGHER))

@@ -323,6 +323,21 @@ def test_approve_action_success_token_audit_and_sse(
 # ------------------------------------------------------------------ authorization & roles
 
 
+def test_current_user_is_the_approver_when_both_exist(app_and_client, sessions):
+    _, client, settings = app_and_client
+    _, act_id, _ = _seed_action(sessions, settings, status="dry_run_done")
+
+    _seed_user(sessions, username="first-responder", role="responder")
+    with sessions() as session:
+        assert get_current_user(session).username == "first-responder"
+
+    _seed_user(sessions, username="later-approver", role="approver")
+    with sessions() as session:
+        assert get_current_user(session).username == "later-approver"
+    r = client.post(f"/api/actions/{act_id}/approve", json={"typed_target": "payment"})
+    assert r.status_code == 200, r.text
+
+
 def test_role_enforcement_across_approve_block_cancel(app_and_client, sessions):
     app, client, settings = app_and_client
     _, act_id, _ = _seed_action(sessions, settings, status="dry_run_done")

@@ -952,3 +952,28 @@ def test_reconcile_observe_error_while_executing_preserves_status_and_retries(
         assert rec_job.attempts == 1
         assert len(exec_jobs) == 1 and exec_jobs[0].attempts == 1
         assert ver_jobs == []
+
+    # Attempt 2 of 3 still retries; the last one gives up and asks for inspection
+    run_job(sessions, claim_job(sessions, "test:w1"), settings, reg)
+    with sessions() as session:
+        row = session.get(Action, action_id)
+        rec_job = session.get(Job, rec_job_id)
+        assert row.status == "executing" and "needs_inspection" not in row.result
+        assert rec_job.status == "queued" and rec_job.attempts == 2
+
+    run_job(sessions, claim_job(sessions, "test:w1"), settings, reg)
+    with sessions() as session:
+        row = session.get(Action, action_id)
+        rec_job = session.get(Job, rec_job_id)
+        assert rec_job.status == "failed" and rec_job.attempts == 3
+        assert row.status == "failed"
+        assert row.result["outcome"] == "unknown"
+        assert row.result["needs_inspection"] is True
+        assert row.result["code"] == "execution_error"
+        assert (
+            list(session.scalars(select(Action).where(Action.status == "executing")))
+            == []
+        )
+        assert (
+            list(session.scalars(select(Job).where(Job.kind == "verify_action"))) == []
+        )

@@ -499,7 +499,6 @@ def reconcile_action_handler(
     observer_fn: Callable[[Action], Observation] | None = None,
 ) -> Handler:
     """Inspect the cluster via SK's observe_action(action) and reconcile state."""
-    del settings
 
     def reconcile_action(ctx: JobContext) -> None:
         action_id = uuid.UUID(str(ctx.payload["action_id"]))
@@ -552,6 +551,10 @@ def reconcile_action_handler(
                             preserved["reason"] = prior_result["reason"]
                     preserved["outcome"] = "unknown"
                     preserved["observe_error"] = str(exc).replace("\x00", "")[:500]
+                    if ctx.attempt >= settings.job_max_attempts:
+                        # No retry is left to move it out of "executing".
+                        locked.status = "failed"
+                        preserved["needs_inspection"] = True
                     locked.result = preserved
                     events.publish(
                         session,

@@ -1,7 +1,7 @@
 """Seed reference data: `uv run python -m app.db.seed` (from backend/). Safe to rerun.
 
-Services, plus one passwordless dev responder so that reviews work before login
-exists. Real accounts come with authentication.
+Services, plus one passwordless dev responder and dev approver so that reviews and
+approvals work before login exists. Real accounts come with authentication.
 """
 
 from __future__ import annotations
@@ -77,17 +77,53 @@ def seed_dev_responder(session: Session) -> bool:
     return True
 
 
+DEV_APPROVER = "dev-approver"
+
+
+def seed_dev_approver(session: Session) -> bool:
+    """Add dev-approver only when no approver is active (approve and execute need one).
+    Never changes an existing row, not even its own. True if it added one. No password
+    hash. Does not commit.
+    """
+    active = session.scalar(
+        select(User.id)
+        .where(User.role == "approver", User.is_active.is_(True))
+        .limit(1)
+    )
+    if active is not None:
+        return False
+    added = session.scalar(
+        insert(User)
+        .values(
+            username=DEV_APPROVER,
+            role="approver",
+            display_name="Dev approver",
+            password_hash=None,
+            is_active=True,
+        )
+        .on_conflict_do_nothing(index_elements=[User.username])
+        .returning(User.id)
+    )
+    return added is not None
+
+
 def main() -> None:
     engine = make_engine()
     with make_session_factory(engine).begin() as session:
         count = seed_services(session)
-        added = seed_dev_responder(session)
+        added_responder = seed_dev_responder(session)
+        added_approver = seed_dev_approver(session)
     engine.dispose()
     print(f"seeded {count} services")
     print(
         f"added user {DEV_RESPONDER}"
-        if added
-        else "an active responder exists: users unchanged"
+        if added_responder
+        else "an active responder exists: no responder added"
+    )
+    print(
+        f"added user {DEV_APPROVER}"
+        if added_approver
+        else f"no approver added (one is active, or an inactive {DEV_APPROVER} exists)"
     )
 
 

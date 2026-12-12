@@ -1,5 +1,6 @@
 // Run from frontend/: node --test src/lib/evalValidation.test.mjs
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { after, before, test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -8,12 +9,14 @@ import { ssrTestServer } from '../components/incident/ssrTestServer.mjs'
 
 let server
 let validation
+let evalStatic
 let failureListMod
 let mocks
 
 before(async () => {
   server = await ssrTestServer()
   validation = await server.ssrLoadModule('/src/lib/evalValidation.ts')
+  evalStatic = await server.ssrLoadModule('/src/lib/evalStatic.ts')
   failureListMod = await server.ssrLoadModule('/src/components/evaluation/FailureList.tsx')
   mocks = await server.ssrLoadModule('/src/mocks/s7.ts')
 })
@@ -126,4 +129,17 @@ test('formatFailureField and FailureList render strings, null, answer, and truth
   assert.ok(html.includes('order / cpu_saturation (medium)'))
   assert.ok(html.includes('order / memory_exhaustion'))
   assert.ok(!html.includes('[object Object]'))
+})
+
+test('static Dec 10 report passes validateEvalResults and matches evalStatic loader', () => {
+  const reportUrl = new URL('../../../eval/reports/2026-12-10/results.json', import.meta.url)
+  const raw = JSON.parse(readFileSync(reportUrl, 'utf8'))
+
+  const res = validation.validateEvalResults(raw)
+  assert.equal(res.ok, true)
+
+  const bundled = evalStatic.getStaticEvalResults()
+  assert.equal(bundled.eval_id, raw.eval_id)
+  assert.equal(bundled.runs.length, raw.runs.length)
+  assert.equal(bundled.failures.length, raw.failures.length)
 })

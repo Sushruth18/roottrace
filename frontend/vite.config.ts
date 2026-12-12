@@ -12,6 +12,9 @@ export default defineConfig({
     },
   },
   server: {
+    fs: {
+      allow: [path.resolve(__dirname, '..')],
+    },
     proxy: {
       // FastAPI backend (MS) during development; same-origin /api in production.
       '/api': 'http://localhost:8000',

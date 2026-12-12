@@ -330,6 +330,7 @@ export async function mockRerunInvestigation(
     error: null,
     model: 'gemini-2.5-flash',
     degraded: false,
+    degraded_reason: null,
     summary: `Initial investigation for ${incident.title} on ${primaryService}.`,
     symptom_services: incident.services.slice(1),
     uncertainty: 'No supporting telemetry signals exist yet for this synthetic alert.',

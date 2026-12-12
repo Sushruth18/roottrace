@@ -521,6 +521,7 @@ export const s7Investigation: Investigation = {
   error: null,
   model: 'gemini-2.5-flash',
   degraded: false,
+  degraded_reason: null,
   summary: s7ExampleAnswer.summary,
   symptom_services: s7ExampleAnswer.symptom_services,
   uncertainty: s7ExampleAnswer.uncertainty,

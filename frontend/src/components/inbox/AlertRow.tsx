@@ -27,16 +27,22 @@ export function AlertRow({
         ) : (
           <span className="text-xs text-muted-foreground">{SEVERITY_LABELS[alert.severity]}</span>
         )}
-        <span className="text-sm font-bold text-foreground">{alert.name}</span>
-        <span className="text-xs text-muted-foreground">on {alert.service ?? 'unknown service'}</span>
+        <span className="min-w-0 text-sm font-bold wrap-anywhere text-foreground">{alert.name}</span>
+        <span className="min-w-0 text-xs wrap-anywhere text-muted-foreground">
+          on <span translate="no">{alert.service ?? 'unknown service'}</span>
+        </span>
       </div>
 
-      {alert.summary ? <p className="text-sm text-muted-foreground">{alert.summary}</p> : null}
+      {alert.summary ? <p className="text-sm wrap-anywhere text-muted-foreground">{alert.summary}</p> : null}
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="text-muted-foreground">{formatUtcTimestamp(alert.started_at)}</span>
         {alert.incident_id ? (
-          <Link to={`/incidents/${alert.incident_id}`} className="text-primary hover:underline">
+          <Link
+            to={`/incidents/${alert.incident_id}`}
+            translate="no"
+            className="text-primary hover:underline"
+          >
             {alert.incident_id}
           </Link>
         ) : (

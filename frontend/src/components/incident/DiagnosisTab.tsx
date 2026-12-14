@@ -111,9 +111,14 @@ export function DiagnosisTab({
           {investigation.summary ?? 'Not reported by backend'}
         </p>
         <p className="text-sm text-muted-foreground">
-          {investigation.symptom_services.length === 0
-            ? 'No downstream symptom services reported.'
-            : `Symptoms seen downstream in ${investigation.symptom_services.join(', ')}.`}{' '}
+          {investigation.symptom_services.length === 0 ? (
+            'No downstream symptom services reported.'
+          ) : (
+            <>
+              Symptoms seen downstream in{' '}
+              <span translate="no">{investigation.symptom_services.join(', ')}</span>.
+            </>
+          )}{' '}
           Investigation status: {humanize(investigation.status)}.
         </p>
       </Section>

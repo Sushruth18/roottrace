@@ -46,7 +46,10 @@ export function ConsideredChangesList({
                     onSelect={onSelectEvidence}
                   />
                 ) : (
-                  <span className="text-sm text-muted-foreground">
+                  <span
+                    translate={change.service ? 'no' : undefined}
+                    className="text-sm text-muted-foreground"
+                  >
                     {change.service ?? 'Change'}
                   </span>
                 )}

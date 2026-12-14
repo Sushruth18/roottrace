@@ -129,7 +129,7 @@ export function SignalsTab({
             <SelectContent>
               <SelectItem value="all">All services</SelectItem>
               {SERVICES.map((svc) => (
-                <SelectItem key={svc} value={svc}>
+                <SelectItem key={svc} value={svc} translate="no">
                   {svc}
                 </SelectItem>
               ))}
@@ -171,11 +171,11 @@ export function SignalsTab({
                       onSelectEvidence(item.id, item.verification ?? undefined)
                     }
                   }}
-                  className="cursor-pointer focus-visible:bg-panel focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                  className="cursor-pointer focus-visible:bg-panel"
                 >
                   <TableCell className="font-mono text-xs text-primary">{item.id}</TableCell>
                   <TableCell className="text-sm text-foreground">{humanize(item.type)}</TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
+                  <TableCell translate="no" className="text-sm text-muted-foreground">
                     {item.service ?? '—'}
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">

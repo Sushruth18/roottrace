@@ -32,6 +32,9 @@ function fakeDarkQuery(dark) {
     },
     addEventListener: (type, fn) => type === 'change' && listeners.add(fn),
     removeEventListener: (type, fn) => type === 'change' && listeners.delete(fn),
+    get listenerCount() {
+      return listeners.size
+    },
     flip(next) {
       dark = next
       for (const fn of listeners) fn({ matches: next })
@@ -113,6 +116,7 @@ test('on System, an OS switch while the page is open is followed', () => {
 
 test('after leaving System for Light, an OS switch to dark is ignored', () => {
   const { controller, root, query } = setup({ stored: 'system', dark: true })
+  controller.subscribe(() => {})
   controller.setTheme('light')
   query.flip(true)
   assert.deepEqual([...root.classes], ['light'])
@@ -131,5 +135,53 @@ test('blocked storage (getItem and setItem throw) still gives light, and switchi
   const controller = theme.createThemeController({ storage: blocked, darkQuery: fakeDarkQuery(true), root })
   assert.equal(controller.getTheme(), 'light')
   controller.setTheme('dark')
+  assert.deepEqual([...root.classes], ['dark'])
+})
+
+/**
+ * StrictMode runs the useState initializer twice: two controllers share one page, one OS query and
+ * one stored value, but React keeps (and subscribes to) only one of them.
+ */
+function strictModePair({ stored, dark = false }) {
+  const storage = fakeStorage({ 'roottrace-theme': stored })
+  const query = fakeDarkQuery(dark)
+  const root = fakeRoot()
+  const make = () => theme.createThemeController({ storage, darkQuery: query, root })
+  return { pair: [make(), make()], query, root }
+}
+
+for (const [which, index] of [['first', 0], ['second', 1]]) {
+  test(`StrictMode, ${which} controller kept: System saved, pick Light, OS switches to dark, page stays light`, () => {
+    const { pair, query, root } = strictModePair({ stored: 'system', dark: false })
+    const kept = pair[index]
+    kept.subscribe(() => {})
+    kept.setTheme('light')
+    query.flip(true)
+    assert.deepEqual([...root.classes], ['light'])
+    assert.equal(root.style.colorScheme, 'light')
+  })
+}
+
+test('the OS listener exists only while something is subscribed', () => {
+  const { controller, root, query } = setup({ stored: 'system', dark: false })
+  assert.equal(query.listenerCount, 0)
+
+  const first = controller.subscribe(() => {})
+  const second = controller.subscribe(() => {})
+  assert.equal(query.listenerCount, 1)
+
+  first()
+  assert.equal(query.listenerCount, 1)
+  second()
+  assert.equal(query.listenerCount, 0)
+
+  query.flip(true)
+  assert.deepEqual([...root.classes], ['light'])
+})
+
+test('on System, an OS switch made while nothing was subscribed is applied on subscribe', () => {
+  const { controller, root, query } = setup({ stored: 'system', dark: false })
+  query.flip(true)
+  controller.subscribe(() => {})
   assert.deepEqual([...root.classes], ['dark'])
 })

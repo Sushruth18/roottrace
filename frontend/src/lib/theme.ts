@@ -15,7 +15,7 @@ type ThemeRoot = {
 
 export type ThemeControllerDeps = {
   storage: Pick<Storage, 'getItem' | 'setItem'>
-  darkQuery: Pick<MediaQueryList, 'matches' | 'addEventListener'>
+  darkQuery: Pick<MediaQueryList, 'matches' | 'addEventListener' | 'removeEventListener'>
   root: ThemeRoot
 }
 
@@ -43,11 +43,11 @@ export function createThemeController({ storage, darkQuery, root }: ThemeControl
   const listeners = new Set<() => void>()
   const notify = () => listeners.forEach((fn) => fn())
 
-  darkQuery.addEventListener('change', () => {
+  const onSystemChange = () => {
     if (theme !== 'system') return
     apply()
     notify()
-  })
+  }
 
   return {
     getTheme: () => theme,
@@ -62,9 +62,20 @@ export function createThemeController({ storage, darkQuery, root }: ThemeControl
       apply()
       notify()
     },
+    /**
+     * The OS listener lives only while someone is subscribed. A controller React throws away
+     * (StrictMode runs the initializer twice) is never subscribed, so it can never touch the page.
+     */
     subscribe(fn: () => void) {
+      if (listeners.size === 0) {
+        darkQuery.addEventListener('change', onSystemChange)
+        if (theme === 'system') apply() // the OS may have switched while nothing was listening
+      }
       listeners.add(fn)
-      return () => void listeners.delete(fn)
+      return () => {
+        listeners.delete(fn)
+        if (listeners.size === 0) darkQuery.removeEventListener('change', onSystemChange)
+      }
     },
   }
 }

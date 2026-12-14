@@ -202,11 +202,14 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    /* The colour is set up front so a transition-colors control never fades its ring in from the text colour. */
+    @apply border-border outline-link;
   }
   html {
     @apply font-sans antialiased;
     font-variant-numeric: tabular-nums;
+    /* TopNav publishes its height; the extra 4px keeps the focus ring clear of the header too. */
+    scroll-padding-top: calc(var(--rt-header-height, 3.5rem) + 4px);
   }
   /* Set by ThemeProvider for one frame while the theme changes: colours swap, nothing animates. */
   html.switching *,
@@ -217,6 +220,43 @@
   body {
     @apply bg-background text-foreground;
   }
+}
+
+/*
+ * One focus ring for every control (DESIGN.md: a 2px link outline, offset 2px).
+ * Unlayered on purpose, so it beats the outline-none utilities in the component library.
+ */
+:focus-visible {
+  outline: 2px solid var(--rt-link);
+  outline-offset: 2px;
+}
+
+/* Rows, list options and the page body run edge to edge or sit in a scroll box: draw their ring inside. */
+tr:focus-visible,
+main:focus-visible,
+[role='option']:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Dropdowns focus whatever the pointer is over; that already has its highlight, so no ring as well. */
+[role='option']:hover:focus-visible {
+  outline: none;
+}
+
+/*
+ * Libraries that style their own outline, so these need !important: Radix sets outline: none inline on
+ * a tab list, which can hold focus itself after a mouse click; Sonner's stylesheet removes it from
+ * toasts; and service map nodes touch the map's edges (and carry an inline outline when selected), so
+ * their ring is drawn inside the border.
+ */
+[role='tablist']:focus-visible,
+[data-sonner-toaster]:focus-visible,
+[data-sonner-toast]:focus-visible {
+  outline: 2px solid var(--rt-link) !important;
+}
+.react-flow__node:focus-visible {
+  outline: 2px solid var(--rt-link) !important;
+  outline-offset: -4px !important;
 }
 
 /* React Flow picks its own background under color-scheme: dark; the service map sits on the tile instead. */

@@ -186,7 +186,11 @@ export function TimelineTab({
                 <Badge variant="outline" className={KIND_STYLES[ev.kind]}>
                   {KIND_LABELS[ev.kind]}
                 </Badge>
-                {ev.service ? <span className="text-muted-foreground">{ev.service}</span> : null}
+                {ev.service ? (
+                  <span translate="no" className="text-muted-foreground">
+                    {ev.service}
+                  </span>
+                ) : null}
                 {ev.badge ? (
                   <span className="ml-auto text-muted-foreground">{ev.badge}</span>
                 ) : null}

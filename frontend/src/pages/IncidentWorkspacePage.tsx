@@ -140,7 +140,7 @@ export function IncidentWorkspacePage() {
             )}
           </TabsContent>
 
-          <TabsContent value="signals" className="grid gap-8">
+          <TabsContent value="signals" className="grid grid-cols-1 gap-8">
             <SignalsTab
               investigationId={investigation?.id ?? ''}
               selectedService={selectedService}
@@ -148,7 +148,7 @@ export function IncidentWorkspacePage() {
             />
           </TabsContent>
 
-          <TabsContent value="timeline" className="grid gap-8">
+          <TabsContent value="timeline" className="grid grid-cols-1 gap-8">
             <TimelineTab
               alerts={alerts}
               investigation={investigation}
@@ -158,7 +158,7 @@ export function IncidentWorkspacePage() {
             />
           </TabsContent>
 
-          <TabsContent value="actions" className="grid gap-8">
+          <TabsContent value="actions" className="grid grid-cols-1 gap-8">
             <ActionsTab incidentId={incident.id} />
           </TabsContent>
         </Tabs>

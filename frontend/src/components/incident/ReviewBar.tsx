@@ -171,7 +171,7 @@ export function ReviewBar({ incidentId, hypotheses }: ReviewBarProps) {
                       </SelectTrigger>
                       <SelectContent>
                         {SERVICES.map((svc) => (
-                          <SelectItem key={svc} value={svc}>
+                          <SelectItem key={svc} value={svc} translate="no">
                             {svc}
                           </SelectItem>
                         ))}

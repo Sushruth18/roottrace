@@ -47,15 +47,15 @@ export function IncidentHeader({
   }
 
   const alertCount = `${incident.alert_count} ${incident.alert_count === 1 ? 'alert' : 'alerts'}`
-  const services = incident.services.length > 0 ? `, across ${incident.services.join(', ')}` : ''
-
   return (
     <header className="mb-8 flex flex-col gap-6 border-b pb-6">
       <title>{`${incident.id} – RootTrace`}</title>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex max-w-prose flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm text-primary">{incident.id}</span>
+            <span translate="no" className="text-sm text-primary">
+              {incident.id}
+            </span>
             <Badge variant="outline" className={SEVERITY_STYLES[incident.severity]}>
               {SEVERITY_LABELS[incident.severity]}
             </Badge>
@@ -78,7 +78,12 @@ export function IncidentHeader({
           <h1 className="text-2xl font-bold text-foreground">{incident.title}</h1>
           <p className="text-sm text-muted-foreground">
             {alertCount} since first signal {formatUtcTimestamp(incident.opened_at)}
-            {services}.
+            {incident.services.length > 0 ? (
+              <>
+                , across <span translate="no">{incident.services.join(', ')}</span>
+              </>
+            ) : null}
+            .
           </p>
         </div>
 

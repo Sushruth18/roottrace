@@ -1,0 +1,619 @@
+---
+# gstack: design-md-format=spec
+name: RootTrace Control room
+description: A bright incident board of white tiles on a cool grey floor, built to be read from the back of a room; one answer, sized like an answer, with trust drawn as a line that hardens.
+colors:
+  floor: "#DDE2E7"
+  tile: "#FFFFFF"
+  tile-2: "#F1F3F5"
+  line: "#B9C1CA"
+  line-strong: "#5B6470"
+  ink: "#0F1318"
+  ink-muted: "#48505A"
+  cobalt: "#1747E0"
+  cobalt-hover: "#0F38BD"
+  on-cobalt: "#FFFFFF"
+  link: "#1747E0"
+  link-tint: "#E4EAFD"
+  critical: "#B3261E"
+  critical-text: "#9A1E17"
+  critical-tint: "#FCE9E7"
+  warning: "#875400"
+  warning-text: "#7A4C00"
+  warning-tint: "#FBF0DC"
+  healthy: "#17703D"
+  diff-bg: "#F1F3F5"
+  diff-removed: "#48505A"
+  diff-added: "#0F1318"
+  floor-night: "#0C0F13"
+  tile-night: "#151A20"
+  tile-2-night: "#1D232B"
+  line-night: "#4E5967"
+  line-strong-night: "#808C99"
+  ink-night: "#EEF2F6"
+  ink-muted-night: "#A7B1BE"
+  cobalt-night: "#7096FF"
+  cobalt-hover-night: "#93B0FF"
+  on-cobalt-night: "#0C0F13"
+  link-night: "#86A6FF"
+  link-tint-night: "rgba(134, 166, 255, 0.12)"
+  critical-night: "#FF7B72"
+  critical-text-night: "#FF948C"
+  critical-tint-night: "rgba(255, 123, 114, 0.16)"
+  warning-night: "#F2B441"
+  warning-text-night: "#F5C266"
+  warning-tint-night: "rgba(242, 180, 65, 0.12)"
+  healthy-night: "#5BD48C"
+  diff-bg-night: "#0C0F13"
+  diff-removed-night: "#A7B1BE"
+  diff-added-night: "#EEF2F6"
+typography:
+  display:
+    fontFamily: Archivo
+    fontWeight: 780
+    fontSize: 64px
+    lineHeight: 0.95
+    letterSpacing: -0.03em
+    fontStretch: 118%
+  count:
+    fontFamily: Archivo
+    fontWeight: 780
+    fontSize: 104px
+    lineHeight: 0.95
+    letterSpacing: -0.03em
+    fontStretch: 118%
+  h1:
+    fontFamily: Archivo
+    fontWeight: 780
+    fontSize: 28px
+    lineHeight: 1.15
+    letterSpacing: -0.03em
+    fontStretch: 108%
+  h2:
+    fontFamily: Archivo
+    fontWeight: 700
+    fontSize: 15px
+    lineHeight: 1.3
+  lede:
+    fontFamily: Archivo
+    fontWeight: 450
+    fontSize: 20px
+    lineHeight: 1.45
+  body:
+    fontFamily: Archivo
+    fontWeight: 400
+    fontSize: 15px
+    lineHeight: 1.5
+    fontFeature: tnum
+  data:
+    fontFamily: Archivo
+    fontWeight: 400
+    fontSize: 14px
+    lineHeight: 1.4
+    fontStretch: 92%
+    fontFeature: tnum
+  label:
+    fontFamily: Archivo
+    fontWeight: 700
+    fontSize: 13px
+    lineHeight: 1.3
+  mono:
+    fontFamily: JetBrains Mono
+    fontWeight: 500
+    fontSize: 13px
+    lineHeight: 1.5
+    fontFeature: tnum
+rounded:
+  chip: 6px
+  control: 8px
+  tile: 18px
+  full: 9999px
+spacing:
+  xs: 4px
+  sm: 8px
+  md: 16px
+  lg: 24px
+  xl: 32px
+  2xl: 48px
+  gap: 16px
+  tile-pad: 24px
+  row: 36px
+  drawer: 480px
+components:
+  tile:
+    backgroundColor: "{colors.tile}"
+    borderColor: "{colors.line}"
+    rounded: "{rounded.tile}"
+    padding: "{spacing.tile-pad}"
+  button-primary:
+    backgroundColor: "{colors.cobalt}"
+    textColor: "{colors.on-cobalt}"
+    rounded: "{rounded.control}"
+    height: 40px
+  button-primary-hover:
+    backgroundColor: "{colors.cobalt-hover}"
+  button-secondary:
+    borderColor: "{colors.line-strong}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.control}"
+    height: 40px
+  button-secondary-hover:
+    backgroundColor: "{colors.tile-2}"
+  input:
+    borderColor: "{colors.line-strong}"
+    backgroundColor: "{colors.tile}"
+    rounded: "{rounded.control}"
+    height: 40px
+  chip-verified:
+    borderColor: "{colors.healthy}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.chip}"
+    height: 24px
+  chip-unverified:
+    borderColor: "{colors.line-strong}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.chip}"
+    height: 24px
+  chip-contradicting:
+    borderColor: "{colors.critical}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.chip}"
+    height: 24px
+  badge-critical:
+    backgroundColor: "{colors.critical-tint}"
+    textColor: "{colors.critical-text}"
+    rounded: "{rounded.chip}"
+    height: 24px
+  badge-warning:
+    backgroundColor: "{colors.warning-tint}"
+    textColor: "{colors.warning-text}"
+    rounded: "{rounded.chip}"
+    height: 24px
+  badge-verified:
+    borderColor: "{colors.healthy}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.chip}"
+    height: 24px
+  evidence-drawer:
+    backgroundColor: "{colors.tile}"
+    borderColor: "{colors.line-strong}"
+    width: "{spacing.drawer}"
+  nav-link:
+    textColor: "{colors.ink-muted}"
+  nav-link-active:
+    textColor: "{colors.ink}"
+---
+
+# RootTrace Control room
+
+The approved preview is `~/.gstack/projects/Sushruth18-roottrace/designs/design-system-20261215/preview.html`. Every value in the front matter comes from that page's CSS. Its contrast table is computed live from the same tokens.
+
+## Overview
+
+**Creative North Star:** a control-room status board: bright, large and calm. The answer is the biggest thing on screen, and trust is a line you can see harden.
+
+**Product context:** RootTrace turns a Kubernetes alert storm into one incident with a ranked, cited, verified root cause and a remediation a person approves. It is used by SREs and on-call engineers. It is a hackathon prototype for Code Red 2026 (PS-02), shown to judges, most likely on a projector. Never describe it as autonomous or production-ready.
+
+**Mode per surface:**
+- Incident board: operate. It is dense and scannable, and the answer leads.
+- Evidence drawer and tables: read. They show raw values, mono and full sentences.
+- The opening storm collapse: experience. This is the one authored moment.
+- Inbox, evaluation and audit: operate, as plain pages without tiles.
+
+**What the user wants remembered, in this order:**
+1. **Storm to one answer.** A flood of alerts collapses into one ranked root cause. This is the visual and motion centrepiece.
+2. **Trust you can see.** Once the answer appears, its citations and its dashed-to-solid trust line make it believable at a glance.
+
+**Key characteristics:**
+- Light by default. White tiles on a cool grey floor hold up under a projector, where dark greys wash into one surface.
+- A bento board sized by importance. The answer tile spans the left seven columns, and the service name is set at 64px.
+- Archivo in a wide cut for display and in a narrow cut for tables. It is one family whose width carries the hierarchy, not its weight alone.
+- There is no "AI colour". An AI-written answer is ink on a tile with a dashed line. It earns solid, heavier and finally green lines through checks and people.
+- Cobalt is the only colour for action. Red and amber appear only when something is wrong.
+
+## Colors
+
+**Strategy:** restrained. Neutrals carry about 95% of the screen. Cobalt marks what you can act on. Critical and warning mark faults. Green marks only what has been verified.
+
+**Light or dark:** light by default, because the demo runs on a projector in a lit room. A projector lifts blacks and crushes dark greys, so a dark board loses its tile structure (checked with the preview's projector filter: contrast 60%, brightness 110%). Control room night is the same system with a second set of values, offered through the theme switch. The `-night` keys in the front matter are the `.dark` values of the same tokens. They are not separate colours to use directly.
+
+### Tokens and how they map to shadcn
+
+CSS variables are named `--rt-<token>` and defined twice: under `:root, .light` and under `.dark`. They sit outside `@layer base` and are mapped through `@theme inline`, the Tailwind v4 pattern shadcn uses. Components use the shadcn names or `--rt-*`, never hex.
+
+| shadcn variable | Points at | Note |
+|---|---|---|
+| `--background` | `--rt-floor` | The floor shows only in the gaps between tiles |
+| `--foreground` | `--rt-ink` | |
+| `--card`, `--popover` | `--rt-tile` | |
+| `--primary` / `--primary-foreground` | `--rt-cobalt` / `--rt-on-cobalt` | Primary buttons only |
+| `--secondary`, `--muted`, `--accent` | `--rt-tile-2` | shadcn's `--accent` is a hover surface, not the brand colour |
+| `--muted-foreground` | `--rt-ink-muted` | |
+| `--destructive` | `--rt-critical` | |
+| `--border` / `--input` | `--rt-line` / `--rt-line-strong` | |
+| `--ring` | `--rt-link` | |
+
+Expose the rest through `@theme inline` as `--color-cobalt`, `--color-link`, `--color-link-tint`, `--color-critical`, `--color-critical-text`, `--color-critical-tint`, `--color-warning`, `--color-warning-text`, `--color-warning-tint`, `--color-healthy`, `--color-floor`, `--color-tile`, `--color-tile-2`, `--color-line`, `--color-line-strong`, `--color-ink`, `--color-ink-muted`, `--color-diff-bg`, `--color-diff-removed` and `--color-diff-added`. You then get utilities such as `bg-critical-tint` and `text-warning-text`.
+
+**Values that were hard-coded and are now tokens:**
+- `#9A1E17` becomes `critical-text`.
+- `#7A4C00` becomes `warning-text`.
+- The badge backgrounds become `critical-tint` and `warning-tint`.
+- The current-row highlight becomes `link-tint`.
+- The diff colours become `diff-bg`, `diff-removed` and `diff-added`.
+- Shadows become `--rt-shadow-raise` and `--rt-shadow-drawer`. Light: `0 10px 24px -14px rgba(15,19,24,.35)` and `-24px 0 48px -28px rgba(15,19,24,.45)`. Night: `0 12px 28px -14px rgba(0,0,0,.7)` and `-24px 0 48px -24px rgba(0,0,0,.75)`.
+
+The only hex left anywhere is inside the two token blocks.
+
+### Roles
+
+- **Cobalt** (`cobalt`, `link`): primary buttons, links, incident IDs, the focus ring and the current pipeline step. In night it is lightened to `#7096FF` and its button text turns dark (`on-cobalt-night`) so the button keeps 6.9:1.
+- **Critical** (`critical`, `critical-text`, `critical-tint`): firing alert counts, the likely-origin node and its label, error edges on the map, and contradicting evidence (chip border, Contradicts badge, error span rows). `critical` is for strokes and icons. `critical-text` is for text, because it is darker in light and lighter in night so small text stays at 4.5:1 or better.
+- **Warning** (`warning`, `warning-text`, `warning-tint`): alerting nodes, unsupported and inconclusive trust lines, the "What we don't know" heading, the degraded banner, and citations that are not verified.
+- **Green** (`healthy`): see below.
+- **Night tints** are rgba, so they sit on any tile. Their alphas are kept low (0.12 to 0.16) so ink on top stays at 12:1 or better.
+
+### Green, defined
+
+**Green means verified by a machine check or by remediation. It is never used for AI-written text.**
+
+It appears in exactly three places:
+
+1. **Verified citation chips.** The chip's border and check icon are green once the citation verifier has confirmed that the evidence ID exists and backs the claim. The ID text stays ink.
+2. **The Verified badge** in the evidence drawer. It shows when every citation of that item passed the check. The border and icon are green and the label is ink.
+3. **The confirmed-by-remediation trust line**, the 3.5px solid green line on the answer tile, plus the matching status tag. It appears only after the executor ran the approved action and the post-check showed the symptom gone.
+
+Never green:
+- Any text, including a hypothesis, summary, lede or claim, whoever wrote it.
+- The proposed, evidence-verified or human-confirmed states.
+- Buttons, toasts, "resolved" labels, healthy-looking charts and quiet map nodes.
+
+A quiet service is neutral (`line-strong`), not green. If green shows up anywhere else, it's a bug.
+
+### Contrast, both themes
+
+Targets, set for a projector:
+- Ink at least 12:1.
+- Muted text at least 6:1 on tiles.
+- All other text at least 4.5:1 (WCAG AA).
+- Lines that carry meaning, and focus rings, at least 3:1.
+- Night tile edges at least 2.5:1 against the floor, and at least 2:1 after the projector filter.
+
+Tints are composited onto the tile before measuring. **Every pair passes in both themes.** The preview recomputes this table from the live tokens.
+
+| Pair | Target | Light | Night |
+|---|---|---|---|
+| Ink on tile | 12 | 18.64 | 15.55 |
+| Ink on tile 2 | 12 | 16.76 | 14.06 |
+| Ink on floor | 12 | 14.30 | 17.07 |
+| Muted on tile | 6 | 8.17 | 8.06 |
+| Muted on tile 2 | 6 | 7.34 | 7.29 |
+| Muted on floor (incident header meta) | 4.5 | 6.27 | 8.85 |
+| Ink on warning tint (degraded banner) | 12 | 16.51 | 12.35 |
+| Link and incident ID on tile | 4.5 | 6.97 | 7.42 |
+| Incident ID on floor | 4.5 | 5.34 | 8.15 |
+| Button text on cobalt | 4.5 | 6.97 | 6.86 |
+| Button text on cobalt hover | 4.5 | 9.05 | 9.05 |
+| Critical text on tile | 4.5 | 8.16 | 8.22 |
+| Critical text on critical tint (badge) | 4.5 | 6.98 | 6.37 |
+| Warning text on tile | 4.5 | 7.34 | 10.65 |
+| Warning text on warning tint (badge) | 4.5 | 6.50 | 8.46 |
+| Ink on link tint (current row) | 12 | 15.52 | 12.61 |
+| Diff added on diff background | 12 | 16.76 | 17.07 |
+| Diff removed on diff background | 6 | 7.34 | 8.85 |
+| Trust line, proposed and verified (muted) | 3 | 8.17 | 8.06 |
+| Trust line, human-confirmed (ink) | 3 | 18.64 | 15.55 |
+| Trust line, confirmed-by-remediation (healthy) | 3 | 6.14 | 9.36 |
+| Trust line, unsupported (warning) | 3 | 6.37 | 9.48 |
+| Origin outline and error edges (critical) | 3 | 6.54 | 6.94 |
+| Origin outline on its tint | 3 | 5.59 | 5.38 |
+| Line strong (inputs, disabled, quiet nodes) | 3 | 6.00 | 5.11 |
+| Focus ring | 3 | 6.97 | 7.42 |
+| Cobalt fill against tile | 3 | 6.97 | 6.24 |
+| Tile edge against floor | none light, 2.5 night | 1.40 | 2.70 |
+| Tile edge against floor, projector filter | none light, 2 night | 1.26 | 2.10 |
+| Tile against floor | none | 1.30 | 1.10 |
+| Tile against floor, projector filter | none | 1.21 | 1.12 |
+| Line against tile (table rules) | none | 1.82 | 2.46 |
+
+**How the tiles stay separate:**
+- **Light:** the white fill carries the separation, helped by the raise shadow.
+- **Night:** the tile and floor are nearly the same (1.10:1), so the edge does the work. `line-night` was raised from `#313A45` (1.67:1) to `#4E5967` (2.70:1, or 2.10:1 under the projector filter). It is the same token as the table rules, which land at 2.46:1 on a tile: visible but not heavy.
+
+## Typography
+
+**Faces:**
+- **Archivo** (Omnibus-Type, OFL 1.1) for UI, display and data. It is a grotesque with a variable width axis from 62 to 125. The wide cut (118%) gives the service name and the storm count presence at a distance without going ultra-bold. The narrow cut (92%) fits more columns into tables without shrinking the size.
+- **JetBrains Mono** for logs, queries, raw values, evidence IDs and trace IDs only. Its 0/O and 1/l/I are distinct, which matters for IDs read aloud from a projector.
+
+**Loading:**
+- Install `@fontsource-variable/archivo` and import `@fontsource-variable/archivo/wdth.css`. That file carries both the wdth and wght axes, and registers the family as `"Archivo Variable"`.
+- Install `@fontsource-variable/jetbrains-mono` and import `@fontsource-variable/jetbrains-mono/wght.css`. It registers the family as `"JetBrains Mono Variable"`.
+- Set `--font-sans: "Archivo Variable", ui-sans-serif, sans-serif` and `--font-mono: "JetBrains Mono Variable", ui-monospace, monospace`.
+- Both are bundled by Vite, so the app makes no font request off the machine and works offline.
+- Remove the Atkinson Hyperlegible imports.
+- `tabular-nums` stays global.
+
+**Roles** (sizes and weights are in the front matter):
+
+| Role | Where |
+|---|---|
+| display (64px, 780 weight, 118% width) | The service name on the answer tile, and only there |
+| count (104px) | The alert storm count while firing, then "1 incident" |
+| h1 (28px, 108% width) | Incident title |
+| h2 (15px, 700) | Tile headings |
+| lede (20px, 450) | The hypothesis sentence under the service name |
+| body (15px) | Everything else |
+| data (14px, 92% width) | Tables, the alert list, the drawer's raw tables |
+| label (13px, 700) | Small headings ("Supporting evidence (5)"), badges, tags |
+| mono (13px, chips 12.5px) | Evidence IDs, log lines, diffs, span names, attributes |
+
+**Rules:**
+- The minimum text size is 13px, so nothing goes thin on a projector.
+- Body weight never drops below 400.
+- Muted text is never lighter than `ink-muted`.
+- Sentence case everywhere. No ALL CAPS, no " · " joins, no arrows in buttons or links.
+
+## Layout
+
+**Incident board:** a 12-column grid with 16px gaps, inside the 1480px max-width page with 24px side padding. Rows: `auto auto 1fr auto`.
+
+| Tile | Columns | Rows |
+|---|---|---|
+| Answer (rank 1) | 1 to 7 | 1 to 3 |
+| Alert storm | 8 to 12 | 1 |
+| Service map | 8 to 12 | 2 |
+| Rank 2 (collapsed disclosure) | 8 to 12 | 3 |
+| Evidence table | 1 to 8 | 4 |
+| Proposed action | 9 to 12 | 4 |
+
+- Rows 1 and 2 hug their content. Row 3 (rank 2) takes whatever extra height the answer adds, so the service map never stretches and its graph sits right under its heading.
+- "What we don't know" is a section inside the answer tile, under the evidence lists, with a top rule and a warning heading. It is always visible, never a tooltip.
+- The answer's buttons sit at the bottom of the tile (`margin-top: auto`).
+
+**While the storm is firing:**
+- The storm tile spans all 12 columns in row 1, and the alert list flows in two columns.
+- An "Investigating" tile holds the answer's slot (columns 1 to 7, rows 2 to 3). It has a dashed border and a "Not ready" tag, and walks the real `InvestigationStatus` steps: collecting (counting up the evidence items), scoring, gemini, verifying.
+- The map sits beside it (columns 8 to 12, rows 2 to 3), and its nodes take the warning outline as their alerts arrive.
+- The answer and rank 2 are hidden until the collapse.
+
+**Density:** table rows are 36px, tile padding 24px, and the answer tile 32px. Below 1100px the board becomes one column in the order answer, storm, map, rank 2, evidence, action. While firing it is storm, investigating, map.
+
+**Everywhere else** (inbox, evaluation, audit, settings): plain sections on the floor colour, ruled tables, no tiles.
+
+## Elevation & Depth
+
+- **Flat by default.** Tiles have a 1px `line` border and no shadow at rest.
+- **Hover:** a tile that is not the answer lifts with `--rt-shadow-raise` over 160ms.
+- **Evidence drawer:** `--rt-shadow-drawer` (an offset shadow to the left) and a 1.5px `line-strong` left border. Nothing behind it is dimmed.
+- The answer tile draws no border of its own: its trust line is the border (see Components).
+- No glows, no zero-offset blurs, no gradients, no glass.
+
+## Shapes
+
+- **Tile radius 18px.** The answer's trust line is inset 1.5px with radius 17px, so it follows the tile.
+- **Control radius 8px:** buttons, inputs and the theme switch. The switch's outer ring is 11px, its 8px buttons plus its 3px padding.
+- **Chip and badge radius 6px.**
+- **Map nodes:** 7px in viewBox units.
+- **Circles** only for pipeline step dots.
+
+## Components
+
+### Tile
+- White (night: `tile-night`) with a 1px `line` border, 18px radius and 24px padding.
+- Its heading is h2 at the top left, with any meta (for example "Window 10:00 to 10:14Z") at the top right in muted label size.
+
+### Answer tile and the trust ladder
+- The tile's border is an SVG rect drawn over it, so the dash pattern, width and colour can animate.
+- A meta row at the top holds "Rank 1 of 2", the status tag and "Written by <model>". The model name comes from the API, never hard-coded.
+- Below it: the service name (display), then the category and confidence, then the lede.
+- Then "Supporting evidence (n)" and "Contradicting evidence (n)". Each claim is a chip with its evidence ID followed by the claim text.
+- Then "What we don't know", then the buttons.
+
+| Status | Line |
+|---|---|
+| proposed | 2px dashed (9 7), `ink-muted` |
+| evidence_verified | 2px solid, `ink-muted` |
+| human_confirmed | 3.5px solid, `ink` |
+| confirmed_by_remediation | 3.5px solid, `healthy` (one of green's three places) |
+| unsupported, remediation_inconclusive | 2px dashed, `warning` |
+| human_rejected | 1.5px solid, `line-strong`; the service name and lede go muted |
+
+Each state also has a text tag in the meta row, with the same border and the state's name. Colour is never the only signal.
+
+### Investigating tile
+- 2px dashed `line-strong` border and a "Not ready" tag. It shares the view-transition name `rt-answer` with the answer, so it morphs into it.
+- Step dots:
+  - done: filled `ink-muted`
+  - current: filled `cobalt`, with the label in bold ink
+  - pending: an empty ring
+- Its copy says plainly that nothing in it is a finding yet.
+
+### Evidence chips
+- Mono at 12.5px and 500 weight, 24px tall, 1.5px border, 6px radius, ink text.
+- Border by state:
+  - verified: `healthy` border and a check icon
+  - not verified: `line-strong` border and a warning-coloured alert icon
+  - contradicting: `critical` border and a cross icon
+- Hover fills `link-tint`. Press moves the chip down 1px. While its item is open in the drawer, it gets `aria-expanded="true"` and a 2px `link` outline.
+- Every chip is a button. Clicking it opens the evidence drawer.
+
+### Badges and tags
+- 24px tall (tags 26px), label size, 700 weight, 6px radius.
+- Critical and warning badges are a tint fill with `-text` colour.
+- The Verified badge has a `healthy` border and an ink label.
+- Neutral badges have a `line-strong` border.
+
+### Buttons
+- **Primary:** cobalt fill and `on-cobalt` text, 40px tall, 700 weight, 8px radius. Hover goes to `cobalt-hover` over 120ms, and press moves it down 1px. Cobalt stays as the primary colour.
+- **Secondary:** a 1.5px `line-strong` border. Hover fills `tile-2`.
+- **Ghost** (Reject): muted text, ink on hover.
+- **Disabled:** transparent, muted text, 1.5px *dashed* `line-strong` border, so "not yet" stays readable on a projector instead of a faded fill.
+- **Focus:** a 2px `link` outline offset 2px, on every control.
+
+### Approve gate
+- The approve button stays disabled until the dry-run has returned and the person has typed the target's name exactly.
+- The dry-run result and the diff (`diff-bg`, removed in `diff-removed`, added in bold `diff-added`) sit above the input.
+- There is no business logic in the browser. The gate reflects state the API returns.
+
+### Evidence drawer (non-modal)
+- A right-side panel, `min(480px, 100vw)` wide, full height. It is a **complementary landmark**: `<aside aria-label="Evidence detail">`.
+- It is not modal:
+  - There is no `aria-modal`, no `inert` on the page and no click-to-close scrim.
+  - The answer tile stays visible and usable beside it.
+- **Opening:** any evidence chip or evidence table row opens it, with the trigger getting `aria-controls` and `aria-expanded`.
+  - On the first open, focus moves to the drawer title (the evidence ID, `tabindex="-1"`, no ring).
+  - Clicking another chip or row while it's open swaps the content in place. Focus stays where the reader is, and a polite live region announces "Showing E-T-002, Trace, gateway". The latest trigger becomes the one that gets focus back.
+- **Moving through evidence:**
+  - Previous and next buttons, with an "N of 14" counter.
+  - Left and right arrow keys while focus is inside the drawer.
+- **Closing:** Esc (anywhere on the page) or the close button closes it and returns focus to the latest trigger.
+- **URL:** kept in sync as `?ev=E-C-001` through `history.replaceState`. Loading that URL opens the drawer on that item.
+- **Content, top to bottom:**
+  1. The ID in mono at 24px.
+  2. A meta row: Verified / Not verified / Not cited badge, type, service, time.
+  3. The full summary at 17px.
+  4. "Cited by": each claim that cites the item, with its hypothesis, a Supports badge (neutral) or a **Contradicts badge (critical tint and critical text, cross icon)**, whether the citation was verified, and the claim text.
+  5. "Raw item", by kind:
+     - change: key/value plus the image diff
+     - k8s event: key/value
+     - log cluster: key/value plus log lines
+     - metric or version split: a value table
+     - trace: a span table with the error span in `critical-text`, and span and status cells that don't wrap
+- The matching evidence table row is highlighted with `link-tint`.
+- **In the React app:** build it as a plain `<aside>`. It is simpler than bending the shadcn Sheet.
+  - If you use the Sheet (Radix Dialog), set `modal={false}` and render no `SheetOverlay`.
+  - Call `event.preventDefault()` in `onInteractOutside`, so a click on another chip swaps the content instead of closing the drawer.
+  - Restore focus to the latest chip yourself in `onCloseAutoFocus`, because the chips are not Radix triggers.
+- **Motion:** it slides in from the right over 200ms with the ease-out curve (`@starting-style` with `translateX(100%)`) and closes in 160ms. Under reduced motion it appears with no slide.
+
+### Service map
+- An SVG with viewBox `0 18 362 234`, drawn 219px tall, anchored to the top of the tile under its heading. Node labels render at 14px: in the SVG they are 15 units scaled by 219/234.
+- The tile hugs its content and never stretches.
+- Nodes are filled with `tile` and have a 1.5px `line-strong` stroke when quiet.
+- **Alerting:** a 2.5px `warning` stroke.
+- **Likely origin, after the collapse:** a 3.5px `critical` stroke, `critical-tint` fill and a "Likely origin" label in `critical-text`. The error edges turn 2.5px `critical`.
+- The legend sits below the graph. The SVG has an `aria-label` describing the graph and the origin in words.
+
+### Alert storm tile
+- **While firing:** the count is shown at count size in `critical-text`, with alert rows landing one by one (time, severity icon, name, service, detail). Severity is shown by icon shape (filled square for critical, triangle for warning) as well as colour.
+- **After the collapse:** "1 incident" in ink, plus one sentence saying how many alerts from which services were grouped into which incident, and which services stayed quiet.
+
+### Degraded banner
+- `warning-tint` fill with ink text and a warning icon, across the top of the board.
+- It shows `degraded_reason` in plain words.
+- It is amber, never red, and never dismissable while the state holds.
+
+### Theme switch
+- A Light / Dark / System radio group in the nav: 3px padding, a 1px `line` ring, and the selected item in an ink fill with tile-coloured text.
+- Switching adds a `switching` class to `<html>` for one frame to suppress transitions, so colours don't animate.
+
+## Theme setup (React, shadcn, Tailwind v4)
+
+This follows shadcn's Vite dark-mode guide (checked with Context7).
+
+1. **ThemeProvider** (`src/components/theme-provider.tsx`):
+   - `type Theme = "dark" | "light" | "system"`, with `storageKey="roottrace-theme"`.
+   - On change, it removes `light` and `dark` from `document.documentElement` and adds the resolved class. "system" resolves through `matchMedia("(prefers-color-scheme: dark)")` and listens for changes while selected.
+   - It also sets `document.documentElement.style.colorScheme`.
+2. **Default theme:**
+   - For the hackathon: `defaultTheme="light"`. A first visit is light even when the OS is dark; System follows the OS only once someone picks it.
+   - After the hackathon: change it to `defaultTheme="system"`.
+3. **`index.html`:**
+   - Remove the hard-coded `class="dark"` from `<html>`.
+   - Change `<meta name="color-scheme" content="dark">` to `content="light dark"`.
+   - Add this inline script in `<head>`, before the stylesheet, so the first paint is already the right theme:
+     ```html
+     <script data-theme-prepaint>(function(){var t=null;try{t=localStorage.getItem('roottrace-theme')}catch(err){}if(t!=='light'&&t!=='dark'&&t!=='system')t='light';var r=t==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;var e=document.documentElement;e.classList.remove('light','dark');e.classList.add(r);e.style.colorScheme=r})();</script>
+     ```
+     Only the storage read is inside `try`, so blocked storage still gets a class and a colour scheme. `src/lib/themePrepaint.test.mjs` runs this script against fake browser APIs. When the default becomes System, change its fallback from `'light'` to `'system'` as well, together with `DEFAULT_THEME` in `src/lib/theme.ts`.
+4. **`src/index.css`:**
+   - Keep `@custom-variant dark (&:is(.dark *));`.
+   - Replace the single dark token block with `:root, .light { … }` and `.dark { … }` carrying every `--rt-*` token from the front matter, then map them in `@theme inline`.
+   - Set the radius tokens to the tile, control and chip values; `--radius` becomes 8px.
+
+## Accessibility and projector
+
+- Every pair in the contrast table meets its target in both themes.
+- Meaning never rests on colour alone:
+  - Trust states differ in dash and width, and carry a text tag.
+  - Severity differs in icon shape.
+  - Contradicting chips have a cross icon.
+- Focus is always visible (2px `link` outline). The drawer's behaviour is described above.
+- `prefers-reduced-motion`: the storm collapse jumps to its final state, the drawer appears without sliding, and the trust line changes without animating.
+- Check on the real projector before the demo. The preview's projector simulation is an approximation, not a measurement.
+
+## Do's and Don'ts
+
+- **Do** put the answer first: it is the largest tile and the only text at display size.
+- **Do** make every claim a chip with its evidence ID, and every chip open the drawer.
+- **Do** show "Written by <model>" and a status tag on every AI-written block.
+- **Do** keep "What we don't know" visible inside the answer tile.
+- **Do** use `-text` tokens for coloured text and the base tokens for strokes and icons.
+- **Don't** use green for anything outside its three places, or for any text.
+- **Don't** use tiles outside the incident board.
+- **Don't** add a hue for "AI". Trust is line style, and it is earned.
+- **Don't** add gradients, glows, glass, decorative illustration or a dark-mode-only treatment.
+- **Don't** dim the page behind the drawer, or close the drawer on an outside click.
+
+## Motion
+
+- **Approach:** intentional. Controls get short transitions; one moment is authored.
+- **Easing:**
+  - ease-out `cubic-bezier(0.16, 1, 0.3, 1)` to enter and exit
+  - ease-in-out `cubic-bezier(0.65, 0, 0.35, 1)` to move (the tile fold, the dash closing)
+  - never ease-in on UI
+- **Duration:**
+  - press 120ms
+  - hover and controls 160ms
+  - drawer open 200ms, close 160ms
+  - fold 560ms, land 520ms
+  - alert rows staggered 60ms apart
+- **The one authored moment, storm to one answer:**
+  1. Alerts land one by one in the full-width storm tile while the count climbs in `critical-text`, the investigating tile walks its steps, and map nodes pick up the warning outline.
+  2. When the investigation reaches `done` (or `degraded`), one `document.startViewTransition` runs. The storm folds into "1 incident" at its slot (the top right), the investigating tile morphs into the answer through the shared `rt-answer` name, and rank 2 lands under the map.
+  3. The origin node turns critical with its label.
+  4. About 900ms later the trust line's dashes close from proposed to evidence-verified.
+
+  It is driven by the real SSE events (`investigation.step`, then `hypothesis.updated`), never by a timer in production.
+- With reduced motion, the final state shows at once.
+
+## Rule changes against UI_RULES.md
+
+`frontend/UI_RULES.md` predates this system. These rules change or are superseded:
+
+| UI_RULES.md says | Becomes |
+|---|---|
+| No cards | **Tiles only on the incident board.** Every other page stays plain sections and ruled tables. **Decided by Sushruth (delegated by SU), 2026-12-15.** |
+| Dark only | Light is the default for the demo, night through the theme switch, System after the hackathon |
+| Nine colours | A token set with light and night values: neutrals, cobalt, link, critical, warning, healthy, each with `-text` and `-tint` roles where needed |
+| Atkinson Hyperlegible | Archivo (width axis) for UI and display, JetBrains Mono for mono |
+| 3px radius, no large radius | 18px tiles, 8px controls, 6px chips |
+| No hover transitions | Short hover and press transitions (120 to 160ms). The storm collapse is the only authored animation |
+
+These rules stay as they are:
+- Trust is shown by line style.
+- Green only for verified.
+- "Written by <model>" on every AI-written block.
+- Claims as chips.
+- The approve gate.
+- Sentence case.
+- Mono only for raw values and IDs.
+- "What we don't know" visible.
+- The degraded banner.
+- No business logic in the browser.
+
+## Decisions Log
+
+| Date | Decision | Rationale |
+|------|----------|-----------|
+| 2026-12-15 | Control room chosen from four directions (Graphite, Casefile, Control room, Flight deck) | Readable on a projector, stands apart from incident.io and PagerDuty, gives the answer the most space |
+| 2026-12-15 | Light is the default for the demo; after the hackathon the default becomes System | The demo is on a projector in a lit room, where light keeps its tile structure. The switch already offers System |
+| 2026-12-15 | Control room night added as a second value set, same layout, type and trust ladder | On request; for dim rooms and personal use |
+| 2026-12-15 | Night `line` raised from `#313A45` to `#4E5967` | Tiles stay distinct under the projector filter: 2.70:1 raw, 2.10:1 filtered |
+| 2026-12-15 | Evidence drawer is non-modal (complementary landmark) | The answer stays visible and usable beside the evidence; clicking another chip swaps the content |
+| 2026-12-15 | Green defined as "verified by a machine check or by remediation; never for AI-written text", in three places only | Nothing AI-written is shown as green or "resolved" |
+| 2026-12-15 | Service map hugs its content; rank 2 absorbs the slack | Removes the empty band above the graph |
+| 2026-12-15 | Cobalt stays as the primary button colour | One colour for action, separate from status colours |
+| 2026-12-15 | "No cards" becomes "tiles only on the incident board" | Decided by Sushruth (delegated by SU), 2026-12-15 |
+| 2026-12-15 | Archivo replaces Atkinson Hyperlegible | The width axis gives display presence and dense tables from one family; distinct letterforms at 13px and up |

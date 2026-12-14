@@ -1,6 +1,7 @@
 import { Link, NavLink, useMatch } from 'react-router'
 
 import { ModelBadge } from '@/components/layout/ModelBadge'
+import { ThemeSwitch } from '@/components/layout/ThemeSwitch'
 import { UserMenu } from '@/components/layout/UserMenu'
 import { useIncident, useInvestigation } from '@/lib/queries'
 import { cn } from '@/lib/utils'
@@ -49,6 +50,7 @@ export function TopNav() {
       </nav>
       <div className="ml-auto flex items-center gap-4">
         <ModelBadge model={model} />
+        <ThemeSwitch />
         <UserMenu />
       </div>
     </header>

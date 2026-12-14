@@ -1,0 +1,1029 @@
+<!doctype html>
+<html lang="en" class="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>RootTrace: Control room design system</title>
+<script>
+/* Runs before first paint, like shadcn's pre-hydration theme script, so the wrong theme never flashes.
+   Same storage key and resolution rules as the ThemeProvider the app would use. */
+(function () {
+  try {
+    var t = localStorage.getItem('roottrace-theme');
+    if (t !== 'light' && t !== 'dark' && t !== 'system') t = 'light';
+    var r = t === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t;
+    var e = document.documentElement;
+    e.classList.remove('light', 'dark'); e.classList.add(r); e.style.colorScheme = r;
+  } catch (err) {}
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* ==================================================================
+   Tokens. Raw values live in --rt-*; shadcn's semantic variables point
+   at them (see the mapping block). Light is the default; .dark is
+   "Control room night". Every pair is checked live in the contrast table.
+   ================================================================== */
+:root, .light {
+  --rt-floor: #DDE2E7;  --rt-tile: #FFFFFF;  --rt-tile-2: #F1F3F5;
+  --rt-line: #B9C1CA;   --rt-line-strong: #5B6470;
+  --rt-ink: #0F1318;    --rt-ink-muted: #48505A;
+  --rt-cobalt: #1747E0; --rt-cobalt-hover: #0F38BD; --rt-on-cobalt: #FFFFFF;
+  --rt-link: #1747E0;   --rt-link-tint: #E4EAFD;
+  --rt-critical: #B3261E; --rt-critical-text: #9A1E17; --rt-critical-tint: #FCE9E7;
+  --rt-warning: #875400;  --rt-warning-text: #7A4C00;  --rt-warning-tint: #FBF0DC;
+  --rt-healthy: #17703D;
+  --rt-diff-bg: #F1F3F5; --rt-diff-removed: #48505A; --rt-diff-added: #0F1318;
+  --rt-shadow-raise: 0 10px 24px -14px rgba(15, 19, 24, .35);
+  --rt-shadow-drawer: -24px 0 48px -28px rgba(15, 19, 24, .45);
+  color-scheme: light;
+}
+.dark {
+  --rt-floor: #0C0F13;  --rt-tile: #151A20;  --rt-tile-2: #1D232B;
+  --rt-line: #4E5967;   --rt-line-strong: #808C99;
+  --rt-ink: #EEF2F6;    --rt-ink-muted: #A7B1BE;
+  --rt-cobalt: #7096FF; --rt-cobalt-hover: #93B0FF; --rt-on-cobalt: #0C0F13;
+  --rt-link: #86A6FF;   --rt-link-tint: rgba(134, 166, 255, .12);
+  --rt-critical: #FF7B72; --rt-critical-text: #FF948C; --rt-critical-tint: rgba(255, 123, 114, .16);
+  --rt-warning: #F2B441;  --rt-warning-text: #F5C266;  --rt-warning-tint: rgba(242, 180, 65, .12);
+  --rt-healthy: #5BD48C;
+  --rt-diff-bg: #0C0F13; --rt-diff-removed: #A7B1BE; --rt-diff-added: #EEF2F6;
+  --rt-shadow-raise: 0 12px 28px -14px rgba(0, 0, 0, .7);
+  --rt-shadow-drawer: -24px 0 48px -24px rgba(0, 0, 0, .75);
+  color-scheme: dark;
+}
+/* shadcn semantic mapping (what frontend/src/index.css would declare; Tailwind reads these through @theme inline). */
+:root {
+  --background: var(--rt-floor); --foreground: var(--rt-ink);
+  --card: var(--rt-tile); --card-foreground: var(--rt-ink);
+  --popover: var(--rt-tile); --popover-foreground: var(--rt-ink);
+  --primary: var(--rt-cobalt); --primary-foreground: var(--rt-on-cobalt);
+  --secondary: var(--rt-tile-2); --secondary-foreground: var(--rt-ink);
+  --muted: var(--rt-tile-2); --muted-foreground: var(--rt-ink-muted);
+  --accent: var(--rt-tile-2); --accent-foreground: var(--rt-ink);
+  --destructive: var(--rt-critical);
+  --border: var(--rt-line); --input: var(--rt-line-strong); --ring: var(--rt-link);
+}
+:root {
+  --font-ui: "Archivo", ui-sans-serif, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --t-display: 64px; --t-count: 104px; --t-h1: 28px; --t-h2: 15px; --t-lede: 20px;
+  --t-body: 15px; --t-data: 14px; --t-label: 13px; --t-mono: 13px;
+  --w-display: 780; --s-display: 118%; --s-h1: 108%; --s-table: 92%;
+  --r-tile: 18px; --r-ctl: 8px; --r-chip: 6px;
+  --gap: 16px; --pad: 24px; --row-h: 36px;
+  --ease-out: cubic-bezier(.16, 1, .3, 1); --ease-move: cubic-bezier(.65, 0, .35, 1);
+  --dur-press: 120ms; --dur-control: 160ms; --dur-drawer: 200ms; --dur-fold: 560ms; --dur-land: 520ms;
+  --land-y: 22px; --stagger: 60;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { background: var(--rt-floor); color: var(--rt-ink); font-family: var(--font-ui); font-size: var(--t-body);
+  line-height: 1.5; -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
+html.switching *, html.switching *::before, html.switching *::after { transition: none !important; }
+body { min-height: 100vh; }
+button, input { font: inherit; color: inherit; }
+button { background: none; border: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--rt-link); outline-offset: 2px; }
+.mono { font-family: var(--font-mono); font-size: var(--t-mono); }
+.muted { color: var(--rt-ink-muted); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+svg.i { width: 14px; height: 14px; flex: none; }
+
+/* ---------------- preview chrome (not part of the product) ---------------- */
+.chrome { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+  padding: 10px 24px; background: #0B0C0E; color: #EDEDED; font-size: 14px; border-bottom: 1px solid #2A2D31; }
+.chrome b { font-weight: 700; }
+.chrome .note { color: #B5B5B5; }
+.chrome .actions { display: flex; gap: 8px; margin-left: auto; align-items: center; flex-wrap: wrap; }
+.chrome .actions button { padding: 6px 12px; border: 1px solid #3A3E44; border-radius: 6px; color: #EDEDED; }
+.chrome .actions button:hover { background: #1E2125; }
+.chrome label { display: flex; gap: 6px; align-items: center; color: #C9C9C9; cursor: pointer; }
+.chrome :focus-visible { outline: 2px solid #9CC6FF; }
+.stage { transition: filter 200ms; }
+.stage.projector { filter: contrast(.6) brightness(1.1) saturate(.75); }
+
+/* ---------------- product shell ---------------- */
+.app { max-width: 1480px; margin: 0 auto; padding: 0 24px 40px; }
+.nav { display: flex; align-items: center; gap: 24px; height: 60px; border-bottom: 1px solid var(--rt-line); margin: 0 -24px; padding: 0 24px; background: var(--rt-tile); }
+.brand { font-weight: 800; font-size: 19px; letter-spacing: -0.01em; font-stretch: var(--s-display); }
+.nav nav { display: flex; gap: 4px; }
+.nav nav a { padding: 6px 10px; border-radius: var(--r-ctl); color: var(--rt-ink-muted); font-size: 15px; cursor: pointer;
+  transition: color var(--dur-press), background-color var(--dur-press); }
+.nav nav a:hover { color: var(--rt-ink); background: var(--rt-tile-2); }
+.nav nav a[aria-current] { color: var(--rt-ink); font-weight: 700; }
+.nav .spacer { flex: 1; }
+.nav .meta { font-size: var(--t-label); color: var(--rt-ink-muted); }
+.theme { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--rt-line); border-radius: calc(var(--r-ctl) + 3px); }
+.theme label { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: var(--r-ctl);
+  font-size: var(--t-label); font-weight: 600; color: var(--rt-ink-muted); cursor: pointer; transition: background-color var(--dur-press), color var(--dur-press); }
+.theme label:hover { color: var(--rt-ink); background: var(--rt-tile-2); }
+.theme input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+.theme label:has(input:checked) { background: var(--rt-ink); color: var(--rt-tile); }
+.theme label:has(input:focus-visible) { outline: 2px solid var(--rt-link); outline-offset: 2px; }
+
+.head { padding: 28px 0 20px; display: grid; gap: 10px; }
+.head-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.inc-id { color: var(--rt-link); font-weight: 700; font-size: 15px; }
+.head h1 { font-weight: var(--w-display); font-size: var(--t-h1); line-height: 1.15; letter-spacing: -0.03em; font-stretch: var(--s-h1); max-width: 34ch; }
+.head-meta { display: flex; gap: 20px; flex-wrap: wrap; color: var(--rt-ink-muted); font-size: 14px; }
+.head-meta b { color: var(--rt-ink); font-weight: 700; }
+
+.badge { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: var(--r-chip);
+  border: 1.5px solid var(--rt-line-strong); font-size: var(--t-label); font-weight: 700; line-height: 1; white-space: nowrap; }
+.badge.crit { background: var(--rt-critical-tint); border-color: transparent; color: var(--rt-critical-text); }
+.badge.warn { background: var(--rt-warning-tint); border-color: transparent; color: var(--rt-warning-text); }
+.badge.ok { border-color: var(--rt-healthy); color: var(--rt-ink); }
+.badge.ok svg { color: var(--rt-healthy); }
+.badge.unv svg { color: var(--rt-warning); }
+
+.steps { list-style: none; display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.steps li { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--rt-ink-muted); padding: 4px 10px 4px 0; }
+.steps li::before { content: ""; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--rt-line-strong); }
+.steps li.done::before { background: var(--rt-ink-muted); border-color: var(--rt-ink-muted); }
+.steps li.cur { color: var(--rt-ink); font-weight: 700; }
+.steps li.cur::before { border-color: var(--rt-link); background: var(--rt-link); }
+.steps li + li { padding-left: 6px; }
+
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rt-line); margin-bottom: var(--gap); }
+.tabs a { padding: 10px 14px; font-size: 15px; color: var(--rt-ink-muted); border-bottom: 3px solid transparent; margin-bottom: -1px; cursor: pointer; }
+.tabs a[aria-current] { color: var(--rt-ink); font-weight: 700; border-color: var(--rt-cobalt); }
+
+/* ---------------- the incident board (the only place tiles are allowed) ---------------- */
+.board { display: grid; gap: var(--gap); grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: auto auto 1fr auto; align-items: stretch; }
+/* Rows 1 and 2 hug their content; row 3 (rank 2) takes any height the answer adds, so the map never stretches. */
+.tile { position: relative; background: var(--rt-tile); border: 1px solid var(--rt-line); border-radius: var(--r-tile);
+  padding: var(--pad); min-width: 0; transition: box-shadow var(--dur-control) var(--ease-out); }
+.tile:not(.answer):not(.pending):hover { box-shadow: var(--rt-shadow-raise); }
+.tile-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.tile h2 { font-size: var(--t-h2); font-weight: 700; line-height: 1.3; }
+.tile h3 { font-size: var(--t-label); font-weight: 700; color: var(--rt-ink-muted); margin: 18px 0 8px; }
+
+/* Left: the answer, with its own uncertainty. Right: where it came from (storm), where it sits (map), what else it might be (rank 2). */
+.answer, .pending { grid-column: 1 / 8; grid-row: 1 / 4; }
+.storm   { grid-column: 8 / 13; grid-row: 1; }
+.map     { grid-column: 8 / 13; grid-row: 2; }
+.rank2   { grid-column: 8 / 13; grid-row: 3; }
+.evidence { grid-column: 1 / 9; grid-row: 4; }
+.action  { grid-column: 9 / 13; grid-row: 4; }
+/* While the storm streams it owns the top row; the investigating tile holds the answer's slot under it. */
+.board.firing .storm { grid-column: 1 / 13; }
+.board.firing .pending { grid-row: 2 / 4; }
+.board.firing .map { grid-row: 2 / 4; }
+.board.firing .answer, .board.firing .rank2, .board:not(.firing) .pending { display: none; }
+
+/* The collapse is one view transition: tiles morph to their new slots, the investigating tile becomes the answer. */
+.storm { view-transition-name: rt-storm; } .answer, .pending { view-transition-name: rt-answer; } .map { view-transition-name: rt-map; }
+.rank2 { view-transition-name: rt-rank2; } .action { view-transition-name: rt-action; }
+.evidence { view-transition-name: rt-evidence; }
+::view-transition-group(*) { animation-duration: var(--dur-fold); animation-timing-function: var(--ease-move); }
+::view-transition-image-pair(*) { overflow: clip; }
+::view-transition-old(*), ::view-transition-new(*) { width: 100%; height: 100%; object-fit: none; object-position: left top; }
+::view-transition-old(rt-answer) { animation: rt-fade-out calc(var(--dur-fold) * .5) var(--ease-out) both; }
+::view-transition-new(rt-answer) { animation: rt-land var(--dur-land) var(--ease-out) calc(var(--dur-fold) * .3) both; }
+::view-transition-new(rt-rank2) { animation: rt-land var(--dur-land) var(--ease-out) calc(var(--dur-fold) * .6) both; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+@keyframes rt-land { from { opacity: 0; transform: translateY(var(--land-y)); } }
+@keyframes rt-fade-out { to { opacity: 0; } }
+
+/* ---------------- storm ---------------- */
+.storm-count { display: flex; align-items: baseline; gap: 12px; }
+.storm-count .num { font-weight: var(--w-display); font-size: var(--t-count); line-height: .95; letter-spacing: -0.03em; font-stretch: var(--s-display); }
+.storm-count .unit { font-size: 16px; font-weight: 700; color: var(--rt-ink-muted); }
+.storm.firing .storm-count .num { color: var(--rt-critical-text); }
+.storm-rows { margin-top: 14px; }
+.storm.collapsed .storm-rows { display: none; }
+.storm ol { list-style: none; display: grid; }
+.board.firing .storm ol { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
+.storm li { display: grid; grid-template-columns: 74px 16px minmax(0, 1.1fr) 72px minmax(0, 1.6fr); align-items: center; gap: 8px;
+  height: 30px; font-size: var(--t-data); border-bottom: 1px solid var(--rt-line); opacity: 0; transform: translateY(6px);
+  transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out); }
+.storm li.in { opacity: 1; transform: none; }
+.storm li .t { color: var(--rt-ink-muted); }
+.storm li .n { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.storm li .d { color: var(--rt-ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.storm li.sev-critical svg { color: var(--rt-critical); }
+.storm li.sev-warning svg { color: var(--rt-warning); }
+.storm-summary { margin-top: 12px; font-size: 15px; color: var(--rt-ink-muted); max-width: 60ch; }
+.storm:not(.collapsed) .storm-summary { display: none; }
+.storm-summary b { color: var(--rt-ink); }
+
+/* ---------------- investigating (loading state of the answer) ---------------- */
+.pending { display: flex; flex-direction: column; border: 2px dashed var(--rt-line-strong); }
+.pending .title { font-weight: var(--w-display); font-size: 40px; line-height: 1; letter-spacing: -0.03em; font-stretch: var(--s-display); margin: 18px 0 20px; }
+.pending ol { list-style: none; display: grid; gap: 12px; font-size: 16px; }
+.pending li { display: flex; gap: 12px; align-items: center; color: var(--rt-ink-muted); }
+.pending li::before { content: ""; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--rt-line-strong); flex: none; }
+.pending li.cur { color: var(--rt-ink); font-weight: 700; }
+.pending li.cur::before { border-color: var(--rt-link); background: var(--rt-link); }
+.pending li.done { color: var(--rt-ink); }
+.pending li.done::before { background: var(--rt-ink-muted); border-color: var(--rt-ink-muted); }
+.pending li .v { font-weight: 400; color: var(--rt-ink-muted); }
+.pending .foot { margin-top: auto; padding-top: 20px; font-size: 14px; color: var(--rt-ink-muted); max-width: 56ch; }
+
+/* ---------------- answer (rank 1) and trust line ---------------- */
+.answer { border: 0; padding: calc(var(--pad) + 8px); display: flex; flex-direction: column; }
+.trustline { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.trustline rect { x: 1.5px; y: 1.5px; width: calc(100% - 3px); height: calc(100% - 3px); rx: calc(var(--r-tile) - 1px); fill: none;
+  stroke: var(--rt-ink-muted); stroke-width: 2; stroke-dasharray: 9 7;
+  transition: stroke-dasharray 520ms var(--ease-move), stroke-width 320ms var(--ease-out), stroke 320ms var(--ease-out); }
+[data-status="evidence_verified"] .trustline rect { stroke-dasharray: 9 0; }
+[data-status="human_confirmed"] .trustline rect { stroke: var(--rt-ink); stroke-width: 3.5; stroke-dasharray: 9 0; }
+[data-status="confirmed_by_remediation"] .trustline rect { stroke: var(--rt-healthy); stroke-width: 3.5; stroke-dasharray: 9 0; }
+[data-status="unsupported"] .trustline rect, [data-status="remediation_inconclusive"] .trustline rect { stroke: var(--rt-warning); }
+[data-status="human_rejected"] .trustline rect { stroke: var(--rt-line-strong); stroke-dasharray: 9 0; stroke-width: 1.5; }
+[data-status="human_rejected"] .lede, [data-status="human_rejected"] .origin-svc { color: var(--rt-ink-muted); }
+
+.tag { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: var(--r-chip); font-size: var(--t-label); font-weight: 700;
+  border: 2px dashed var(--rt-ink-muted); color: var(--rt-ink); white-space: nowrap; transition: border-color 320ms; }
+.tag[data-s="evidence_verified"] { border-style: solid; }
+.tag[data-s="human_confirmed"] { border: 3px solid var(--rt-ink); }
+.tag[data-s="confirmed_by_remediation"] { border: 3px solid var(--rt-healthy); }
+.tag[data-s="unsupported"], .tag[data-s="remediation_inconclusive"] { border-color: var(--rt-warning); }
+.tag[data-s="human_rejected"] { border: 1.5px solid var(--rt-line-strong); color: var(--rt-ink-muted); }
+.tag[data-s="pending"] { border-color: var(--rt-line-strong); color: var(--rt-ink-muted); }
+
+.answer-meta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: var(--t-label); }
+.answer-meta .rank { font-weight: 700; }
+.answer-meta .by { color: var(--rt-ink-muted); }
+.origin { display: flex; align-items: baseline; gap: 16px 20px; flex-wrap: wrap; margin: 18px 0 10px; }
+.origin-svc { font-weight: var(--w-display); font-size: var(--t-display); line-height: .95; letter-spacing: -0.03em; font-stretch: var(--s-display); }
+.origin-cat { font-size: 17px; font-weight: 700; }
+.origin-cat .conf { display: block; font-weight: 400; color: var(--rt-ink-muted); font-size: 15px; }
+.lede { font-size: var(--t-lede); font-weight: 450; line-height: 1.45; max-width: 62ch; }
+.claims ul { list-style: none; display: grid; gap: 8px; }
+.claims li { display: flex; gap: 10px; align-items: baseline; font-size: 15px; line-height: 1.45; }
+.claims li > span { max-width: 70ch; }
+
+.chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 7px; border-radius: var(--r-chip); flex: none;
+  font-family: var(--font-mono); font-size: 12.5px; font-weight: 500; border: 1.5px solid var(--rt-healthy); color: var(--rt-ink);
+  transition: background-color var(--dur-press), transform var(--dur-press) var(--ease-out); }
+.chip:hover { background: var(--rt-link-tint); }
+.chip:active { transform: translateY(1px); }
+.chip svg { width: 12px; height: 12px; }
+.chip.v svg { color: var(--rt-healthy); }
+.chip.u { border-color: var(--rt-line-strong); }
+.chip.u svg { color: var(--rt-warning); }
+.chip.contra { border-color: var(--rt-critical); }
+.chip.contra svg { color: var(--rt-critical); }
+.chip[aria-expanded="true"] { background: var(--rt-link-tint); outline: 2px solid var(--rt-link); outline-offset: 1px; }
+
+.btn-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: auto; padding-top: 24px; }
+.btn { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: var(--r-ctl); font-weight: 700; font-size: 15px;
+  border: 1.5px solid var(--rt-line-strong); color: var(--rt-ink); background: transparent;
+  transition: background-color var(--dur-press), border-color var(--dur-press), transform var(--dur-press) var(--ease-out); }
+.btn:hover { background: var(--rt-tile-2); }
+.btn:active { transform: translateY(1px); }
+.btn.primary { background: var(--rt-cobalt); color: var(--rt-on-cobalt); border-color: var(--rt-cobalt); }
+.btn.primary:hover { background: var(--rt-cobalt-hover); border-color: var(--rt-cobalt-hover); }
+.btn:disabled { cursor: not-allowed; background: transparent; color: var(--rt-ink-muted); border: 1.5px dashed var(--rt-line-strong); transform: none; }
+.btn.ghost { border-color: transparent; color: var(--rt-ink-muted); }
+.btn.ghost:hover { color: var(--rt-ink); }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--r-ctl);
+  border: 1.5px solid var(--rt-line-strong); color: var(--rt-ink); transition: background-color var(--dur-press); }
+.icon-btn:hover { background: var(--rt-tile-2); }
+.icon-btn:disabled { color: var(--rt-ink-muted); border-style: dashed; cursor: not-allowed; }
+.icon-btn svg { width: 16px; height: 16px; }
+
+/* ---------------- rank 2 ---------------- */
+.rank2 { padding-top: 18px; padding-bottom: 18px; }
+.rank2 summary { display: flex; align-items: center; gap: 14px; cursor: pointer; list-style: none; font-size: 15px; flex-wrap: wrap; }
+.rank2 summary::-webkit-details-marker { display: none; }
+.rank2 summary::before { content: ""; width: 8px; height: 8px; border-right: 2px solid var(--rt-ink-muted); border-bottom: 2px solid var(--rt-ink-muted);
+  transform: rotate(-45deg); transition: transform var(--dur-control) var(--ease-out); }
+.rank2[open] summary::before { transform: rotate(45deg); }
+.rank2 .svc { font-weight: 700; font-size: 17px; }
+.rank2 p { margin-top: 12px; color: var(--rt-ink-muted); max-width: 80ch; font-size: 15px; }
+.rank2 .tag { margin-left: auto; }
+
+/* ---------------- map: capped, labels at data size ---------------- */
+.map { display: flex; flex-direction: column; }
+.map svg { display: block; width: 100%; height: 219px; flex: none; margin: 0 0 8px; }
+.map .edge { stroke: var(--rt-line-strong); stroke-width: 1.5; fill: none; transition: stroke 300ms, stroke-width 300ms; }
+.map.lit .edge.err { stroke: var(--rt-critical); stroke-width: 2.5; }
+.map .node rect { fill: var(--rt-tile); stroke: var(--rt-line-strong); stroke-width: 1.5; rx: 7px; transition: stroke 240ms, stroke-width 240ms, fill 240ms; }
+.map .node text { font-family: var(--font-ui); font-size: 15px; font-weight: 700; fill: var(--rt-ink); text-anchor: middle; dominant-baseline: central; }
+.map .node.sym rect { stroke: var(--rt-warning); stroke-width: 2.5; }
+.map.lit .node.origin rect { stroke: var(--rt-critical); stroke-width: 3.5; fill: var(--rt-critical-tint); }
+.map .origin-label { font-family: var(--font-ui); font-size: 14px; font-weight: 700; fill: var(--rt-critical-text); opacity: 0; transition: opacity 300ms 200ms; }
+.map.lit .origin-label { opacity: 1; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 10px; font-size: var(--t-label); color: var(--rt-ink-muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 14px; height: 10px; border-radius: 2px; border: 2.5px solid; display: inline-block; }
+
+/* ---------------- what we don't know: a visible section of the answer, not a box inside it ---------------- */
+.gaps { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--rt-line); }
+.tile .gaps h3 { margin: 0 0 8px; color: var(--rt-warning-text); display: flex; gap: 6px; align-items: center; }
+.gaps h3 svg { color: var(--rt-warning); }
+.gaps ul { padding-left: 18px; display: grid; gap: 4px; font-size: 15px; }
+.gaps p { margin-top: 8px; font-size: 14px; color: var(--rt-ink-muted); max-width: 72ch; }
+
+/* ---------------- action ---------------- */
+.action .title { font-weight: var(--w-display); font-size: 22px; line-height: 1.2; font-stretch: var(--s-display); letter-spacing: -0.02em; margin-bottom: 10px; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; font-size: 14px; margin-bottom: 14px; }
+.kv dt { color: var(--rt-ink-muted); }
+.kv dd { min-width: 0; overflow-wrap: anywhere; }
+.diff { font-family: var(--font-mono); font-size: var(--t-mono); line-height: 1.7; background: var(--rt-diff-bg); border-radius: var(--r-ctl); padding: 10px 12px; margin-bottom: 10px; white-space: pre; overflow-x: auto; }
+.diff .del { color: var(--rt-diff-removed); }
+.diff .add { color: var(--rt-diff-added); font-weight: 600; }
+.dry { font-size: 14px; color: var(--rt-ink-muted); margin-bottom: 14px; }
+.gate label { display: block; font-size: 14px; margin-bottom: 6px; }
+.gate input { width: 100%; height: 40px; padding: 0 12px; border-radius: var(--r-ctl); border: 1.5px solid var(--rt-line-strong); background: var(--rt-tile);
+  font-family: var(--font-mono); font-size: 14px; transition: border-color var(--dur-press); }
+.gate input:focus { outline: none; border-color: var(--rt-link); box-shadow: 0 0 0 1px var(--rt-link); }
+.gate .btn { width: 100%; justify-content: center; margin-top: 10px; }
+.gate .ok { font-size: 14px; margin-top: 8px; min-height: 21px; color: var(--rt-ink-muted); }
+
+/* ---------------- evidence table ---------------- */
+.tbl { width: 100%; border-collapse: collapse; font-size: var(--t-data); font-stretch: var(--s-table); }
+.tbl th { text-align: left; font-size: var(--t-label); font-weight: 700; color: var(--rt-ink-muted); padding: 0 10px 8px 0; border-bottom: 1.5px solid var(--rt-line-strong); white-space: nowrap; }
+.tbl td { height: var(--row-h); padding: 0 10px 0 0; border-bottom: 1px solid var(--rt-line); vertical-align: middle; transition: background-color 600ms; }
+.tbl td.sum { max-width: 0; width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tbl tbody tr { cursor: pointer; }
+.tbl tbody tr:hover td { background: var(--rt-tile-2); }
+.tbl tr.current td { background: var(--rt-link-tint); }
+.tbl .row-link { font-family: var(--font-mono); font-size: var(--t-mono); font-weight: 500; color: var(--rt-link); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.tbl .role-s { color: var(--rt-ink); font-weight: 700; }
+.tbl .role-c { color: var(--rt-critical-text); font-weight: 700; }
+.tbl .role-n { color: var(--rt-ink-muted); }
+
+/* ---------------- evidence drawer: non-modal side panel (complementary landmark); the page stays live ---------------- */
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 60; width: min(480px, 100vw); display: none; flex-direction: column;
+  background: var(--rt-tile); border-left: 1.5px solid var(--rt-line-strong); box-shadow: var(--rt-shadow-drawer);
+  transform: translateX(100%); transition: transform 160ms var(--ease-out), display 160ms allow-discrete; }
+.drawer.open { display: flex; transform: none; transition-duration: var(--dur-drawer); }
+@starting-style { .drawer.open { transform: translateX(100%); } }
+.dr-head { padding: 16px 24px 18px; border-bottom: 1px solid var(--rt-line); display: grid; gap: 12px; }
+.dr-nav { display: flex; align-items: center; gap: 8px; }
+.dr-nav .pos { font-size: var(--t-label); color: var(--rt-ink-muted); min-width: 64px; text-align: center; }
+.dr-nav .keys { font-size: 12px; color: var(--rt-ink-muted); margin-left: 4px; }
+.dr-nav .spacer { flex: 1; }
+.dr-title { font-family: var(--font-mono); font-size: 24px; font-weight: 600; letter-spacing: -0.01em; }
+/* Focus lands on the title so screen readers announce the ID; it is not a control, so no ring. */
+.dr-title:focus, .dr-title:focus-visible { outline: none; }
+.dr-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; font-size: 14px; }
+.dr-meta .k { color: var(--rt-ink-muted); }
+.dr-body { flex: 1; overflow-y: auto; padding: 20px 24px 32px; display: grid; gap: 24px; align-content: start; }
+.dr-body h3 { font-size: var(--t-label); font-weight: 700; color: var(--rt-ink-muted); margin-bottom: 8px; }
+.dr-body .summary { font-size: 17px; line-height: 1.5; }
+.cites { list-style: none; display: grid; gap: 12px; }
+.cites li { display: grid; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--rt-line); }
+.cites .who { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: var(--t-label); }
+.cites .who b { font-size: 14px; }
+.cites .claim { font-size: 15px; }
+.role-badge { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border-radius: var(--r-chip); font-size: 12.5px; font-weight: 700; }
+.role-badge.s { border: 1.5px solid var(--rt-line-strong); color: var(--rt-ink); }
+.role-badge.c { background: var(--rt-critical-tint); color: var(--rt-critical-text); }
+.role-badge.c svg { color: var(--rt-critical); }
+.raw { width: 100%; border-collapse: collapse; font-size: var(--t-data); font-stretch: var(--s-table); }
+.raw th { text-align: left; font-size: var(--t-label); color: var(--rt-ink-muted); font-weight: 700; padding: 0 12px 6px 0; border-bottom: 1.5px solid var(--rt-line-strong); }
+.raw td { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--rt-line); vertical-align: top; }
+.raw td.m { font-family: var(--font-mono); font-size: var(--t-mono); overflow-wrap: anywhere; }
+.raw td.nw { white-space: nowrap; overflow-wrap: normal; }
+.raw tr.err td { color: var(--rt-critical-text); font-weight: 700; }
+.logline { font-family: var(--font-mono); font-size: var(--t-mono); line-height: 1.6; background: var(--rt-diff-bg); border-radius: var(--r-ctl); padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 10px; }
+
+/* ---------------- system sheet ---------------- */
+.sheet { max-width: 1480px; margin: 24px auto 0; padding: 32px 24px 80px; border-top: 2px solid var(--rt-line-strong); }
+.sheet > h2 { font-weight: var(--w-display); font-stretch: var(--s-display); font-size: 34px; letter-spacing: -0.03em; line-height: 1.1; }
+.sheet .thesis { font-size: 18px; max-width: 72ch; margin: 10px 0 28px; color: var(--rt-ink-muted); }
+.sheet-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap); align-items: stretch; }
+.block { background: var(--rt-tile); border: 1px solid var(--rt-line); border-radius: var(--r-tile); padding: 22px; min-width: 0; }
+.block h3 { font-size: 15px; font-weight: 700; margin-bottom: 12px; }
+.block .sub { font-size: 14px; color: var(--rt-ink-muted); margin: -6px 0 14px; max-width: 80ch; }
+.b-contrast { grid-column: 1 / 13; } .b-tokens { grid-column: 1 / 13; }
+.b-type { grid-column: 1 / 8; } .b-trust { grid-column: 8 / 13; } .b-ctl { grid-column: 1 / 7; } .b-rules { grid-column: 7 / 13; }
+.ctbl { width: 100%; border-collapse: collapse; font-size: 14px; }
+.ctbl th { text-align: left; font-size: var(--t-label); color: var(--rt-ink-muted); font-weight: 700; padding: 0 12px 8px 0; border-bottom: 1.5px solid var(--rt-line-strong); white-space: nowrap; }
+.ctbl td { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--rt-line); vertical-align: middle; }
+.ctbl td.r { font-weight: 700; white-space: nowrap; }
+.ctbl .pair { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.ctbl .pair i { width: 30px; height: 20px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font-style: normal; font-weight: 700; font-size: 12px; border: 1px solid var(--rt-line); }
+.ctbl .pass { display: inline-flex; gap: 5px; align-items: center; }
+.ctbl .fail { display: inline-flex; gap: 5px; align-items: center; color: var(--rt-critical-text); font-weight: 700; }
+.ctbl .fail svg { color: var(--rt-critical); }
+.ctbl .na { color: var(--rt-ink-muted); }
+.ctbl .group td { font-size: var(--t-label); font-weight: 700; color: var(--rt-ink-muted); padding-top: 16px; }
+.verdict { margin-top: 14px; font-size: 15px; font-weight: 700; }
+.ttbl { width: 100%; border-collapse: collapse; font-size: 14px; }
+.ttbl th { text-align: left; font-size: var(--t-label); color: var(--rt-ink-muted); font-weight: 700; padding: 0 12px 8px 0; border-bottom: 1.5px solid var(--rt-line-strong); }
+.ttbl td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--rt-line); }
+.ttbl td.m { font-family: var(--font-mono); font-size: var(--t-mono); }
+.ttbl .sw { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: var(--t-mono); }
+.ttbl .sw i { width: 22px; height: 22px; border-radius: 5px; border: 1px solid var(--rt-line-strong); display: inline-block; }
+.spec { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 14px 16px; align-items: baseline; }
+.spec dt { font-size: var(--t-label); color: var(--rt-ink-muted); font-weight: 700; }
+.spec dt small { display: block; font-weight: 400; }
+.s-display { font-weight: var(--w-display); font-size: 48px; font-stretch: var(--s-display); letter-spacing: -0.03em; line-height: 1; }
+.s-h1 { font-weight: var(--w-display); font-size: var(--t-h1); font-stretch: var(--s-h1); letter-spacing: -0.03em; }
+.s-lede { font-size: var(--t-lede); font-weight: 450; }
+.s-data { font-size: var(--t-data); font-stretch: var(--s-table); }
+.s-label { font-size: var(--t-label); font-weight: 700; color: var(--rt-ink-muted); }
+.s-mono { font-family: var(--font-mono); font-size: var(--t-mono); }
+.s-conf { font-size: 22px; }
+.s-conf .mono { font-size: 22px; }
+.ladder { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ladder > div { position: relative; padding: 14px 16px; font-size: 14px; border-radius: var(--r-tile); min-height: 64px; }
+.ladder > div b { display: block; font-size: 14px; }
+.ladder > div span { color: var(--rt-ink-muted); font-size: 13px; }
+.ctl-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.rules ul { padding-left: 18px; display: grid; gap: 8px; font-size: 15px; }
+.flag { display: inline-flex; gap: 6px; align-items: center; background: var(--rt-warning-tint); color: var(--rt-warning-text); font-weight: 700; font-size: 13px; padding: 2px 8px; border-radius: var(--r-chip); }
+.foot { margin-top: 14px; font-size: 13px; color: var(--rt-ink-muted); }
+.probe { display: none; }
+
+@media (max-width: 1100px) {
+  .board { grid-template-columns: minmax(0, 1fr); }
+  .board > *, .board.firing > * { grid-column: 1 / -1 !important; grid-row: auto !important; }
+  .board.firing .storm ol { grid-template-columns: 1fr; }
+  .sheet-grid > * { grid-column: 1 / -1 !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; animation-delay: 0ms !important; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
+</style>
+</head>
+<body>
+
+<div class="chrome" role="region" aria-label="Preview controls">
+  <b>RootTrace: Control room</b>
+  <span class="note">Preview of the chosen system. Keys: R replay, T trust state, P projector.</span>
+  <div class="actions">
+    <button id="replay">Replay storm</button>
+    <button id="cycle">Next trust state</button>
+    <label><input type="checkbox" id="proj"> Projector simulation</label>
+  </div>
+</div>
+
+<div class="stage" id="stage">
+<div class="app" id="app">
+  <header class="nav">
+    <span class="brand">RootTrace</span>
+    <nav aria-label="Main"><a aria-current="page">Inbox</a><a>Evaluation</a><a>Audit</a></nav>
+    <span class="spacer"></span>
+    <span class="meta">Model gemini-2.5-pro</span>
+    <div class="theme" role="radiogroup" aria-label="Theme">
+      <label><input type="radio" name="theme" value="light"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Light</label>
+      <label><input type="radio" name="theme" value="dark"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.8A5.8 5.8 0 0 1 6.2 2.5a5.8 5.8 0 1 0 7.3 7.3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Dark</label>
+      <label><input type="radio" name="theme" value="system"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="2.5" width="12.4" height="8.6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.5 14h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>System</label>
+    </div>
+  </header>
+
+  <div class="head">
+    <div class="head-row">
+      <span class="inc-id">INC-0001</span>
+      <span class="badge crit">Critical</span>
+      <span class="badge warn">Diagnosed</span>
+    </div>
+    <h1>Checkout 5xx across gateway, order and payment</h1>
+    <div class="head-meta">
+      <span>Opened <b>2026-11-30 10:09:20Z</b></span>
+      <span>Window <b>10:00 to 10:14Z</b></span>
+      <span>Services <b>gateway, order, payment</b></span>
+    </div>
+    <ol class="steps" aria-label="Progress">
+      <li class="done">Grouped</li><li class="done">Investigated</li><li class="cur">Diagnosed</li><li>Human review</li><li>Action</li>
+    </ol>
+  </div>
+
+  <div class="tabs"><a aria-current="page">Diagnosis</a><a>Signals</a><a>Timeline</a><a>Actions</a></div>
+
+  <main class="board" id="board">
+    <section class="tile storm firing" id="storm" aria-label="Alert storm">
+      <div class="tile-head"><h2>Alert storm</h2></div>
+      <div class="storm-count"><span class="num" id="count">0</span><span class="unit" id="unit">alerts firing</span></div>
+      <p class="storm-summary"><b>14 alerts</b> from gateway, order and payment were grouped into <b>INC-0001</b>. Catalog, auth and inventory stayed quiet.</p>
+      <div class="storm-rows"><ol id="rows"></ol></div>
+    </section>
+
+    <section class="tile pending" id="pending" aria-live="polite" aria-label="Investigation in progress">
+      <div class="answer-meta"><span class="rank">Rank 1</span><span class="tag" data-s="pending">Not ready</span><span class="by">gemini-2.5-pro</span></div>
+      <p class="title">Investigating</p>
+      <ol id="psteps">
+        <li data-step="collecting">Collecting evidence <span class="v" id="pcount">0 of 14 items</span></li>
+        <li data-step="scoring">Scoring candidate services</li>
+        <li data-step="gemini">Asking gemini-2.5-pro for ranked hypotheses</li>
+        <li data-step="verifying">Verifying every citation</li>
+      </ol>
+      <p class="foot">The answer replaces this tile when the investigation reaches done. Nothing here is a finding yet.</p>
+    </section>
+
+    <section class="tile answer" id="answer" data-status="proposed" aria-labelledby="ans-h">
+      <svg class="trustline" aria-hidden="true"><rect></rect></svg>
+      <div class="answer-meta">
+        <span class="rank" id="ans-h">Rank 1 of 2</span>
+        <span class="tag" id="tag" data-s="proposed">Proposed</span>
+        <span class="by">Written by gemini-2.5-pro</span>
+      </div>
+      <div class="origin">
+        <span class="origin-svc">payment</span>
+        <span class="origin-cat">Deployment regression<span class="conf">Confidence high</span></span>
+      </div>
+      <p class="lede">Payment 1.5.0 mishandles amounts in zero-decimal currencies, raises a rounding error, returns 500 to order, and order returns 5xx to gateway on checkout.</p>
+      <div class="claims">
+        <h3>Supporting evidence (5)</h3>
+        <ul id="supporting"></ul>
+        <h3>Contradicting evidence (1)</h3>
+        <ul id="contradicting"></ul>
+      </div>
+      <section class="gaps" aria-labelledby="gaps-h">
+        <h3 id="gaps-h"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 L15 14 H1 Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 6.5v3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>What we don't know</h3>
+        <ul><li>No code diff for payment 1.5.0.</li><li>No per-currency payment error metric.</li></ul>
+        <p>If 1.5.0 also changed a dependency or config that affects rounding, a config rollback rather than an image rollback might be the real fix.</p>
+      </section>
+      <div class="btn-row">
+        <button class="btn primary" id="confirm">Confirm hypothesis 1</button>
+        <button class="btn">Correct hypothesis 1</button>
+        <button class="btn ghost" id="reject">Reject</button>
+      </div>
+    </section>
+
+    <section class="tile map" id="map" aria-label="Service map">
+      <div class="tile-head"><h2>Service map</h2><span class="muted" style="font-size:13px">Window 10:00 to 10:14Z</span></div>
+      <svg viewBox="0 18 362 234" preserveAspectRatio="xMidYMid meet" role="img" aria-label="gateway calls auth, catalog and order; order calls inventory and payment; payment is the likely origin">
+        <path class="edge" d="M88 125 C99 125 99 37 110 37"/>
+        <path class="edge" d="M88 125 L110 125"/>
+        <path class="edge err" d="M88 125 C99 125 99 213 110 213"/>
+        <path class="edge" d="M196 213 C207 213 207 167 218 167"/>
+        <path class="edge err" d="M196 213 L218 213"/>
+        <path class="edge" d="M304 167 C311 167 311 184 318 184"/>
+        <path class="edge" d="M304 213 C311 213 311 196 318 196"/>
+        <g class="node" data-svc="gateway"><rect x="2" y="108" width="86" height="34"/><text x="45" y="125">gateway</text></g>
+        <g class="node" data-svc="auth"><rect x="110" y="20" width="86" height="34"/><text x="153" y="37">auth</text></g>
+        <g class="node" data-svc="catalog"><rect x="110" y="108" width="86" height="34"/><text x="153" y="125">catalog</text></g>
+        <g class="node" data-svc="order"><rect x="110" y="196" width="86" height="34"/><text x="153" y="213">order</text></g>
+        <g class="node" data-svc="inventory"><rect x="218" y="150" width="86" height="34"/><text x="261" y="167">inventory</text></g>
+        <g class="node origin" data-svc="payment"><rect x="218" y="196" width="86" height="34"/><text x="261" y="213">payment</text></g>
+        <g class="node" data-svc="postgres"><rect x="318" y="173" width="42" height="34"/><text x="339" y="190" style="font-size:13px">pg</text></g>
+        <text class="origin-label" x="218" y="248">Likely origin</text>
+      </svg>
+      <div class="legend"><span><i style="border-color:var(--rt-critical)"></i>Likely origin</span><span><i style="border-color:var(--rt-warning)"></i>Alerting</span><span><i style="border-color:var(--rt-line-strong)"></i>Quiet</span></div>
+    </section>
+
+    <details class="tile rank2">
+      <summary><span class="muted">Rank 2</span><span class="svc">catalog</span><span>Deployment regression</span><span class="muted">Confidence low</span><span class="tag" data-s="proposed">Proposed</span></summary>
+      <p>Catalog 2.3.1 could return bad product prices that payment then rejects. Timing alone links this change: catalog 5xx and p95 latency are flat (E-M-003) and payment 1.4.0 pods saw the same data without errors (E-V-001).</p>
+    </details>
+
+    <section class="tile action" aria-label="Proposed action">
+      <div class="tile-head"><h2>Proposed action</h2><span class="badge warn">Needs approval</span></div>
+      <p class="title">Roll back payment to 1.4.0</p>
+      <dl class="kv"><dt>Risk</dt><dd>Low</dd><dt>Expect</dt><dd>payment, order and gateway 5xx return to the pre-10:07 baseline within two minutes.</dd></dl>
+      <div class="diff"><span class="del">- image: shoplite/payment:1.5.0</span>
+<span class="add">+ image: shoplite/payment:1.4.0</span></div>
+      <p class="dry">Dry-run returned 10:12:40Z: one Deployment changes.</p>
+      <div class="gate">
+        <label for="target">Type <b>payment</b> to approve</label>
+        <input id="target" autocomplete="off" spellcheck="false" aria-describedby="gate-msg">
+        <button class="btn primary" id="approve" disabled>Approve rollback</button>
+        <p class="ok" id="gate-msg" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <section class="tile evidence" aria-label="Evidence">
+      <div class="tile-head"><h2>Evidence (14)</h2><span class="muted" style="font-size:13px">Click a chip or a row to open it</span></div>
+      <table class="tbl">
+        <thead><tr><th>ID</th><th>Type</th><th>Service</th><th>At (UTC)</th><th>Summary</th><th>Role</th></tr></thead>
+        <tbody id="ev"></tbody>
+      </table>
+    </section>
+  </main>
+</div>
+
+<section class="sheet" id="sheet">
+  <h2>Control room: light by default, night on request</h2>
+  <p class="thesis">A cool grey floor with white tiles sized by importance; the answer tile is the largest thing on screen. Night keeps the layout, type and trust ladder and swaps only the tokens below. Every colour is a token with a light and a night value; components never use hex.</p>
+  <div class="sheet-grid">
+    <div class="block b-contrast">
+      <h3>Contrast, both themes, measured live from the tokens</h3>
+      <p class="sub">Targets: ink at least 12:1, muted text at least 6:1 on tiles, text elsewhere at least 4.5:1 (WCAG AA), meaning-bearing lines and focus rings at least 3:1. Tints are composited onto the tile before measuring. Night tile edges must reach 2.5:1 against the floor, and 2:1 after the projector filter (contrast 60%, brightness 110%). Rows marked none have no minimum and never carry meaning alone.</p>
+      <table class="ctbl"><thead><tr><th>Pair</th><th>Target</th><th>Light</th><th></th><th>Night</th><th></th></tr></thead><tbody id="ctbl"></tbody></table>
+      <p class="verdict" id="verdict"></p>
+    </div>
+    <div class="block b-tokens">
+      <h3>Tokens</h3>
+      <p class="sub">Raw tokens are --rt-*; shadcn's variables point at them (--background is floor, --card is tile, --primary is cobalt, --ring is link, --destructive is critical). Hex that used to be hard-coded (#9A1E17, #7A4C00, badge, tint and diff colours) is now a token.</p>
+      <table class="ttbl"><thead><tr><th>Token</th><th>Use</th><th>Light</th><th>Night</th></tr></thead><tbody id="ttbl"></tbody></table>
+    </div>
+    <div class="block b-type"><h3>Type roles</h3>
+      <dl class="spec">
+        <dt>Display<small>Archivo 780, width 118</small></dt><dd class="s-display">payment</dd>
+        <dt>Heading<small>Archivo 780, width 108</small></dt><dd class="s-h1">Checkout 5xx across gateway, order and payment</dd>
+        <dt>Lede<small>Archivo 450, 20px</small></dt><dd class="s-lede">Payment 1.5.0 mishandles amounts in zero-decimal currencies.</dd>
+        <dt>Data<small>14px, width 92</small></dt><dd class="s-data">10:09:30Z &nbsp; HighErrorRate &nbsp; payment &nbsp; 18.4% &nbsp; 1,187 req</dd>
+        <dt>Label</dt><dd class="s-label">Supporting evidence (5)</dd>
+        <dt>Mono<small>JetBrains Mono</small></dt><dd class="s-mono">E-L-002 &nbsp;Charge failed: rounding error for currency &lt;*&gt;</dd>
+        <dt>Confusables<small>UI, then mono</small></dt><dd class="s-conf">Il1 O0 5S 8B rn <span class="mono">Il1 O0 5S 8B rn</span></dd>
+      </dl>
+    </div>
+    <div class="block b-trust"><h3>Trust ladder: the line hardens as trust grows</h3><div class="ladder" id="ladder"></div></div>
+    <div class="block b-ctl"><h3>Controls</h3>
+      <div class="ctl-row"><button class="btn primary">Approve rollback</button><button class="btn">Request dry-run</button><button class="btn ghost">Cancel</button></div>
+      <div class="ctl-row"><button class="btn primary" disabled>Approve rollback</button><span class="badge crit">Critical</span><span class="badge warn">Partial coverage</span><span class="badge">Resolved</span></div>
+      <div class="ctl-row" id="chiprow"></div>
+      <p class="foot">Disabled actions use a dashed outline, not a faded fill, so "not yet" stays readable on a projector.</p>
+    </div>
+    <div class="block b-rules rules"><h3>Rule changes for UI_RULES.md</h3>
+      <ul>
+        <li>"No cards" becomes <b>"tiles only on the incident board"</b>. <span class="flag">Needs SU's sign-off</span></li>
+        <li>Light is the default; night is opt-in through the theme toggle or System.</li>
+        <li>Hover, press and the drawer get short transitions; the storm collapse is the one authored moment.</li>
+      </ul>
+      <p class="foot">Incident content is the S7 mock. The storm size beyond its four pack alerts is illustrative. Projector simulation is a rough filter, not a measurement.</p>
+    </div>
+  </div>
+</section>
+</div>
+
+<aside class="drawer" id="drawer" aria-label="Evidence detail">
+  <p class="vh" id="dr-live" aria-live="polite"></p>
+  <header class="dr-head">
+    <div class="dr-nav">
+      <button class="icon-btn" id="dr-prev" aria-label="Previous evidence"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 L5 8 L10 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <span class="pos" id="dr-pos" aria-live="polite"></span>
+      <button class="icon-btn" id="dr-next" aria-label="Next evidence"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 L11 8 L6 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <span class="keys">Left and right arrows move</span>
+      <span class="spacer"></span>
+      <button class="icon-btn" id="dr-close" aria-label="Close evidence"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4 L12 12 M12 4 L4 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <h2 class="dr-title" id="dr-title" tabindex="-1"></h2>
+    <div class="dr-meta" id="dr-meta"></div>
+  </header>
+  <div class="dr-body">
+    <section><h3>Summary</h3><p class="summary" id="dr-summary"></p></section>
+    <section><h3>Cited by</h3><ul class="cites" id="dr-cites"></ul></section>
+    <section><h3 id="dr-raw-h">Raw item</h3><div id="dr-raw"></div></section>
+  </div>
+</aside>
+
+<div class="probe light" id="probe-light"></div>
+<div class="probe dark" id="probe-dark"></div>
+
+<script>
+const ICON = {
+  crit: '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2" fill="currentColor"/></svg>',
+  warn: '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 L15 14 H1 Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
+  check: '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 L6.5 12 L13 4.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  alert: '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 L15 14 H1 Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 6.5v3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  cross: '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4 L12 12 M12 4 L4 12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
+};
+
+// Storm size beyond the four S7 pack alerts is illustrative.
+const ALERTS = [
+  ['10:09:20','critical','HighErrorRate','gateway','5xx ratio 7.9% > 2% for 1m'],
+  ['10:09:25','critical','HighErrorRate','order','5xx ratio 15.8% > 2% for 1m'],
+  ['10:09:30','critical','HighErrorRate','payment','5xx ratio 18.4% > 2% for 1m'],
+  ['10:09:34','critical','CheckoutSuccessLow','gateway','checkout success 91.6% < 98%'],
+  ['10:09:41','warning','UpstreamErrors','order','payment calls failing 16%'],
+  ['10:09:48','critical','SLOBurnFast','gateway','1h burn rate 14x budget'],
+  ['10:09:52','warning','UpstreamErrors','gateway','order calls failing 8%'],
+  ['10:10:05','warning','LatencyP95High','gateway','p95 910ms > 800ms for 2m'],
+  ['10:10:11','warning','LatencyP95High','order','p95 640ms > 500ms for 2m'],
+  ['10:10:16','critical','HighErrorRate','payment','pod payment-7c9f5d-2xq 19.1%'],
+  ['10:10:16','critical','HighErrorRate','payment','pod payment-7c9f5d-8kd 17.7%'],
+  ['10:10:22','warning','SLOBurnSlow','order','6h burn rate 3.1x budget'],
+  ['10:10:30','warning','ErrorLogSpike','payment','new ERROR template, 412 lines'],
+  ['10:10:31','warning','ErrorLogSpike','order','398 ERROR lines in 5m'],
+];
+
+/* Evidence from the S7 mock (frontend/src/mocks/s7.ts). raw: what the drawer renders for each type. */
+const EV = [
+  { id: 'E-C-001', type: 'Change', svc: 'catalog', at: '10:05:10Z', summary: 'Deployment catalog image 2.3.0 to 2.3.1, rollout complete 10:05:52Z.',
+    raw: { kind: 'change', rows: [['Kind', 'Deployment'], ['Field', 'spec.template.spec.containers[0].image'], ['Revision', '4']], from: 'shoplite/catalog:2.3.0', to: 'shoplite/catalog:2.3.1' } },
+  { id: 'E-C-002', type: 'Change', svc: 'payment', at: '10:07:12Z', summary: 'Deployment payment image 1.4.0 to 1.5.0, rollout complete 10:07:58Z.',
+    raw: { kind: 'change', rows: [['Kind', 'Deployment'], ['Field', 'spec.template.spec.containers[0].image'], ['Revision', '7']], from: 'shoplite/payment:1.4.0', to: 'shoplite/payment:1.5.0' } },
+  { id: 'E-K-001', type: 'K8s event', svc: 'payment', at: '10:07:58Z', summary: 'ScalingReplicaSet: scaled up payment-7c9f5d to 2, scaled down payment-5b8d4c to 0. No restarts, no OOMKilled, no failed probes.',
+    raw: { kind: 'kv', rows: [['Reason', 'ScalingReplicaSet'], ['Scaled up', 'payment-7c9f5d to 2'], ['Scaled down', 'payment-5b8d4c to 0'], ['Restarts', '0'], ['OOMKilled', 'none'], ['Failed probes', 'none']] } },
+  { id: 'E-L-001', type: 'Log cluster', svc: 'order', at: '10:07:43Z', summary: "Template 'Payment call returned status <*> for order <*>'.",
+    raw: { kind: 'log', rows: [['Level', 'ERROR'], ['First seen', '2026-11-30 10:07:43Z'], ['Lines in window', '398'], ['Lines in prior window', '0']], lines: ['Payment call returned status 500 for order 88213'] } },
+  { id: 'E-L-002', type: 'Log cluster', svc: 'payment', at: '10:07:41Z', summary: "New template 'Charge failed: rounding error for currency <*>', only on 1.5.0 pods.",
+    raw: { kind: 'log', rows: [['Level', 'ERROR'], ['First seen', '2026-11-30 10:07:41Z'], ['Lines in window', '412'], ['Lines in prior window', '0'], ['Top values', 'JPY 301, KRW 111'], ['Pod versions', '1.5.0: 412']], lines: ['Charge failed: rounding error for currency JPY', 'Charge failed: rounding error for currency KRW'] } },
+  { id: 'E-M-001', type: 'Metric', svc: 'gateway', at: '10:00 to 10:12Z', summary: 'gateway 5xx ratio (1m rate).',
+    raw: { kind: 'series', cols: ['Time', '5xx ratio'], points: [['10:00', '0.2%'], ['10:04', '0.2%'], ['10:06', '0.2%'], ['10:08', '4.1%'], ['10:10', '7.9%'], ['10:12', '8.1%']] } },
+  { id: 'E-M-002', type: 'Metric', svc: 'order', at: '10:00 to 10:12Z', summary: 'order 5xx ratio (1m rate).',
+    raw: { kind: 'series', cols: ['Time', '5xx ratio'], points: [['10:00', '0.1%'], ['10:04', '0.1%'], ['10:06', '0.1%'], ['10:08', '8.3%'], ['10:10', '15.8%'], ['10:12', '16.1%']] } },
+  { id: 'E-M-003', type: 'Metric', svc: 'catalog', at: '10:00 to 10:12Z', summary: 'catalog 5xx ratio and p95 latency, flat through the incident.',
+    raw: { kind: 'series', cols: ['Time', '5xx ratio', 'p95 (ms)'], points: [['10:00', '0.1%', '41'], ['10:04', '0.1%', '42'], ['10:06', '0.1%', '44'], ['10:08', '0.1%', '43'], ['10:10', '0.1%', '42'], ['10:12', '0.1%', '43']] } },
+  { id: 'E-M-004', type: 'Metric', svc: 'payment', at: '10:00 to 10:12Z', summary: 'payment 5xx ratio (1m rate).',
+    raw: { kind: 'series', cols: ['Time', '5xx ratio'], points: [['10:00', '0%'], ['10:04', '0%'], ['10:06', '0%'], ['10:08', '9.7%'], ['10:10', '18.4%'], ['10:12', '18.6%']] } },
+  { id: 'E-M-005', type: 'Metric', svc: 'payment', at: '10:00 to 10:12Z', summary: 'payment CPU (cores) and memory working set (MiB) per pod, max.',
+    raw: { kind: 'series', cols: ['Time', 'CPU (cores)', 'Memory (MiB)'], points: [['10:00', '0.08', '182'], ['10:06', '0.09', '184'], ['10:08', '0.09', '179'], ['10:12', '0.10', '185']] } },
+  { id: 'E-T-001', type: 'Trace', svc: 'gateway', at: '10:03:12Z', summary: 'POST /checkout 200 in 184ms, before any change.',
+    raw: { kind: 'trace', spans: [['gateway', 'POST /checkout', '200', ''], ['order', 'create_order', '200', ''], ['payment', 'charge', '200', 'version 1.4.0, currency JPY'], ['postgres', 'INSERT payments', 'ok', '']] } },
+  { id: 'E-T-002', type: 'Trace', svc: 'gateway', at: '10:10:40Z', summary: 'POST /checkout 200 in 191ms on payment 1.5.0, currency USD.',
+    raw: { kind: 'trace', spans: [['gateway', 'POST /checkout', '200', ''], ['order', 'create_order', '200', ''], ['payment', 'charge', '200', 'version 1.5.0, currency USD'], ['postgres', 'INSERT payments', 'ok', '']] } },
+  { id: 'E-T-003', type: 'Trace', svc: 'gateway', at: '10:10:52Z', summary: 'POST /checkout 502 in 212ms; deepest error span is payment.charge.',
+    raw: { kind: 'trace', spans: [['gateway', 'POST /checkout', '502', ''], ['catalog', 'get_product', '200', ''], ['order', 'create_order', '500', ''], ['payment', 'charge', '500', 'version 1.5.0, currency JPY, ValueError, error origin', true]] } },
+  { id: 'E-V-001', type: 'Version split', svc: 'payment', at: '10:07:12 to 10:07:58Z', summary: 'payment 5xx ratio by pod version during the rollout.',
+    raw: { kind: 'series', cols: ['Version', 'Requests', '5xx ratio'], points: [['1.4.0', '1,204', '0%'], ['1.5.0', '1,187', '17.6%']] } },
+];
+
+/* Citations: [evidence, hypothesis, role, verification, claim]. Verification comes from the backend in the app. */
+const CITES = [
+  ['E-C-002', 1, 's', 'verified', 'payment image changed 1.4.0 to 1.5.0 at 10:07:12.'],
+  ['E-M-004', 1, 's', 'verified', 'payment 5xx ratio rose from 0 to about 18% from 10:08.'],
+  ['E-L-002', 1, 's', 'verified', 'A new error template about currency rounding appeared at 10:07:41, only on 1.5.0 pods.'],
+  ['E-T-003', 1, 's', 'unverified', 'The deepest error span in a failed checkout is payment.charge on 1.5.0 with currency JPY.'],
+  ['E-V-001', 1, 's', 'verified', 'During the rollout, 1.5.0 pods returned 17.6% 5xx while 1.4.0 pods returned none.'],
+  ['E-T-002', 1, 'c', 'verified', 'Some 1.5.0 charges succeed (USD), so the failure is partial, not total.'],
+  ['E-C-001', 2, 's', 'verified', 'catalog image changed 2.3.0 to 2.3.1 at 10:05:10, shortly before errors.'],
+  ['E-M-003', 2, 'c', 'verified', 'catalog 5xx and p95 latency are flat through the incident.'],
+  ['E-T-003', 2, 'c', 'unverified', 'catalog.get_product returns 200 in the failed checkout trace.'],
+  ['E-V-001', 2, 'c', 'verified', 'Payment 1.4.0 pods saw the same catalog data and returned no errors.'],
+];
+const HYP = { 1: 'Rank 1, payment', 2: 'Rank 2, catalog' };
+const STATUS = { proposed: 'Proposed', evidence_verified: 'Evidence-verified', human_confirmed: 'Human-confirmed',
+  confirmed_by_remediation: 'Confirmed-by-remediation', unsupported: 'Unsupported', human_rejected: 'Human-rejected' };
+const CYCLE = ['proposed', 'evidence_verified', 'human_confirmed', 'confirmed_by_remediation', 'unsupported', 'human_rejected'];
+
+const $ = (s) => document.querySelector(s);
+const root = document.documentElement;
+const params = new URLSearchParams(location.search);
+const still = params.has('still');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let timers = [];
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+function chip(id, kind) {
+  const cls = { v: 'chip v', u: 'chip u', contra: 'chip contra' }[kind];
+  const icon = { v: ICON.check, u: ICON.alert, contra: ICON.cross }[kind];
+  const label = { v: 'verified, supports', u: 'not verified, supports', contra: 'contradicts' }[kind];
+  return `<button class="${cls}" data-ev="${id}" aria-controls="drawer" aria-expanded="false" aria-label="${id}, ${label}">${icon}${id}</button>`;
+}
+
+function roleOf(id) {
+  const r1 = CITES.filter((c) => c[0] === id && c[1] === 1);
+  if (r1.some((c) => c[2] === 's')) return 's';
+  if (r1.some((c) => c[2] === 'c')) return 'c';
+  return 'n';
+}
+
+function build() {
+  $('#rows').innerHTML = ALERTS.map(([t, sev, n, s, d]) =>
+    `<li class="sev-${sev}" data-svc="${s}"><span class="t">${t}</span>${sev === 'critical' ? ICON.crit : ICON.warn}<span class="sr">${sev}</span><span class="n">${n}</span><span class="s">${s}</span><span class="d">${esc(d)}</span></li>`).join('');
+  const r1 = CITES.filter((c) => c[1] === 1);
+  $('#supporting').innerHTML = r1.filter((c) => c[2] === 's').map((c) => `<li>${chip(c[0], c[3] === 'verified' ? 'v' : 'u')}<span>${esc(c[4])}</span></li>`).join('');
+  $('#contradicting').innerHTML = r1.filter((c) => c[2] === 'c').map((c) => `<li>${chip(c[0], 'contra')}<span>${esc(c[4])}</span></li>`).join('');
+  const roles = { s: ['Supports', 'role-s'], c: ['Contradicts', 'role-c'], n: ['Not cited', 'role-n'] };
+  $('#ev').innerHTML = EV.map((e) => { const r = roles[roleOf(e.id)];
+    return `<tr data-ev="${e.id}"><td><button class="row-link" data-ev="${e.id}" aria-controls="drawer" aria-expanded="false">${e.id}</button></td><td>${e.type}</td><td>${e.svc}</td><td>${e.at}</td><td class="sum" title="${esc(e.summary)}">${esc(e.summary)}</td><td class="${r[1]}">${r[0]}</td></tr>`; }).join('');
+  $('#chiprow').innerHTML = chip('E-C-002', 'v') + chip('E-T-003', 'u') + chip('E-T-002', 'contra');
+  $('#ladder').innerHTML = [['proposed', 'Proposed', '2px dashed, muted'], ['evidence_verified', 'Evidence-verified', '2px solid, muted'], ['human_confirmed', 'Human-confirmed', '3.5px solid, ink'], ['confirmed_by_remediation', 'Confirmed-by-remediation', '3.5px solid, healthy: the only green'], ['unsupported', 'Unsupported', '2px dashed, warning'], ['human_rejected', 'Human-rejected', '1.5px solid, muted text']]
+    .map(([s, l, d]) => `<div data-status="${s}"><svg class="trustline" aria-hidden="true"><rect></rect></svg><b>${l}</b><span>${d}</span></div>`).join('');
+}
+
+/* ---------------- theme: shadcn ThemeProvider semantics ---------------- */
+const THEME_KEY = 'roottrace-theme';
+const media = matchMedia('(prefers-color-scheme: dark)');
+function storedTheme() { try { const t = localStorage.getItem(THEME_KEY); return t === 'light' || t === 'dark' || t === 'system' ? t : 'light'; } catch { return 'light'; } }
+function applyTheme(t) {
+  const resolved = t === 'system' ? (media.matches ? 'dark' : 'light') : t;
+  root.classList.add('switching');
+  root.classList.remove('light', 'dark'); root.classList.add(resolved); root.style.colorScheme = resolved;
+  requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('switching')));
+  document.querySelectorAll('.theme input').forEach((i) => { i.checked = i.value === t; });
+  renderTokens();
+}
+document.querySelectorAll('.theme input').forEach((i) => i.addEventListener('change', () => {
+  try { localStorage.setItem(THEME_KEY, i.value); } catch {}
+  applyTheme(i.value);
+}));
+media.addEventListener('change', () => { if (storedTheme() === 'system') applyTheme('system'); });
+
+/* ---------------- storm, investigation, collapse ---------------- */
+function setStatus(s) { $('#answer').dataset.status = s; const tag = $('#tag'); tag.dataset.s = s; tag.textContent = STATUS[s]; }
+function setStep(step) {
+  const order = ['collecting', 'scoring', 'gemini', 'verifying'];
+  const idx = order.indexOf(step);
+  document.querySelectorAll('#psteps li').forEach((li, i) => { li.classList.toggle('done', i < idx); li.classList.toggle('cur', i === idx); });
+}
+function lightService(svc) { const n = document.querySelector(`.map .node[data-svc="${svc}"]`); if (n) n.classList.add('sym'); }
+
+function collapse() {
+  const storm = $('#storm');
+  $('#board').classList.remove('firing');
+  storm.classList.remove('firing'); storm.classList.add('collapsed');
+  $('#count').textContent = '1'; $('#unit').textContent = 'incident';
+  const map = $('#map'); map.classList.add('lit');
+  map.querySelector('[data-svc="payment"]').classList.remove('sym');
+}
+function finalState() {
+  document.querySelectorAll('#rows li').forEach((li) => li.classList.add('in'));
+  ['gateway', 'order'].forEach(lightService);
+  setStep('done'); collapse(); setStatus('evidence_verified');
+}
+function replay() {
+  timers.forEach(clearTimeout); timers = [];
+  closeDrawer(false);
+  const storm = $('#storm'), rows = [...document.querySelectorAll('#rows li')];
+  $('#board').classList.add('firing');
+  storm.classList.add('firing'); storm.classList.remove('collapsed');
+  rows.forEach((li) => li.classList.remove('in'));
+  document.querySelectorAll('.map .node').forEach((n) => n.classList.remove('sym'));
+  $('#map').classList.remove('lit');
+  $('#count').textContent = '0'; $('#unit').textContent = 'alerts firing';
+  $('#pcount').textContent = '0 of 14 items'; setStep('none');
+  setStatus('proposed');
+  if (reduced || still) { finalState(); return; }
+  const cs = getComputedStyle(root);
+  const stagger = parseFloat(cs.getPropertyValue('--stagger')), fold = parseFloat(cs.getPropertyValue('--dur-fold')), land = parseFloat(cs.getPropertyValue('--dur-land'));
+  const at = (ms, fn) => timers.push(setTimeout(fn, ms));
+  rows.forEach((li, i) => at(200 + i * stagger, () => { li.classList.add('in'); $('#count').textContent = String(i + 1); lightService(li.dataset.svc); }));
+  at(500, () => setStep('collecting'));
+  for (let k = 1; k <= 14; k++) at(500 + k * 60, () => { $('#pcount').textContent = `${k} of 14 items`; });
+  at(1500, () => setStep('scoring'));
+  at(1900, () => setStep('gemini'));
+  at(2500, () => setStep('verifying'));
+  const t = 2900;
+  at(t, () => (document.startViewTransition && !reduced ? document.startViewTransition(collapse) : collapse()));
+  at(t + fold + land + 900, () => setStatus('evidence_verified'));
+}
+
+/* ---------------- evidence drawer: non-modal, side right, ~480px ---------------- */
+let drawerIndex = -1, trigger = null;
+function verificationOf(id) {
+  const cs = CITES.filter((c) => c[0] === id);
+  if (!cs.length) return ['Not cited', '', ''];
+  if (cs.some((c) => c[3] === 'unverified')) return ['Not verified', 'unv', ICON.alert];
+  return ['Verified', 'ok', ICON.check];
+}
+function renderRaw(e) {
+  const r = e.raw;
+  const kv = (rows) => `<table class="raw"><tbody>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="m">${esc(v)}</td></tr>`).join('')}</tbody></table>`;
+  if (r.kind === 'change') { $('#dr-raw-h').textContent = 'Raw item: change'; return kv(r.rows) + `<div class="logline"><span style="color:var(--rt-diff-removed)">- image: ${esc(r.from)}</span>\n<b style="color:var(--rt-diff-added)">+ image: ${esc(r.to)}</b></div>`; }
+  if (r.kind === 'kv') { $('#dr-raw-h').textContent = 'Raw item: event'; return kv(r.rows); }
+  if (r.kind === 'log') { $('#dr-raw-h').textContent = 'Raw item: log lines'; return kv(r.rows) + `<div class="logline">${r.lines.map(esc).join('\n')}</div>`; }
+  if (r.kind === 'series') { $('#dr-raw-h').textContent = e.type === 'Version split' ? 'Raw item: values by version' : 'Raw item: metric values';
+    return `<table class="raw"><thead><tr>${r.cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${r.points.map((p) => `<tr>${p.map((v, i) => `<td class="${i ? 'm' : ''}">${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>`; }
+  if (r.kind === 'trace') { $('#dr-raw-h').textContent = 'Raw item: trace spans';
+    return `<table class="raw"><thead><tr><th>Service</th><th>Span</th><th>Status</th><th>Attributes</th></tr></thead><tbody>${r.spans.map(([s, op, st, attrs, err]) => `<tr class="${err ? 'err' : ''}"><td>${esc(s)}</td><td class="m nw">${esc(op)}</td><td class="m nw">${esc(st)}</td><td class="m">${esc(attrs) || '<span class="muted">none</span>'}</td></tr>`).join('')}</tbody></table>`; }
+  return '';
+}
+function renderDrawer() {
+  const e = EV[drawerIndex];
+  $('#dr-title').textContent = e.id;
+  $('#dr-pos').textContent = `${drawerIndex + 1} of ${EV.length}`;
+  const [vl, vc, vi] = verificationOf(e.id);
+  $('#dr-meta').innerHTML = `<span class="badge ${vc}">${vi}${vl}</span><span><span class="k">Type</span> ${e.type}</span><span><span class="k">Service</span> <b>${e.svc}</b></span><span><span class="k">At</span> ${e.at}</span>`;
+  $('#dr-summary').textContent = e.summary;
+  const cs = CITES.filter((c) => c[0] === e.id);
+  $('#dr-cites').innerHTML = cs.length ? cs.map(([, h, role, ver, claim]) => `<li><div class="who"><b>${HYP[h]}</b>${role === 'c' ? `<span class="role-badge c">${ICON.cross}Contradicts</span>` : '<span class="role-badge s">Supports</span>'}<span class="muted">${ver === 'verified' ? 'Citation verified' : 'Citation not verified'}</span></div><p class="claim">${esc(claim)}</p></li>`).join('')
+    : '<li><p class="claim muted">No hypothesis cites this item. It was collected and kept for the audit trail.</p></li>';
+  $('#dr-raw').innerHTML = renderRaw(e);
+  document.querySelectorAll('.tbl tr').forEach((tr) => tr.classList.toggle('current', tr.dataset.ev === e.id));
+  document.querySelectorAll('[data-ev][aria-expanded]').forEach((b) => b.setAttribute('aria-expanded', String(b.dataset.ev === e.id)));
+  $('#dr-prev').disabled = drawerIndex === 0;
+  $('#dr-next').disabled = drawerIndex === EV.length - 1;
+  $('#dr-live').textContent = `Showing ${e.id}, ${e.type}, ${e.svc}`;
+  setEvParam(e.id);
+}
+function setEvParam(id) {
+  const p = new URLSearchParams(location.search);
+  if (id) p.set('ev', id); else p.delete('ev');
+  const qs = p.toString();
+  try { history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash); } catch {}
+}
+function openDrawer(id, from) {
+  const idx = EV.findIndex((e) => e.id === id);
+  if (idx < 0) return;
+  const first = drawerIndex < 0;
+  trigger = from || document.activeElement;   // the latest trigger gets focus back on close
+  drawerIndex = idx;
+  renderDrawer();
+  if (first) {
+    $('#drawer').classList.add('open');
+    $('#dr-title').focus({ preventScroll: true });   // first open: move into the panel
+  }
+  // Already open: the content swaps and focus stays where the reader is; #dr-live announces the change.
+}
+function closeDrawer(restore = true) {
+  if (drawerIndex < 0) return;
+  drawerIndex = -1;
+  $('#drawer').classList.remove('open');
+  document.querySelectorAll('.tbl tr.current').forEach((tr) => tr.classList.remove('current'));
+  document.querySelectorAll('[data-ev][aria-expanded]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+  setEvParam(null);
+  if (restore && trigger && trigger.isConnected) trigger.focus();
+  trigger = null;
+}
+function step(d) { const n = drawerIndex + d; if (n >= 0 && n < EV.length) { drawerIndex = n; renderDrawer(); } }
+
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('button[data-ev]');
+  if (b) { openDrawer(b.dataset.ev, b); return; }
+  const row = ev.target.closest('.tbl tbody tr[data-ev]');
+  if (row) openDrawer(row.dataset.ev, row.querySelector('button[data-ev]'));
+});
+$('#dr-close').addEventListener('click', () => closeDrawer());
+$('#dr-prev').addEventListener('click', () => step(-1));
+$('#dr-next').addEventListener('click', () => step(1));
+$('#drawer').addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+  if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && drawerIndex >= 0) { e.preventDefault(); closeDrawer(); return; }
+  if (e.target.matches('input') || e.target.closest('#drawer')) return;
+  if (e.key === 'r') replay();
+  if (e.key === 't') $('#cycle').click();
+  if (e.key === 'p') { const p = $('#proj'); p.checked = !p.checked; p.dispatchEvent(new Event('change')); }
+});
+
+/* ---------------- contrast and token tables, both themes, live ---------------- */
+function parseColor(v) {
+  v = v.trim();
+  if (v.startsWith('#')) { const h = v.slice(1); return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)).concat(1); }
+  const m = v.match(/rgba?\(([^)]+)\)/);
+  if (m) { const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p[3] ?? 1]; }
+  return [0, 0, 0, 1];
+}
+function composite(fg, bg) { const a = fg[3]; return [0, 1, 2].map((i) => Math.round(fg[i] * a + bg[i] * (1 - a))).concat(1); }
+function lum(c) { const f = (x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); }
+function ratio(a, b) { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); }
+function themeColors(probe) {
+  const cs = getComputedStyle(probe), get = (n) => parseColor(cs.getPropertyValue('--rt-' + n));
+  const tile = get('tile');
+  const solid = (n) => { const c = get(n); return c[3] < 1 ? composite(c, tile) : c; };
+  return { get, solid, raw: (n) => cs.getPropertyValue('--rt-' + n).trim() };
+}
+const PAIRS = [
+  ['Text'],
+  ['Ink on tile', 'ink', 'tile', 12], ['Ink on tile 2', 'ink', 'tile-2', 12], ['Ink on floor', 'ink', 'floor', 12],
+  ['Muted on tile', 'ink-muted', 'tile', 6], ['Muted on tile 2', 'ink-muted', 'tile-2', 6], ['Muted on floor (head meta)', 'ink-muted', 'floor', 4.5],
+  ['Ink on warning tint (degraded banner)', 'ink', 'warning-tint', 12],
+  ['Link and incident ID on tile', 'link', 'tile', 4.5], ['Incident ID on floor', 'link', 'floor', 4.5],
+  ['Button text on cobalt', 'on-cobalt', 'cobalt', 4.5], ['Button text on cobalt hover', 'on-cobalt', 'cobalt-hover', 4.5],
+  ['Critical text on tile (count, origin label)', 'critical-text', 'tile', 4.5], ['Critical text on critical tint (badge)', 'critical-text', 'critical-tint', 4.5],
+  ['Warning text on tile', 'warning-text', 'tile', 4.5], ['Warning text on warning tint (badge)', 'warning-text', 'warning-tint', 4.5],
+  ['Ink on link tint (current row)', 'ink', 'link-tint', 12],
+  ['Diff added on diff background', 'diff-added', 'diff-bg', 12], ['Diff removed on diff background', 'diff-removed', 'diff-bg', 6],
+  ['Lines that carry meaning'],
+  ['Trust line, proposed and verified (muted)', 'ink-muted', 'tile', 3], ['Trust line, human-confirmed (ink)', 'ink', 'tile', 3],
+  ['Trust line, confirmed-by-remediation (healthy)', 'healthy', 'tile', 3], ['Trust line, unsupported (warning)', 'warning', 'tile', 3],
+  ['Origin outline and error edges (critical)', 'critical', 'tile', 3], ['Origin outline on its tint', 'critical', 'critical-tint', 3],
+  ['Line strong (inputs, disabled, quiet nodes)', 'line-strong', 'tile', 3], ['Focus ring', 'link', 'tile', 3], ['Cobalt fill against tile', 'cobalt', 'tile', 3],
+  ['Tiles stay distinct (night needs the edge; light has the white fill)'],
+  ['Tile edge against floor', 'line', 'floor', [0, 2.5]], ['Tile edge against floor, projector filter', 'line', 'floor', [0, 2], 'proj'],
+  ['Tile against floor', 'tile', 'floor', 0], ['Tile against floor, projector filter', 'tile', 'floor', 0, 'proj'],
+  ['Line against tile (table rules)', 'line', 'tile', 0],
+];
+const TOKENS = [
+  ['floor', 'Page floor, gaps between tiles'], ['tile', 'Tiles, nav, drawer'], ['tile-2', 'Hover, inset, secondary fill'],
+  ['line', 'Tile borders, table rules'], ['line-strong', 'Inputs, table header rule, quiet map nodes'], ['ink', 'Body text, human-confirmed line'],
+  ['ink-muted', 'Secondary text, proposed and verified lines'], ['cobalt', 'Primary button fill'], ['cobalt-hover', 'Primary button hover'],
+  ['on-cobalt', 'Text on primary button'], ['link', 'Links, incident IDs, focus ring'], ['link-tint', 'Current row, chip hover'],
+  ['critical', 'Origin outline, error edges, contradiction icons'], ['critical-text', 'Critical text: firing count, origin label, Contradicts'],
+  ['critical-tint', 'Critical badge, origin node fill'], ['warning', 'Warning icons, unsupported line, alerting nodes'],
+  ['warning-text', 'Warning text: badges, "What we don\'t know" heading'], ['warning-tint', 'Warning badge, degraded banner'],
+  ['healthy', 'Verified chip, confirmed-by-remediation line only'], ['diff-bg', 'Diff and log background'],
+  ['diff-removed', 'Removed diff line'], ['diff-added', 'Added diff line'],
+];
+const hex = (c) => '#' + c.slice(0, 3).map((x) => x.toString(16).padStart(2, '0')).join('').toUpperCase();
+function renderTokens() {
+  const L = themeColors($('#probe-light')), N = themeColors($('#probe-dark'));
+  let fails = 0;
+  // contrast(.6) brightness(1.1), the same filter as the projector simulation (grey pairs, so saturate is ignored)
+  const projF = (c) => c.slice(0, 3).map((v) => Math.min(255, Math.max(0, ((v / 255 - 0.5) * 0.6 + 0.5) * 1.1 * 255))).concat(1);
+  const cell = (T, fg, bg, min, pj) => {
+    let f = T.solid(fg), b = T.solid(bg);
+    if (pj) { f = projF(f); b = projF(b); }
+    const r = ratio(f, b), ok = r >= min;
+    if (!ok) fails++;
+    const sw = `<span class="pair"><i style="background:${hex(b)};color:${hex(f)};border-color:${hex(f)}">Aa</i></span>`;
+    const verdict = min === 0 ? '<span class="na">Structural</span>' : ok ? `<span class="pass">${ICON.check}Passes</span>` : `<span class="fail">${ICON.cross}Fails</span>`;
+    return `<td class="r">${sw} ${r.toFixed(2)}:1</td><td>${verdict}</td>`;
+  };
+  $('#ctbl').innerHTML = PAIRS.map((p) => p.length === 1 ? `<tr class="group"><td colspan="6">${p[0]}</td></tr>`
+    : (() => { const [ml, mn] = Array.isArray(p[3]) ? p[3] : [p[3], p[3]];
+        const tgt = ml === mn ? (ml ? ml + ':1' : 'none') : `${ml ? ml + ':1' : 'none'} light, ${mn}:1 night`;
+        return `<tr><td>${p[0]}</td><td>${tgt}</td>${cell(L, p[1], p[2], ml, p[4])}${cell(N, p[1], p[2], mn, p[4])}</tr>`; })()).join('');
+  $('#verdict').innerHTML = fails ? `<span class="fail">${ICON.cross}${fails} pair${fails > 1 ? 's' : ''} below target</span>` : `${ICON.check} Every pair meets its target in both themes.`;
+  $('#ttbl').innerHTML = TOKENS.map(([n, use]) => `<tr><td class="m">--rt-${n}</td><td>${use}</td><td><span class="sw"><i style="background:${L.raw(n)}"></i>${L.raw(n)}</span></td><td><span class="sw"><i style="background:${N.raw(n)}"></i>${N.raw(n)}</span></td></tr>`).join('');
+}
+
+/* ---------------- wiring ---------------- */
+build();
+applyTheme(storedTheme());
+$('#replay').addEventListener('click', replay);
+$('#cycle').addEventListener('click', () => { const s = $('#answer').dataset.status; setStatus(CYCLE[(CYCLE.indexOf(s) + 1) % CYCLE.length]); });
+$('#confirm').addEventListener('click', () => setStatus('human_confirmed'));
+$('#reject').addEventListener('click', () => setStatus('human_rejected'));
+$('#proj').addEventListener('change', (e) => $('#stage').classList.toggle('projector', e.target.checked));
+$('#storm').addEventListener('click', () => { if (!$('#storm').classList.contains('collapsed')) { timers.forEach(clearTimeout); timers = []; finalState(); } });
+$('#target').addEventListener('input', (e) => {
+  const ok = e.target.value.trim() === 'payment';
+  $('#approve').disabled = !ok;
+  $('#gate-msg').textContent = ok ? 'Target matches. Approval will be bound to this dry-run.' : '';
+});
+$('#approve').addEventListener('click', () => { $('#gate-msg').textContent = 'Approval recorded (preview only, nothing was sent).'; });
+const deepLink = params.get('ev');
+if (deepLink && EV.some((e) => e.id === deepLink)) { finalState(); openDrawer(deepLink, document.querySelector(`#answer button[data-ev="${deepLink}"]`) || document.querySelector(`.tbl button[data-ev="${deepLink}"]`)); }
+else replay();
+</script>
+</body>
+</html>

@@ -89,3 +89,13 @@ Local ShopLite ports: 8101-8106 (gateway, auth, catalog, order, payment, invento
 - Tags: `c0`, `c1`, `c2`, `round2`, `finale-ready`.
 - Conventional-ish messages: `feat(chaos): S7 inject + ground truth`.
 - Agents never run `git commit`, `git push` or open PRs. They edit files only; the developer reads the diff, runs the tests, then commits and pushes under their own name. Do not approve any agent prompt that asks to commit or push.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in GitHub Issues on `Sushruth18/roottrace` (use the `gh` CLI). See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root, created only when a term or decision is first settled. See `docs/agents/domain.md`.

@@ -328,8 +328,9 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 
 **Loading:**
 - Install `@fontsource-variable/archivo` and import `@fontsource-variable/archivo/wdth.css`. That file carries both the wdth and wght axes, and registers the family as `"Archivo Variable"`.
-- Keep the installed `@fontsource/jetbrains-mono` (weights 400, 500 and 600).
-- Set `--font-sans: "Archivo Variable", ui-sans-serif, sans-serif` and `--font-mono: "JetBrains Mono", ui-monospace, monospace`.
+- Install `@fontsource-variable/jetbrains-mono` and import `@fontsource-variable/jetbrains-mono/wght.css`. It registers the family as `"JetBrains Mono Variable"`.
+- Set `--font-sans: "Archivo Variable", ui-sans-serif, sans-serif` and `--font-mono: "JetBrains Mono Variable", ui-monospace, monospace`.
+- Both are bundled by Vite, so the app makes no font request off the machine and works offline.
 - Remove the Atkinson Hyperlegible imports.
 - `tabular-nums` stays global.
 
@@ -523,9 +524,9 @@ This follows shadcn's Vite dark-mode guide (checked with Context7).
    - Change `<meta name="color-scheme" content="dark">` to `content="light dark"`.
    - Add this inline script in `<head>`, before the stylesheet, so the first paint is already the right theme:
      ```html
-     <script>(function(){try{var t=localStorage.getItem('roottrace-theme');if(t!=='light'&&t!=='dark'&&t!=='system')t='light';var r=t==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;var e=document.documentElement;e.classList.remove('light','dark');e.classList.add(r);e.style.colorScheme=r;}catch(err){}})();</script>
+     <script data-theme-prepaint>(function(){var t=null;try{t=localStorage.getItem('roottrace-theme')}catch(err){}if(t!=='light'&&t!=='dark'&&t!=='system')t='light';var r=t==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;var e=document.documentElement;e.classList.remove('light','dark');e.classList.add(r);e.style.colorScheme=r})();</script>
      ```
-     When the default becomes System, change its fallback from `'light'` to `'system'` as well.
+     Only the storage read is inside `try`, so blocked storage still gets a class and a colour scheme. `src/lib/themePrepaint.test.mjs` runs this script against fake browser APIs. When the default becomes System, change its fallback from `'light'` to `'system'` as well, together with `DEFAULT_THEME` in `src/lib/theme.ts`.
 4. **`src/index.css`:**
    - Keep `@custom-variant dark (&:is(.dark *));`.
    - Replace the single dark token block with `:root, .light { … }` and `.dark { … }` carrying every `--rt-*` token from the front matter, then map them in `@theme inline`.
@@ -583,7 +584,7 @@ This follows shadcn's Vite dark-mode guide (checked with Context7).
 
 | UI_RULES.md says | Becomes |
 |---|---|
-| No cards | **Tiles only on the incident board.** Every other page stays plain sections and ruled tables. **Needs SU's sign-off** (SU owns `frontend/`) before it is applied. |
+| No cards | **Tiles only on the incident board.** Every other page stays plain sections and ruled tables. **Decided by Sushruth (delegated by SU), 2026-12-15.** |
 | Dark only | Light is the default for the demo, night through the theme switch, System after the hackathon |
 | Nine colours | A token set with light and night values: neutrals, cobalt, link, critical, warning, healthy, each with `-text` and `-tint` roles where needed |
 | Atkinson Hyperlegible | Archivo (width axis) for UI and display, JetBrains Mono for mono |
@@ -614,5 +615,5 @@ These rules stay as they are:
 | 2026-12-15 | Green defined as "verified by a machine check or by remediation; never for AI-written text", in three places only | Nothing AI-written is shown as green or "resolved" |
 | 2026-12-15 | Service map hugs its content; rank 2 absorbs the slack | Removes the empty band above the graph |
 | 2026-12-15 | Cobalt stays as the primary button colour | One colour for action, separate from status colours |
-| 2026-12-15 | "No cards" becomes "tiles only on the incident board" | **Pending SU's sign-off** |
+| 2026-12-15 | "No cards" becomes "tiles only on the incident board" | Decided by Sushruth (delegated by SU), 2026-12-15 |
 | 2026-12-15 | Archivo replaces Atkinson Hyperlegible | The width axis gives display presence and dense tables from one family; distinct letterforms at 13px and up |

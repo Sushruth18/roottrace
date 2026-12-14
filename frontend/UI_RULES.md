@@ -1,5 +1,7 @@
 # RootTrace UI rules
 
+> Where this file and frontend/DESIGN.md disagree, DESIGN.md wins. This file will be brought in line after the incident board is built.
+
 Read before changing anything in `frontend/`. Stack: Vite + React 19 + TypeScript, Tailwind v4,
 shadcn/ui (radix, nova), react-router 7, TanStack Query. Node 20 (`.nvmrc`). Dark theme only.
 
@@ -39,7 +41,7 @@ Never hard-code hex in components; add a token instead. Shared class maps live i
 - Sentence case everywhere. No ALL-CAPS labels, no " · " joins, no "→" in buttons or links.
 - Radius 3px on controls (buttons, inputs, selects, badges, chips): `rounded-sm`/`md`/`lg` all resolve to 3px.
   Panels have radius 0: `rounded-xl` and above resolve to 0. No box-shadows; focus rings are the only ring.
-- No cards. Sections (`components/layout/Section.tsx`) are separated by spacing and one rule line; a subsection has no rule.
+- Tiles only on the incident board (see DESIGN.md). Everywhere else, sections (`components/layout/Section.tsx`) are separated by spacing and one rule line; a subsection has no rule.
 - 8 px grid: use even Tailwind steps (`2`=8px, `4`=16px, `6`=24px, `8`=32px). Odd steps only inside shadcn primitives.
 
 ## Motion

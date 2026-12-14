@@ -1,11 +1,14 @@
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
 
-// RootTrace is dark-only, so the theme is fixed (no next-themes).
+import { useTheme } from "@/lib/useTheme"
+
+// Follows the RootTrace theme switch (no next-themes).
 const Toaster = ({ ...props }: ToasterProps) => {
+  const { resolvedTheme } = useTheme()
   return (
     <Sonner
-      theme="dark"
+      theme={resolvedTheme}
       className="toaster group"
       icons={{
         success: (

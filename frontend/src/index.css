@@ -2,81 +2,156 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-/* Dark only: <html class="dark"> is fixed in index.html; shadcn's dark: variants key off it. */
+/* .dark on <html> drives every dark: variant. index.html sets it before the first paint; ThemeProvider keeps it in step. */
 @custom-variant dark (&:is(.dark *));
 
 /*
- * RootTrace design tokens (see UI_RULES.md). Raw hex lives in --rt-*;
- * shadcn's semantic variables below point at them. Nine colours, no others.
+ * RootTrace Control room tokens (frontend/DESIGN.md). Raw colour lives only in these two blocks:
+ * light under :root/.light, night under .dark. Components use the shadcn names or the --rt-* utilities.
  */
-:root {
+:root,
+.light {
+  color-scheme: light;
+
+  --rt-floor: #dde2e7;
+  --rt-tile: #ffffff;
+  --rt-tile-2: #f1f3f5;
+  --rt-line: #b9c1ca;
+  --rt-line-strong: #5b6470;
+  --rt-ink: #0f1318;
+  --rt-ink-muted: #48505a;
+  --rt-cobalt: #1747e0;
+  --rt-cobalt-hover: #0f38bd;
+  --rt-on-cobalt: #ffffff;
+  --rt-link: #1747e0;
+  --rt-link-tint: #e4eafd;
+  --rt-critical: #b3261e;
+  --rt-critical-text: #9a1e17;
+  --rt-critical-tint: #fce9e7;
+  --rt-warning: #875400;
+  --rt-warning-text: #7a4c00;
+  --rt-warning-tint: #fbf0dc;
+  --rt-healthy: #17703d;
+  --rt-diff-bg: #f1f3f5;
+  --rt-diff-removed: #48505a;
+  --rt-diff-added: #0f1318;
+  --rt-shadow-raise: 0 10px 24px -14px rgba(15, 19, 24, 0.35);
+  --rt-shadow-drawer: -24px 0 48px -28px rgba(15, 19, 24, 0.45);
+}
+
+.dark {
   color-scheme: dark;
 
-  --rt-ground: #1b1e22;
-  --rt-panel: #23272c;
-  --rt-rule: #343a41;
-  --rt-ink: #e8e4dc;
-  --rt-ink-muted: #a09a90;
-  --rt-accent: #6ca0dc;
-  --rt-critical: #e2574c;
-  --rt-warning: #d9a441;
-  --rt-healthy: #5db37e;
+  --rt-floor: #0c0f13;
+  --rt-tile: #151a20;
+  --rt-tile-2: #1d232b;
+  --rt-line: #4e5967;
+  --rt-line-strong: #808c99;
+  --rt-ink: #eef2f6;
+  --rt-ink-muted: #a7b1be;
+  --rt-cobalt: #7096ff;
+  --rt-cobalt-hover: #93b0ff;
+  --rt-on-cobalt: #0c0f13;
+  --rt-link: #86a6ff;
+  --rt-link-tint: rgba(134, 166, 255, 0.12);
+  --rt-critical: #ff7b72;
+  --rt-critical-text: #ff948c;
+  --rt-critical-tint: rgba(255, 123, 114, 0.16);
+  --rt-warning: #f2b441;
+  --rt-warning-text: #f5c266;
+  --rt-warning-tint: rgba(242, 180, 65, 0.12);
+  --rt-healthy: #5bd48c;
+  --rt-diff-bg: #0c0f13;
+  --rt-diff-removed: #a7b1be;
+  --rt-diff-added: #eef2f6;
+  --rt-shadow-raise: 0 12px 28px -14px rgba(0, 0, 0, 0.7);
+  --rt-shadow-drawer: -24px 0 48px -24px rgba(0, 0, 0, 0.75);
+}
 
-  /* shadcn semantic variables */
-  --background: var(--rt-ground);
+:root {
+  /*
+   * Old names, kept so current components render in both themes until the board work moves
+   * them to the new names: ground -> floor, panel -> tile, rule -> line, accent -> link.
+   */
+  --rt-ground: var(--rt-floor);
+  --rt-panel: var(--rt-tile);
+  --rt-rule: var(--rt-line);
+  --rt-accent: var(--rt-link);
+
+  /* shadcn semantic variables (DESIGN.md, "Tokens and how they map to shadcn") */
+  --background: var(--rt-floor);
   --foreground: var(--rt-ink);
-  --card: var(--rt-ground);
+  --card: var(--rt-tile);
   --card-foreground: var(--rt-ink);
-  --popover: var(--rt-panel);
+  --popover: var(--rt-tile);
   --popover-foreground: var(--rt-ink);
-  --primary: var(--rt-accent);
-  --primary-foreground: var(--rt-ground);
-  --secondary: var(--rt-panel);
+  --primary: var(--rt-cobalt);
+  --primary-foreground: var(--rt-on-cobalt);
+  --secondary: var(--rt-tile-2);
   --secondary-foreground: var(--rt-ink);
-  /* Muted text passes AA on ground and panel, not on rule: fills stay panel. */
-  --muted: var(--rt-panel);
+  --muted: var(--rt-tile-2);
   --muted-foreground: var(--rt-ink-muted);
-  /* shadcn "accent" is the hover/selected surface, not the brand accent (that is --primary). */
-  --accent: var(--rt-panel);
+  /* shadcn "accent" is the hover surface, not the brand colour (that is --primary / --rt-link). */
+  --accent: var(--rt-tile-2);
   --accent-foreground: var(--rt-ink);
   --destructive: var(--rt-critical);
-  --border: var(--rt-rule);
-  --input: var(--rt-rule);
-  --ring: var(--rt-accent);
-  /* Controls only. Panels use rounded-none (radius-xl and up resolve to 0). */
-  --radius: 3px;
+  --border: var(--rt-line);
+  --input: var(--rt-line-strong);
+  --ring: var(--rt-link);
+  --radius: 8px;
 
-  --chart-1: var(--rt-accent);
+  --chart-1: var(--rt-cobalt);
   --chart-2: var(--rt-ink-muted);
   --chart-3: var(--rt-healthy);
   --chart-4: var(--rt-warning);
   --chart-5: var(--rt-critical);
 
-  --sidebar: var(--rt-panel);
+  --sidebar: var(--rt-tile);
   --sidebar-foreground: var(--rt-ink);
-  --sidebar-primary: var(--rt-accent);
-  --sidebar-primary-foreground: var(--rt-ground);
-  --sidebar-accent: var(--rt-panel);
+  --sidebar-primary: var(--rt-cobalt);
+  --sidebar-primary-foreground: var(--rt-on-cobalt);
+  --sidebar-accent: var(--rt-tile-2);
   --sidebar-accent-foreground: var(--rt-ink);
-  --sidebar-border: var(--rt-rule);
-  --sidebar-ring: var(--rt-accent);
+  --sidebar-border: var(--rt-line);
+  --sidebar-ring: var(--rt-link);
 }
 
 @theme inline {
-  /* Atkinson Hyperlegible ships 400 and 700: font-medium renders 400, font-semibold 700. */
-  --font-sans: "Atkinson Hyperlegible", ui-sans-serif, system-ui, sans-serif;
+  /* Self-hosted (main.tsx imports the fontsource files); no request leaves the machine. */
+  --font-sans: "Archivo Variable", ui-sans-serif, system-ui, sans-serif;
   --font-heading: var(--font-sans);
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* RootTrace colours: bg-ground, bg-panel, border-rule, text-ink, text-ink-muted, text-critical, ... */
-  --color-ground: var(--rt-ground);
-  --color-panel: var(--rt-panel);
-  --color-rule: var(--rt-rule);
+  /* RootTrace colours: bg-floor, bg-tile, border-line, text-ink, text-critical-text, bg-warning-tint, ... */
+  --color-floor: var(--rt-floor);
+  --color-tile: var(--rt-tile);
+  --color-tile-2: var(--rt-tile-2);
+  --color-line: var(--rt-line);
+  --color-line-strong: var(--rt-line-strong);
   --color-ink: var(--rt-ink);
   --color-ink-muted: var(--rt-ink-muted);
+  --color-cobalt: var(--rt-cobalt);
+  --color-cobalt-hover: var(--rt-cobalt-hover);
+  --color-on-cobalt: var(--rt-on-cobalt);
+  --color-link: var(--rt-link);
+  --color-link-tint: var(--rt-link-tint);
   --color-critical: var(--rt-critical);
+  --color-critical-text: var(--rt-critical-text);
+  --color-critical-tint: var(--rt-critical-tint);
   --color-warning: var(--rt-warning);
+  --color-warning-text: var(--rt-warning-text);
+  --color-warning-tint: var(--rt-warning-tint);
   --color-healthy: var(--rt-healthy);
+  --color-diff-bg: var(--rt-diff-bg);
+  --color-diff-removed: var(--rt-diff-removed);
+  --color-diff-added: var(--rt-diff-added);
+  /* Old utility names (bg-ground, bg-panel, border-rule), same aliases as above. */
+  --color-ground: var(--rt-floor);
+  --color-panel: var(--rt-tile);
+  --color-rule: var(--rt-line);
+
+  --shadow-raise: var(--rt-shadow-raise);
+  --shadow-drawer: var(--rt-shadow-drawer);
 
   /* shadcn colours */
   --color-background: var(--background);
@@ -111,9 +186,14 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
-  --radius-sm: var(--radius);
+  /* DESIGN.md shapes: chip 6px, control 8px, tile 18px (rounded-chip, rounded-control, rounded-tile). */
+  --radius-chip: 6px;
+  --radius-control: 8px;
+  --radius-tile: 18px;
+  --radius-sm: 6px;
   --radius-md: var(--radius);
   --radius-lg: var(--radius);
+  /* Large radii stay 0 so today's flat panels don't round off; tiles opt in with rounded-tile. */
   --radius-xl: 0px;
   --radius-2xl: 0px;
   --radius-3xl: 0px;
@@ -128,12 +208,18 @@
     @apply font-sans antialiased;
     font-variant-numeric: tabular-nums;
   }
+  /* Set by ThemeProvider for one frame while the theme changes: colours swap, nothing animates. */
+  html.switching *,
+  html.switching *::before,
+  html.switching *::after {
+    transition: none !important;
+  }
   body {
     @apply bg-background text-foreground;
   }
 }
 
-/* React Flow picks #141414 under color-scheme: dark; the service map sits on ground instead. */
+/* React Flow picks its own background under color-scheme: dark; the service map sits on the tile instead. */
 .react-flow {
   --xy-background-color-default: transparent;
 }

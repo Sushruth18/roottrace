@@ -35,7 +35,9 @@ const checkedValues = (html) => [...html.matchAll(/<input[^>]*value="(\w+)"[^>]*
 test('the switch offers Light, Dark and System under a "Theme" legend', () => {
   const html = renderWithStored(null)
   assert.match(html, /<legend[^>]*>Theme<\/legend>/)
-  for (const label of ['Light', 'Dark', 'System']) assert.match(html, new RegExp(`>${label}</label>`))
+  // A radio's accessible name is its label's text. It must survive the icons-only layout on phones.
+  const names = [...html.matchAll(/<label[^>]*>(.*?)<\/label>/g)].map((m) => m[1].replace(/<[^>]+>/g, ''))
+  assert.deepEqual(names, ['Light', 'Dark', 'System'])
 })
 
 test('the switch marks the current choice: light by default, the stored one otherwise', () => {

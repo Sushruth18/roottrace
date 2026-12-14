@@ -29,7 +29,8 @@ export function ThemeSwitch() {
             className="sr-only"
           />
           <Icon aria-hidden="true" className="size-3.5" />
-          {label}
+          {/* Icons only below 768px; the text stays as the radio's accessible name. */}
+          <span className="max-md:sr-only">{label}</span>
         </label>
       ))}
     </fieldset>

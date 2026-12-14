@@ -3,6 +3,7 @@ import { Link, NavLink, useMatch } from 'react-router'
 import { ModelBadge } from '@/components/layout/ModelBadge'
 import { ThemeSwitch } from '@/components/layout/ThemeSwitch'
 import { UserMenu } from '@/components/layout/UserMenu'
+import { focusableUntilBlur } from '@/lib/focusUntilBlur'
 import { useIncident, useInvestigation } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
@@ -24,11 +25,38 @@ function useCurrentModel(): string | null {
   return calls.length > 0 ? calls[calls.length - 1].model : null
 }
 
+/** Tells CSS how tall the sticky header is (it wraps on phones), so focused content scrolls clear of it. */
+function publishHeaderHeight(header: HTMLElement) {
+  const observer = new ResizeObserver(() => {
+    document.documentElement.style.setProperty('--rt-header-height', `${header.offsetHeight}px`)
+  })
+  observer.observe(header)
+  return () => observer.disconnect()
+}
+
 export function TopNav() {
   const model = useCurrentModel()
   return (
-    <header className="sticky top-0 z-40 flex h-14 items-center gap-6 border-b bg-panel px-6">
-      <Link to="/" className="text-base font-bold text-foreground">
+    <header
+      ref={publishHeaderHeight}
+      className="sticky top-0 z-40 flex h-14 items-center gap-6 border-b bg-panel px-6 max-md:h-auto max-md:flex-wrap max-md:gap-y-2 max-md:py-2"
+    >
+      <a
+        href="#main-content"
+        // Runs before the browser follows the hash, so the target is focusable by then.
+        onClick={() => {
+          const main = document.getElementById('main-content')
+          if (main) focusableUntilBlur(main)
+        }}
+        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-control focus:bg-panel focus:px-3 focus:py-2 focus:text-sm focus:font-bold focus:text-foreground"
+      >
+        Skip to main content
+      </a>
+      <Link
+        to="/"
+        translate="no"
+        className="text-base font-bold text-foreground underline-offset-4 hover:underline"
+      >
         RootTrace
       </Link>
       <nav aria-label="Main" className="flex items-center gap-2">

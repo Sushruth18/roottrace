@@ -65,11 +65,17 @@ function AuditRow({ entry }: { entry: AuditLogEntry }) {
         <TableCell className="text-sm">
           <span className="text-muted-foreground">{humanize(entry.entity)} </span>
           {entry.entity === 'incident' ? (
-            <Link to={`/incidents/${entry.entity_id}`} className="text-primary hover:underline">
+            <Link
+              to={`/incidents/${entry.entity_id}`}
+              translate="no"
+              className="text-primary hover:underline"
+            >
               {entry.entity_id}
             </Link>
           ) : (
-            <span className="text-foreground">{entry.entity_id}</span>
+            <span translate="no" className="text-foreground">
+              {entry.entity_id}
+            </span>
           )}
         </TableCell>
         <TableCell>

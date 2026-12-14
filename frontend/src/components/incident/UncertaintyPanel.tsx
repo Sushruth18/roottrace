@@ -92,7 +92,8 @@ export function UncertaintyPanel({
       {topHypothesis ? (
         <div className="flex flex-col gap-2">
           <FieldLabel>
-            Confidence breakdown for rank {topHypothesis.rank}, {topHypothesis.suspected_service}
+            Confidence breakdown for rank {topHypothesis.rank},{' '}
+            <span translate="no">{topHypothesis.suspected_service}</span>
           </FieldLabel>
           {breakdown ? (
             <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
@@ -142,7 +143,9 @@ export function UncertaintyPanel({
               const row = investigation.coverage[service]
               return (
                 <TableRow key={service} className="hover:bg-transparent">
-                  <TableCell className="text-sm text-foreground">{service}</TableCell>
+                  <TableCell translate="no" className="text-sm text-foreground">
+                    {service}
+                  </TableCell>
                   {SIGNAL_KEYS.map((key) => {
                     const status = row?.[key] ?? 'missing'
                     return (
@@ -188,7 +191,7 @@ export function UncertaintyPanel({
               {hypothesisMissing.map((item) => (
                 <li key={`${item.rank}-${item.text}`} className="py-2">
                   <span className="mr-2 text-xs text-muted-foreground">
-                    Rank {item.rank}, {item.service}
+                    Rank {item.rank}, <span translate="no">{item.service}</span>
                   </span>
                   {item.text}
                 </li>

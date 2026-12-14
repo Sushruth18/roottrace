@@ -149,7 +149,7 @@ export function ServiceMap({
       ) : !topology ? (
         <StateNote>Service topology is not available from the backend yet.</StateNote>
       ) : (
-        <div className="h-[460px] w-full overflow-hidden border bg-ground">
+        <div translate="no" className="h-[460px] w-full overflow-hidden border bg-ground">
           <ReactFlow
             nodes={nodes}
             edges={edges}
@@ -157,6 +157,8 @@ export function ServiceMap({
             fitViewOptions={{ padding: 0.16 }}
             nodesDraggable={false}
             nodesConnectable={false}
+            // Edges do nothing when activated, so they are not tab stops.
+            edgesFocusable={false}
             elementsSelectable={false}
             panOnDrag={false}
             zoomOnScroll={false}

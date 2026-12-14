@@ -95,9 +95,15 @@ export function EvidenceDrawer({
             ) : null}
           </div>
           <SheetDescription>
-            {item
-              ? `${humanize(item.type)} on ${item.service ?? 'no service'}, from investigation ${investigationId || 'unknown'}`
-              : `From investigation ${investigationId || 'unknown'}`}
+            {item ? (
+              <>
+                {humanize(item.type)} on{' '}
+                <span translate="no">{item.service ?? 'no service'}</span>, from investigation{' '}
+                {investigationId || 'unknown'}
+              </>
+            ) : (
+              `From investigation ${investigationId || 'unknown'}`
+            )}
           </SheetDescription>
         </SheetHeader>
 

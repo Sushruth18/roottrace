@@ -354,6 +354,12 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 - Muted text is never lighter than `ink-muted`.
 - Sentence case everywhere. No ALL CAPS, no " · " joins, no arrows in buttons or links.
 
+**Long strings:**
+- Text that comes from telemetry or people (alert names and summaries, service names, incident titles) takes `wrap-anywhere`, so an unbroken 80-character string wraps instead of widening the page.
+- Use `wrap-anywhere`, not `break-words`: only `wrap-anywhere` lets a flex item or table cell shrink below the longest word. A flex item also needs `min-w-0`.
+- Tables that are still too wide scroll inside their own box; the page never scrolls sideways. A grid around such a table needs `grid-cols-1` or `min-w-0`, or the table stretches it.
+- Applied so far: the inbox (alert feed and incident table). The incident and evaluation pages don't follow it yet.
+
 ## Layout
 
 **Incident board:** a 12-column grid with 16px gaps, inside the 1480px max-width page with 24px side padding. Rows: `auto auto 1fr auto`.
@@ -444,12 +450,27 @@ Each state also has a text tag in the meta row, with the same border and the sta
 - The Verified badge has a `healthy` border and an ink label.
 - Neutral badges have a `line-strong` border.
 
+### Focus ring
+- A solid 2px `link` outline offset 2px, on every control, from one global `:focus-visible` rule in `index.css`. Components don't add their own ring.
+- **Exception: an inset ring, where an outside ring would clip.**
+
+  | Element | Offset | Why |
+  |---|---|---|
+  | Table rows | -2px | The table's scroll box cuts off anything outside the row |
+  | Dropdown options | -2px | The list scrolls inside its popup |
+  | The `main` landmark (after "Skip to main content") | -2px | It runs to the window's edges. It is focusable only while the skip link's focus is on it, so a mouse click never rings the page |
+  | Service map nodes | -4px | Nodes can touch the map's edges; inset this far, the node's role border stays visible |
+
+- Libraries that set `outline: none` on themselves (the tab list, toasts) get the same ring back.
+- A dropdown option under the pointer shows its highlight only, no ring. Dropdowns move focus to whatever the pointer is over, so the ring would follow the mouse.
+- Not a control, so no ring: the drawer title that takes focus on first open (see Evidence drawer). It needs its own `outline: none` when built.
+
 ### Buttons
 - **Primary:** cobalt fill and `on-cobalt` text, 40px tall, 700 weight, 8px radius. Hover goes to `cobalt-hover` over 120ms, and press moves it down 1px. Cobalt stays as the primary colour.
 - **Secondary:** a 1.5px `line-strong` border. Hover fills `tile-2`.
 - **Ghost** (Reject): muted text, ink on hover.
 - **Disabled:** transparent, muted text, 1.5px *dashed* `line-strong` border, so "not yet" stays readable on a projector instead of a faded fill.
-- **Focus:** a 2px `link` outline offset 2px, on every control.
+- **Focus:** the focus ring below, on every control.
 
 ### Approve gate
 - The approve button stays disabled until the dry-run has returned and the person has typed the target's name exactly.
@@ -506,6 +527,7 @@ Each state also has a text tag in the meta row, with the same border and the sta
 
 ### Theme switch
 - A Light / Dark / System radio group in the nav: 3px padding, a 1px `line` ring, and the selected item in an ink fill with tile-coloured text.
+- Below 768px it shows icons only; each name stays in its label for screen readers. The header may wrap to a second row there.
 - Switching adds a `switching` class to `<html>` for one frame to suppress transitions, so colours don't animate.
 
 ## Theme setup (React, shadcn, Tailwind v4)
@@ -539,7 +561,7 @@ This follows shadcn's Vite dark-mode guide (checked with Context7).
   - Trust states differ in dash and width, and carry a text tag.
   - Severity differs in icon shape.
   - Contradicting chips have a cross icon.
-- Focus is always visible (2px `link` outline). The drawer's behaviour is described above.
+- Focus is always visible (see Focus ring). The drawer's behaviour is described above.
 - `prefers-reduced-motion`: the storm collapse jumps to its final state, the drawer appears without sliding, and the trust line changes without animating.
 - Check on the real projector before the demo. The preview's projector simulation is an approximation, not a measurement.
 
@@ -617,3 +639,5 @@ These rules stay as they are:
 | 2026-12-15 | Cobalt stays as the primary button colour | One colour for action, separate from status colours |
 | 2026-12-15 | "No cards" becomes "tiles only on the incident board" | Decided by Sushruth (delegated by SU), 2026-12-15 |
 | 2026-12-15 | Archivo replaces Atkinson Hyperlegible | The width axis gives display presence and dense tables from one family; distinct letterforms at 13px and up |
+| 2026-12-15 | Focus ring drawn inside on table rows, dropdown options, the main landmark and service map nodes | An outside ring is clipped there; everywhere else stays offset 2px |
+| 2026-12-15 | Long strings wrap with `wrap-anywhere` | `break-words` does not shrink flex items or table cells, so one long string still widened the layout |

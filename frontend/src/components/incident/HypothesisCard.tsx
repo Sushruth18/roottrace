@@ -246,7 +246,9 @@ export function HypothesisCard({
       </div>
 
       <div className="flex flex-col gap-1">
-        <h3 className="text-3xl font-bold text-foreground">{hypothesis.suspected_service}</h3>
+        <h3 translate="no" className="text-3xl font-bold text-foreground">
+          {hypothesis.suspected_service}
+        </h3>
         <p className="text-lg text-muted-foreground">
           {capitalize(humanize(hypothesis.fault_category))}, {hypothesis.confidence} confidence
         </p>
@@ -272,13 +274,15 @@ export function HypothesisRow({
   return (
     <li>
       <details className="group">
-        <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-2 py-3 hover:bg-panel focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+        <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-2 py-3 hover:bg-panel [&::-webkit-details-marker]:hidden">
           <ChevronRightIcon
             className="size-4 shrink-0 text-muted-foreground group-open:rotate-90"
             aria-hidden
           />
           <span className="w-14 text-sm text-muted-foreground">Rank {hypothesis.rank}</span>
-          <span className="font-bold text-foreground">{hypothesis.suspected_service}</span>
+          <span translate="no" className="font-bold text-foreground">
+            {hypothesis.suspected_service}
+          </span>
           <span className="text-sm text-muted-foreground">
             {humanize(hypothesis.fault_category)}, {hypothesis.confidence} confidence
           </span>

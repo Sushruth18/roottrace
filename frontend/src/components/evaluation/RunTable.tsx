@@ -150,12 +150,12 @@ export function RunTable({ runs }: { runs: EvalRun[] }) {
                           {run.status === 'not_run_quota' ? 'not run (quota)' : run.status}
                         </Badge>
                       </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
+                      <TableCell translate="no" className="text-sm text-muted-foreground">
                         {run.truth
                           ? `${run.truth.service ?? 'none'} / ${run.truth.categories.join(', ')}`
                           : '—'}
                       </TableCell>
-                      <TableCell className="text-sm text-foreground">
+                      <TableCell translate="no" className="text-sm text-foreground">
                         {run.rule_based
                           ? `${run.rule_based} (rule-based, not scored)`
                           : run.answer

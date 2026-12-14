@@ -43,7 +43,7 @@ export function CitationChip({
       title={verification ? undefined : UNLISTED_LABEL}
       aria-label={verification ? undefined : `${evidenceId}: ${UNLISTED_LABEL}`}
       className={cn(
-        'inline-flex items-center gap-1 rounded-sm border px-1.5 py-px align-baseline font-mono text-xs underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',
+        'inline-flex items-center gap-1 rounded-sm border px-1.5 py-px align-baseline font-mono text-xs underline-offset-2 hover:underline',
         verification ? VERIFICATION_STYLES[verification] : UNLISTED_STYLE,
       )}
     >

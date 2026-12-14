@@ -1,7 +1,8 @@
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 
 import { Badge } from '@/components/ui/badge'
 import { TableCell, TableRow } from '@/components/ui/table'
+import { isPlainRowClick } from '@/lib/rowClick'
 import {
   INCIDENT_STATUS_LABELS,
   INCIDENT_STATUS_STYLES,
@@ -14,30 +15,29 @@ import type { IncidentSummary } from '@/types/api'
 
 export function IncidentRow({ incident }: { incident: IncidentSummary }) {
   const navigate = useNavigate()
-  const openIncident = () => navigate(`/incidents/${incident.id}`)
+  const href = `/incidents/${incident.id}`
   const active = isActiveIncident(incident.status)
 
   return (
     <TableRow
-      tabIndex={0}
-      role="link"
-      onClick={openIncident}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault()
-          openIncident()
-        }
+      // A mouse shortcut for the link below; keyboard and new-tab gestures go through the link.
+      onClick={(event) => {
+        if (isPlainRowClick(event)) navigate(href)
       }}
-      className="cursor-pointer focus-visible:bg-panel focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      className="cursor-pointer has-[a:focus-visible]:bg-panel"
     >
       <TableCell className="whitespace-normal">
-        <div className="flex flex-col gap-1 py-1">
-          <div className="flex flex-wrap items-baseline gap-2">
-            <span className="text-xs text-primary">{incident.id}</span>
-            <span className="font-bold text-foreground">{incident.title}</span>
-          </div>
+        <div className="flex flex-col gap-1 py-1 max-md:min-w-56">
+          <Link to={href} className="flex flex-wrap items-baseline gap-2">
+            <span translate="no" className="text-xs text-primary">
+              {incident.id}
+            </span>
+            <span className="min-w-0 font-bold wrap-anywhere text-foreground">{incident.title}</span>
+          </Link>
           {incident.services.length > 0 ? (
-            <span className="text-xs text-muted-foreground">{incident.services.join(', ')}</span>
+            <span translate="no" className="text-xs wrap-anywhere text-muted-foreground">
+              {incident.services.join(', ')}
+            </span>
           ) : null}
         </div>
       </TableCell>

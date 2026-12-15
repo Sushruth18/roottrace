@@ -48,12 +48,12 @@ export function IncidentHeader({
 
   const alertCount = `${incident.alert_count} ${incident.alert_count === 1 ? 'alert' : 'alerts'}`
   return (
-    <header className="mb-8 flex flex-col gap-6 border-b pb-6">
+    <header className="mb-4 flex flex-col gap-4">
       <title>{`${incident.id} – RootTrace`}</title>
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex max-w-prose flex-col gap-2">
+        <div className="flex min-w-0 flex-col gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
-            <span translate="no" className="text-sm text-primary">
+            <span translate="no" className="text-[15px] font-bold text-link">
               {incident.id}
             </span>
             <Badge variant="outline" className={SEVERITY_STYLES[incident.severity]}>
@@ -63,7 +63,7 @@ export function IncidentHeader({
               {INCIDENT_STATUS_LABELS[incident.status]}
             </Badge>
             {!USE_MOCKS && connectionState !== 'idle' ? (
-              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-1 text-[13px] text-ink-muted">
                 <span
                   aria-hidden
                   className={cn(
@@ -75,8 +75,8 @@ export function IncidentHeader({
               </span>
             ) : null}
           </div>
-          <h1 className="text-2xl font-bold text-foreground">{incident.title}</h1>
-          <p className="text-sm text-muted-foreground">
+          <h1 className="type-h1 max-w-[34ch] wrap-anywhere text-ink">{incident.title}</h1>
+          <p className="text-sm wrap-anywhere text-ink-muted">
             {alertCount} since first signal {formatUtcTimestamp(incident.opened_at)}
             {incident.services.length > 0 ? (
               <>

@@ -22,7 +22,7 @@ export function StepTracker({ status }: { status?: InvestigationStatus }) {
   const activeIndex = getActiveStepIndex(status)
 
   return (
-    <ol aria-label="Investigation progress" className="flex flex-wrap items-center gap-2">
+    <ol aria-label="Investigation progress" className="flex flex-wrap items-center gap-x-4 gap-y-2">
       {PIPELINE_STEPS.map((step, index) => {
         const isTerminal = index === PIPELINE_STEPS.length - 1
         const isDone = activeIndex > index || (isTerminal && status === 'done')
@@ -36,41 +36,34 @@ export function StepTracker({ status }: { status?: InvestigationStatus }) {
             ? 'Failed'
             : step.label
 
-        const circleClass = isFailed
-          ? 'border-critical text-critical'
+        // Dots: filled when done, cobalt now, an empty ring still to come.
+        const dotClass = isFailed
+          ? 'border-critical bg-critical'
           : isDegraded
-            ? 'border-warning text-warning'
+            ? 'border-warning bg-warning'
             : isDone
-              ? 'border-primary bg-primary text-primary-foreground'
+              ? 'border-ink-muted bg-ink-muted'
               : isCurrent
-                ? 'border-2 border-primary text-foreground'
-                : 'border-rule text-muted-foreground'
+                ? 'border-link bg-link'
+                : 'border-line-strong'
 
         const textClass = isFailed
-          ? 'text-critical'
+          ? 'text-critical-text'
           : isDegraded
-            ? 'text-warning'
-            : isDone || isCurrent
-              ? 'text-foreground'
-              : 'text-muted-foreground'
+            ? 'text-warning-text'
+            : isCurrent
+              ? 'font-bold text-ink'
+              : 'text-ink-muted'
 
         return (
-          <li key={step.key} aria-current={isCurrent ? 'step' : undefined} className="flex items-center gap-2 text-sm">
-            <span
-              className={cn(
-                'flex size-6 items-center justify-center rounded-full border text-xs',
-                circleClass,
-              )}
-            >
-              {index + 1}
-            </span>
+          <li
+            key={step.key}
+            aria-current={isCurrent ? 'step' : undefined}
+            className="flex items-center gap-2 text-sm"
+          >
+            <span aria-hidden className={cn('size-2.5 rounded-full border-2', dotClass)} />
             <span className={textClass}>{label}</span>
-            {index < PIPELINE_STEPS.length - 1 ? (
-              <span
-                aria-hidden
-                className={cn('h-px w-4', isDone ? 'bg-primary' : 'bg-border')}
-              />
-            ) : null}
+            {isDone ? <span className="sr-only">done</span> : null}
           </li>
         )
       })}

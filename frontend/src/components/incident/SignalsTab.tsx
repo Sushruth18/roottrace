@@ -17,16 +17,17 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { formatSummaryPreview, formatUtcWindow } from '@/lib/evidenceFormat'
 import { useEvidenceList } from '@/lib/queries'
 import { humanize } from '@/lib/statusStyles'
 import type { CitationVerification, EvidenceType, Service } from '@/types/api'
 import { EVIDENCE_TYPES, SERVICES } from '@/types/domain'
 
 const VERIFICATION_STYLES: Record<CitationVerification, string> = {
-  verified: 'border-healthy text-healthy',
-  contradicted: 'border-critical text-critical',
-  unverified: 'border-rule text-muted-foreground',
-  hallucinated: 'border-critical text-critical',
+  verified: 'border-healthy text-ink',
+  contradicted: 'border-critical text-critical-text',
+  unverified: 'border-line-strong text-ink-muted',
+  hallucinated: 'border-critical text-critical-text',
 }
 
 const VERIFICATION_LABELS: Record<CitationVerification, string> = {
@@ -34,36 +35,6 @@ const VERIFICATION_LABELS: Record<CitationVerification, string> = {
   contradicted: 'Contradicted',
   unverified: 'Unverified',
   hallucinated: 'Hallucinated',
-}
-
-function formatUtcWindow(start: string | null, end: string | null): string {
-  const fmt = (iso: string | null) => {
-    if (!iso) return null
-    const d = new Date(iso)
-    if (Number.isNaN(d.getTime())) return iso
-    return d.toISOString().replace('T', ' ').slice(11, 19) + 'Z'
-  }
-  const s = fmt(start)
-  const e = fmt(end)
-  if (!s && !e) return '—'
-  if (s && e && s !== e) return `${s} – ${e}`
-  return s ?? e ?? '—'
-}
-
-function formatSummaryPreview(summary: Record<string, unknown>): string {
-  if (typeof summary.text === 'string' && summary.text.trim()) {
-    return summary.text
-  }
-  const entries = Object.entries(summary)
-    .slice(0, 3)
-    .map(([key, value]) => {
-      const rendered =
-        typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
-          ? String(value)
-          : JSON.stringify(value)
-      return `${key}: ${rendered}`
-    })
-  return entries.join('; ') || '—'
 }
 
 interface SignalsTabProps {
@@ -171,9 +142,9 @@ export function SignalsTab({
                       onSelectEvidence(item.id, item.verification ?? undefined)
                     }
                   }}
-                  className="cursor-pointer focus-visible:bg-panel"
+                  className="cursor-pointer focus-visible:bg-tile-2"
                 >
-                  <TableCell className="font-mono text-xs text-primary">{item.id}</TableCell>
+                  <TableCell className="font-mono text-[13px] text-link">{item.id}</TableCell>
                   <TableCell className="text-sm text-foreground">{humanize(item.type)}</TableCell>
                   <TableCell translate="no" className="text-sm text-muted-foreground">
                     {item.service ?? '—'}

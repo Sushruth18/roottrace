@@ -31,7 +31,7 @@ export function FailureList({ failures }: { failures: EvalFailure[] }) {
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <Badge
                     variant="outline"
-                    className={cn(FAILURE_STYLES[f.kind] ?? 'border-rule text-muted-foreground')}
+                    className={cn(FAILURE_STYLES[f.kind] ?? 'border-line-strong text-muted-foreground')}
                   >
                     {humanize(f.kind)}
                   </Badge>

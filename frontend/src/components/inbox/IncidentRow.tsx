@@ -24,7 +24,7 @@ export function IncidentRow({ incident }: { incident: IncidentSummary }) {
       onClick={(event) => {
         if (isPlainRowClick(event)) navigate(href)
       }}
-      className="cursor-pointer has-[a:focus-visible]:bg-panel"
+      className="cursor-pointer has-[a:focus-visible]:bg-tile-2"
     >
       <TableCell className="whitespace-normal">
         <div className="flex flex-col gap-1 py-1 max-md:min-w-56">

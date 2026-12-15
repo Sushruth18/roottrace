@@ -18,7 +18,7 @@ const KIND_STYLES: Record<TimelineEventKind, string> = {
   change: 'border-warning text-warning',
   investigation: 'border-dashed border-ink-muted text-foreground',
   review: 'border-primary text-primary',
-  action: 'border-rule text-foreground',
+  action: 'border-line-strong text-foreground',
 }
 
 const KIND_LABELS: Record<TimelineEventKind, string> = {

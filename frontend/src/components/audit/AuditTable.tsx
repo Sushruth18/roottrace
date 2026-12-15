@@ -20,7 +20,7 @@ import type { AuditActor, AuditLogEntry } from '@/types/api'
 // Gemini gets the "proposed" line (dashed): AI output is marked by line style, not colour.
 const ACTOR_STYLES: Record<AuditActor, string> = {
   user: 'border-primary text-primary',
-  system: 'border-rule text-muted-foreground',
+  system: 'border-line-strong text-muted-foreground',
   gemini: 'border-dashed border-ink-muted text-foreground',
   executor: 'border-warning text-warning',
 }
@@ -131,7 +131,7 @@ function AuditRow({ entry }: { entry: AuditLogEntry }) {
                   </div>
                 ) : null}
               </dl>
-              <pre className="overflow-x-auto border bg-ground p-4 font-mono text-xs text-foreground">
+              <pre className="overflow-x-auto rounded-control border border-line bg-diff-bg p-4 font-mono text-xs text-foreground">
                 {JSON.stringify(entry.payload, null, 2)}
               </pre>
             </div>

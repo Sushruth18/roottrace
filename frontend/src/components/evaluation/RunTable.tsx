@@ -21,16 +21,16 @@ import { cn } from '@/lib/utils'
 import type { EvalRun, EvalRunSplit, EvalRunStatus } from '@/types/api'
 
 const STATUS_STYLES: Record<EvalRunStatus, string> = {
-  answered: 'border-rule text-foreground',
+  answered: 'border-line-strong text-foreground',
   degraded: 'border-warning text-warning',
   failed: 'border-critical text-critical',
   not_run_quota: 'border-dashed border-warning text-warning',
-  missing: 'border-rule text-muted-foreground',
+  missing: 'border-line-strong text-muted-foreground',
 }
 
 function formatOutcome(run: EvalRun): { label: string; style: string } {
   if (run.split === 'unscored' || run.kind === 'unscored') {
-    return { label: 'Unscored', style: 'border-rule text-muted-foreground' }
+    return { label: 'Unscored', style: 'border-line-strong text-muted-foreground' }
   }
   if (run.kind === 'no_cause') {
     if (run.control_correct === true) {

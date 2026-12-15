@@ -10,18 +10,13 @@ import { ApiError } from '@/lib/api'
 import { useDecideAction, useDryRunAction } from '@/lib/queries'
 import {
   ACTION_STATUS_STYLES,
+  RISK_STYLES,
   actionNoun,
   capitalize,
   formatUtcTimestamp,
   humanize,
 } from '@/lib/statusStyles'
-import type { ActionRecord, Risk } from '@/types/api'
-
-const RISK_STYLES: Record<Risk, string> = {
-  low: 'border-rule text-foreground',
-  medium: 'border-warning text-warning',
-  high: 'border-critical text-critical',
-}
+import type { ActionRecord } from '@/types/api'
 
 const DECISION_WORDS = {
   block: { doing: 'blocking', done: 'blocked' },

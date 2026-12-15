@@ -93,6 +93,7 @@ export function useIncidentStream(incidentId: string): {
 
     const onActionUpdated = () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.incident(incidentId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.actions(incidentId) })
     }
 
     source.addEventListener('investigation.step', onStep)

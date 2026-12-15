@@ -69,15 +69,6 @@
 }
 
 :root {
-  /*
-   * Old names, kept so current components render in both themes until the board work moves
-   * them to the new names: ground -> floor, panel -> tile, rule -> line, accent -> link.
-   */
-  --rt-ground: var(--rt-floor);
-  --rt-panel: var(--rt-tile);
-  --rt-rule: var(--rt-line);
-  --rt-accent: var(--rt-link);
-
   /* shadcn semantic variables (DESIGN.md, "Tokens and how they map to shadcn") */
   --background: var(--rt-floor);
   --foreground: var(--rt-ink);
@@ -145,11 +136,6 @@
   --color-diff-bg: var(--rt-diff-bg);
   --color-diff-removed: var(--rt-diff-removed);
   --color-diff-added: var(--rt-diff-added);
-  /* Old utility names (bg-ground, bg-panel, border-rule), same aliases as above. */
-  --color-ground: var(--rt-floor);
-  --color-panel: var(--rt-tile);
-  --color-rule: var(--rt-line);
-
   --shadow-raise: var(--rt-shadow-raise);
   --shadow-drawer: var(--rt-shadow-drawer);
 
@@ -200,6 +186,29 @@
   --radius-4xl: 0px;
 }
 
+/* Type roles from DESIGN.md that are more than one utility. */
+@utility type-count {
+  font-size: 104px;
+  line-height: 0.95;
+  font-weight: 780;
+  letter-spacing: -0.03em;
+  font-stretch: 118%;
+}
+@utility type-display {
+  font-size: clamp(36px, 12vw, 64px);
+  line-height: 0.95;
+  font-weight: 780;
+  letter-spacing: -0.03em;
+  font-stretch: 118%;
+}
+@utility type-h1 {
+  font-size: 28px;
+  line-height: 1.15;
+  font-weight: 780;
+  letter-spacing: -0.03em;
+  font-stretch: 108%;
+}
+
 @layer base {
   * {
     /* The colour is set up front so a transition-colors control never fades its ring in from the text colour. */
@@ -238,32 +247,33 @@ main:focus-visible,
   outline-offset: -2px;
 }
 
+/* The answer tile's review bar is pinned to the viewport bottom here (ReviewBar publishes its height). */
+@media (min-width: 1100px) {
+  html {
+    scroll-padding-bottom: var(--rt-review-bar-h, 0px);
+  }
+}
+
 /* Dropdowns focus whatever the pointer is over; that already has its highlight, so no ring as well. */
 [role='option']:hover:focus-visible {
+  outline: none;
+}
+
+/* Service map nodes can touch the map's edges, so they draw their own ring inside the border. */
+[data-map-node]:focus-visible {
   outline: none;
 }
 
 /*
  * Libraries that style their own outline, so these need !important: Radix sets outline: none inline on
  * a tab list, which can hold focus itself after a mouse click; Sonner's stylesheet removes it from
- * toasts; and service map nodes touch the map's edges (and carry an inline outline when selected), so
- * their ring is drawn inside the border.
+ * toasts.
  */
 [role='tablist']:focus-visible,
 [data-sonner-toaster]:focus-visible,
 [data-sonner-toast]:focus-visible {
   outline: 2px solid var(--rt-link) !important;
 }
-.react-flow__node:focus-visible {
-  outline: 2px solid var(--rt-link) !important;
-  outline-offset: -4px !important;
-}
-
-/* React Flow picks its own background under color-scheme: dark; the service map sits on the tile instead. */
-.react-flow {
-  --xy-background-color-default: transparent;
-}
-
 /* Drawer and dialog open/close are the only motion left; turn even those off on request. */
 @media (prefers-reduced-motion: reduce) {
   *,

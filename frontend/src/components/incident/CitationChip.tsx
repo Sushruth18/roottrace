@@ -1,28 +1,53 @@
 import { Fragment, type ReactNode } from 'react'
-import { AlertTriangleIcon } from 'lucide-react'
+import { AlertTriangleIcon, CheckIcon, GitCommitHorizontalIcon, XIcon } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
 import type { CitationVerification } from '@/types/api'
 
 const EVIDENCE_ID_REGEX = /E-[A-Z]-\d{3}/g
 
-// Outlines on the ground colour: critical text on a tint or panel falls below AA.
-const VERIFICATION_STYLES: Record<CitationVerification, string> = {
-  verified: 'border-healthy text-healthy',
-  contradicted: 'border-critical text-critical',
-  unverified: 'border-rule bg-muted text-muted-foreground',
-  hallucinated: '',
+// The ID is always ink. The border and icon say what the citation check found.
+const VERIFIED = { border: 'border-healthy', Icon: CheckIcon, tint: 'text-healthy', word: 'verified' }
+const UNVERIFIED = {
+  border: 'border-line-strong',
+  Icon: AlertTriangleIcon,
+  tint: 'text-warning',
+  word: 'not verified',
+}
+const CONTRADICTED = { border: 'border-critical', Icon: XIcon, tint: 'text-critical', word: 'contradicts' }
+
+const CHIP_STATES = {
+  verified: VERIFIED,
+  unverified: UNVERIFIED,
+  contradicted: CONTRADICTED,
+} as const
+
+// A reference nobody checked: the model's own words about a change. No verdict, so no colour.
+const REFERENCE = { border: 'border-line-strong', Icon: GitCommitHorizontalIcon, tint: 'text-ink-muted' }
+
+const UNLISTED_LABEL = 'cited, not listed as supporting'
+
+/** A contradicting citation is red either way; the icon keeps "not verified" visible. */
+function chipState(verification: CitationVerification | undefined, contradicts: boolean) {
+  if (!verification || verification === 'hallucinated') return null
+  if (!contradicts) return CHIP_STATES[verification]
+  return verification === 'unverified'
+    ? { ...UNVERIFIED, border: CONTRADICTED.border, word: 'contradicts, not verified' }
+    : { ...CONTRADICTED, word: 'contradicts, verified' }
 }
 
-// An ID the text mentions that has no verification record: neither a pass nor a warning.
-const UNLISTED_STYLE = 'border-dashed border-ink-muted bg-transparent text-foreground'
-const UNLISTED_LABEL = 'cited, not listed as supporting'
+const CHIP =
+  'inline-flex h-6 shrink-0 items-center gap-1 rounded-chip border-[1.5px] px-1.5 align-baseline font-mono text-[12.5px] font-medium whitespace-nowrap text-ink transition-[background-color,transform] duration-[120ms] hover:bg-link-tint active:translate-y-px'
 
 export interface CitationChipProps {
   evidenceId: string
   validEvidenceIds: ReadonlySet<string>
   /** Omit when there is no verification record for this ID. */
   verification?: CitationVerification
+  /** Set for a citation listed against the hypothesis. */
+  contradicts?: boolean
+  /** A plain reference to an item, with no verification behind it (a considered change). */
+  reference?: boolean
   onSelect: (evidenceId: string, verification?: CitationVerification) => void
 }
 
@@ -30,26 +55,39 @@ export function CitationChip({
   evidenceId,
   validEvidenceIds,
   verification,
+  contradicts = false,
+  reference = false,
   onSelect,
 }: CitationChipProps) {
   if (!validEvidenceIds.has(evidenceId) || verification === 'hallucinated') {
     return null
   }
 
+  if (reference) {
+    return (
+      <button
+        type="button"
+        onClick={() => onSelect(evidenceId)}
+        aria-label={evidenceId}
+        className={cn(CHIP, REFERENCE.border)}
+      >
+        <REFERENCE.Icon className={cn('size-3 shrink-0', REFERENCE.tint)} aria-hidden />
+        <span>{evidenceId}</span>
+      </button>
+    )
+  }
+
+  const state = chipState(verification, contradicts)
+
   return (
     <button
       type="button"
       onClick={() => onSelect(evidenceId, verification)}
-      title={verification ? undefined : UNLISTED_LABEL}
-      aria-label={verification ? undefined : `${evidenceId}: ${UNLISTED_LABEL}`}
-      className={cn(
-        'inline-flex items-center gap-1 rounded-sm border px-1.5 py-px align-baseline font-mono text-xs underline-offset-2 hover:underline',
-        verification ? VERIFICATION_STYLES[verification] : UNLISTED_STYLE,
-      )}
+      title={state ? undefined : UNLISTED_LABEL}
+      aria-label={state ? `${evidenceId}, ${state.word}` : `${evidenceId}: ${UNLISTED_LABEL}`}
+      className={cn(CHIP, state ? state.border : 'border-dashed border-ink-muted')}
     >
-      {verification === 'unverified' ? (
-        <AlertTriangleIcon className="size-3 shrink-0" aria-hidden />
-      ) : null}
+      {state ? <state.Icon className={cn('size-3 shrink-0', state.tint)} aria-hidden /> : null}
       <span>{evidenceId}</span>
     </button>
   )
@@ -73,6 +111,8 @@ interface MechanismTextProps {
   className?: string
   /** 'p' for a paragraph (default); 'span' inside a list item or another block. */
   as?: 'p' | 'span'
+  /** Every ID is a plain reference, with no verification behind it. */
+  reference?: boolean
 }
 
 /**
@@ -86,6 +126,7 @@ export function MechanismText({
   onSelectEvidence,
   className,
   as: Tag = 'p',
+  reference = false,
 }: MechanismTextProps) {
   const nodes: ReactNode[] = []
   let lastIndex = 0
@@ -106,6 +147,7 @@ export function MechanismText({
             evidenceId={id}
             validEvidenceIds={validEvidenceIds}
             verification={verification}
+            reference={reference}
             onSelect={onSelectEvidence}
           />,
         )
@@ -131,7 +173,7 @@ export function MechanismText({
   }
 
   return (
-    <Tag className={cn('text-sm leading-relaxed text-foreground', className)}>
+    <Tag className={cn('text-sm leading-relaxed wrap-anywhere text-foreground', className)}>
       {nodes.map((node, i) => (
         <Fragment key={i}>{node}</Fragment>
       ))}

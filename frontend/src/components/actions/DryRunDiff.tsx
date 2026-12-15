@@ -72,7 +72,7 @@ export function DryRunDiff({ diff, actionHash }: DryRunDiffProps) {
           ) : null}
 
           {changes && changes.length > 0 ? (
-            <pre className="overflow-x-auto border bg-ground p-4 font-mono text-xs">
+            <pre className="overflow-x-auto rounded-control border border-line bg-diff-bg p-4 font-mono text-xs">
               {changes.map((line, i) => {
                 const text = String(line)
                 const isRemoved = text.startsWith('-')
@@ -81,8 +81,8 @@ export function DryRunDiff({ diff, actionHash }: DryRunDiffProps) {
                   <div
                     key={i}
                     className={cn(
-                      isRemoved && 'text-critical',
-                      isAdded && 'text-primary',
+                      isRemoved && 'text-diff-removed',
+                      isAdded && 'font-bold text-diff-added',
                       !isRemoved && !isAdded && 'text-foreground',
                     )}
                   >
@@ -92,7 +92,7 @@ export function DryRunDiff({ diff, actionHash }: DryRunDiffProps) {
               })}
             </pre>
           ) : (
-            <pre className="overflow-x-auto border bg-ground p-4 font-mono text-xs text-foreground">
+            <pre className="overflow-x-auto rounded-control border border-line bg-diff-bg p-4 font-mono text-xs text-foreground">
               {JSON.stringify(diff, null, 2)}
             </pre>
           )}

@@ -39,7 +39,7 @@ export function TopNav() {
   return (
     <header
       ref={publishHeaderHeight}
-      className="sticky top-0 z-40 flex h-14 items-center gap-6 border-b bg-panel px-6 max-md:h-auto max-md:flex-wrap max-md:gap-y-2 max-md:py-2"
+      className="sticky top-0 z-40 flex h-14 items-center gap-6 border-b bg-tile px-6 max-md:h-auto max-md:flex-wrap max-md:gap-y-2 max-md:py-2"
     >
       <a
         href="#main-content"
@@ -48,7 +48,7 @@ export function TopNav() {
           const main = document.getElementById('main-content')
           if (main) focusableUntilBlur(main)
         }}
-        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-control focus:bg-panel focus:px-3 focus:py-2 focus:text-sm focus:font-bold focus:text-foreground"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-control focus:bg-tile focus:px-3 focus:py-2 focus:text-sm focus:font-bold focus:text-foreground"
       >
         Skip to main content
       </a>
@@ -67,8 +67,8 @@ export function TopNav() {
             end={end}
             className={({ isActive }) =>
               cn(
-                'rounded-sm px-2 py-1 text-sm hover:bg-ground hover:text-foreground',
-                isActive ? 'bg-ground text-foreground' : 'text-muted-foreground',
+                'rounded-control px-2.5 py-1.5 text-[15px] hover:bg-tile-2 hover:text-foreground',
+                isActive ? 'bg-tile-2 font-bold text-foreground' : 'text-muted-foreground',
               )
             }
           >

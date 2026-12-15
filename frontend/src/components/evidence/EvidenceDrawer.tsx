@@ -152,7 +152,7 @@ export function EvidenceDrawer({
                         <div key={key} className="flex flex-col gap-1 py-2">
                           <span className="text-xs text-muted-foreground">{humanize(key)}</span>
                           {isMultiline ? (
-                            <pre className="overflow-x-auto bg-ground p-2 font-mono text-xs text-foreground">
+                            <pre className="overflow-x-auto rounded-control bg-diff-bg p-2 font-mono text-xs text-foreground">
                               {formatted}
                             </pre>
                           ) : (
@@ -182,7 +182,7 @@ export function EvidenceDrawer({
                   ) : null}
                 </div>
                 {item.query ? (
-                  <pre className="overflow-x-auto border bg-ground p-4 font-mono text-xs text-foreground">
+                  <pre className="overflow-x-auto rounded-control border border-line bg-diff-bg p-4 font-mono text-xs text-foreground">
                     {item.query}
                   </pre>
                 ) : (

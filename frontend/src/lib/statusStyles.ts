@@ -1,14 +1,17 @@
 /**
- * Presentation-only class maps shared by several components (see UI_RULES.md).
- * Badges are outlines on the ground colour: no tinted fills, because critical
- * text on a tint or on a panel falls below WCAG AA.
+ * Presentation-only class maps shared by several components (see frontend/DESIGN.md).
+ * Hypothesis status lines live in lib/trustLine.ts.
  */
-import type { ActionStatus, AlertSeverity, HypothesisStatus, IncidentStatus } from '@/types/api'
+import type { ActionStatus, AlertSeverity, IncidentStatus, Risk } from '@/types/api'
+
+const CRITICAL_BADGE = 'border-transparent bg-critical-tint text-critical-text'
+const WARNING_BADGE = 'border-transparent bg-warning-tint text-warning-text'
+const NEUTRAL_BADGE = 'border-line-strong text-ink-muted'
 
 export const SEVERITY_STYLES: Record<AlertSeverity, string> = {
-  critical: 'border-critical text-critical',
-  warning: 'border-warning text-warning',
-  info: 'border-rule text-muted-foreground',
+  critical: CRITICAL_BADGE,
+  warning: WARNING_BADGE,
+  info: NEUTRAL_BADGE,
 }
 
 export const SEVERITY_LABELS: Record<AlertSeverity, string> = {
@@ -18,11 +21,11 @@ export const SEVERITY_LABELS: Record<AlertSeverity, string> = {
 }
 
 export const INCIDENT_STATUS_STYLES: Record<IncidentStatus, string> = {
-  open: 'border-critical text-critical',
-  investigating: 'border-dashed border-ink-muted text-foreground',
-  diagnosed: 'border-warning text-warning',
-  mitigating: 'border-primary text-primary',
-  resolved: 'border-rule text-muted-foreground',
+  open: CRITICAL_BADGE,
+  investigating: 'border-dashed border-line-strong text-ink',
+  diagnosed: WARNING_BADGE,
+  mitigating: 'border-link text-link',
+  resolved: NEUTRAL_BADGE,
 }
 
 /** Only active incidents get coloured severity and status; resolved ones are plain muted text. */
@@ -38,55 +41,25 @@ export const INCIDENT_STATUS_LABELS: Record<IncidentStatus, string> = {
   resolved: 'Resolved',
 }
 
-/**
- * AI status is shown by line style, not colour: the line hardens as trust grows.
- * Text stays ink; healthy green is reserved for confirmed-by-remediation.
- */
-export const HYPOTHESIS_STATUS_LINES: Record<HypothesisStatus, string> = {
-  proposed: 'border border-dashed border-ink-muted',
-  evidence_verified: 'border border-solid border-ink-muted',
-  unsupported: 'border border-dashed border-warning',
-  human_confirmed: 'border-2 border-solid border-ink',
-  human_rejected: 'border border-solid border-rule',
-  human_corrected: 'border border-solid border-rule',
-  confirmed_by_remediation: 'border border-solid border-healthy',
-  remediation_inconclusive: 'border border-dashed border-warning',
-}
-
-export const HYPOTHESIS_STATUS_TEXT: Record<HypothesisStatus, string> = {
-  proposed: 'text-foreground',
-  evidence_verified: 'text-foreground',
-  unsupported: 'text-foreground',
-  human_confirmed: 'text-foreground',
-  human_rejected: 'text-muted-foreground',
-  human_corrected: 'text-muted-foreground',
-  confirmed_by_remediation: 'text-foreground',
-  remediation_inconclusive: 'text-foreground',
-}
-
-export const HYPOTHESIS_STATUS_LABELS: Record<HypothesisStatus, string> = {
-  proposed: 'Proposed',
-  evidence_verified: 'Evidence-verified',
-  unsupported: 'Unsupported',
-  human_confirmed: 'Human-confirmed',
-  human_rejected: 'Human-rejected',
-  human_corrected: 'Human-corrected',
-  confirmed_by_remediation: 'Confirmed-by-remediation',
-  remediation_inconclusive: 'Remediation-inconclusive',
-}
-
 /** Action status; healthy only once telemetry confirmed recovery after a human approval. */
 export const ACTION_STATUS_STYLES: Record<ActionStatus, string> = {
-  proposed: 'border-warning text-warning',
-  dry_run_done: 'border-primary text-primary',
-  approved: 'border-primary text-primary',
-  executing: 'border-primary text-primary',
-  executed: 'border-primary text-primary',
-  verified: 'border-healthy text-healthy',
-  blocked: 'border-critical text-critical',
-  failed: 'border-critical text-critical',
-  verification_failed: 'border-critical text-critical',
-  cancelled: 'border-rule text-muted-foreground',
+  proposed: WARNING_BADGE,
+  dry_run_done: 'border-link text-link',
+  approved: 'border-link text-link',
+  executing: 'border-link text-link',
+  executed: 'border-link text-link',
+  // Green is the border only: it is never used for text.
+  verified: 'border-healthy text-ink',
+  blocked: CRITICAL_BADGE,
+  failed: CRITICAL_BADGE,
+  verification_failed: CRITICAL_BADGE,
+  cancelled: NEUTRAL_BADGE,
+}
+
+export const RISK_STYLES: Record<Risk, string> = {
+  low: 'border-line-strong text-ink',
+  medium: WARNING_BADGE,
+  high: CRITICAL_BADGE,
 }
 
 /** What approving an action does, for button labels: "Approve rollback". */

@@ -1,7 +1,7 @@
-import { AlertTriangleIcon, CircleXIcon } from 'lucide-react'
+import { AlertTriangleIcon, ChevronRightIcon, CircleXIcon } from 'lucide-react'
 
 import { MechanismText } from '@/components/incident/CitationChip'
-import { FieldLabel, Section } from '@/components/layout/Section'
+import { FieldLabel } from '@/components/layout/Section'
 import { Badge } from '@/components/ui/badge'
 import {
   Table,
@@ -11,11 +11,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { humanize } from '@/lib/statusStyles'
 import type {
   CitationVerification,
   CoverageStatus,
-  HypothesisView,
   Investigation,
   ServiceCoverage,
 } from '@/types/api'
@@ -23,8 +21,8 @@ import { SERVICES } from '@/types/domain'
 
 // Only gaps get a box: "Available" is the expected state and stays plain text.
 const COVERAGE_GAP_STYLES: Record<Exclude<CoverageStatus, 'available'>, string> = {
-  partial: 'border-warning text-warning',
-  missing: 'border-critical text-critical',
+  partial: 'border-warning text-warning-text',
+  missing: 'border-critical text-critical-text',
 }
 
 const COVERAGE_GAP_ICONS = {
@@ -42,7 +40,7 @@ const SIGNAL_KEYS: (keyof ServiceCoverage)[] = ['metrics', 'logs', 'traces', 'ev
 
 function CoverageCell({ status }: { status: CoverageStatus }) {
   if (status === 'available') {
-    return <span className="text-sm text-muted-foreground">{COVERAGE_LABELS.available}</span>
+    return <span className="text-ink-muted">{COVERAGE_LABELS.available}</span>
   }
   const Icon = COVERAGE_GAP_ICONS[status]
   return (
@@ -53,81 +51,18 @@ function CoverageCell({ status }: { status: CoverageStatus }) {
   )
 }
 
-interface UncertaintyPanelProps {
-  investigation: Investigation
-  activeHypothesis?: HypothesisView
-  validEvidenceIds: ReadonlySet<string>
-  onSelectEvidence: (evidenceId: string, verification?: CitationVerification) => void
-}
-
-export function UncertaintyPanel({
-  investigation,
-  activeHypothesis,
-  validEvidenceIds,
-  onSelectEvidence,
-}: UncertaintyPanelProps) {
-  const topHypothesis = activeHypothesis ?? investigation.hypotheses[0]
-  const alternatives = investigation.hypotheses.filter(
-    (h) => !topHypothesis || h.id !== topHypothesis.id,
-  )
-  const hypothesisMissing = investigation.hypotheses.flatMap((h) =>
-    (h.missing_evidence ?? []).map((item) => ({
-      rank: h.rank,
-      service: h.suspected_service,
-      text: item,
-    })),
-  )
-
-  const breakdown = topHypothesis?.confidence_breakdown
+function Coverage({ coverage }: { coverage: Investigation['coverage'] }) {
+  const gaps = SERVICES.flatMap((service) =>
+    SIGNAL_KEYS.filter((key) => (coverage[service]?.[key] ?? 'missing') !== 'available'),
+  ).length
 
   return (
-    <Section title="What we don't know">
-      <div className="flex max-w-prose flex-col gap-1">
-        <FieldLabel>Key uncertainty</FieldLabel>
-        <p className="text-base text-foreground">
-          {investigation.uncertainty ?? 'Not reported by backend'}
-        </p>
-      </div>
-
-      {topHypothesis ? (
-        <div className="flex flex-col gap-2">
-          <FieldLabel>
-            Confidence breakdown for rank {topHypothesis.rank},{' '}
-            <span translate="no">{topHypothesis.suspected_service}</span>
-          </FieldLabel>
-          {breakdown ? (
-            <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
-              <div>
-                <dt className="text-xs text-muted-foreground">Verified share</dt>
-                <dd className="text-foreground">{Math.round(breakdown.verified_share * 100)}%</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Agreement</dt>
-                <dd className="text-foreground">{Math.round(breakdown.scorer_agreement * 100)}%</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Coverage</dt>
-                <dd className="text-foreground">{Math.round(breakdown.coverage * 100)}%</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Contradiction</dt>
-                <dd className="text-foreground">
-                  {Math.round(breakdown.contradiction_penalty * 100)}%
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Model&apos;s own label</dt>
-                <dd className="text-foreground">{breakdown.model_label}</dd>
-              </div>
-            </dl>
-          ) : (
-            <p className="text-sm text-muted-foreground">Not reported by backend</p>
-          )}
-        </div>
-      ) : null}
-
-      <div className="flex flex-col gap-2">
-        <FieldLabel>Telemetry coverage</FieldLabel>
+    <details className="group">
+      <summary className="flex cursor-pointer list-none items-center gap-2 text-[13px] font-bold text-ink-muted [&::-webkit-details-marker]:hidden">
+        <ChevronRightIcon className="size-4 shrink-0 group-open:rotate-90" aria-hidden />
+        {gaps === 0 ? 'Coverage: all signals available' : `Coverage: ${gaps} ${gaps === 1 ? 'gap' : 'gaps'}`}
+      </summary>
+      <div className="pt-2">
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -139,83 +74,99 @@ export function UncertaintyPanel({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {SERVICES.map((service) => {
-              const row = investigation.coverage[service]
-              return (
-                <TableRow key={service} className="hover:bg-transparent">
-                  <TableCell translate="no" className="text-sm text-foreground">
-                    {service}
+            {SERVICES.map((service) => (
+              <TableRow key={service} className="hover:bg-transparent">
+                <TableCell translate="no" className="text-ink">
+                  {service}
+                </TableCell>
+                {SIGNAL_KEYS.map((key) => (
+                  <TableCell key={key}>
+                    <CoverageCell status={coverage[service]?.[key] ?? 'missing'} />
                   </TableCell>
-                  {SIGNAL_KEYS.map((key) => {
-                    const status = row?.[key] ?? 'missing'
-                    return (
-                      <TableCell key={key}>
-                        <CoverageCell status={status} />
-                      </TableCell>
-                    )
-                  })}
-                </TableRow>
-              )
-            })}
+                ))}
+              </TableRow>
+            ))}
           </TableBody>
         </Table>
       </div>
+    </details>
+  )
+}
 
-      <div className="grid gap-6 md:grid-cols-2">
-        <div className="flex flex-col gap-2">
-          <FieldLabel>Data gaps ({investigation.data_gaps.length})</FieldLabel>
-          {investigation.data_gaps.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No gaps in telemetry reported.</p>
-          ) : (
-            <ul className="flex flex-col divide-y text-sm text-foreground">
-              {investigation.data_gaps.map((gap) => (
-                <li key={gap} className="py-2">
-                  <MechanismText
-                    as="span"
-                    text={gap}
-                    validEvidenceIds={validEvidenceIds}
-                    onSelectEvidence={onSelectEvidence}
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+interface UncertaintyPanelProps {
+  investigation: Investigation
+  validEvidenceIds: ReadonlySet<string>
+  onSelectEvidence: (evidenceId: string, verification?: CitationVerification) => void
+}
 
-        <div className="flex flex-col gap-2">
-          <FieldLabel>Missing evidence ({hypothesisMissing.length})</FieldLabel>
-          {hypothesisMissing.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No missing evidence listed.</p>
-          ) : (
-            <ul className="flex flex-col divide-y text-sm text-foreground">
-              {hypothesisMissing.map((item) => (
-                <li key={`${item.rank}-${item.text}`} className="py-2">
-                  <span className="mr-2 text-xs text-muted-foreground">
-                    Rank {item.rank}, <span translate="no">{item.service}</span>
-                  </span>
-                  {item.text}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+/** "What we don't know", a section of the answer tile. Always visible, never a tooltip. */
+export function UncertaintyPanel({
+  investigation,
+  validEvidenceIds,
+  onSelectEvidence,
+}: UncertaintyPanelProps) {
+  const missing = investigation.hypotheses.flatMap((h) =>
+    (h.missing_evidence ?? []).map((item) => ({
+      rank: h.rank,
+      service: h.suspected_service,
+      text: item,
+    })),
+  )
+
+  return (
+    <section className="flex flex-col gap-4 border-t border-line pt-4">
+      <h4 className="flex items-center gap-1.5 text-[13px] font-bold text-warning-text">
+        <AlertTriangleIcon className="size-3.5 shrink-0 text-warning" aria-hidden />
+        What we don't know
+      </h4>
+
+      <div className="flex flex-col gap-1">
+        <FieldLabel>Key uncertainty</FieldLabel>
+        <p className="max-w-[72ch] text-[15px] wrap-anywhere text-ink">
+          {investigation.uncertainty ?? 'Not reported by backend'}
+        </p>
       </div>
 
-      {alternatives.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          <FieldLabel>Alternative hypotheses ({alternatives.length})</FieldLabel>
-          <ul className="flex flex-col divide-y text-sm">
-            {alternatives.map((alt) => (
-              <li key={alt.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2">
-                <span className="w-14 text-muted-foreground">Rank {alt.rank}</span>
-                <span className="text-foreground">{alt.suspected_service}</span>
-                <span className="text-muted-foreground">{humanize(alt.fault_category)}</span>
-                <span className="ml-auto text-muted-foreground">{alt.confidence} confidence</span>
+      <div className="flex flex-col gap-1">
+        <FieldLabel>Data gaps ({investigation.data_gaps.length})</FieldLabel>
+        {investigation.data_gaps.length === 0 ? (
+          <p className="text-sm text-ink-muted">No gaps in telemetry reported.</p>
+        ) : (
+          <ul className="list-disc pl-5 text-[15px] text-ink">
+            {investigation.data_gaps.map((gap) => (
+              <li key={gap}>
+                <MechanismText
+                  as="span"
+                  text={gap}
+                  validEvidenceIds={validEvidenceIds}
+                  onSelectEvidence={onSelectEvidence}
+                  className="text-[15px]"
+                />
               </li>
             ))}
           </ul>
-        </div>
-      ) : null}
-    </Section>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <FieldLabel>Missing evidence ({missing.length})</FieldLabel>
+        {missing.length === 0 ? (
+          <p className="text-sm text-ink-muted">No missing evidence listed.</p>
+        ) : (
+          <ul className="list-disc pl-5 text-[15px] text-ink">
+            {missing.map((item) => (
+              <li key={`${item.rank}-${item.text}`} className="wrap-anywhere">
+                <span className="mr-2 text-[13px] text-ink-muted">
+                  Rank {item.rank}, <span translate="no">{item.service}</span>
+                </span>
+                {item.text}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <Coverage coverage={investigation.coverage} />
+    </section>
   )
 }

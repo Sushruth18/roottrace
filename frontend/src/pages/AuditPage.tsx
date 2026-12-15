@@ -65,7 +65,7 @@ export function AuditPage() {
                 variant="outline"
                 className={cn(
                   verifyResult.valid
-                    ? 'border-rule text-foreground'
+                    ? 'border-line-strong text-foreground'
                     : 'border-critical text-critical',
                 )}
               >

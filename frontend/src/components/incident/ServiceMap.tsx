@@ -1,147 +1,297 @@
-import {
-  ReactFlow,
-  type Edge,
-  type Node,
-} from '@xyflow/react'
-import '@xyflow/react/dist/style.css'
-import type { CSSProperties } from 'react'
+import { ChevronRightIcon } from 'lucide-react'
+import type { KeyboardEvent } from 'react'
 
-import { Badge } from '@/components/ui/badge'
+import { Tile } from '@/components/incident/Tile'
+import { StateNote } from '@/components/layout/Section'
 import { Button } from '@/components/ui/button'
-import { Section, StateNote } from '@/components/layout/Section'
 import { Skeleton } from '@/components/ui/skeleton'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { correctOrigin, type OriginLabel } from '@/lib/correctedOrigin'
+import { fitLabel, layoutServiceMap } from '@/lib/mapLayout'
 import { useTopology } from '@/lib/queries'
-import type { Service, TopologyEdge, TopologyNode } from '@/types/api'
+import { cn } from '@/lib/utils'
+import type {
+  HypothesisView,
+  IncidentTopology,
+  Service,
+  TopologyEdge,
+  TopologyNode,
+} from '@/types/api'
 
-const NODE_POSITIONS: Record<Service, { x: number; y: number }> = {
-  gateway: { x: 105, y: 0 },
-  auth: { x: 0, y: 110 },
-  catalog: { x: 105, y: 110 },
-  order: { x: 210, y: 110 },
-  inventory: { x: 95, y: 230 },
-  payment: { x: 210, y: 230 },
-  postgres: { x: 105, y: 350 },
+/** 15-unit labels render at 14px (DESIGN.md), whatever the number of services. */
+const PX_PER_UNIT = 219 / 234
+/** A call with this share of 5xx or more is drawn as an error edge. */
+const ERROR_EDGE_RATE = 0.05
+
+type Look = 'origin' | 'alerting' | 'quiet'
+
+function lookOf(node: TopologyNode | undefined): Look {
+  if (node?.role === 'origin') return 'origin'
+  return node && (node.anomaly !== 'none' || node.role === 'symptom') ? 'alerting' : 'quiet'
 }
 
-function nodeStyle(node: TopologyNode, isSelected: boolean): CSSProperties {
-  const base: CSSProperties = {
-    width: 96,
-    padding: '6px 8px',
-    borderRadius: 'var(--radius)',
-    fontFamily: 'var(--font-sans)',
-    fontSize: '12px',
-    textAlign: 'center',
-    cursor: 'pointer',
-    backgroundColor: 'var(--rt-panel)',
-    color: 'var(--rt-ink)',
-    border: '1px solid var(--rt-rule)',
-  }
-
-  if (node.role === 'origin') {
-    base.border = '2px solid var(--rt-critical)'
-    base.color = 'var(--rt-ink)'
-    base.fontWeight = 700
-  } else if (node.role === 'symptom') {
-    base.backgroundColor = 'var(--rt-ground)'
-    base.color = 'var(--rt-ink-muted)'
-    base.border =
-      node.anomaly === 'critical'
-        ? '1px dashed var(--rt-critical)'
-        : '1px dashed var(--rt-warning)'
-  } else if (node.anomaly === 'warning') {
-    base.border = '1px solid var(--rt-warning)'
-  } else if (node.role === 'healthy') {
-    base.color = 'var(--rt-ink-muted)'
-  }
-
-  if (isSelected) {
-    base.outline = '2px solid var(--rt-accent)'
-    base.outlineOffset = '2px'
-  }
-
-  return base
+const NODE_STYLES: Record<Look, { className: string; strokeWidth: number }> = {
+  origin: { className: 'fill-critical-tint stroke-critical', strokeWidth: 3.5 },
+  alerting: { className: 'fill-tile stroke-warning', strokeWidth: 2.5 },
+  quiet: { className: 'fill-tile stroke-line-strong', strokeWidth: 1.5 },
 }
 
-function formatEdgeLabel(edge: TopologyEdge): string | undefined {
-  const parts: string[] = []
-  if (edge.error_rate !== null && edge.error_rate > 0) {
-    parts.push(`${(edge.error_rate * 100).toFixed(1)}% 5xx`)
-  }
-  if (edge.p95 !== null) {
-    parts.push(`${edge.p95}ms`)
-  }
-  return parts.length > 0 ? parts.join(', ') : undefined
+const ROLE_WORDS: Record<TopologyNode['role'], string> = {
+  origin: 'likely origin',
+  symptom: 'shows symptoms',
+  healthy: 'no symptoms',
+  unknown: 'role unknown',
+}
+
+function describeNode(
+  node: TopologyNode | undefined,
+  service: string,
+  originLabel: OriginLabel,
+): string {
+  if (!node) return service
+  const alerts = node.anomaly === 'none' ? 'no alerts' : `${node.anomaly} alerts`
+  const role = node.role === 'origin' ? originLabel.toLowerCase() : ROLE_WORDS[node.role]
+  return `${service}: ${role}, ${alerts}`
+}
+
+const isErrorEdge = (edge: TopologyEdge | undefined) =>
+  (edge?.error_rate ?? 0) >= ERROR_EDGE_RATE
+
+function Graph({
+  topology,
+  originLabel,
+  selectedService,
+  onSelectService,
+}: {
+  topology: IncidentTopology
+  originLabel: OriginLabel
+  selectedService: Service | null
+  onSelectService: (service: Service | null) => void
+}) {
+  const layout = layoutServiceMap(
+    topology.nodes.map((n) => n.service),
+    topology.edges,
+  )
+  const nodeByName = new Map<string, TopologyNode>(topology.nodes.map((n) => [n.service, n]))
+  const edgeByName = new Map(topology.edges.map((e) => [`${e.from} ${e.to}`, e]))
+  const { x, y, width, height } = layout.viewBox
+
+  const origin = topology.nodes.find((n) => n.role === 'origin')?.service
+  const calls = layout.edges.map((e) => `${e.from} calls ${e.to}`).join(', ')
+  const label = `Service map: ${calls}. ${origin ? `${origin} is the ${originLabel.toLowerCase()}.` : 'No likely origin yet.'}`
+
+  return (
+    <svg
+      role="group"
+      aria-label={label}
+      viewBox={`${x} ${y} ${width} ${height}`}
+      preserveAspectRatio="xMidYMid meet"
+      className="block w-full"
+      style={{ height: Math.round(height * PX_PER_UNIT) }}
+    >
+      {layout.edges.map((edge) => {
+        const error = isErrorEdge(edgeByName.get(`${edge.from} ${edge.to}`))
+        return (
+          <path
+            key={`${edge.from} ${edge.to}`}
+            d={edge.path}
+            fill="none"
+            strokeWidth={error ? 2.5 : 1.5}
+            className={error ? 'stroke-critical' : 'stroke-line-strong'}
+          />
+        )
+      })}
+
+      {layout.nodes.map((box) => {
+        const service = box.service as Service
+        const node = nodeByName.get(box.service)
+        const look = lookOf(node)
+        const selected = selectedService === service
+        const toggle = () => onSelectService(selected ? null : service)
+        const onKeyDown = (event: KeyboardEvent) => {
+          if (event.key !== 'Enter' && event.key !== ' ') return
+          event.preventDefault()
+          toggle()
+        }
+        const rect = { x: box.x, y: box.y, width: box.width, height: box.height, rx: 7 }
+
+        return (
+          <g
+            key={service}
+            data-map-node
+            data-look={look}
+            role="button"
+            tabIndex={0}
+            aria-label={`Filter by ${service}`}
+            aria-pressed={selected}
+            onClick={toggle}
+            onKeyDown={onKeyDown}
+            className="group cursor-pointer"
+          >
+            <title>{describeNode(node, service, originLabel)}</title>
+            {selected ? (
+              <rect
+                x={box.x - 3.5}
+                y={box.y - 3.5}
+                width={box.width + 7}
+                height={box.height + 7}
+                rx={10}
+                fill="none"
+                strokeWidth={2}
+                className="stroke-link"
+              />
+            ) : null}
+            {/* Opaque base: the origin tint is translucent at night and edges run behind. */}
+            <rect {...rect} className="fill-tile" />
+            <rect
+              {...rect}
+              strokeWidth={NODE_STYLES[look].strokeWidth}
+              className={cn(NODE_STYLES[look].className)}
+            />
+            <text
+              x={box.x + box.width / 2}
+              y={box.y + box.height / 2}
+              textAnchor="middle"
+              dominantBaseline="central"
+              className="fill-ink text-[15px] font-bold"
+            >
+              {fitLabel(service, box.width)}
+            </text>
+            <rect
+              x={box.x + 4}
+              y={box.y + 4}
+              width={box.width - 8}
+              height={box.height - 8}
+              rx={4}
+              fill="none"
+              strokeWidth={2}
+              className="stroke-link opacity-0 group-focus-visible:opacity-100"
+            />
+            {look === 'origin' ? (
+              <text
+                x={box.x + box.width / 2}
+                y={box.y + box.height + 15}
+                textAnchor="middle"
+                className="fill-critical-text text-[14px] font-bold"
+              >
+                {originLabel}
+              </text>
+            ) : null}
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
+const legend = (originLabel: OriginLabel): { look: Look; label: string; swatch: string }[] => [
+  { look: 'origin', label: originLabel, swatch: 'border-critical' },
+  { look: 'alerting', label: 'Alerting', swatch: 'border-warning' },
+  { look: 'quiet', label: 'Quiet', swatch: 'border-line-strong' },
+]
+
+/** What the drawing has no room for: each call's error rate and latency. */
+function EdgeMetrics({ edges }: { edges: TopologyEdge[] }) {
+  const reported = edges.some((e) => e.error_rate !== null || e.p95 !== null)
+  return (
+    <details className="group mt-3">
+      <summary className="flex cursor-pointer list-none items-center gap-2 text-[13px] font-bold text-ink-muted [&::-webkit-details-marker]:hidden">
+        <ChevronRightIcon className="size-4 shrink-0 group-open:rotate-90" aria-hidden />
+        Edge metrics
+      </summary>
+      <div className="pt-2">
+        {reported ? (
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead>From</TableHead>
+                <TableHead>To</TableHead>
+                <TableHead>5xx rate</TableHead>
+                <TableHead>p95</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody translate="no">
+              {edges.map((edge) => (
+                <TableRow key={`${edge.from} ${edge.to}`} className="hover:bg-transparent">
+                  <TableCell>{edge.from}</TableCell>
+                  <TableCell>{edge.to}</TableCell>
+                  <TableCell
+                    className={cn(isErrorEdge(edge) && 'font-bold text-critical-text')}
+                  >
+                    {edge.error_rate === null ? '—' : `${(edge.error_rate * 100).toFixed(1)}%`}
+                  </TableCell>
+                  <TableCell>{edge.p95 === null ? '—' : `${edge.p95} ms`}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : (
+          <p className="text-sm text-ink-muted">The backend reports no per-call metrics.</p>
+        )}
+      </div>
+    </details>
+  )
 }
 
 interface ServiceMapProps {
   incidentId: string
   selectedService: Service | null
   onSelectService: (service: Service | null) => void
+  /** The rank-1 answer: a person's correction moves the origin. */
+  answer?: HypothesisView
+  className?: string
 }
 
 export function ServiceMap({
   incidentId,
   selectedService,
   onSelectService,
+  answer,
+  className,
 }: ServiceMapProps) {
-  const { data: topology, isLoading, isError, error } = useTopology(incidentId)
-
-  const nodes: Node[] = (topology?.nodes ?? []).map((n) => ({
-    id: n.service,
-    position: NODE_POSITIONS[n.service],
-    data: {
-      label: n.role === 'origin' ? `${n.service} (origin)` : n.service,
-    },
-    style: nodeStyle(n, selectedService === n.service),
-    draggable: false,
-    connectable: false,
-  }))
-
-  const edges: Edge[] = (topology?.edges ?? []).map((e) => {
-    const elevated = e.error_rate !== null && e.error_rate >= 0.05
-    return {
-      id: `${e.from}->${e.to}`,
-      source: e.from,
-      target: e.to,
-      label: formatEdgeLabel(e),
-      style: {
-        stroke: elevated ? 'var(--rt-critical)' : 'var(--rt-ink-muted)',
-        strokeWidth: elevated ? 2 : 1,
-      },
-      labelStyle: {
-        fill: elevated ? 'var(--rt-critical)' : 'var(--rt-ink-muted)',
-        fontSize: 10,
-        fontFamily: 'var(--font-sans)',
-      },
-      labelBgStyle: {
-        fill: 'var(--rt-ground)',
-        fillOpacity: 0.9,
-      },
-      animated: false,
-    }
-  })
+  const { data: reported, isLoading, isError, error } = useTopology(incidentId)
+  const drawn = reported ? correctOrigin(reported, answer) : null
+  const topology = drawn?.topology
+  const originLabel = drawn?.originLabel ?? 'Likely origin'
 
   return (
-    <Section
+    <Tile
       title="Service map"
-      description="Select a service to filter hypotheses, signals and the timeline."
-      className="self-start"
-      actions={
+      className={className}
+      meta={
         selectedService ? (
-          <Button type="button" variant="ghost" size="xs" onClick={() => onSelectService(null)}>
+          // The negative margin keeps the header its height, so the map does not move under the pointer.
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="-my-1"
+            onClick={() => onSelectService(null)}
+          >
             Show all services
           </Button>
         ) : null
       }
     >
-      {selectedService ? (
-        <p className="text-sm text-foreground">
-          Filtered to <span className="font-bold">{selectedService}</span>.
-        </p>
-      ) : null}
+      <p className="mb-2 text-[13px] text-ink-muted">
+        {selectedService ? (
+          <>
+            Filtered to <span className="font-bold text-ink">{selectedService}</span>.
+          </>
+        ) : (
+          'Select a service to filter hypotheses, signals and the timeline.'
+        )}
+      </p>
 
       {isLoading ? (
-        <Skeleton className="h-[460px] w-full" />
+        <Skeleton className="h-[219px] w-full" />
       ) : isError ? (
         <StateNote tone="critical">
           {error instanceof Error ? error.message : 'The service map could not be loaded.'}
@@ -149,41 +299,26 @@ export function ServiceMap({
       ) : !topology ? (
         <StateNote>Service topology is not available from the backend yet.</StateNote>
       ) : (
-        <div translate="no" className="h-[460px] w-full overflow-hidden border bg-ground">
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            fitView
-            fitViewOptions={{ padding: 0.16 }}
-            nodesDraggable={false}
-            nodesConnectable={false}
-            // Edges do nothing when activated, so they are not tab stops.
-            edgesFocusable={false}
-            elementsSelectable={false}
-            panOnDrag={false}
-            zoomOnScroll={false}
-            zoomOnPinch={false}
-            zoomOnDoubleClick={false}
-            proOptions={{ hideAttribution: true }}
-            onNodeClick={(_event, node) => {
-              const svc = node.id as Service
-              onSelectService(selectedService === svc ? null : svc)
-            }}
-          />
-        </div>
+        <>
+          <div translate="no">
+            <Graph
+              topology={topology}
+              originLabel={originLabel}
+              selectedService={selectedService}
+              onSelectService={onSelectService}
+            />
+          </div>
+          <ul aria-label="Legend" className="mt-2 flex flex-wrap gap-4 text-[13px] text-ink-muted">
+            {legend(originLabel).map(({ look, label, swatch }) => (
+              <li key={look} className="flex items-center gap-1.5">
+                <span aria-hidden className={cn('h-2.5 w-3.5 rounded-xs border-[2.5px]', swatch)} />
+                {label}
+              </li>
+            ))}
+          </ul>
+          <EdgeMetrics edges={topology.edges} />
+        </>
       )}
-
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <Badge variant="outline" className="border-2 border-critical text-foreground">
-          Origin
-        </Badge>
-        <Badge variant="outline" className="border-dashed border-critical text-muted-foreground">
-          Symptom
-        </Badge>
-        <Badge variant="outline" className="border-rule text-muted-foreground">
-          Healthy
-        </Badge>
-      </div>
-    </Section>
+    </Tile>
   )
 }

@@ -52,7 +52,7 @@ export function Section({
 
 /** Small label above a value or a block of text inside a section. */
 export function FieldLabel({ children, className }: { children: ReactNode; className?: string }) {
-  return <p className={cn('text-xs text-muted-foreground', className)}>{children}</p>
+  return <p className={cn('text-[13px] font-bold text-muted-foreground', className)}>{children}</p>
 }
 
 /** Empty, error and placeholder states: plain text in the flow, no box. */
@@ -70,7 +70,7 @@ export function StateNote({
       role={tone === 'critical' ? 'alert' : undefined}
       className={cn(
         'py-4 text-sm',
-        tone === 'critical' ? 'text-critical' : 'text-muted-foreground',
+        tone === 'critical' ? 'text-critical-text' : 'text-muted-foreground',
         className,
       )}
     >

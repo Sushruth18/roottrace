@@ -1,4 +1,5 @@
-import { Section, StateNote } from '@/components/layout/Section'
+import { Tile } from '@/components/incident/Tile'
+import { StateNote } from '@/components/layout/Section'
 import { Badge } from '@/components/ui/badge'
 import {
   Table,
@@ -18,6 +19,7 @@ interface GeminiCallLogProps {
   investigationId: string
   fallbackCalls: LlmCall[]
   hallucinatedDropped: number | null
+  className?: string
 }
 
 function formatCost(cost: number | null): string {
@@ -29,6 +31,7 @@ export function GeminiCallLog({
   investigationId,
   fallbackCalls,
   hallucinatedDropped,
+  className,
 }: GeminiCallLogProps) {
   const { data, isLoading } = useLlmCalls(investigationId)
   const calls = data?.llm_calls ?? fallbackCalls
@@ -43,13 +46,13 @@ export function GeminiCallLog({
   const dropped = hallucinatedDropped
 
   return (
-    <Section
+    <Tile
       title="Gemini call log"
-      actions={
+      className={className}
+      meta={
         <span
           className={cn(
-            'text-sm',
-            dropped !== null && dropped > 0 ? 'text-warning' : 'text-muted-foreground',
+            dropped !== null && dropped > 0 ? 'font-bold text-warning-text' : 'text-ink-muted',
           )}
         >
           {dropped === null
@@ -86,8 +89,8 @@ export function GeminiCallLog({
                     variant="outline"
                     className={cn(
                       call.status === 'ok'
-                        ? 'border-rule text-foreground'
-                        : 'border-warning text-warning',
+                        ? 'border-line-strong text-ink'
+                        : 'border-warning text-warning-text',
                     )}
                   >
                     {humanize(call.status)}
@@ -123,6 +126,6 @@ export function GeminiCallLog({
           </TableFooter>
         </Table>
       )}
-    </Section>
+    </Tile>
   )
 }

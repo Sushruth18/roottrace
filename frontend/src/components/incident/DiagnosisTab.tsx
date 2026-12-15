@@ -1,198 +1,276 @@
 import { AlertTriangleIcon } from 'lucide-react'
 
+import { ActionTile } from '@/components/incident/ActionTile'
 import { ConsideredChangesList } from '@/components/incident/ConsideredChangesList'
+import { EvidenceTile } from '@/components/incident/EvidenceTile'
 import { GeminiCallLog } from '@/components/incident/GeminiCallLog'
 import { HypothesisCard, HypothesisRow, WrittenBy } from '@/components/incident/HypothesisCard'
-import { ReviewBar } from '@/components/incident/ReviewBar'
+import { ServiceMap } from '@/components/incident/ServiceMap'
+import { StormTile } from '@/components/incident/StormTile'
+import { Tile } from '@/components/incident/Tile'
 import { UncertaintyPanel } from '@/components/incident/UncertaintyPanel'
-import { Section } from '@/components/layout/Section'
 import { Button } from '@/components/ui/button'
 import { formatUtcTimestamp, humanize } from '@/lib/statusStyles'
+import { cn } from '@/lib/utils'
 import type {
   CitationVerification,
   IncidentSummary,
   Investigation,
+  InvestigationStatus,
   Service,
 } from '@/types/api'
 
 const DEFAULT_DEGRADED_BANNER = 'Gemini unavailable — ranking below is rule-based only.'
 
+const RUNNING_STATUSES: InvestigationStatus[] = [
+  'queued',
+  'collecting',
+  'scoring',
+  'gemini',
+  'verifying',
+]
+
+/** Below 1100px every tile takes the one column, in DOM order. */
+const STACK = 'max-[1100px]:col-[1/-1] max-[1100px]:row-auto'
+const SLOT = {
+  answer: cn('col-[1/8] row-[1/4] min-w-0', STACK),
+  storm: cn('col-[8/13] row-[1]', STACK),
+  map: cn('col-[8/13] row-[2]', STACK),
+  // Hugs its content: the floor shows below the right column.
+  others: cn('col-[8/13] row-[3] self-start', STACK),
+  evidence: cn('col-[1/9] row-[4]', STACK),
+  // Hugs its content too, so it does not stretch beside a long evidence table.
+  action: cn('col-[9/13] row-[4] self-start', STACK),
+  // With no investigation there is no evidence tile to sit beside.
+  actionAlone: cn('col-[1/13] row-[4]', STACK),
+  changes: cn('col-[1/9] row-[5]', STACK),
+  summary: cn('col-[9/13] row-[5]', STACK),
+  calls: cn('col-[1/13] row-[6]', STACK),
+}
+
 interface DiagnosisTabProps {
   incident: IncidentSummary
   investigation: Investigation | null
   selectedService: Service | null
+  onSelectService: (service: Service | null) => void
   onClearServiceFilter: () => void
+  /** The item open in the drawer, so a hidden evidence row can open the table. */
+  selectedEvidenceId?: string | null
   onSelectEvidence: (evidenceId: string, verification?: CitationVerification) => void
+  onOpenActions: () => void
 }
 
+/** The incident board: the answer first and largest, what supports it around it. */
 export function DiagnosisTab({
   incident,
   investigation,
   selectedService,
+  onSelectService,
   onClearServiceFilter,
+  selectedEvidenceId = null,
   onSelectEvidence,
+  onOpenActions,
 }: DiagnosisTabProps) {
-  if (!investigation) {
-    return (
-      <Section
-        title="No investigation yet"
-        description="Use Re-run investigation in the header to rank hypotheses with cited evidence."
-      />
-    )
-  }
-
-  const isDegraded = investigation.status === 'degraded' || investigation.degraded
+  const isDegraded =
+    investigation !== null && (investigation.status === 'degraded' || investigation.degraded)
   const degradedReason =
-    typeof investigation.degraded_reason === 'string'
-      ? investigation.degraded_reason.trim()
-      : ''
-  const degradedMessage = degradedReason || DEFAULT_DEGRADED_BANNER
-  const isReplay = investigation.mode === 'bundle'
-  const replayTime = formatUtcTimestamp(
-    investigation.started_at ?? incident.window_start,
-    'unknown time',
-  )
-  const validEvidenceIds = new Set<string>(investigation.evidence_ids)
-  const rankedHypotheses = [...investigation.hypotheses].sort((a, b) => a.rank - b.rank)
+    typeof investigation?.degraded_reason === 'string' ? investigation.degraded_reason.trim() : ''
+  const isReplay = investigation?.mode === 'bundle'
 
-  const filteredHypotheses = selectedService
-    ? rankedHypotheses.filter(
+  const validEvidenceIds = new Set<string>(investigation?.evidence_ids ?? [])
+  const ranked = [...(investigation?.hypotheses ?? [])].sort((a, b) => a.rank - b.rank)
+  const filtered = selectedService
+    ? ranked.filter(
         (h) =>
-          h.suspected_service === selectedService ||
-          h.corrected_service === selectedService,
+          h.suspected_service === selectedService || h.corrected_service === selectedService,
       )
-    : rankedHypotheses
+    : ranked
 
-  // The overall rank-1 hypothesis is shown large; everything else is a compact row.
-  const lead =
-    filteredHypotheses[0] && filteredHypotheses[0].id === rankedHypotheses[0]?.id
-      ? filteredHypotheses[0]
-      : null
-  const others = lead ? filteredHypotheses.slice(1) : filteredHypotheses
+  // Only the overall rank 1 takes the answer tile; everything else is a row.
+  const lead = filtered[0] && filtered[0].id === ranked[0]?.id ? filtered[0] : null
+  const others = lead ? filtered.slice(1) : filtered
+  const running =
+    ranked.length === 0 && investigation !== null && RUNNING_STATUSES.includes(investigation.status)
+
+  const unknowns = investigation ? (
+    <UncertaintyPanel
+      investigation={investigation}
+      validEvidenceIds={validEvidenceIds}
+      onSelectEvidence={onSelectEvidence}
+    />
+  ) : null
+
+  const citing = { incidentId: incident.id, validEvidenceIds, onSelectEvidence }
 
   return (
-    <div className="flex flex-col gap-8">
-      {isDegraded || isReplay || selectedService ? (
-        <div className="flex flex-col gap-2">
-          {isDegraded ? (
-            <div
-              role="alert"
-              className="flex items-center gap-2 border border-warning bg-warning/10 px-4 py-3 text-sm font-bold text-foreground"
-            >
-              <AlertTriangleIcon className="size-4 shrink-0 text-warning" aria-hidden />
-              <span>{degradedMessage}</span>
-            </div>
-          ) : null}
-
-          {isReplay ? (
-            <p role="status" className="text-sm text-muted-foreground">
-              Replay of telemetry captured at {replayTime}.
-            </p>
-          ) : null}
-
-          {selectedService ? (
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="text-foreground">
-                Showing hypotheses for <span className="font-bold">{selectedService}</span>.
-              </span>
-              <Button type="button" variant="ghost" size="xs" onClick={onClearServiceFilter}>
-                Show all services
-              </Button>
-            </div>
-          ) : null}
+    <div className="flex flex-col gap-4">
+      {isDegraded ? (
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-control bg-warning-tint px-4 py-3 text-sm font-bold text-ink"
+        >
+          <AlertTriangleIcon className="size-4 shrink-0 text-warning" aria-hidden />
+          <span>{degradedReason || DEFAULT_DEGRADED_BANNER}</span>
         </div>
       ) : null}
-
-      <Section
-        title="Investigation summary"
-        actions={<WrittenBy model={investigation.model} />}
-      >
-        <p className="max-w-prose text-base leading-relaxed text-foreground">
-          {investigation.summary ?? 'Not reported by backend'}
+      {isReplay ? (
+        <p role="status" className="text-sm text-ink-muted">
+          Replay of telemetry captured at{' '}
+          {formatUtcTimestamp(
+            investigation.started_at ?? incident.window_start,
+            'unknown time',
+          )}
+          .
         </p>
-        <p className="text-sm text-muted-foreground">
-          {investigation.symptom_services.length === 0 ? (
-            'No downstream symptom services reported.'
+      ) : null}
+
+      <div className="grid grid-cols-12 grid-rows-[auto_auto_1fr] gap-4 max-[1100px]:grid-cols-1 max-[1100px]:grid-rows-none">
+        <div className={SLOT.answer}>
+          {lead && investigation ? (
+            <HypothesisCard {...citing} hypothesis={lead} model={investigation.model} total={ranked.length}>
+              {unknowns}
+            </HypothesisCard>
+          ) : running ? (
+            <section
+              aria-label="Investigation in progress"
+              aria-live="polite"
+              className="flex h-full flex-col gap-4 rounded-tile border-2 border-dashed border-line-strong bg-tile p-8"
+            >
+              <span className="self-start rounded-chip border-2 border-line-strong px-2.5 text-[13px] leading-[22px] font-bold text-ink-muted">
+                Not ready
+              </span>
+              <h3 className="text-[40px] leading-none font-[780] tracking-[-0.03em] text-ink font-stretch-[118%]">
+                Investigating
+              </h3>
+              <p className="text-[15px] text-ink">
+                Current step: {humanize(investigation.status)}.
+              </p>
+              <p className="mt-auto text-sm text-ink-muted">Nothing here is a finding yet.</p>
+            </section>
           ) : (
-            <>
-              Symptoms seen downstream in{' '}
-              <span translate="no">{investigation.symptom_services.join(', ')}</span>.
-            </>
-          )}{' '}
-          Investigation status: {humanize(investigation.status)}.
-        </p>
-      </Section>
-
-      <section aria-label="Hypotheses" className="flex flex-col gap-6">
-        {filteredHypotheses.length === 0 ? (
-          <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
-            <span>
-              {selectedService ? (
+            <section
+              aria-label="No answer"
+              className="flex h-full flex-col gap-4 rounded-tile border border-line bg-tile p-8"
+            >
+              {!investigation ? (
                 <>
-                  No hypotheses point at{' '}
-                  <span className="font-bold text-foreground">{selectedService}</span>.
+                  <h3 className="text-[15px] font-bold text-ink">No investigation yet</h3>
+                  <p className="text-sm text-ink-muted">
+                    Use Re-run investigation in the header to rank hypotheses with cited evidence.
+                  </p>
+                </>
+              ) : selectedService ? (
+                <>
+                  <p className="text-[15px] text-ink">
+                    {filtered.length === 0 ? (
+                      <>
+                        No hypotheses point at <b>{selectedService}</b>.
+                      </>
+                    ) : (
+                      <>
+                        The rank 1 answer is not about <b>{selectedService}</b>.
+                      </>
+                    )}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="self-start"
+                    onClick={onClearServiceFilter}
+                  >
+                    Show all hypotheses
+                  </Button>
                 </>
               ) : (
-                'No hypotheses generated yet.'
+                <p className="text-[15px] text-ink-muted">No hypotheses generated yet.</p>
               )}
-            </span>
-            {selectedService ? (
-              <Button type="button" variant="outline" size="sm" onClick={onClearServiceFilter}>
-                Show all hypotheses
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
+              {unknowns}
+            </section>
+          )}
+        </div>
 
-        {lead ? (
-          <HypothesisCard
-            hypothesis={lead}
-            model={investigation.model}
-            validEvidenceIds={validEvidenceIds}
-            onSelectEvidence={onSelectEvidence}
-          />
-        ) : null}
+        <StormTile incident={incident} className={SLOT.storm} />
+        <ServiceMap
+          incidentId={incident.id}
+          selectedService={selectedService}
+          onSelectService={onSelectService}
+          answer={ranked[0]}
+          className={SLOT.map}
+        />
 
-        {others.length > 0 ? (
-          <div className="flex flex-col gap-2">
-            <h3 className="text-sm text-muted-foreground">
-              {lead ? 'Other hypotheses' : 'Hypotheses'}
-            </h3>
-            <ul className="flex flex-col divide-y border-y">
+        {others.length > 0 && investigation ? (
+          <Tile title="Other hypotheses" className={SLOT.others}>
+            <ul className="flex flex-col divide-y divide-line">
               {others.map((hypothesis) => (
                 <HypothesisRow
+                  {...citing}
                   key={hypothesis.id}
                   hypothesis={hypothesis}
                   model={investigation.model}
-                  validEvidenceIds={validEvidenceIds}
-                  onSelectEvidence={onSelectEvidence}
                 />
               ))}
             </ul>
-          </div>
+          </Tile>
         ) : null}
-      </section>
 
-      <UncertaintyPanel
-        investigation={investigation}
-        activeHypothesis={rankedHypotheses[0]}
-        validEvidenceIds={validEvidenceIds}
-        onSelectEvidence={onSelectEvidence}
-      />
+        {investigation ? (
+          <EvidenceTile
+            investigationId={investigation.id}
+            answer={ranked[0]}
+            selectedService={selectedService}
+            selectedEvidenceId={selectedEvidenceId}
+            onSelectEvidence={onSelectEvidence}
+            className={SLOT.evidence}
+          />
+        ) : null}
+        <ActionTile
+          incidentId={incident.id}
+          onOpenActions={onOpenActions}
+          className={investigation ? SLOT.action : SLOT.actionAlone}
+        />
 
-      <ConsideredChangesList
-        changes={investigation.considered_changes}
-        validEvidenceIds={validEvidenceIds}
-        onSelectEvidence={onSelectEvidence}
-      />
-
-      <ReviewBar incidentId={incident.id} hypotheses={rankedHypotheses} />
-
-      <GeminiCallLog
-        investigationId={investigation.id}
-        fallbackCalls={investigation.llm_calls}
-        hallucinatedDropped={investigation.hallucinated_dropped}
-      />
+        {investigation ? (
+          <>
+            <ConsideredChangesList
+              changes={investigation.considered_changes}
+              validEvidenceIds={validEvidenceIds}
+              onSelectEvidence={onSelectEvidence}
+              className={SLOT.changes}
+            />
+            <Tile
+              title="Investigation summary"
+              meta={<WrittenBy model={investigation.model} />}
+              className={SLOT.summary}
+            >
+              {ranked[0]?.status === 'human_corrected' ? (
+                <p className="mb-1.5 text-[13px] font-bold text-ink-muted">
+                  Model's original summary, written before the correction
+                </p>
+              ) : null}
+              <p className="max-w-prose text-[15px] leading-relaxed wrap-anywhere text-ink">
+                {investigation.summary ?? 'Not reported by backend'}
+              </p>
+              <p className="mt-3 text-sm text-ink-muted">
+                {investigation.symptom_services.length === 0 ? (
+                  'No downstream symptom services reported.'
+                ) : (
+                  <>
+                    Symptoms seen downstream in{' '}
+                    <span translate="no">{investigation.symptom_services.join(', ')}</span>.
+                  </>
+                )}{' '}
+                Investigation status: {humanize(investigation.status)}.
+              </p>
+            </Tile>
+            <GeminiCallLog
+              investigationId={investigation.id}
+              fallbackCalls={investigation.llm_calls}
+              hallucinatedDropped={investigation.hallucinated_dropped}
+              className={SLOT.calls}
+            />
+          </>
+        ) : null}
+      </div>
     </div>
   )
 }

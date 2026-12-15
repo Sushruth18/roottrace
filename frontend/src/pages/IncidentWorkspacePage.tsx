@@ -5,7 +5,6 @@ import { ActionsTab } from '@/components/actions/ActionsTab'
 import { EvidenceDrawer } from '@/components/evidence/EvidenceDrawer'
 import { DiagnosisTab } from '@/components/incident/DiagnosisTab'
 import { IncidentHeader } from '@/components/incident/IncidentHeader'
-import { ServiceMap } from '@/components/incident/ServiceMap'
 import { SignalsTab } from '@/components/incident/SignalsTab'
 import { TimelineTab } from '@/components/incident/TimelineTab'
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -13,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useActions, useIncident, useInvestigation } from '@/lib/queries'
+import { readEvidenceParam, withEvidenceParam } from '@/lib/evidenceParam'
 import { useIncidentStream } from '@/lib/useIncidentStream'
 import type { CitationVerification, Service } from '@/types/api'
 import { WORKSPACE_TABS, type WorkspaceTab } from '@/types/domain'
@@ -37,10 +37,14 @@ export function IncidentWorkspacePage() {
   const tab: WorkspaceTab = isWorkspaceTab(requested) ? requested : DEFAULT_TAB
 
   const [selectedService, setSelectedService] = useState<Service | null>(null)
+  // A link with ?ev= opens the drawer on that item.
   const [selectedEvidence, setSelectedEvidence] = useState<{
     id: string
     verification?: CitationVerification
-  } | null>(null)
+  } | null>(() => {
+    const id = readEvidenceParam(searchParams)
+    return id ? { id } : null
+  })
 
   const incidentQuery = useIncident(id)
   const latestInvestigationId = incidentQuery.data?.latest_investigation?.id ?? ''
@@ -57,8 +61,14 @@ export function IncidentWorkspacePage() {
     })
   }
 
+  // The URL follows the drawer without adding history entries.
+  const showEvidence = (id: string | null, verification?: CitationVerification) => {
+    setSelectedEvidence(id ? { id, verification } : null)
+    setSearchParams((prev) => withEvidenceParam(prev, id), { replace: true })
+  }
+
   const handleSelectEvidence = (evidenceId: string, verification?: CitationVerification) => {
-    setSelectedEvidence({ id: evidenceId, verification })
+    showEvidence(evidenceId, verification)
   }
 
   if (incidentQuery.isLoading) {
@@ -66,7 +76,7 @@ export function IncidentWorkspacePage() {
       <div className="flex flex-col gap-6">
         <p className="text-sm text-muted-foreground">Loading incident…</p>
         <Skeleton className="h-28 w-full" />
-        <div className="grid flex-1 gap-8 lg:grid-cols-[320px_1fr]">
+        <div className="grid flex-1 grid-cols-[7fr_5fr] gap-4 max-[1100px]:grid-cols-1">
           <Skeleton className="h-[460px] w-full" />
           <Skeleton className="h-96 w-full" />
         </div>
@@ -98,7 +108,7 @@ export function IncidentWorkspacePage() {
   const investigation = latestInvestigationId ? (investigationQuery.data ?? null) : null
 
   return (
-    <>
+    <div className="mx-auto flex w-full max-w-[1432px] flex-col">
       <IncidentHeader
         incident={incident}
         investigation={investigation}
@@ -106,73 +116,81 @@ export function IncidentWorkspacePage() {
         connectionState={connectionState}
       />
 
-      <div className="grid flex-1 gap-8 lg:grid-cols-[320px_1fr]">
-        <ServiceMap
-          incidentId={incident.id}
-          selectedService={selectedService}
-          onSelectService={setSelectedService}
-        />
+      <Tabs value={tab} onValueChange={selectTab} className="min-w-0 gap-4">
+        <TabsList variant="line" className="w-full justify-start overflow-x-auto border-b border-line pb-1 group-data-horizontal/tabs:h-10">
+          {WORKSPACE_TABS.map((t) => (
+            <TabsTrigger key={t} value={t} className="flex-none px-3">
+              {TAB_LABELS[t]}
+            </TabsTrigger>
+          ))}
+        </TabsList>
 
-        <Tabs value={tab} onValueChange={selectTab} className="min-w-0 gap-6">
-          <TabsList variant="line" className="w-full justify-start border-b pb-1">
-            {WORKSPACE_TABS.map((t) => (
-              <TabsTrigger key={t} value={t} className="flex-none px-3">
-                {TAB_LABELS[t]}
-              </TabsTrigger>
-            ))}
-          </TabsList>
+        {/* The map sets the filter. It has its own way out on Diagnosis; a bar there would push it
+            down as it is clicked. */}
+        {selectedService && (tab === 'signals' || tab === 'timeline') ? (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-ink">
+              Showing <span className="font-bold">{selectedService}</span>.
+            </span>
+            <Button type="button" variant="ghost" size="xs" onClick={() => setSelectedService(null)}>
+              Show all services
+            </Button>
+          </div>
+        ) : null}
 
-          <TabsContent value="diagnosis">
-            {latestInvestigationId && investigationQuery.isLoading ? (
-              <div className="grid gap-4">
-                <p className="text-sm text-muted-foreground">Loading diagnosis…</p>
-                <Skeleton className="h-32 w-full" />
-                <Skeleton className="h-64 w-full" />
-              </div>
-            ) : (
-              <DiagnosisTab
-                incident={incident}
-                investigation={investigation}
-                selectedService={selectedService}
-                onClearServiceFilter={() => setSelectedService(null)}
-                onSelectEvidence={handleSelectEvidence}
-              />
-            )}
-          </TabsContent>
-
-          <TabsContent value="signals" className="grid grid-cols-1 gap-8">
-            <SignalsTab
-              investigationId={investigation?.id ?? ''}
-              selectedService={selectedService}
-              onSelectEvidence={handleSelectEvidence}
-            />
-          </TabsContent>
-
-          <TabsContent value="timeline" className="grid grid-cols-1 gap-8">
-            <TimelineTab
-              alerts={alerts}
+        <TabsContent value="diagnosis">
+          {latestInvestigationId && investigationQuery.isLoading ? (
+            <div className="grid gap-4">
+              <p className="text-sm text-muted-foreground">Loading diagnosis…</p>
+              <Skeleton className="h-32 w-full" />
+              <Skeleton className="h-64 w-full" />
+            </div>
+          ) : (
+            <DiagnosisTab
+              incident={incident}
               investigation={investigation}
-              actions={actionsQuery.data}
               selectedService={selectedService}
+              onSelectService={setSelectedService}
+              onClearServiceFilter={() => setSelectedService(null)}
+              selectedEvidenceId={selectedEvidence?.id ?? null}
               onSelectEvidence={handleSelectEvidence}
+              onOpenActions={() => selectTab('actions')}
             />
-          </TabsContent>
+          )}
+        </TabsContent>
 
-          <TabsContent value="actions" className="grid grid-cols-1 gap-8">
-            <ActionsTab incidentId={incident.id} />
-          </TabsContent>
-        </Tabs>
-      </div>
+        <TabsContent value="signals" className="grid grid-cols-1 gap-8">
+          <SignalsTab
+            investigationId={investigation?.id ?? ''}
+            selectedService={selectedService}
+            onSelectEvidence={handleSelectEvidence}
+          />
+        </TabsContent>
+
+        <TabsContent value="timeline" className="grid grid-cols-1 gap-8">
+          <TimelineTab
+            alerts={alerts}
+            investigation={investigation}
+            actions={actionsQuery.data}
+            selectedService={selectedService}
+            onSelectEvidence={handleSelectEvidence}
+          />
+        </TabsContent>
+
+        <TabsContent value="actions" className="grid grid-cols-1 gap-8">
+          <ActionsTab incidentId={incident.id} />
+        </TabsContent>
+      </Tabs>
 
       <EvidenceDrawer
         open={selectedEvidence !== null}
         onOpenChange={(open) => {
-          if (!open) setSelectedEvidence(null)
+          if (!open) showEvidence(null)
         }}
         investigationId={investigation?.id ?? ''}
         evidenceId={selectedEvidence?.id ?? null}
         verification={selectedEvidence?.verification}
       />
-    </>
+    </div>
   )
 }

@@ -1,12 +1,13 @@
 import { CitationChip, MechanismText } from '@/components/incident/CitationChip'
-import { Section } from '@/components/layout/Section'
+import { Tile } from '@/components/incident/Tile'
+import { StateNote } from '@/components/layout/Section'
 import { Badge } from '@/components/ui/badge'
 import type { CitationVerification, ConsideredChangeView, Verdict } from '@/types/api'
 
 const VERDICT_STYLES: Record<Verdict, string> = {
-  likely_causal: 'border-critical text-critical',
-  coincidental: 'border-rule text-muted-foreground',
-  insufficient_evidence: 'border-warning text-warning',
+  likely_causal: 'border-transparent bg-critical-tint text-critical-text',
+  coincidental: 'border-line-strong text-ink',
+  insufficient_evidence: 'border-transparent bg-warning-tint text-warning-text',
 }
 
 const VERDICT_LABELS: Record<Verdict, string> = {
@@ -19,36 +20,38 @@ interface ConsideredChangesListProps {
   changes: ConsideredChangeView[]
   validEvidenceIds: ReadonlySet<string>
   onSelectEvidence: (evidenceId: string, verification?: CitationVerification) => void
+  className?: string
 }
 
 export function ConsideredChangesList({
   changes,
   validEvidenceIds,
   onSelectEvidence,
+  className,
 }: ConsideredChangesListProps) {
   return (
-    <Section title="Considered changes">
+    <Tile title="Considered changes" className={className}>
       {changes.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No changes were evaluated in this window.</p>
+        <StateNote>No changes were evaluated in this window.</StateNote>
       ) : (
-        <ul className="flex flex-col divide-y">
+        <ul className="flex flex-col divide-y divide-line">
           {changes.map((change, index) => (
             <li
               key={change.change_event_id ?? change.evidence_id ?? `change-${index}`}
-              className="flex flex-col gap-2 py-4 first:pt-0"
+              className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0"
             >
               <div className="flex flex-wrap items-center gap-2">
                 {change.evidence_id ? (
                   <CitationChip
                     evidenceId={change.evidence_id}
                     validEvidenceIds={validEvidenceIds}
-                    verification="verified"
+                    reference
                     onSelect={onSelectEvidence}
                   />
                 ) : (
                   <span
                     translate={change.service ? 'no' : undefined}
-                    className="text-sm text-muted-foreground"
+                    className="text-sm text-ink-muted"
                   >
                     {change.service ?? 'Change'}
                   </span>
@@ -59,14 +62,15 @@ export function ConsideredChangesList({
               </div>
               <MechanismText
                 text={change.reason}
+                reference
                 validEvidenceIds={validEvidenceIds}
                 onSelectEvidence={onSelectEvidence}
-                className="max-w-prose"
+                className="max-w-prose text-[15px]"
               />
             </li>
           ))}
         </ul>
       )}
-    </Section>
+    </Tile>
   )
 }

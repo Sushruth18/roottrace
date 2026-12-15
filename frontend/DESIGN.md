@@ -349,6 +349,7 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 | mono (13px, chips 12.5px) | Evidence IDs, log lines, diffs, span names, attributes |
 
 **Rules:**
+- The display size is `clamp(36px, 12vw, 64px)`: it stays 64px from 540px up and shrinks on narrow screens so service names never break mid-word.
 - The minimum text size is 13px, so nothing goes thin on a projector.
 - Body weight never drops below 400.
 - Muted text is never lighter than `ink-muted`.
@@ -373,9 +374,9 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 | Evidence table | 1 to 8 | 4 |
 | Proposed action | 9 to 12 | 4 |
 
-- Rows 1 and 2 hug their content. Row 3 (rank 2) takes whatever extra height the answer adds, so the service map never stretches and its graph sits right under its heading.
+- Rows 1 and 2 hug their content. The rank 2 tile hugs its content too: row 3 takes whatever extra height the answer adds, and the floor shows below the right column. The service map never stretches and its graph sits right under its heading.
 - "What we don't know" is a section inside the answer tile, under the evidence lists, with a top rule and a warning heading. It is always visible, never a tooltip.
-- The answer's buttons sit at the bottom of the tile (`margin-top: auto`).
+- The answer's buttons rest at the bottom of the tile (`margin-top: auto`) and stay pinned to the viewport bottom while the tile is partly on screen, at 1100px and up (`position: sticky; bottom: 0`, on the tile surface with a `line` top rule). Below 1100px they stay in place. The trust line draws above the bar, and `scroll-padding-bottom` keeps focused content clear of it.
 
 **While the storm is firing:**
 - The storm tile spans all 12 columns in row 1, and the alert list flows in two columns.
@@ -421,6 +422,7 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 | proposed | 2px dashed (9 7), `ink-muted` |
 | evidence_verified | 2px solid, `ink-muted` |
 | human_confirmed | 3.5px solid, `ink` |
+| human_corrected | 3.5px solid, `ink`, never green. Tag "Human-corrected"; the corrected service and category take the answer's place, with the original struck through |
 | confirmed_by_remediation | 3.5px solid, `healthy` (one of green's three places) |
 | unsupported, remediation_inconclusive | 2px dashed, `warning` |
 | human_rejected | 1.5px solid, `line-strong`; the service name and lede go muted |
@@ -636,8 +638,12 @@ These rules stay as they are:
 | 2026-12-15 | Evidence drawer is non-modal (complementary landmark) | The answer stays visible and usable beside the evidence; clicking another chip swaps the content |
 | 2026-12-15 | Green defined as "verified by a machine check or by remediation; never for AI-written text", in three places only | Nothing AI-written is shown as green or "resolved" |
 | 2026-12-15 | Service map hugs its content; rank 2 absorbs the slack | Removes the empty band above the graph |
+| 2026-12-15 | Rank 2 hugs its content; empty floor below the right column is fine | Decided by Sushruth; a stretched tile with nothing in it read as missing content. Supersedes the row above for rank 2 |
+| 2026-12-15 | human_corrected gets a solid ink 3.5px line, with the original answer struck through | Decided by Sushruth; a correction is a person's answer, not a rejection |
+| 2026-12-15 | Answer review buttons pin to the viewport bottom at 1100px and up, resting at the tile's bottom | Decided by Sushruth (delegated by SU), 2026-12-15. The answer is taller than a 720px screen, so the buttons were off screen |
 | 2026-12-15 | Cobalt stays as the primary button colour | One colour for action, separate from status colours |
 | 2026-12-15 | "No cards" becomes "tiles only on the incident board" | Decided by Sushruth (delegated by SU), 2026-12-15 |
 | 2026-12-15 | Archivo replaces Atkinson Hyperlegible | The width axis gives display presence and dense tables from one family; distinct letterforms at 13px and up |
 | 2026-12-15 | Focus ring drawn inside on table rows, dropdown options, the main landmark and service map nodes | An outside ring is clipped there; everywhere else stays offset 2px |
 | 2026-12-15 | Long strings wrap with `wrap-anywhere` | `break-words` does not shrink flex items or table cells, so one long string still widened the layout |
+| 2026-12-15 | Display size becomes `clamp(36px, 12vw, 64px)` | Decided by Sushruth (delegated by SU), 2026-12-15. At 390px a 64px "inventory" in the wide cut broke mid-word; it stays 64px from 540px up |

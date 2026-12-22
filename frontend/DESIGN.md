@@ -465,7 +465,7 @@ Each state also has a text tag in the meta row, with the same border and the sta
 
 - Libraries that set `outline: none` on themselves (the tab list, toasts) get the same ring back.
 - A dropdown option under the pointer shows its highlight only, no ring. Dropdowns move focus to whatever the pointer is over, so the ring would follow the mouse.
-- Not a control, so no ring: the drawer title that takes focus on first open (see Evidence drawer). It needs its own `outline: none` when built.
+- The drawer title that takes focus on first open (see Evidence drawer) shows this same ring whenever the browser matches it to `:focus-visible`, which is after a keyboard open. After a mouse open the browser usually does not match it, so there is usually no ring. The title has no override of its own.
 
 ### Buttons
 - **Primary:** cobalt fill and `on-cobalt` text, 40px tall, 700 weight, 8px radius. Hover goes to `cobalt-hover` over 120ms, and press moves it down 1px. Cobalt stays as the primary colour.
@@ -485,7 +485,7 @@ Each state also has a text tag in the meta row, with the same border and the sta
   - There is no `aria-modal`, no `inert` on the page and no click-to-close scrim.
   - The answer tile stays visible and usable beside it.
 - **Opening:** any evidence chip or evidence table row opens it, with the trigger getting `aria-controls` and `aria-expanded`.
-  - On the first open, focus moves to the drawer title (the evidence ID, `tabindex="-1"`, no ring).
+  - On the first open, focus moves to the drawer title (the evidence ID, `tabindex="-1"`). It shows the global focus ring when it takes `:focus-visible` (a keyboard open), and usually none after a mouse open. The title is `self-start`, so the ring hugs the ID.
   - Clicking another chip or row while it's open swaps the content in place. Focus stays where the reader is, and a polite live region announces "Showing E-T-002, Trace, gateway". The latest trigger becomes the one that gets focus back.
 - **Moving through evidence:**
   - Previous and next buttons, with an "N of 14" counter.

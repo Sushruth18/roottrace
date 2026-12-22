@@ -8,11 +8,14 @@ export function Tile({
   meta,
   className,
   children,
+  evidenceHeading,
 }: {
   title: string
   meta?: ReactNode
   className?: string
   children?: ReactNode
+  /** Focus lands on this heading when the drawer's opener has left the page. */
+  evidenceHeading?: boolean
 }) {
   return (
     <section
@@ -23,7 +26,12 @@ export function Tile({
       )}
     >
       <div className="mb-3.5 flex flex-wrap items-baseline justify-between gap-3">
-        <h2 className="text-[15px] leading-[1.3] font-bold text-ink">{title}</h2>
+        <h2
+          data-evidence-heading={evidenceHeading || undefined}
+          className="text-[15px] leading-[1.3] font-bold text-ink"
+        >
+          {title}
+        </h2>
         {meta ? <div className="text-[13px] text-ink-muted">{meta}</div> : null}
       </div>
       {children}

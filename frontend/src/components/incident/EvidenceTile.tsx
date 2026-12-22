@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useContext, useId, useState } from 'react'
 
 import { Tile } from '@/components/incident/Tile'
 import { StateNote } from '@/components/layout/Section'
@@ -12,11 +12,16 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { formatSummaryPreview, formatUtcWindow } from '@/lib/evidenceFormat'
+import {
+  DRAWER_ID,
+  OpenEvidenceContext,
+  type SelectEvidence,
+} from '@/lib/openEvidence'
 import { useEvidenceList } from '@/lib/queries'
 import { isPlainRowClick } from '@/lib/rowClick'
 import { capitalize, humanize } from '@/lib/statusStyles'
 import { cn } from '@/lib/utils'
-import type { CitationVerification, HypothesisView, Service } from '@/types/api'
+import type { HypothesisView, Service } from '@/types/api'
 
 const ROLES = {
   supports: { label: 'Supports', className: 'font-bold text-ink' },
@@ -35,7 +40,7 @@ interface EvidenceTileProps {
   selectedService: Service | null
   /** The item open in the drawer. If its row is hidden, the list opens. */
   selectedEvidenceId?: string | null
-  onSelectEvidence: (evidenceId: string, verification?: CitationVerification) => void
+  onSelectEvidence: SelectEvidence
   className?: string
 }
 
@@ -48,6 +53,7 @@ export function EvidenceTile({
   className,
 }: EvidenceTileProps) {
   const tableId = useId()
+  const openId = useContext(OpenEvidenceContext)
   const [expanded, setExpanded] = useState(false)
   const [revealed, setRevealed] = useState<string | null>(null)
   const {
@@ -92,9 +98,21 @@ export function EvidenceTile({
   return (
     <Tile
       title="Evidence"
+      evidenceHeading
       className={className}
       meta={
-        count ? `${count}${selectedService ? ` for ${selectedService}` : ''}. Select a row to open it.` : null
+        count ? (
+          <>
+            {count}
+            {selectedService ? (
+              <>
+                {' '}
+                for <span translate="no">{selectedService}</span>
+              </>
+            ) : null}
+            . Select a row to open it.
+          </>
+        ) : null
       }
     >
       {isLoading ? (
@@ -122,24 +140,33 @@ export function EvidenceTile({
               {(shown ?? items).map((item) => {
                 const { role, citation } = citationOf(item.id)
                 const summary = formatSummaryPreview(item.summary)
-                const open = () =>
+                const isOpen = item.id === openId
+                const open = (opener?: HTMLElement | null) =>
                   onSelectEvidence(
                     item.id,
                     citation?.verification ?? item.verification ?? undefined,
+                    opener ?? undefined,
                   )
                 return (
                   <TableRow
                     key={item.id}
                     onClick={(event) => {
-                      if (isPlainRowClick(event)) open()
+                      // The row is not focusable; its ID button stands in as the opener.
+                      if (isPlainRowClick(event)) open(event.currentTarget.querySelector('button'))
                     }}
-                    className="cursor-pointer has-[button:focus-visible]:bg-tile-2"
+                    className={cn(
+                      'cursor-pointer has-[button:focus-visible]:bg-tile-2',
+                      isOpen && 'bg-link-tint hover:bg-link-tint',
+                    )}
                   >
                     <TableCell>
                       <button
                         type="button"
-                        onClick={open}
-                        className="font-mono text-[13px] font-medium text-link underline underline-offset-3"
+                        aria-expanded={isOpen}
+                        aria-controls={isOpen ? DRAWER_ID : undefined}
+                        onClick={(event) => open(event.currentTarget)}
+                        translate="no"
+                        className="rounded-chip font-mono text-[13px] font-medium text-link underline underline-offset-3 transition-[background-color] duration-[120ms] hover:bg-link-tint"
                       >
                         {item.id}
                       </button>
@@ -165,7 +192,6 @@ export function EvidenceTile({
               type="button"
               variant="outline"
               className="mt-3"
-              aria-expanded={expanded}
               aria-controls={tableId}
               onClick={() => setExpanded((open) => !open)}
             >

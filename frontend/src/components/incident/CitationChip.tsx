@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from 'react'
 import { AlertTriangleIcon, CheckIcon, GitCommitHorizontalIcon, XIcon } from 'lucide-react'
 
+import { useEvidenceTrigger, type SelectEvidence } from '@/lib/openEvidence'
 import { cn } from '@/lib/utils'
 import type { CitationVerification } from '@/types/api'
 
@@ -37,7 +38,7 @@ function chipState(verification: CitationVerification | undefined, contradicts: 
 }
 
 const CHIP =
-  'inline-flex h-6 shrink-0 items-center gap-1 rounded-chip border-[1.5px] px-1.5 align-baseline font-mono text-[12.5px] font-medium whitespace-nowrap text-ink transition-[background-color,transform] duration-[120ms] hover:bg-link-tint active:translate-y-px'
+  'inline-flex h-6 shrink-0 items-center gap-1 rounded-chip border-[1.5px] px-1.5 align-baseline font-mono text-[12.5px] font-medium whitespace-nowrap text-ink transition-[background-color,transform] duration-[120ms] hover:bg-link-tint active:translate-y-px aria-expanded:bg-link-tint aria-expanded:outline-2 aria-expanded:outline-offset-1 aria-expanded:outline-link aria-expanded:outline-solid'
 
 export interface CitationChipProps {
   evidenceId: string
@@ -48,7 +49,7 @@ export interface CitationChipProps {
   contradicts?: boolean
   /** A plain reference to an item, with no verification behind it (a considered change). */
   reference?: boolean
-  onSelect: (evidenceId: string, verification?: CitationVerification) => void
+  onSelect: SelectEvidence
 }
 
 export function CitationChip({
@@ -59,6 +60,7 @@ export function CitationChip({
   reference = false,
   onSelect,
 }: CitationChipProps) {
+  const trigger = useEvidenceTrigger(evidenceId)
   if (!validEvidenceIds.has(evidenceId) || verification === 'hallucinated') {
     return null
   }
@@ -67,7 +69,9 @@ export function CitationChip({
     return (
       <button
         type="button"
-        onClick={() => onSelect(evidenceId)}
+        {...trigger}
+        translate="no"
+        onClick={(event) => onSelect(evidenceId, undefined, event.currentTarget)}
         aria-label={evidenceId}
         className={cn(CHIP, REFERENCE.border)}
       >
@@ -82,7 +86,9 @@ export function CitationChip({
   return (
     <button
       type="button"
-      onClick={() => onSelect(evidenceId, verification)}
+      {...trigger}
+      translate="no"
+      onClick={(event) => onSelect(evidenceId, verification, event.currentTarget)}
       title={state ? undefined : UNLISTED_LABEL}
       aria-label={state ? `${evidenceId}, ${state.word}` : `${evidenceId}: ${UNLISTED_LABEL}`}
       className={cn(CHIP, state ? state.border : 'border-dashed border-ink-muted')}

@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   decideAction,
   dryRunAction,
-  getEvidence,
   getEvalResults,
   getIncident,
   getInvestigation,
@@ -35,8 +34,6 @@ export const queryKeys = {
   incident: (id: string) => ['incident', id] as const,
   investigation: (id: string) => ['investigation', id] as const,
   // Evidence IDs are unique ONLY per investigation; investigationId must be in the key.
-  evidence: (investigationId: string, evidenceId: string) =>
-    ['evidence', investigationId, evidenceId] as const,
   evidenceList: (investigationId: string, filters?: EvidenceFilters) =>
     ['evidence', investigationId, 'list', filters?.type ?? 'all', filters?.service ?? 'all'] as const,
   llmCalls: (investigationId: string) => ['llm-calls', investigationId] as const,
@@ -71,14 +68,6 @@ export function useInvestigation(id: string) {
     queryKey: queryKeys.investigation(id),
     queryFn: () => getInvestigation(id),
     enabled: Boolean(id),
-  })
-}
-
-export function useEvidence(investigationId: string, evidenceId: string) {
-  return useQuery({
-    queryKey: queryKeys.evidence(investigationId, evidenceId),
-    queryFn: () => getEvidence(investigationId, evidenceId),
-    enabled: Boolean(investigationId && evidenceId),
   })
 }
 

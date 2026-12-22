@@ -196,7 +196,8 @@ test('a long evidence table shows 12 rows and a button for the rest', () => {
   assert.ok(text(tile).includes('Showing 12 of 48'))
   const toggle = tile.match(/<button([^>]*)>Show all 48 rows<\/button>/)
   assert.ok(toggle, 'a "Show all 48 rows" button')
-  assert.match(toggle[1], /aria-expanded="false"/)
+  // The label says what it will do and changes with the state, so aria-expanded would say it twice.
+  assert.doesNotMatch(toggle[1], /\saria-expanded=/)
   const table = tile.match(/<table[^>]*id="([^"]+)"/)
   assert.ok(table, 'the table has an id')
   assert.ok(toggle[1].includes(`aria-controls="${table[1]}"`), 'the button names the table it opens')
@@ -206,18 +207,19 @@ test('twelve rows or fewer have no button', () => {
   const { tile, rows } = evidenceTile({ evidence: evidenceRows(12) })
   assert.equal(rows, 12)
   assert.ok(!text(tile).includes('Show all'))
-  assert.doesNotMatch(tile, /aria-expanded="/)
+  assert.doesNotMatch(tile.replace(/<tbody[\s\S]*<\/tbody>/, ''), /aria-expanded=/)
+  assert.doesNotMatch(tile, /aria-expanded="true"/)
 })
 
 test('an open item that is hidden opens the list; a visible one leaves it closed', () => {
   const hidden = evidenceTile({ evidence: evidenceRows(48), selectedEvidenceId: 'E-L-040' })
   assert.equal(hidden.rows, 48)
-  assert.match(hidden.tile, /aria-expanded="true"/)
   assert.ok(text(hidden.tile).includes('Show first 12 rows'))
+  assert.doesNotMatch(hidden.tile.match(/<button([^>]*)>Show first 12 rows<\/button>/)[1], /\saria-expanded=/)
 
   const visible = evidenceTile({ evidence: evidenceRows(48), selectedEvidenceId: 'E-L-003' })
   assert.equal(visible.rows, 12)
-  assert.match(visible.tile, /aria-expanded="false"/)
+  assert.ok(text(visible.tile).includes('Show all 48 rows'))
 
   const unknown = evidenceTile({ evidence: evidenceRows(48), selectedEvidenceId: 'E-L-099' })
   assert.equal(unknown.rows, 12, 'an ID that is in no row changes nothing')

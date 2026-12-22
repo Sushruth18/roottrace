@@ -1,9 +1,10 @@
+import { ApiError } from '@/lib/apiError'
 import { API_BASE_URL, USE_MOCKS } from '@/lib/config'
-import { getStaticEvalResults } from '@/lib/evalStatic'
 import {
+  mockApproveAction,
   mockDecideAction,
   mockDryRunAction,
-  mockGetEvidence,
+  mockExecuteAction,
   mockGetEvalResults,
   mockGetIncident,
   mockGetInvestigation,
@@ -14,6 +15,7 @@ import {
   mockListAuditLog,
   mockListEvidence,
   mockListIncidents,
+  mockListInvestigations,
   mockListLlmCalls,
   mockPostAlert,
   mockRerunInvestigation,
@@ -21,8 +23,9 @@ import {
   mockVerifyAuditChain,
 } from '@/mocks/store'
 import type {
-  ActionApprovalPayload,
+  ActionReasonPayload,
   ActionRecord,
+  ApproveActionPayload,
   Alert,
   AlertSeverity,
   AlertStatus,
@@ -62,17 +65,7 @@ import type {
   VerifiedCitation,
 } from '@/types/api'
 
-export class ApiError extends Error {
-  readonly status: number
-  readonly code?: string
-
-  constructor(status: number, message: string, code?: string) {
-    super(message)
-    this.name = 'ApiError'
-    this.status = status
-    this.code = code
-  }
-}
+export { ApiError }
 
 async function parseError(res: Response, method: string, path: string): Promise<ApiError> {
   try {
@@ -127,6 +120,8 @@ interface RawAlertOut {
   status: string
   description: string | null
   starts_at: string
+  received_at: string
+  ends_at: string | null
 }
 
 interface RawIncidentSummary {
@@ -223,6 +218,8 @@ function normalizeAlert(raw: RawAlertOut): Alert {
     severity,
     status,
     started_at: raw.starts_at,
+    received_at: raw.received_at,
+    ends_at: raw.ends_at ?? null,
     summary: raw.description ?? '',
   }
 }
@@ -317,6 +314,12 @@ export async function listEvidence(
   return apiGet<EvidenceItem[]>(`/evidence?${search.toString()}`)
 }
 
+/** Every run of an incident, newest first. */
+export async function listInvestigations(incidentId: string): Promise<InvestigationSummary[]> {
+  if (USE_MOCKS) return mockListInvestigations(incidentId)
+  return apiGet<InvestigationSummary[]>(`/incidents/${encodeURIComponent(incidentId)}/investigations`)
+}
+
 export async function getInvestigation(id: string): Promise<Investigation> {
   if (USE_MOCKS) return mockGetInvestigation(id)
   const [raw, evidenceItems] = await Promise.all([
@@ -360,15 +363,6 @@ export async function getInvestigation(id: string): Promise<Investigation> {
     llm_calls: raw.llm_calls ?? [],
     hallucinated_dropped: raw.hallucinated_dropped,
   }
-}
-
-export async function getEvidence(
-  investigationId: string,
-  evidenceId: string,
-): Promise<EvidenceItem> {
-  if (USE_MOCKS) return mockGetEvidence(investigationId, evidenceId)
-  const qs = new URLSearchParams({ investigation_id: investigationId }).toString()
-  return apiGet<EvidenceItem>(`/evidence/${encodeURIComponent(evidenceId)}?${qs}`)
 }
 
 export async function listAlerts(params?: ListAlertsParams): Promise<Alert[]> {
@@ -450,29 +444,52 @@ export async function listActions(incidentId: string): Promise<ActionRecord[] | 
   }
 }
 
+/** The ack of a queued job: the action in the state it was in when the request was accepted. */
+interface QueuedActionResponse {
+  job_id: number
+  status: string
+  action: ActionRecord
+}
+
+/** Queues the dry-run (202). The result arrives later, as `action.updated` and a new status. */
 export async function dryRunAction(actionId: string): Promise<ActionRecord> {
   if (USE_MOCKS) return mockDryRunAction(actionId)
-  return apiPost<Record<string, never>, ActionRecord>(
+  const res = await apiPost<Record<string, never>, QueuedActionResponse>(
     `/actions/${encodeURIComponent(actionId)}/dry-run`,
     {},
   )
+  return res.action
 }
 
+/** Approver only. Sets `approved` and stores the approval token; it does not run anything. */
+export async function approveAction(
+  actionId: string,
+  payload: ApproveActionPayload,
+): Promise<ActionRecord> {
+  if (USE_MOCKS) return mockApproveAction(actionId, payload)
+  const res = await apiPost<ApproveActionPayload, { action: ActionRecord }>(
+    `/actions/${encodeURIComponent(actionId)}/approve`,
+    payload,
+  )
+  return res.action
+}
+
+/** Approver only. Queues execution of an `approved` action (202); the status becomes `executing`. */
+export async function executeAction(actionId: string): Promise<ActionRecord> {
+  if (USE_MOCKS) return mockExecuteAction(actionId)
+  const res = await apiPost<Record<string, never>, QueuedActionResponse>(
+    `/actions/${encodeURIComponent(actionId)}/execute`,
+    {},
+  )
+  return res.action
+}
+
+/** Block (proposed, dry_run_done) or cancel (also approved): the reason is required. */
 export async function decideAction(
   actionId: string,
-  payload: ActionApprovalPayload,
+  payload: ActionReasonPayload,
 ): Promise<ActionRecord> {
   if (USE_MOCKS) return mockDecideAction(actionId, payload)
-  if (payload.decision === 'approve') {
-    const res = await apiPost<
-      { typed_target: string; reason?: string | null },
-      { action: ActionRecord }
-    >(`/actions/${encodeURIComponent(actionId)}/approve`, {
-      typed_target: payload.typed_target,
-      reason: payload.reason ?? null,
-    })
-    return res.action
-  }
   const res = await apiPost<{ reason: string }, { action: ActionRecord }>(
     `/actions/${encodeURIComponent(actionId)}/${payload.decision}`,
     { reason: payload.reason },
@@ -480,40 +497,30 @@ export async function decideAction(
   return res.action
 }
 
-// Statically bundled from eval/reports/2026-12-10/results.json while /api/evaluation is a stub.
+// Bundled from eval/reports/2026-12-10/results.json while /api/evaluation is a stub; its own chunk, loaded
+// with the Evaluation page.
 export async function getEvalResults(): Promise<EvalResults | null> {
   if (USE_MOCKS) return mockGetEvalResults()
+  const { getStaticEvalResults } = await import('@/lib/evalStatic')
   return getStaticEvalResults()
 }
 
-export async function listAuditLog(
-  filters?: AuditLogFilters,
-): Promise<AuditLogEntry[] | null> {
+/** GET /api/audit: newest first. A 422 (bad since, limit or before_id) is thrown as an ApiError. */
+export async function listAuditLog(filters?: AuditLogFilters): Promise<AuditLogEntry[]> {
   if (USE_MOCKS) return mockListAuditLog(filters)
   const search = new URLSearchParams()
   if (filters?.actor) search.set('actor', filters.actor)
   if (filters?.entity) search.set('entity', filters.entity)
   if (filters?.q) search.set('q', filters.q)
   if (filters?.since) search.set('since', filters.since)
+  if (filters?.limit !== undefined) search.set('limit', String(filters.limit))
+  if (filters?.before_id !== undefined) search.set('before_id', String(filters.before_id))
   const qs = search.toString()
-  try {
-    return await apiGet<AuditLogEntry[]>(`/audit${qs ? `?${qs}` : ''}`)
-  } catch (err) {
-    if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
-      return null
-    }
-    throw err
-  }
+  return apiGet<AuditLogEntry[]>(`/audit${qs ? `?${qs}` : ''}`)
 }
 
-export async function verifyAuditChain(): Promise<AuditVerifyResult | null> {
+/** GET /api/audit/verify: walks the whole log, whatever filters the list uses. */
+export async function verifyAuditChain(): Promise<AuditVerifyResult> {
   if (USE_MOCKS) return mockVerifyAuditChain()
-  try {
-    return await apiGet<AuditVerifyResult>('/audit/verify')
-  } catch (err) {
-    if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
-      return null
-    }
-    throw err
-  }
+  return apiGet<AuditVerifyResult>('/audit/verify')
 }

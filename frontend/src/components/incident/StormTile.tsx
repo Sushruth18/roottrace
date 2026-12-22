@@ -1,7 +1,69 @@
+import type { CSSProperties } from 'react'
+import { AlertTriangleIcon, InfoIcon, SquareIcon } from 'lucide-react'
+
 import { Tile } from '@/components/incident/Tile'
 import { capitalize } from '@/lib/statusStyles'
-import type { IncidentSummary } from '@/types/api'
+import { cn } from '@/lib/utils'
+import type { Alert, AlertSeverity, IncidentSummary } from '@/types/api'
 import { SERVICES } from '@/types/domain'
+
+// Severity by shape as well as colour: a filled square for critical, a triangle for warning.
+const SEVERITY: Record<AlertSeverity, { Icon: typeof SquareIcon; label: string; style: string }> = {
+  critical: { Icon: SquareIcon, label: 'Critical', style: 'fill-critical text-critical' },
+  warning: { Icon: AlertTriangleIcon, label: 'Warning', style: 'text-warning' },
+  info: { Icon: InfoIcon, label: 'Info', style: 'text-ink-muted' },
+}
+
+/** HH:MM:SSZ, UTC, like the rest of the page. */
+function clock(iso: string): string {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? iso : date.toISOString().slice(11, 19) + 'Z'
+}
+
+/** The storm while the investigation runs: every alert, landing in order, under the live count. */
+function FiringStorm({ incident, alerts }: { incident: IncidentSummary; alerts: Alert[] }) {
+  const ordered = [...alerts].sort((a, b) => a.started_at.localeCompare(b.started_at))
+  return (
+    <>
+      <p className="flex items-baseline gap-3">
+        <span className="type-count text-critical-text tabular-nums">{incident.alert_count}</span>
+        <span className="text-base font-bold text-ink-muted">
+          {incident.alert_count === 1 ? 'alert' : 'alerts'}, not yet one incident
+        </span>
+      </p>
+      <ul className="mt-4 grid grid-cols-2 gap-x-8 gap-y-1 max-[1100px]:grid-cols-1">
+        {ordered.map((alert, index) => {
+          const { Icon, label, style } = SEVERITY[alert.severity]
+          return (
+            <li
+              key={alert.id}
+              style={{ '--i': Math.min(index, 11) } as CSSProperties}
+              className="rt-row-in flex min-w-0 items-baseline gap-2.5 border-t border-line py-2 text-sm"
+            >
+              <time dateTime={alert.started_at} className="shrink-0 font-mono text-[13px] text-ink-muted">
+                {clock(alert.started_at)}
+              </time>
+              <Icon aria-hidden className={cn('size-3.5 shrink-0 translate-y-0.5', style)} />
+              <span className="sr-only">{label}</span>
+              <span className="min-w-0 wrap-anywhere text-ink">
+                <b>{alert.name}</b>
+                {alert.service && !alert.summary?.startsWith(alert.service) ? (
+                  <>
+                    {' '}
+                    <span translate="no" className="text-ink-muted">
+                      {alert.service}
+                    </span>
+                  </>
+                ) : null}
+                {alert.summary ? <span className="text-ink-muted"> {alert.summary}</span> : null}
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+    </>
+  )
+}
 
 /** "gateway", "gateway and order", "gateway, order and payment". */
 function listNames(names: readonly string[]): string {
@@ -13,12 +75,23 @@ function listNames(names: readonly string[]): string {
 export function StormTile({
   incident,
   className,
+  alerts,
 }: {
   incident: IncidentSummary
   className?: string
+  /** Given while the investigation runs: the tile lists the alerts instead of the one incident. */
+  alerts?: Alert[]
 }) {
   const { alert_count: count, services, id } = incident
   const quiet = SERVICES.filter((service) => !services.includes(service)).sort()
+
+  if (alerts) {
+    return (
+      <Tile title="Alert storm" className={className}>
+        <FiringStorm incident={incident} alerts={alerts} />
+      </Tile>
+    )
+  }
 
   return (
     <Tile title="Alert storm" className={className}>

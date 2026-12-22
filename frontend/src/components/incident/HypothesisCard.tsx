@@ -1,11 +1,19 @@
 import { ChevronRightIcon } from 'lucide-react'
+import { useId, useRef, useState } from 'react'
 
-import { CitationChip, MechanismText } from '@/components/incident/CitationChip'
+import {
+  CitationChip,
+  MechanismText,
+  UnlistedChipNote,
+} from '@/components/incident/CitationChip'
 import { ReviewBar } from '@/components/incident/ReviewBar'
 import { StatusTag, TrustLine } from '@/components/incident/TrustLine'
 import { FieldLabel } from '@/components/layout/Section'
+import { goToReviewBlock, hasReviewControls } from '@/lib/reviewBlock'
 import { capitalize, formatUtcTimestamp, humanize } from '@/lib/statusStyles'
 import { TRUST_LINES, answerOf, type Answer } from '@/lib/trustLine'
+import { splitLede } from '@/lib/ledeSplit'
+import { hasUnlistedChip } from '@/lib/unlistedChip'
 import { cn } from '@/lib/utils'
 import type {
   CitationVerification,
@@ -68,11 +76,15 @@ function Breakdown({ breakdown }: { breakdown: ConfidenceBreakdown | null }) {
   )
 }
 
+/** Supporting evidence shows this many items until "Show all" is pressed. */
+const SUPPORTING_SHOWN = 3
+
 function CitationList({
   title,
   empty,
   citations,
   contradicts = false,
+  collapseAfter,
   validEvidenceIds,
   onSelectEvidence,
 }: {
@@ -80,9 +92,15 @@ function CitationList({
   empty?: string
   citations: VerifiedCitation[]
   contradicts?: boolean
+  /** Show only this many until the reader asks for all. Omit to never collapse. */
+  collapseAfter?: number
   validEvidenceIds: ReadonlySet<string>
   onSelectEvidence: OnSelectEvidence
 }) {
+  const [all, setAll] = useState(false)
+  const listId = useId()
+  const collapsible = collapseAfter !== undefined && citations.length > collapseAfter
+  const shown = collapsible && !all ? citations.slice(0, collapseAfter) : citations
   return (
     <div className="flex flex-col gap-2">
       <FieldLabel>
@@ -91,11 +109,11 @@ function CitationList({
       {citations.length === 0 ? (
         <p className="text-sm text-ink-muted">{empty}</p>
       ) : (
-        <ul className="flex flex-col gap-2">
-          {citations.map((citation) => (
+        <ul id={listId} className="flex flex-col gap-1.5">
+          {shown.map((citation) => (
             <li
               key={`${citation.evidence_id}-${citation.claim}`}
-              className="flex items-baseline gap-2.5 text-[15px] leading-[1.45]"
+              className="flex items-baseline gap-2.5 text-[15px] leading-[1.4]"
             >
               <CitationChip
                 evidenceId={citation.evidence_id}
@@ -109,6 +127,17 @@ function CitationList({
           ))}
         </ul>
       )}
+      {collapsible ? (
+        <button
+          type="button"
+          aria-expanded={all}
+          aria-controls={listId}
+          onClick={() => setAll((open) => !open)}
+          className="self-start rounded-control px-1.5 py-0.5 text-[13px] font-bold text-link underline-offset-4 hover:underline"
+        >
+          {all ? `Show first ${collapseAfter}` : `Show all ${citations.length}`}
+        </button>
+      ) : null}
     </div>
   )
 }
@@ -140,24 +169,48 @@ function HypothesisBody({
   const { supporting, contradicting, verificationById } = citationsOf(hypothesis, validEvidenceIds)
   const muted = TRUST_LINES[hypothesis.status].mutedText
   const text = { validEvidenceIds, verificationById, onSelectEvidence }
+  // One note, under the first paragraph that has a dashed chip.
+  const ledeUnlisted = hasUnlistedChip(hypothesis.mechanism, validEvidenceIds, verificationById)
+  // Only the answer tile has a lede to split.
+  const split = large ? splitLede(hypothesis.mechanism) : null
+  const causalityUnlisted =
+    !ledeUnlisted && hasUnlistedChip(hypothesis.causality_note, validEvidenceIds, verificationById)
 
   return (
-    <div className="flex flex-col gap-5">
-      <MechanismText
-        {...text}
-        text={hypothesis.mechanism}
-        className={cn(
-          large
-            ? 'max-w-[62ch] text-[20px] leading-[1.45] font-[450]'
-            : 'max-w-prose text-[15px]',
-          muted && 'text-ink-muted',
-        )}
-      />
+    <div className="flex flex-col gap-4">
+      {split ? (
+        // The first sentence is the lede; the rest follows in full at body size.
+        <div className="flex flex-col gap-1.5">
+          <MechanismText
+            {...text}
+            text={split.first}
+            className={cn('max-w-[62ch] text-[20px] leading-[1.45] font-[450]', muted && 'text-ink-muted')}
+          />
+          <MechanismText
+            {...text}
+            text={split.rest}
+            className={cn('max-w-[70ch] text-[15px] leading-normal', muted && 'text-ink-muted')}
+          />
+        </div>
+      ) : (
+        <MechanismText
+          {...text}
+          text={hypothesis.mechanism}
+          className={cn(
+            large
+              ? 'max-w-[62ch] text-[20px] leading-[1.45] font-[450]'
+              : 'max-w-prose text-[15px]',
+            muted && 'text-ink-muted',
+          )}
+        />
+      )}
+      {ledeUnlisted ? <UnlistedChipNote className="-mt-2" /> : null}
 
       <CitationList
         title="Supporting evidence"
         empty="No verified supporting citations."
         citations={supporting}
+        collapseAfter={SUPPORTING_SHOWN}
         validEvidenceIds={validEvidenceIds}
         onSelectEvidence={onSelectEvidence}
       />
@@ -171,11 +224,16 @@ function HypothesisBody({
         />
       ) : null}
 
+      <Breakdown breakdown={hypothesis.confidence_breakdown} />
+
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-1">
           <FieldLabel>Why cause, not correlation</FieldLabel>
           {hypothesis.causality_note ? (
-            <MechanismText {...text} text={hypothesis.causality_note} />
+            <>
+              <MechanismText {...text} text={hypothesis.causality_note} />
+              {causalityUnlisted ? <UnlistedChipNote /> : null}
+            </>
           ) : (
             <p className="text-sm text-ink-muted">Not reported by backend</p>
           )}
@@ -221,18 +279,34 @@ export function HypothesisCard({
   total,
   validEvidenceIds,
   onSelectEvidence,
+  readOnly = false,
+  label,
+  heading,
   children,
-}: HypothesisProps & { total: number; children?: React.ReactNode }) {
+}: HypothesisProps & {
+  total: number
+  /** An earlier run's answer, kept for reference: no Review button and no review controls. */
+  readOnly?: boolean
+  /** The tile's accessible name; "Hypothesis <rank>" by default. */
+  label?: string
+  /** A line above the meta row, such as which run this answer is from. */
+  heading?: React.ReactNode
+  children?: React.ReactNode
+}) {
   const answer: Answer = answerOf(hypothesis)
   const muted = TRUST_LINES[hypothesis.status].mutedText
+  const tile = useRef<HTMLElement>(null)
 
   return (
     <article
-      aria-label={`Hypothesis ${hypothesis.rank}`}
+      ref={tile}
+      aria-label={label ?? `Hypothesis ${hypothesis.rank}`}
       data-status={hypothesis.status}
-      className="relative flex h-full min-w-0 flex-col gap-5 rounded-tile bg-tile p-8"
+      className="relative flex h-full min-w-0 flex-col gap-4 rounded-tile bg-tile p-6"
     >
       <TrustLine status={hypothesis.status} />
+
+      {heading}
 
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-[13px] font-bold text-ink">
@@ -240,15 +314,24 @@ export function HypothesisCard({
         </span>
         <StatusTag status={hypothesis.status} />
         <WrittenBy model={model} />
+        {!readOnly && hasReviewControls(hypothesis) ? (
+          <button
+            type="button"
+            onClick={() => goToReviewBlock(tile.current)}
+            className="ml-auto rounded-control px-1.5 py-0.5 text-[13px] font-bold text-link underline-offset-4 hover:underline"
+          >
+            Review
+          </button>
+        ) : null}
       </div>
 
-      <div className="flex flex-wrap items-baseline gap-x-5 gap-y-2">
-        <h3
+      <div className="-mt-1 flex flex-wrap items-end gap-x-5 gap-y-1">
+        <h2
           translate="no"
           className={cn('type-display min-w-0 wrap-anywhere', muted ? 'text-ink-muted' : 'text-ink')}
         >
           {answer.service}
-        </h3>
+        </h2>
         {answer.struckService ? (
           <Struck className="text-[28px] wrap-anywhere">{answer.struckService}</Struck>
         ) : null}
@@ -266,8 +349,6 @@ export function HypothesisCard({
         </p>
       </div>
 
-      <Breakdown breakdown={hypothesis.confidence_breakdown} />
-
       <HypothesisBody
         hypothesis={hypothesis}
         validEvidenceIds={validEvidenceIds}
@@ -277,7 +358,9 @@ export function HypothesisCard({
 
       {children}
 
-      <ReviewBar key={hypothesis.id} incidentId={incidentId} hypothesis={hypothesis} pinned />
+      {readOnly ? null : (
+        <ReviewBar key={hypothesis.id} incidentId={incidentId} hypothesis={hypothesis} last />
+      )}
     </article>
   )
 }
@@ -314,7 +397,6 @@ export function HypothesisRow({
         </summary>
         <div className="flex flex-col gap-5 pt-3 pb-4">
           <WrittenBy model={model} />
-          <Breakdown breakdown={hypothesis.confidence_breakdown} />
           <HypothesisBody
             hypothesis={hypothesis}
             validEvidenceIds={validEvidenceIds}

@@ -17,6 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { formatInt, systemLabel } from '@/lib/evalView'
 import { cn } from '@/lib/utils'
 import type { EvalRun, EvalRunSplit, EvalRunStatus } from '@/types/api'
 
@@ -62,21 +63,27 @@ export function RunTable({ runs }: { runs: EvalRun[] }) {
     if (statusFilter !== 'all' && run.status !== statusFilter) return false
     return true
   })
+  // With more than one attempt per run (k > 1) a row is an attempt: say which, and count runs apart.
+  const attempts = runs.some((run) => run.repetition > 1)
+  const distinct = new Set(filtered.map((run) => `${run.system}\u0000${run.run_id}`)).size
+  const title = attempts
+    ? `Runs (${distinct} ${distinct === 1 ? 'run' : 'runs'}, ${filtered.length} ${filtered.length === 1 ? 'attempt' : 'attempts'})`
+    : `Runs (${filtered.length})`
 
   return (
     <Section
-      title={`Runs (${filtered.length})`}
+      title={title}
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <Select value={systemFilter} onValueChange={setSystemFilter}>
-            <SelectTrigger aria-label="Filter runs by system" className="w-32">
+            <SelectTrigger aria-label="Filter runs by system" className="w-52 max-w-full">
               <SelectValue placeholder="All systems" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All systems</SelectItem>
               {systems.map((sys) => (
                 <SelectItem key={sys} value={sys}>
-                  {sys}
+                  {systemLabel(sys)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -121,7 +128,7 @@ export function RunTable({ runs }: { runs: EvalRun[] }) {
           <StateNote>No runs match these filters.</StateNote>
         ) : (
           <div>
-            <Table>
+            <Table scrollLabel="Evaluation runs">
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
                   <TableHead>Run ID</TableHead>
@@ -131,8 +138,10 @@ export function RunTable({ runs }: { runs: EvalRun[] }) {
                   <TableHead>Truth</TableHead>
                   <TableHead>Answer</TableHead>
                   <TableHead>Outcome</TableHead>
-                  <TableHead>Citations</TableHead>
-                  <TableHead>Tokens (in/out)</TableHead>
+                  <TableHead>Citations cited</TableHead>
+                  <TableHead>Citations invented</TableHead>
+                  <TableHead>Input tokens</TableHead>
+                  <TableHead>Output tokens</TableHead>
                   <TableHead>Cost</TableHead>
                   <TableHead>Latency</TableHead>
                 </TableRow>
@@ -142,8 +151,15 @@ export function RunTable({ runs }: { runs: EvalRun[] }) {
                   const outcome = formatOutcome(run)
                   return (
                     <TableRow key={`${run.run_id}-${run.system}-${run.repetition}`}>
-                      <TableCell className="text-sm text-primary">{run.run_id}</TableCell>
-                      <TableCell className="text-sm text-foreground">{run.system}</TableCell>
+                      <TableCell className="text-sm text-primary">
+                        {run.run_id}
+                        {attempts ? (
+                          <span className="block text-[13px] text-muted-foreground">attempt {run.repetition}</span>
+                        ) : null}
+                      </TableCell>
+                      <TableCell translate="no" className="text-sm text-foreground">
+                        {systemLabel(run.system)}
+                      </TableCell>
                       <TableCell className="text-sm text-muted-foreground">{run.split}</TableCell>
                       <TableCell>
                         <Badge variant="outline" className={STATUS_STYLES[run.status]}>
@@ -167,11 +183,13 @@ export function RunTable({ runs }: { runs: EvalRun[] }) {
                           {outcome.label}
                         </Badge>
                       </TableCell>
+                      <TableCell className="text-sm text-muted-foreground">{run.cited}</TableCell>
+                      <TableCell className="text-sm text-muted-foreground">{run.invented}</TableCell>
                       <TableCell className="text-sm text-muted-foreground">
-                        {run.cited} cited, {run.invented} invented
+                        {run.tokens_input === null ? '—' : formatInt(run.tokens_input)}
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
-                        {run.tokens_input ?? '—'} / {run.tokens_output ?? '—'}
+                        {run.tokens_output === null ? '—' : formatInt(run.tokens_output)}
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
                         {run.cost_usd !== null ? `$${run.cost_usd.toFixed(4)}` : 'unknown'}

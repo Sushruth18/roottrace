@@ -70,6 +70,10 @@ export interface Alert {
   severity: AlertSeverity
   status: AlertStatus
   started_at: string
+  /** When the backend received it: what alert grouping goes by. */
+  received_at: string
+  /** Set once the alert has resolved. */
+  ends_at: string | null
   summary: string
 }
 
@@ -312,6 +316,65 @@ export interface ApprovalOut {
   created_at: string
 }
 
+/** What the executor reports (actions.result). Absent for block and cancel. */
+export interface ActionResult {
+  outcome: string
+  code?: string | null
+  reason?: string | null
+  replayed?: boolean
+  duration_s?: number | null
+  from_revision?: number | null
+  to_revision?: number | null
+  new_revision?: number | null
+  new_replicaset?: string | null
+}
+
+export type VerificationOutcome = 'verified' | 'not_verified' | 'unknown'
+
+export interface VerificationProblem {
+  kind?: string
+  text: string
+  value?: number | null
+  metric?: string
+  service?: string
+}
+
+export interface VerificationSample {
+  at: string
+  service: string
+  err_ratio: number | null
+  p95_s: number | null
+  alerts: string[]
+}
+
+export interface VerificationCheck {
+  at: string
+  healthy: boolean
+  problems: VerificationProblem[]
+  pods_ready?: number | null
+  pods_wanted?: number | null
+}
+
+/** actions.verification: updated after every check; outcome stays null while it runs. */
+export interface ActionVerification {
+  outcome: VerificationOutcome | null
+  reason?: string | null
+  next_step?: string | null
+  started_at?: string | null
+  deadline_at?: string | null
+  finished_at?: string | null
+  next_check_at?: string | null
+  healthy_since?: string | null
+  interval_s?: number | null
+  stable_s?: number | null
+  timeout_s?: number | null
+  thresholds?: { error_ratio?: number; p95_s?: number } | null
+  samples?: VerificationSample[]
+  checks?: VerificationCheck[]
+  blockers?: VerificationProblem[]
+  hypothesis_status?: string | null
+}
+
 export interface ActionRecord {
   id: string
   incident_id: string
@@ -327,23 +390,22 @@ export interface ActionRecord {
   dry_run_diff: Record<string, unknown> | null
   action_hash: string | null
   latest_approval?: ApprovalOut | null
-  result?: Record<string, unknown> | null
-  verification?: Record<string, unknown> | null
+  result?: ActionResult | null
+  verification?: ActionVerification | null
   executed_at?: string | null
   verified_at?: string | null
   created_at: string
 }
 
-export type ActionApprovalPayload =
-  | {
-      decision: 'approve'
-      typed_target: string
-      reason?: string | null
-    }
-  | {
-      decision: 'block' | 'cancel'
-      reason: string
-    }
+export interface ApproveActionPayload {
+  typed_target: string
+  reason: string
+}
+
+export interface ActionReasonPayload {
+  decision: 'block' | 'cancel'
+  reason: string
+}
 
 export interface EvalCount {
   correct: number
@@ -512,36 +574,19 @@ export interface AuditLogEntry {
   actor_user_id: string | null
 }
 
-// PROVISIONAL (confirm with MS — audit router is still a stub)
+/** Query of GET /api/audit (backend/app/api/audit.py). Rows come newest first; before_id pages backwards. */
 export interface AuditLogFilters {
-  actor?: AuditActor
+  actor?: string
   entity?: string
   q?: string
   since?: string
+  limit?: number
+  before_id?: number
 }
 
-// PROVISIONAL (confirm with MS — audit router is still a stub)
+/** GET /api/audit/verify: the whole log is walked; checked_entries includes the broken entry. */
 export interface AuditVerifyResult {
   valid: boolean
   checked_entries: number
-  broken_at_id?: number | null
-}
-
-export type TimelineEventKind =
-  | 'alert'
-  | 'change'
-  | 'investigation'
-  | 'review'
-  | 'action'
-
-export interface TimelineEvent {
-  id: string
-  at: string
-  kind: TimelineEventKind
-  title: string
-  detail: string
-  service?: Service | null
-  badge?: string
-  evidence_id?: string | null
-  verification?: CitationVerification
+  broken_at_id: number | null
 }

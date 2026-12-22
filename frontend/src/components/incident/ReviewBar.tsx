@@ -22,33 +22,15 @@ import { FAULT_CATEGORIES, SERVICES } from '@/types/domain'
 interface ReviewBarProps {
   incidentId: string
   hypothesis: HypothesisView
-  /**
-   * The answer tile's bar: it rests at the bottom of the tile and, at 1100px and up, stays pinned to the
-   * viewport bottom while the tile is partly on screen. It must be a direct child of the tile.
-   */
-  pinned?: boolean
+  /** The answer tile's block: the last part of the tile, resting at its bottom. */
+  last?: boolean
 }
 
-// Full tile width and the tile's bottom padding, so the bar rests exactly where the tile ends.
-const PINNED =
-  'mt-auto pt-1 min-[1100px]:sticky min-[1100px]:bottom-0 min-[1100px]:z-[5] min-[1100px]:-mx-8 min-[1100px]:-mb-8 min-[1100px]:rounded-b-tile min-[1100px]:border-t min-[1100px]:border-line min-[1100px]:bg-tile min-[1100px]:px-8 min-[1100px]:pt-4 min-[1100px]:pb-8'
-
-/** Tells CSS how tall the pinned bar is, so focused content scrolls clear of it. */
-function publishBarHeight(bar: HTMLDivElement | null) {
-  if (!bar) return
-  const root = document.documentElement
-  const observer = new ResizeObserver(() => {
-    root.style.setProperty('--rt-review-bar-h', `${bar.offsetHeight}px`)
-  })
-  observer.observe(bar)
-  return () => {
-    observer.disconnect()
-    root.style.removeProperty('--rt-review-bar-h')
-  }
-}
+// In normal flow like any other content. In a tile taller than its content it rests at the bottom.
+const LAST = 'mt-auto pt-1'
 
 /** Review of one hypothesis. Confirm is one click; Correct and Reject open a form first. */
-export function ReviewBar({ incidentId, hypothesis, pinned = false }: ReviewBarProps) {
+export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarProps) {
   const [form, setForm] = useState<'correct' | 'reject' | null>(null)
   // Back returns keyboard focus to the button that opened the form.
   const [closed, setClosed] = useState<'correct' | 'reject' | null>(null)
@@ -108,7 +90,7 @@ export function ReviewBar({ incidentId, hypothesis, pinned = false }: ReviewBarP
 
   if (locked) {
     return (
-      <p className={cn('text-sm text-ink-muted', pinned && 'mt-auto pt-1')}>
+      <p className={cn('text-sm text-ink-muted', last && LAST)}>
         This hypothesis was already reviewed or cannot be reviewed in its current state (
         <span className="text-ink">{humanize(hypothesis.status)}</span>).
       </p>
@@ -122,7 +104,8 @@ export function ReviewBar({ incidentId, hypothesis, pinned = false }: ReviewBarP
       <form
         onSubmit={handleFormSubmit}
         aria-label={`${openForm === 'correct' ? 'Correct' : 'Reject'} hypothesis ${rank}`}
-        className={cn('flex flex-col gap-3', pinned && 'mt-auto pt-1')}
+        data-review-block=""
+        className={cn('flex flex-col gap-3', last && LAST)}
       >
         {openForm === 'correct' ? (
           <div className="grid gap-3 sm:grid-cols-2">
@@ -204,12 +187,9 @@ export function ReviewBar({ incidentId, hypothesis, pinned = false }: ReviewBarP
   }
 
   return (
-    <div
-      ref={pinned ? publishBarHeight : undefined}
-      className={cn('flex flex-col gap-3', pinned && PINNED)}
-    >
+    <div data-review-block="" className={cn('flex flex-col gap-3', last && LAST)}>
       <p className="text-[13px] text-ink-muted">
-        Confirm, correct or reject the ranked root cause before any remediation is proposed.
+        Review is optional. Rejecting blocks the action; correcting limits it to the service you choose.
       </p>
       {can('confirm') ? (
         <div className="grid gap-1.5">

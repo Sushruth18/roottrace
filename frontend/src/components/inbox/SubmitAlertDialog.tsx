@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { PRODUCT_NAME } from '@/lib/brand'
 import { usePostAlert } from '@/lib/queries'
 import { SEVERITY_LABELS } from '@/lib/statusStyles'
 import { SERVICES, type AlertSeverity, type Service } from '@/types/domain'
@@ -76,7 +77,7 @@ export function SubmitAlertDialog() {
         <DialogHeader>
           <DialogTitle>Add an alert</DialogTitle>
           <DialogDescription>
-            RootTrace groups it into an incident like any other alert.
+            {PRODUCT_NAME} groups it into an incident like any other alert.
           </DialogDescription>
         </DialogHeader>
 

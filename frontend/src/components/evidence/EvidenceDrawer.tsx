@@ -1,9 +1,11 @@
 /**
- * The evidence drawer (DESIGN.md): a non-modal side panel. No backdrop and no focus trap, so the
- * answer beside it stays usable.
+ * The evidence drawer (DESIGN.md): a side panel over the page, below the sticky header. No backdrop and
+ * no focus trap, so the answer beside it stays usable. Where it takes the full width (phones) there is
+ * nothing beside it, so the page behind it is inert while it is open; the header stays usable.
+ * The page renders it outside <main> (a portal), so making <main> inert leaves the drawer alone.
  */
 
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import {
   AlertTriangleIcon,
   CheckIcon,
@@ -18,10 +20,35 @@ import { EvidenceRaw } from '@/components/evidence/EvidenceRaw'
 import { Button } from '@/components/ui/button'
 import { citationsOf, stepEvidence } from '@/lib/evidenceList'
 import { DRAWER_ID } from '@/lib/openEvidence'
+import { httpUrl } from '@/lib/safeUrl'
 import { useEvidenceList } from '@/lib/queries'
 import { capitalize, formatUtcTimestamp, humanize } from '@/lib/statusStyles'
 import { cn } from '@/lib/utils'
 import type { EvidenceItem, HypothesisView } from '@/types/api'
+
+/** The drawer is min(480px, 100vw) wide: at this width and below it covers the whole page. */
+export const FULL_WIDTH_QUERY = '(max-width: 480px)'
+
+/** While `active` on a screen where the drawer is full width, <main> is inert. */
+function usePageInertBehind(active: boolean, drawer: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    if (!active || typeof matchMedia !== 'function') return
+    const main = document.getElementById('main-content')
+    // Inside <main> the drawer would go inert too; the page portals it out.
+    if (!main || (drawer.current && main.contains(drawer.current))) return
+    const query = matchMedia(FULL_WIDTH_QUERY)
+    const apply = () => {
+      if (query.matches) main.setAttribute('inert', '')
+      else main.removeAttribute('inert')
+    }
+    apply()
+    query.addEventListener('change', apply)
+    return () => {
+      query.removeEventListener('change', apply)
+      main.removeAttribute('inert')
+    }
+  }, [active, drawer])
+}
 
 interface EvidenceDrawerProps {
   /** Null when closed. */
@@ -29,6 +56,11 @@ interface EvidenceDrawerProps {
   investigationId: string
   /** Undefined until the investigation has loaded. */
   hypotheses: HypothesisView[] | undefined
+  /**
+   * The IDs the reader can see, top to bottom (the Signals tab's rows). Previous and next follow it.
+   * Without it, or when the open item is not in it, they follow the whole list.
+   */
+  order?: readonly string[]
   /** Changes each time the drawer opens: focus moves to the heading. A swap does not change it. */
   focusRequest: number
   onStep: (evidenceId: string) => void
@@ -39,6 +71,7 @@ export function EvidenceDrawer({
   evidenceId,
   investigationId,
   hypotheses,
+  order,
   focusRequest,
   onStep,
   onClose,
@@ -46,7 +79,8 @@ export function EvidenceDrawer({
   const titleRef = useRef<HTMLHeadingElement>(null)
   const prevRef = useRef<HTMLButtonElement>(null)
   const nextRef = useRef<HTMLButtonElement>(null)
-  // The whole list, in the table's order, whatever the table is filtered to or showing.
+  const asideRef = useRef<HTMLElement>(null)
+  // The whole list, in the API's order: what the drawer steps through unless the page gave it an order.
   const { data: items, isError, isFetching, error } = useEvidenceList(investigationId)
 
   // The content stays while the panel slides out.
@@ -59,6 +93,7 @@ export function EvidenceDrawer({
   }, [focusRequest])
 
   const isOpen = evidenceId !== null
+  usePageInertBehind(isOpen, asideRef)
   useEffect(() => {
     if (!isOpen) return
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -73,14 +108,18 @@ export function EvidenceDrawer({
 
   if (!id) return null
 
-  const index = items?.findIndex((item) => item.id === id) ?? -1
-  const item = items?.[index]
+  const item = items?.find((candidate) => candidate.id === id)
+  // The rows in view when the page gave their order and this item is one of them; the whole list otherwise.
+  const sequence: readonly { id: string }[] | undefined = order?.includes(id)
+    ? order.map((orderedId) => ({ id: orderedId }))
+    : items
+  const index = sequence?.findIndex((entry) => entry.id === id) ?? -1
 
   const step = (by: 1 | -1) => {
-    const to = items && stepEvidence(items, id, by)
-    if (!items || !to) return
+    const to = sequence && stepEvidence(sequence, id, by)
+    if (!sequence || !to) return
     // The button is about to be disabled, which would drop focus out of the drawer.
-    const atEnd = to === items[by < 0 ? 0 : items.length - 1].id
+    const atEnd = to === sequence[by < 0 ? 0 : sequence.length - 1].id
     if (atEnd && document.activeElement === (by < 0 ? prevRef : nextRef).current) {
       titleRef.current?.focus({ preventScroll: true })
     }
@@ -88,6 +127,8 @@ export function EvidenceDrawer({
   }
 
   const onArrows = (event: KeyboardEvent) => {
+    // A raw-data box that scrolls sideways took the arrow to scroll itself.
+    if (event.defaultPrevented) return
     // With a modifier the arrows belong to the browser (Alt+Left is back).
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
@@ -97,11 +138,12 @@ export function EvidenceDrawer({
 
   return (
     <aside
+      ref={asideRef}
       id={DRAWER_ID}
       aria-label="Evidence detail"
       onKeyDown={onArrows}
       className={cn(
-        'fixed inset-y-0 right-0 z-40 w-[min(480px,100vw)] flex-col border-l-[1.5px] border-line-strong bg-tile text-ink shadow-drawer',
+        'vt-drawer fixed top-[var(--rt-header-height,3.5rem)] right-0 bottom-0 z-40 w-[min(480px,100vw)] flex-col border-l-[1.5px] border-line-strong bg-tile text-ink shadow-drawer',
         'transition-[translate,display] transition-discrete ease-[cubic-bezier(0.16,1,0.3,1)]',
         isOpen
           ? 'flex translate-x-0 duration-200 starting:translate-x-full'
@@ -110,7 +152,7 @@ export function EvidenceDrawer({
     >
       <header className="flex flex-col gap-3 border-b border-line px-6 pt-4 pb-4.5">
         <div className="flex items-center gap-2">
-          {item && items ? (
+          {item && sequence ? (
             <>
               <Button
                 ref={prevRef}
@@ -124,7 +166,7 @@ export function EvidenceDrawer({
                 <ChevronLeftIcon aria-hidden />
               </Button>
               <span className="min-w-16 text-center text-[13px] text-ink-muted">
-                {index + 1} of {items.length}
+                {index + 1} of {sequence.length}
               </span>
               <Button
                 ref={nextRef}
@@ -132,12 +174,12 @@ export function EvidenceDrawer({
                 variant="outline"
                 size="icon"
                 aria-label="Next evidence"
-                disabled={index === items.length - 1}
+                disabled={index === sequence.length - 1}
                 onClick={() => step(1)}
               >
                 <ChevronRightIcon aria-hidden />
               </Button>
-              <span className="ml-1 text-xs text-ink-muted max-sm:hidden">
+              <span className="ml-1 text-[13px] text-ink-muted max-sm:hidden">
                 Left and right arrows move
               </span>
             </>
@@ -353,20 +395,35 @@ function Body({
 
       {item.source_url ? (
         <Part title="Source">
-          <p className="text-sm wrap-anywhere">
-            <a
-              href={item.source_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="rounded-chip text-link underline underline-offset-3 transition-[background-color] duration-[120ms] hover:bg-link-tint"
-            >
-              {item.source_url}
-              <ExternalLinkIcon className="ml-1 inline size-3" aria-hidden />
-              <span className="sr-only"> (opens in a new tab)</span>
-            </a>
-          </p>
+          <SourceLink url={item.source_url} />
         </Part>
       ) : null}
     </>
+  )
+}
+
+/** A link for an http(s) URL; anything else (javascript:, data:, a relative path) stays plain text. */
+function SourceLink({ url }: { url: string }) {
+  const href = httpUrl(url)
+  if (!href) {
+    return (
+      <p translate="no" className="font-mono text-[13px] wrap-anywhere">
+        {url}
+      </p>
+    )
+  }
+  return (
+    <p className="text-sm wrap-anywhere">
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="rounded-chip text-link underline underline-offset-3 transition-[background-color] duration-[120ms] hover:bg-link-tint"
+      >
+        {url}
+        <ExternalLinkIcon className="ml-1 inline size-3" aria-hidden />
+        <span className="sr-only"> (opens in a new tab)</span>
+      </a>
+    </p>
   )
 }

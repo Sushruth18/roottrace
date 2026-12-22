@@ -1,12 +1,10 @@
 import { createContext, useContext } from 'react'
 
-import type { ResolvedTheme, Theme } from '@/lib/theme'
+import type { Theme } from '@/lib/theme'
 
 export type ThemeState = {
-  /** What the person chose: light, dark or system. */
+  /** What is on screen: light or dark. */
   theme: Theme
-  /** What is on screen now: system resolved through prefers-color-scheme. */
-  resolvedTheme: ResolvedTheme
   setTheme: (theme: Theme) => void
 }
 

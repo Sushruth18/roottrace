@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from 'react'
-import { toast } from 'sonner'
+import { useState, type FormEvent, type RefObject } from 'react'
+import { CheckIcon, CircleIcon } from 'lucide-react'
 
+import { DiffView } from '@/components/actions/DryRunPanel'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -13,127 +14,181 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { ApiError } from '@/lib/api'
-import { useDecideAction } from '@/lib/queries'
+import { approvalConditions, canApprove } from '@/lib/actionState'
+import { describeError } from '@/lib/describeError'
 import { actionNoun, capitalize, humanize } from '@/lib/statusStyles'
 import type { ActionRecord } from '@/types/api'
 
 interface ApprovalDialogProps {
-  action: ActionRecord | null
+  action: ActionRecord
   open: boolean
-  onOpenChange: (open: boolean) => void
+  /** The action hash the dialog opened on; the gate closes if the action's hash moves from it. */
+  openedHash: string | null
+  pending: boolean
+  error: Error | null
+  onSubmit: (values: { typedTarget: string; reason: string }) => void
+  onClose: () => void
+  /** The button that opened the dialog: it gets focus back when the dialog closes. */
+  opener: RefObject<HTMLElement | null>
+  /** Where focus goes instead, when the dialog closes after a successful approval. */
+  focusAfterSuccess: () => HTMLElement | null
+  succeeded: boolean
+  /** "From the earlier run, started …" when an earlier run proposed the action. */
+  fromRun?: string | null
 }
 
-export function ApprovalDialog({ action, open, onOpenChange }: ApprovalDialogProps) {
-  const [typedTarget, setTypedTarget] = useState('')
-  const [reason, setReason] = useState('')
-  const decideMutation = useDecideAction(action?.incident_id ?? '')
-
-  const handleOpenChange = (nextOpen: boolean) => {
-    setTypedTarget('')
-    setReason('')
-    onOpenChange(nextOpen)
-  }
-
-  const targetMatches = Boolean(action && typedTarget.trim() === action.target)
-  const canSubmit = Boolean(action && action.action_hash && targetMatches && !decideMutation.isPending)
-
-  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    if (!action || !canSubmit) return
-
-    try {
-      const updated = await decideMutation.mutateAsync({
-        actionId: action.id,
-        payload: {
-          decision: 'approve',
-          typed_target: typedTarget.trim(),
-          reason: reason.trim() || null,
-        },
-      })
-      toast.success(
-        `${capitalize(actionNoun(updated.action_id))} approved, now ${humanize(updated.status)}`,
-      )
-      handleOpenChange(false)
-    } catch (err) {
-      if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
-        toast.info('The backend does not accept approvals yet')
-      } else if (err instanceof ApiError && err.status === 409) {
-        toast.error(err.message)
-      } else {
-        toast.error(err instanceof Error ? err.message : 'The action was not approved')
-      }
-    }
-  }
-
-  const noun = action ? actionNoun(action.action_id) : 'action'
-
+export function ApprovalDialog({
+  action,
+  open,
+  openedHash,
+  pending,
+  error,
+  onSubmit,
+  onClose,
+  opener,
+  focusAfterSuccess,
+  succeeded,
+  fromRun = null,
+}: ApprovalDialogProps) {
+  const noun = actionNoun(action.action_id)
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-md">
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // A request in flight cannot be taken back; the dialog stays until it answers.
+        if (!next && !pending) onClose()
+      }}
+    >
+      <DialogContent
+        className="max-h-[90vh] grid-cols-1 overflow-y-auto overscroll-contain sm:max-w-xl [&_*]:min-w-0"
+        onCloseAutoFocus={(event) => {
+          // Radix only refocuses a DialogTrigger, and this dialog is opened by a plain button.
+          event.preventDefault()
+          const next = (succeeded ? focusAfterSuccess() : null) ?? opener.current
+          next?.focus()
+        }}
+      >
         <DialogHeader>
+          {fromRun ? (
+            <p data-earlier-run="" className="text-[13px] font-bold text-ink">
+              {fromRun}
+            </p>
+          ) : null}
           <DialogTitle>Approve {noun}</DialogTitle>
           <DialogDescription>
-            Approving issues a signed token bound to this exact action; the executor accepts
-            nothing else. Type the target service name to continue.
+            This approves the exact action below and starts it straight away. The approval is a
+            signed token bound to the dry-run result; the executor accepts nothing else.
           </DialogDescription>
         </DialogHeader>
-
-        {action ? (
-          <form onSubmit={handleSubmit} className="grid gap-4">
-            <dl className="grid gap-2 border-y py-4 text-sm">
-              <div className="flex flex-wrap gap-x-2">
-                <dt className="text-muted-foreground">Action</dt>
-                <dd className="text-foreground">
-                  {capitalize(humanize(action.action_id))} on {action.target}, {action.risk} risk
-                </dd>
-              </div>
-              <div className="flex flex-wrap gap-x-2">
-                <dt className="text-muted-foreground">Action hash</dt>
-                <dd className="break-all text-foreground">{action.action_hash ?? 'not issued'}</dd>
-              </div>
-            </dl>
-
-            <div className="grid gap-2">
-              <Label htmlFor="approve-typed-target">
-                Type <span className="font-bold">{action.target}</span> to confirm the target
-              </Label>
-              <Input
-                id="approve-typed-target"
-                placeholder={action.target}
-                value={typedTarget}
-                onChange={(e) => setTypedTarget(e.target.value)}
-                autoComplete="off"
-                required
-              />
-            </div>
-
-            <div className="grid gap-2">
-              <Label htmlFor="approve-reason">Reason (optional)</Label>
-              <Textarea
-                id="approve-reason"
-                placeholder="Confirmed JPY rounding regression in payment 1.5.0; approving rollback."
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-              />
-            </div>
-
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => handleOpenChange(false)}
-                disabled={decideMutation.isPending}
-              >
-                Don&apos;t approve
-              </Button>
-              <Button type="submit" disabled={!canSubmit}>
-                {decideMutation.isPending ? 'Approving…' : `Approve ${noun}`}
-              </Button>
-            </DialogFooter>
-          </form>
+        {open ? (
+          <ApprovalForm
+            action={action}
+            openedHash={openedHash}
+            pending={pending}
+            error={error}
+            onSubmit={onSubmit}
+            onClose={onClose}
+          />
         ) : null}
       </DialogContent>
     </Dialog>
+  )
+}
+
+function ApprovalForm({
+  action,
+  openedHash,
+  pending,
+  error,
+  onSubmit,
+  onClose,
+}: Pick<ApprovalDialogProps, 'action' | 'openedHash' | 'pending' | 'error' | 'onSubmit' | 'onClose'>) {
+  // State lives here, so every opening starts empty.
+  const [typedTarget, setTypedTarget] = useState('')
+  const [reason, setReason] = useState('')
+  const noun = actionNoun(action.action_id)
+
+  const conditions = approvalConditions({ action, openedHash, typedTarget, reason })
+  const ready = canApprove(conditions)
+  const missing = conditions.filter((c) => !c.met)
+  const params = Object.entries(action.params ?? {})
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (!ready || pending) return
+    onSubmit({ typedTarget, reason })
+  }
+
+  return (
+    <form onSubmit={submit} className="grid grid-cols-1 gap-5">
+      <section className="grid gap-2 border-y py-4 text-sm" aria-label="Action to approve">
+        <p className="font-bold text-foreground">
+          {capitalize(humanize(action.action_id))} on {action.target}
+        </p>
+        <p className="text-muted-foreground">
+          {capitalize(action.risk)} risk
+          {params.length > 0
+            ? `, parameters ${params.map(([k, v]) => `${k} ${String(v)}`).join(', ')}`
+            : ', no parameters'}
+        </p>
+        <DiffView action={action} />
+      </section>
+
+      <div className="grid gap-2">
+        <Label htmlFor={`approve-target-${action.id}`}>Type the target name to confirm</Label>
+        <Input
+          id={`approve-target-${action.id}`}
+          className="font-mono"
+          placeholder="Service name"
+          value={typedTarget}
+          onChange={(e) => setTypedTarget(e.target.value)}
+          autoComplete="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          disabled={pending}
+        />
+      </div>
+
+      <div className="grid gap-2">
+        <Label htmlFor={`approve-reason-${action.id}`}>Reason for approving (required)</Label>
+        <Textarea
+          id={`approve-reason-${action.id}`}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          disabled={pending}
+        />
+      </div>
+
+      {missing.length > 0 ? (
+        <ul aria-label="Still needed before you can approve" className="grid gap-1 text-sm text-muted-foreground">
+          {missing.map((c) => (
+            <li key={c.id} className="flex items-center gap-2">
+              <CircleIcon aria-hidden="true" className="size-3.5 shrink-0" />
+              {c.label}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="flex items-center gap-2 text-sm text-foreground">
+          <CheckIcon aria-hidden="true" className="size-4 shrink-0" />
+          Everything needed is in place.
+        </p>
+      )}
+
+      {error ? (
+        <p role="alert" className="text-sm text-critical-text">
+          {describeError(error)}
+        </p>
+      ) : null}
+
+      <DialogFooter>
+        <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
+          Don&apos;t approve
+        </Button>
+        <Button type="submit" disabled={!ready || pending}>
+          {pending ? 'Approving…' : `Approve ${noun}`}
+        </Button>
+      </DialogFooter>
+    </form>
   )
 }

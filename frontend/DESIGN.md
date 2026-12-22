@@ -247,7 +247,7 @@ The only hex left anywhere is inside the two token blocks.
 
 ### Roles
 
-- **Cobalt** (`cobalt`, `link`): primary buttons, links, incident IDs, the focus ring and the current pipeline step. In night it is lightened to `#7096FF` and its button text turns dark (`on-cobalt-night`) so the button keeps 6.9:1.
+- **Cobalt** (`cobalt`, `link`): primary buttons, links, incident IDs, the focus ring and the step tracker's finished and current steps and filled line. In night it is lightened to `#7096FF` and its button text turns dark (`on-cobalt-night`) so the button keeps 6.9:1.
 - **Critical** (`critical`, `critical-text`, `critical-tint`): firing alert counts, the likely-origin node and its label, error edges on the map, and contradicting evidence (chip border, Contradicts badge, error span rows). `critical` is for strokes and icons. `critical-text` is for text, because it is darker in light and lighter in night so small text stays at 4.5:1 or better.
 - **Warning** (`warning`, `warning-text`, `warning-tint`): alerting nodes, unsupported and inconclusive trust lines, the "What we don't know" heading, the degraded banner, and citations that are not verified.
 - **Green** (`healthy`): see below.
@@ -346,19 +346,30 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 | body (15px) | Everything else |
 | data (14px, 92% width) | Tables, the alert list, the drawer's raw tables |
 | label (13px, 700) | Small headings ("Supporting evidence (5)"), badges, tags |
-| mono (13px, chips 12.5px) | Evidence IDs, log lines, diffs, span names, attributes |
+| mono (13px, chips too) | Evidence IDs, log lines, diffs, span names, attributes |
 
 **Rules:**
 - The display size is `clamp(36px, 12vw, 64px)`: it stays 64px from 540px up and shrinks on narrow screens so service names never break mid-word.
-- The minimum text size is 13px, so nothing goes thin on a projector.
+- The minimum text size is 13px, so nothing goes thin on a projector. That covers chips, badges, tags, table meta, tooltips and the service map's labels at every width. There is no `text-xs` (12px) anywhere.
 - Body weight never drops below 400.
 - Muted text is never lighter than `ink-muted`.
 - Sentence case everywhere. No ALL CAPS, no " · " joins, no arrows in buttons or links.
+
+**Heading levels:** one `h1` per page and no skipped levels. Size follows the role above, not the level.
+
+| Level | Where |
+|---|---|
+| h1 | The page title (`PageHeader`) on plain pages; the incident title on the incident page |
+| h2 | A section on a plain page; a tile's heading on the board; the answer tile's service name (display), the Investigating and run-ended tiles' headings and the "No investigation yet" note; the heading of the Signals, Timeline and Actions tabs; the evidence drawer's ID |
+| h3 | A subsection inside an h2: "What we don't know" in the answer tile, the Signals groups, the action's dry-run and progress, the drawer's parts |
+
+Nothing goes below h3. Dialogs have their own h2 title.
 
 **Long strings:**
 - Text that comes from telemetry or people (alert names and summaries, service names, incident titles) takes `wrap-anywhere`, so an unbroken 80-character string wraps instead of widening the page.
 - Use `wrap-anywhere`, not `break-words`: only `wrap-anywhere` lets a flex item or table cell shrink below the longest word. A flex item also needs `min-w-0`.
 - Tables that are still too wide scroll inside their own box; the page never scrolls sideways. A grid around such a table needs `grid-cols-1` or `min-w-0`, or the table stretches it.
+- **Scroll boxes and the keyboard** (`ScrollBox`, used by the shared `Table`, the drawer's raw tables, the audit, verification and diff boxes): only while the content really overflows (measured, re-measured on resize and on new content) is the box `tabindex="0"`, `role="region"` and labelled "<name>, scrolls sideways", the name coming from the table's label or caption when none is given. A box that fits is a plain div: no tab stop, no landmark. Inside an overflowing box, Left and Right scroll it 40px (instantly under reduced motion) and the key goes no further, so it never steps the evidence drawer. With a modifier, or in a control that uses arrows itself, the key is left alone.
 - Applied so far: the inbox (alert feed and incident table). The incident and evaluation pages don't follow it yet.
 
 ## Layout
@@ -376,7 +387,8 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 
 - Rows 1 and 2 hug their content. The rank 2 tile hugs its content too: row 3 takes whatever extra height the answer adds, and the floor shows below the right column. The service map never stretches and its graph sits right under its heading.
 - "What we don't know" is a section inside the answer tile, under the evidence lists, with a top rule and a warning heading. It is always visible, never a tooltip.
-- The answer's buttons rest at the bottom of the tile (`margin-top: auto`) and stay pinned to the viewport bottom while the tile is partly on screen, at 1100px and up (`position: sticky; bottom: 0`, on the tile surface with a `line` top rule). Below 1100px they stay in place. The trust line draws above the bar, and `scroll-padding-bottom` keeps focused content clear of it.
+- The answer's review block (note field, Confirm, Correct, Reject) is ordinary content, the last part of the tile, resting at its bottom (`margin-top: auto`). It is never sticky or fixed, at any width, so it never covers the service name or anything else. A small "Review" text button at the right end of the "Rank 1 of 2" row scrolls to it and focuses its first control (instant scroll under reduced motion). It shows only while the review controls exist.
+- The incident title takes the room up to the Re-run button and wraps cleanly; the button drops below it only when less than 20rem is left. No `ch` cap on the title.
 
 **While the storm is firing:**
 - The storm tile spans all 12 columns in row 1, and the alert list flows in two columns.
@@ -384,7 +396,7 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 - The map sits beside it (columns 8 to 12, rows 2 to 3), and its nodes take the warning outline as their alerts arrive.
 - The answer and rank 2 are hidden until the collapse.
 
-**Density:** table rows are 36px, tile padding 24px, and the answer tile 32px. Below 1100px the board becomes one column in the order answer, storm, map, rank 2, evidence, action. While firing it is storm, investigating, map.
+**Density:** table rows are 36px, and tile padding 24px, the answer tile included (it was 32px). Below 1100px the board becomes one column in the order answer, storm, map, rank 2, evidence, action. While firing it is storm, investigating, map.
 
 **Everywhere else** (inbox, evaluation, audit, settings): plain sections on the floor colour, ruled tables, no tiles.
 
@@ -399,7 +411,7 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 ## Shapes
 
 - **Tile radius 18px.** The answer's trust line is inset 1.5px with radius 17px, so it follows the tile.
-- **Control radius 8px:** buttons, inputs and the theme switch. The switch's outer ring is 11px, its 8px buttons plus its 3px padding.
+- **Control radius 8px:** buttons and inputs, including the 32px icon buttons (user menu, theme switch).
 - **Chip and badge radius 6px.**
 - **Map nodes:** 7px in viewBox units.
 - **Circles** only for pipeline step dots.
@@ -413,9 +425,13 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 ### Answer tile and the trust ladder
 - The tile's border is an SVG rect drawn over it, so the dash pattern, width and colour can animate.
 - A meta row at the top holds "Rank 1 of 2", the status tag and "Written by <model>". The model name comes from the API, never hard-coded.
-- Below it: the service name (display), then the category and confidence, then the lede.
+- Below it: the service name (display), with the category and confidence beside it, bottom-aligned to it, then the explanation.
+- **The explanation, split after its first sentence:** the first sentence is the lede (20px), and the rest follows directly below it (6px) at body size, 15px, always in full: it is never clamped or collapsed. The split uses `Intl.Segmenter` (sentence granularity), so a version ("1.5.0"), a time ("12:21:51Z") or a decimal never ends a sentence, and no word is changed or dropped. It is kept only when it is certain: the first part ends on `.`, `?` or `!`, the second starts with a capital letter and not with an evidence ID or a bracket, and the boundary is not inside an ID or a dotted or coloned number. Otherwise (one sentence, no `Intl.Segmenter`, an uncertain boundary) the whole explanation is the lede, as before. Only the answer tile splits; rank 2 rows keep one paragraph.
 - Then "Supporting evidence (n)" and "Contradicting evidence (n)". Each claim is a chip with its evidence ID followed by the claim text.
-- Then "What we don't know", then the buttons.
+  - Supporting evidence shows its first 3 items and a "Show all N" text button (`aria-expanded`, `aria-controls` on the list) when there are more; pressed, it shows them all and reads "Show first 3".
+  - Contradicting evidence is never collapsed, nor is "What we don't know".
+- Then the confidence breakdown, "Why cause, not correlation" and "Confirm by", then "What we don't know", then the review block. The "Review" text button sits at the right end of the meta row.
+- **The fold:** the order and spacing (24px padding, 16px gaps, 6px between evidence rows) put the service, cause, confidence, lede and first supporting item inside a 1280×640 window for a short explanation (the S7 answer: first item ends at y≈621). For long live answers this is not a requirement: the explanation is never clamped and the lede token stays 20px. Decided by Sushruth, 2026-12-22.
 
 | Status | Line |
 |---|---|
@@ -429,6 +445,16 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 
 Each state also has a text tag in the meta row, with the same border and the state's name. Colour is never the only signal.
 
+### Failed re-run
+- When the latest run ended without an answer (failed, or degraded with no hypotheses), the answer slot shows that run's failure tile first, then the earlier run's answer below it.
+- The earlier run is the newest other run that finished done or degraded, from `GET /api/incidents/{id}/investigations`, with its detail from `GET /api/investigations/{id}`. Nothing is fetched unless the latest run ended without an answer.
+- The earlier answer is the same answer tile, read-only: a first line "From the earlier run, started <UTC time>", its own status tag, trust line, "Written by" and "What we don't know", and **no Review button and no review or approval controls**. Its accessible name is "Earlier answer, hypothesis 1", so it is never taken for the current answer.
+- Its chips open the drawer on the earlier run's evidence; the drawer's "Cited by" follows that run too.
+- **Everything else that still comes from an earlier run says so**, with the same words and time as the earlier answer's first line ("From the earlier run, started <UTC time>", one function, `earlierRunLabel`), in 13px bold ink:
+  - the service map: the origin drawn is the earlier answer's service (the corrected one, if a person corrected it), with "Likely origin: From the earlier run, started …" under the graph, and the same words in the graph's `aria-label`. The topology's own origin is not drawn then: the backend takes it from the latest run's rank 1, which this run does not have. With no earlier answer, no origin is drawn.
+  - the proposed action, on the Diagnosis tab's tile, on the Actions tab's card and in its approval dialog. An action belongs to the run in its `investigation_id`; an action of an older run takes that run's start time, from the run list. An action whose `investigation_id` is missing, or is the latest run, has no label: nothing is guessed. Dry-run and approval work as before, as far as the backend allows them; the card's "Written by" is the earlier run's model.
+- None of these labels shows unless the latest run ended without an answer.
+
 ### Investigating tile
 - 2px dashed `line-strong` border and a "Not ready" tag. It shares the view-transition name `rt-answer` with the answer, so it morphs into it.
 - Step dots:
@@ -438,12 +464,14 @@ Each state also has a text tag in the meta row, with the same border and the sta
 - Its copy says plainly that nothing in it is a finding yet.
 
 ### Evidence chips
-- Mono at 12.5px and 500 weight, 24px tall, 1.5px border, 6px radius, ink text.
+- Mono at 13px and 500 weight, 24px tall, 1.5px border, 6px radius, ink text.
+- An evidence ID that is a link in a table row (the evidence tile, Signals) is 24px tall too, so it is as easy to hit as a chip.
 - Border by state:
   - verified: `healthy` border and a check icon
   - not verified: `line-strong` border and a warning-coloured alert icon
   - contradicting: `critical` border and a cross icon
 - Hover fills `link-tint`. Press moves the chip down 1px. While its item is open in the drawer, it gets `aria-expanded="true"` and a 2px `link` outline.
+- **Cited, not listed** (an ID in the model's prose that is in the evidence list but not one of its citations): a 1.5px *dashed* `ink-muted` border and no icon. Its name and tooltip say "cited, not listed as supporting", and the same meaning is in visible text: one 13px muted line, "A dashed chip is cited in the text but not listed as supporting evidence.", with a small dashed sample, directly under the paragraph that holds the first such chip (the explanation, as a whole when it is split; the causality note; or the data gaps list). It shows only when such a chip is on screen, once per block.
 - Every chip is a button. Clicking it opens the evidence drawer.
 
 ### Badges and tags
@@ -480,16 +508,18 @@ Each state also has a text tag in the meta row, with the same border and the sta
 - There is no business logic in the browser. The gate reflects state the API returns.
 
 ### Evidence drawer (non-modal)
-- A right-side panel, `min(480px, 100vw)` wide, full height. It is a **complementary landmark**: `<aside aria-label="Evidence detail">`.
+- A right-side overlay, `min(480px, 100vw)` wide. It is a **complementary landmark**: `<aside aria-label="Evidence detail">`.
+- **It starts below the sticky header** (`top: var(--rt-header-height)`, which TopNav publishes, 56px when unset) and runs to the bottom of the window, so the navigation and the theme switch stay visible and usable while it is open.
 - It is not modal:
-  - There is no `aria-modal`, no `inert` on the page and no click-to-close scrim.
-  - The answer tile stays visible and usable beside it.
+  - There is no `aria-modal`, no focus trap and no click-to-close scrim.
+  - Where it is narrower than the window, the answer tile stays visible and usable beside it.
+- **Where it is full width** (a window 480px wide or less, so phones): nothing is beside it, so `<main>` gets `inert` while it is open and loses it on close; the header is outside `<main>` and stays usable. It follows the window width while open. The page renders the drawer into `<body>` (a portal), outside `<main>`, so the drawer itself is never inert.
 - **Opening:** any evidence chip or evidence table row opens it, with the trigger getting `aria-controls` and `aria-expanded`.
   - On the first open, focus moves to the drawer title (the evidence ID, `tabindex="-1"`). It shows the global focus ring when it takes `:focus-visible` (a keyboard open), and usually none after a mouse open. The title is `self-start`, so the ring hugs the ID.
   - Clicking another chip or row while it's open swaps the content in place. Focus stays where the reader is, and a polite live region announces "Showing E-T-002, Trace, gateway". The latest trigger becomes the one that gets focus back.
 - **Moving through evidence:**
   - Previous and next buttons, with an "N of 14" counter.
-  - Left and right arrow keys while focus is inside the drawer.
+  - Left and right arrow keys while focus is inside the drawer, except inside a raw-data box that scrolls sideways, where they scroll the box (see Long strings).
 - **Closing:** Esc (anywhere on the page) or the close button closes it and returns focus to the latest trigger.
 - **URL:** kept in sync as `?ev=E-C-001` through `history.replaceState`. Loading that URL opens the drawer on that item.
 - **Content, top to bottom:**
@@ -513,6 +543,8 @@ Each state also has a text tag in the meta row, with the same border and the sta
 ### Service map
 - An SVG with viewBox `0 18 362 234`, drawn 219px tall, anchored to the top of the tile under its heading. Node labels render at 14px: in the SVG they are 15 units scaled by 219/234.
 - The tile hugs its content and never stretches.
+- It never draws smaller than that scale, so the 15-unit labels stay 14px and the 14-unit "Likely origin" label 13px at every width. Where the tile is narrower than the graph (a 390px phone), the graph scrolls sideways inside its own `ScrollBox`; the page does not.
+- Its code is a lazy chunk. Until it loads, the tile shows its heading, filter line and the same 219px skeleton as while the topology loads, so nothing moves when the graph arrives.
 - Nodes are filled with `tile` and have a 1.5px `line-strong` stroke when quiet.
 - **Alerting:** a 2.5px `warning` stroke.
 - **Likely origin, after the collapse:** a 3.5px `critical` stroke, `critical-tint` fill and a "Likely origin" label in `critical-text`. The error edges turn 2.5px `critical`.
@@ -527,30 +559,49 @@ Each state also has a text tag in the meta row, with the same border and the sta
 - It shows `degraded_reason` in plain words.
 - It is amber, never red, and never dismissable while the state holds.
 
+### Step tracker
+A stepper in the incident header: Queued, Collecting, Scoring, Gemini, Verifying, Complete, joined by a 2px line. It is an ordered list; each step carries screen-reader text for its state, and the current one has `aria-current="step"`.
+
+| State | Dot | Line into the step | Label |
+|---|---|---|---|
+| Finished | filled `link` | solid `link` | `ink-muted` |
+| Current | filled `link` with a ring (pulses, unless reduced motion) | solid `link`: the line is filled up to it | bold `ink` |
+| Waiting | hollow, `line-strong` ring | `line` | `ink-muted` |
+| Run complete | every dot and line filled `link` | | |
+| Failed | 16px `critical` dot with an X icon, at the step the run stopped at | solid up to it, nothing after | bold `critical-text` |
+| Degraded | Verifying is a 16px hollow ring with a minus (skipped, not done); the end is a 16px `warning` dot | dashed from Gemini on | the end reads "Degraded" |
+
+- Never green: the tracker reports progress, not verification.
+- A step is whole. The fill is all or nothing per step and moves only when a real step event arrives (a 300ms `ease-out` transform); there is no partial progress inside a step. A page opened on a finished run is already filled.
+- If a failed run's step is not known (the page opened after it ended), only the end is marked "Failed" and no earlier step is claimed.
+- Below 768px (so at 390px too) every dot and the line stay and only the focused step's label shows (the current step, the failed step, or the end of a finished run). The other labels stay for screen readers.
+- Dots and the filled line are `link` on the floor: at least 3:1 in both themes.
+
 ### Theme switch
-- A Light / Dark / System radio group in the nav: 3px padding, a 1px `line` ring, and the selected item in an ink fill with tile-coloured text.
-- Below 768px it shows icons only; each name stays in its label for screen readers. The header may wrap to a second row there.
+- One 32px icon button in the nav, the same quiet ghost button as the user menu beside it: no fill at rest, `ink-muted` icon, the usual hover fill and focus ring.
+- It shows the theme a click switches to (a moon in light, a sun in dark). Its name says the same: "Switch to dark theme" or "Switch to light theme".
+- There is no System option. Light and dark only, light by default.
 - Switching adds a `switching` class to `<html>` for one frame to suppress transitions, so colours don't animate.
+- The `theme-color` meta tag (the phone's browser bar) follows the theme: ThemeProvider sets it to the `--rt-tile` value of the theme in use, read from the token.
 
 ## Theme setup (React, shadcn, Tailwind v4)
 
 This follows shadcn's Vite dark-mode guide (checked with Context7).
 
 1. **ThemeProvider** (`src/components/theme-provider.tsx`):
-   - `type Theme = "dark" | "light" | "system"`, with `storageKey="roottrace-theme"`.
-   - On change, it removes `light` and `dark` from `document.documentElement` and adds the resolved class. "system" resolves through `matchMedia("(prefers-color-scheme: dark)")` and listens for changes while selected.
+   - `type Theme = "dark" | "light"`, with `storageKey="roottrace-theme"`.
+   - On change, it removes `light` and `dark` from `document.documentElement` and adds the chosen class. It never reads `prefers-color-scheme`. A saved `"system"` (from an older version) is not a theme and loads as light.
    - It also sets `document.documentElement.style.colorScheme`.
 2. **Default theme:**
-   - For the hackathon: `defaultTheme="light"`. A first visit is light even when the OS is dark; System follows the OS only once someone picks it.
-   - After the hackathon: change it to `defaultTheme="system"`.
+   - `defaultTheme="light"`. A first visit is light even when the OS is dark.
 3. **`index.html`:**
    - Remove the hard-coded `class="dark"` from `<html>`.
    - Change `<meta name="color-scheme" content="dark">` to `content="light dark"`.
    - Add this inline script in `<head>`, before the stylesheet, so the first paint is already the right theme:
      ```html
-     <script data-theme-prepaint>(function(){var t=null;try{t=localStorage.getItem('roottrace-theme')}catch(err){}if(t!=='light'&&t!=='dark'&&t!=='system')t='light';var r=t==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;var e=document.documentElement;e.classList.remove('light','dark');e.classList.add(r);e.style.colorScheme=r})();</script>
+     <script data-theme-prepaint>(function(){var t=null;try{t=localStorage.getItem('roottrace-theme')}catch(err){}if(t!=='light'&&t!=='dark')t='light';var e=document.documentElement;e.classList.remove('light','dark');e.classList.add(t);e.style.colorScheme=t})();</script>
      ```
-     Only the storage read is inside `try`, so blocked storage still gets a class and a colour scheme. `src/lib/themePrepaint.test.mjs` runs this script against fake browser APIs. When the default becomes System, change its fallback from `'light'` to `'system'` as well, together with `DEFAULT_THEME` in `src/lib/theme.ts`.
+     Only the storage read is inside `try`, so blocked storage still gets a class and a colour scheme. `src/lib/themePrepaint.test.mjs` runs this script against fake browser APIs, and fails if it reads the OS colour scheme. A saved `"system"` falls back to light here too, so the first paint never flashes.
 4. **`src/index.css`:**
    - Keep `@custom-variant dark (&:is(.dark *));`.
    - Replace the single dark token block with `:root, .light { … }` and `.dark { … }` carrying every `--rt-*` token from the front matter, then map them in `@theme inline`.
@@ -564,6 +615,8 @@ This follows shadcn's Vite dark-mode guide (checked with Context7).
   - Severity differs in icon shape.
   - Contradicting chips have a cross icon.
 - Focus is always visible (see Focus ring). The drawer's behaviour is described above.
+- Every control has `touch-action: manipulation` (no double-tap zoom delay), and scroll areas (scroll boxes, the drawer, dialogs, dropdowns, the tab row) contain their overscroll, so reaching an end does not scroll the page behind or swipe back.
+- Evaluation, Audit and the service map are lazy chunks, and React and the router have a chunk of their own, so the app's main chunk stays under 500 kB. A lazy page is loaded before the router shows it, and on a first visit before the first paint, so no half-drawn page shows.
 - `prefers-reduced-motion`: the storm collapse jumps to its final state, the drawer appears without sliding, and the trust line changes without animating.
 - Check on the real projector before the demo. The preview's projector simulation is an approximation, not a measurement.
 
@@ -578,7 +631,7 @@ This follows shadcn's Vite dark-mode guide (checked with Context7).
 - **Don't** use tiles outside the incident board.
 - **Don't** add a hue for "AI". Trust is line style, and it is earned.
 - **Don't** add gradients, glows, glass, decorative illustration or a dark-mode-only treatment.
-- **Don't** dim the page behind the drawer, or close the drawer on an outside click.
+- **Don't** dim the page behind the drawer, or close the drawer on an outside click. Making the page inert behind a full-width drawer is not dimming: nothing changes on screen.
 
 ## Motion
 
@@ -600,16 +653,17 @@ This follows shadcn's Vite dark-mode guide (checked with Context7).
   4. About 900ms later the trust line's dashes close from proposed to evidence-verified.
 
   It is driven by the real SSE events (`investigation.step`, then `hypothesis.updated`), never by a timer in production.
+- **Step tracker:** its line fills over 300ms (`ease-out`, a transform) when a step event arrives, and the current dot's ring pulses gently. Neither runs under reduced motion.
 - With reduced motion, the final state shows at once.
 
 ## Rule changes against UI_RULES.md
 
-`frontend/UI_RULES.md` predates this system. These rules change or are superseded:
+`frontend/UI_RULES.md` predated this system; it is now a short summary of this file (2026-12-22). For the record, these rules changed or were superseded:
 
 | UI_RULES.md says | Becomes |
 |---|---|
 | No cards | **Tiles only on the incident board.** Every other page stays plain sections and ruled tables. **Decided by Sushruth (delegated by SU), 2026-12-15.** |
-| Dark only | Light is the default for the demo, night through the theme switch, System after the hackathon |
+| Dark only | Light is the default, night through the theme switch. There is no System option |
 | Nine colours | A token set with light and night values: neutrals, cobalt, link, critical, warning, healthy, each with `-text` and `-tint` roles where needed |
 | Atkinson Hyperlegible | Archivo (width axis) for UI and display, JetBrains Mono for mono |
 | 3px radius, no large radius | 18px tiles, 8px controls, 6px chips |
@@ -632,7 +686,7 @@ These rules stay as they are:
 | Date | Decision | Rationale |
 |------|----------|-----------|
 | 2026-12-15 | Control room chosen from four directions (Graphite, Casefile, Control room, Flight deck) | Readable on a projector, stands apart from incident.io and PagerDuty, gives the answer the most space |
-| 2026-12-15 | Light is the default for the demo; after the hackathon the default becomes System | The demo is on a projector in a lit room, where light keeps its tile structure. The switch already offers System |
+| 2026-12-15 | Light is the default for the demo; after the hackathon the default becomes System | The demo is on a projector in a lit room, where light keeps its tile structure. The switch already offers System. **Superseded 2026-12-22: System is removed; light stays the default** |
 | 2026-12-15 | Control room night added as a second value set, same layout, type and trust ladder | On request; for dim rooms and personal use |
 | 2026-12-15 | Night `line` raised from `#313A45` to `#4E5967` | Tiles stay distinct under the projector filter: 2.70:1 raw, 2.10:1 filtered |
 | 2026-12-15 | Evidence drawer is non-modal (complementary landmark) | The answer stays visible and usable beside the evidence; clicking another chip swaps the content |
@@ -640,10 +694,22 @@ These rules stay as they are:
 | 2026-12-15 | Service map hugs its content; rank 2 absorbs the slack | Removes the empty band above the graph |
 | 2026-12-15 | Rank 2 hugs its content; empty floor below the right column is fine | Decided by Sushruth; a stretched tile with nothing in it read as missing content. Supersedes the row above for rank 2 |
 | 2026-12-15 | human_corrected gets a solid ink 3.5px line, with the original answer struck through | Decided by Sushruth; a correction is a person's answer, not a rejection |
-| 2026-12-15 | Answer review buttons pin to the viewport bottom at 1100px and up, resting at the tile's bottom | Decided by Sushruth (delegated by SU), 2026-12-15. The answer is taller than a 720px screen, so the buttons were off screen |
+| 2026-12-15 | Answer review buttons pin to the viewport bottom at 1100px and up, resting at the tile's bottom | Decided by Sushruth (delegated by SU), 2026-12-15. The answer is taller than a 720px screen, so the buttons were off screen. **Superseded 2026-12-22: no longer pinned; a Review button reaches them** |
 | 2026-12-15 | Cobalt stays as the primary button colour | One colour for action, separate from status colours |
 | 2026-12-15 | "No cards" becomes "tiles only on the incident board" | Decided by Sushruth (delegated by SU), 2026-12-15 |
 | 2026-12-15 | Archivo replaces Atkinson Hyperlegible | The width axis gives display presence and dense tables from one family; distinct letterforms at 13px and up |
 | 2026-12-15 | Focus ring drawn inside on table rows, dropdown options, the main landmark and service map nodes | An outside ring is clipped there; everywhere else stays offset 2px |
 | 2026-12-15 | Long strings wrap with `wrap-anywhere` | `break-words` does not shrink flex items or table cells, so one long string still widened the layout |
+| 2026-12-22 | Answer review block is ordinary content at the end of the tile, not sticky at any width. A "Review" button in the Rank row scrolls to it and focuses its first control | Decided by Sushruth. The pinned bar covered the service name at the top of the page. Supersedes the 2026-12-15 pinning rule; `--rt-review-bar-h` and the bottom scroll padding are gone |
+| 2026-12-22 | Step tracker is a stepper: dots joined by a line, filled in `link`; failed stops at its step, degraded shows Verifying as skipped | Decided by Sushruth. The unjoined dots did not read as a sequence. Never green |
+| 2026-12-22 | The theme switch loses System: one 32px icon button, light and dark only, light by default. A saved `system` loads as light | Decided by Sushruth. Supersedes the 2026-12-15 plan to make System the default after the hackathon, and the three-part radio group |
+| 2026-12-22 | The incident title is no longer capped at 34ch | Decided by Sushruth. It wrapped while the row had free space beside the Re-run button |
+| 2026-12-22 | The evidence drawer starts below the header; where it is full width (480px and less) the page behind it is inert while it is open | Decided by Sushruth. At full height it covered the theme switch and navigation; at full width there is nothing beside it to use. Supersedes "no inert on the page" for that width only |
+| 2026-12-22 | Sideways scroll boxes are focusable, labelled regions only while they overflow; arrows inside them scroll them, not the drawer | Decided by Sushruth. Keyboard users could not scroll a wide table; a tab stop on a box that fits is noise |
+| 2026-12-22 | Dashed "cited, not listed" chips are explained in visible text beside them, only when one is present | Decided by Sushruth. A tooltip alone does not reach a projector, touch or keyboard reader |
+| 2026-12-22 | Answer tile: 24px padding, category and confidence bottom-aligned to the service, the breakdown after the evidence, supporting evidence shows 3 then "Show all N"; contradicting evidence and "What we don't know" never collapse | Decided by Sushruth. At 1,300px tall the evidence started below a 640px window |
+| 2026-12-22 | After a failed re-run the earlier run's answer stays below the failure, labelled with its start time and read-only | Decided by Sushruth. The earlier answer vanished when a re-run failed |
+| 2026-12-22 | The answer's explanation splits after its first sentence (Intl.Segmenter): the first is the 20px lede, the rest follows in full at 15px. Never clamped; the lede token stays 20px; the 1280×640 fold is not required for long live answers | Decided by Sushruth. Long live explanations made the whole lede 7 or more lines at 20px |
+| 2026-12-22 | After a re-run without an answer, the map's origin and the proposed action say "From the earlier run, started …", on both tabs and in the approval dialog | Decided by Sushruth. They still came from the earlier run but read as current |
 | 2026-12-15 | Display size becomes `clamp(36px, 12vw, 64px)` | Decided by Sushruth (delegated by SU), 2026-12-15. At 390px a 64px "inventory" in the wide cut broke mid-word; it stays 64px from 540px up |
+| 2026-12-22 | Consistency sweep: 13px minimum everywhere (chips 12.5px to 13px, no `text-xs`), evidence IDs in tables 24px tall, heading levels set (h1 page, h2 section or tile, h3 subsection), service map scrolls sideways instead of shrinking its labels, `theme-color` follows the theme, lazy chunks for Evaluation, Audit and the map | Requested by Sushruth. Small text went thin on a projector and on phones; headings skipped from h1 to h3 in the answer tile |

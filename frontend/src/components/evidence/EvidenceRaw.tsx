@@ -1,5 +1,6 @@
 /** An item's raw values (DESIGN.md, "Raw item"): key and value, a diff for a change, tables for series, spans and versions. */
 
+import { ScrollBox } from '@/components/layout/ScrollBox'
 import { capitalize, humanize } from '@/lib/statusStyles'
 import { cn } from '@/lib/utils'
 import type { EvidenceType } from '@/types/api'
@@ -23,6 +24,8 @@ const show = (value: unknown): string =>
 const MONO = 'font-mono text-[13px] wrap-anywhere'
 
 interface TableProps {
+  /** Names the scroll box when the table is wider than the drawer. */
+  label: string
   head: string[]
   rows: unknown[][]
   error?: number[]
@@ -30,10 +33,10 @@ interface TableProps {
   nowrap?: number
 }
 
-function Table({ head, rows, error, nowrap = 0 }: TableProps) {
+function Table({ label, head, rows, error, nowrap = 0 }: TableProps) {
   return (
     // A table too wide for the drawer scrolls inside its own box.
-    <div className="overflow-x-auto">
+    <ScrollBox label={label}>
       <table className="w-full border-collapse text-sm font-stretch-[92%]">
         <thead>
           <tr>
@@ -72,7 +75,7 @@ function Table({ head, rows, error, nowrap = 0 }: TableProps) {
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollBox>
   )
 }
 
@@ -96,10 +99,10 @@ function Value({ name, value, unit }: { name: string; value: unknown; unit: unkn
         : [],
     )
     const head = ['Service', 'Span', 'Status', 'Attributes']
-    return <Table head={head} rows={value} error={failed} nowrap={3} />
+    return <Table label="Spans" head={head} rows={value} error={failed} nowrap={3} />
   }
   if (name === 'points' && Array.isArray(value) && value.every(Array.isArray)) {
-    return <Table head={pointsHead(value, unit)} rows={value} />
+    return <Table label="Values" head={pointsHead(value, unit)} rows={value} />
   }
   if (Array.isArray(value) && value.some(isFields)) {
     return (
@@ -136,6 +139,7 @@ export function EvidenceRaw({ type, summary }: { type: EvidenceType; summary: Fi
     const columns = [...new Set(all.flatMap(([, value]) => Object.keys(value as Fields)))]
     return (
       <Table
+        label="Versions"
         head={['Version', ...columns.map((column) => capitalize(humanize(column)))]}
         rows={all.map(([version, value]) => [
           version,

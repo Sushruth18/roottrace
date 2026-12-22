@@ -5,10 +5,10 @@ import { useTheme } from "@/lib/useTheme"
 
 // Follows the RootTrace theme switch (no next-themes).
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { resolvedTheme } = useTheme()
+  const { theme } = useTheme()
   return (
     <Sonner
-      theme={resolvedTheme}
+      theme={theme}
       className="toaster group"
       icons={{
         success: (

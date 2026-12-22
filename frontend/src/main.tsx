@@ -8,12 +8,14 @@ import '@fontsource-variable/jetbrains-mono/wght.css'
 import './index.css'
 
 import { Providers } from '@/app/providers'
-import { router } from '@/app/router'
+import { createAppRouter } from '@/app/router'
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <Providers>
-      <RouterProvider router={router} />
-    </Providers>
-  </StrictMode>,
+void createAppRouter().then((router) =>
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <Providers>
+        <RouterProvider router={router} />
+      </Providers>
+    </StrictMode>,
+  ),
 )

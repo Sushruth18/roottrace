@@ -1,6 +1,7 @@
 import { Link, useNavigate } from 'react-router'
 
 import { Badge } from '@/components/ui/badge'
+import { cn } from '@/lib/utils'
 import { TableCell, TableRow } from '@/components/ui/table'
 import { isPlainRowClick } from '@/lib/rowClick'
 import {
@@ -27,15 +28,22 @@ export function IncidentRow({ incident }: { incident: IncidentSummary }) {
       className="cursor-pointer has-[a:focus-visible]:bg-tile-2"
     >
       <TableCell className="whitespace-normal">
-        <div className="flex flex-col gap-1 py-1 max-md:min-w-56">
+        <div className="flex flex-col gap-1 py-1 max-md:min-w-60">
           <Link to={href} className="flex flex-wrap items-baseline gap-2">
-            <span translate="no" className="text-xs text-primary">
+            <span translate="no" className="text-[13px] text-primary">
               {incident.id}
             </span>
-            <span className="min-w-0 font-bold wrap-anywhere text-foreground">{incident.title}</span>
+            <span
+              className={cn(
+                'min-w-0 wrap-anywhere',
+                active ? 'font-bold text-foreground' : 'font-normal text-muted-foreground',
+              )}
+            >
+              {incident.title}
+            </span>
           </Link>
           {incident.services.length > 0 ? (
-            <span translate="no" className="text-xs wrap-anywhere text-muted-foreground">
+            <span translate="no" className="text-[13px] wrap-anywhere text-muted-foreground">
               {incident.services.join(', ')}
             </span>
           ) : null}
@@ -56,16 +64,16 @@ export function IncidentRow({ incident }: { incident: IncidentSummary }) {
         </>
       ) : (
         <>
-          <TableCell className="text-xs text-muted-foreground">
+          <TableCell className="text-[13px] text-muted-foreground">
             {SEVERITY_LABELS[incident.severity]}
           </TableCell>
-          <TableCell className="text-xs text-muted-foreground">
+          <TableCell className="text-[13px] text-muted-foreground">
             {INCIDENT_STATUS_LABELS[incident.status]}
           </TableCell>
         </>
       )}
       <TableCell className="text-sm text-foreground">{incident.alert_count}</TableCell>
-      <TableCell className="text-xs text-muted-foreground">
+      <TableCell className="text-[13px] text-muted-foreground">
         {formatUtcTimestamp(incident.opened_at)}
       </TableCell>
     </TableRow>

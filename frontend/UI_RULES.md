@@ -1,117 +1,55 @@
 # RootTrace UI rules
 
-> Where this file and frontend/DESIGN.md disagree, DESIGN.md wins. This file will be brought in line after the incident board is built.
+The short version of [DESIGN.md](DESIGN.md). Where they disagree, DESIGN.md wins: fix this file.
 
-Read before changing anything in `frontend/`. Stack: Vite + React 19 + TypeScript, Tailwind v4,
-shadcn/ui (radix, nova), react-router 7, TanStack Query. Node 20 (`.nvmrc`). Dark theme only.
+Stack: Vite + React 19 + TypeScript, Tailwind v4, shadcn/ui (radix-nova), react-router 7, TanStack Query. Node 22 (`.nvmrc` at the repo root).
 
-## Tokens (`src/index.css`)
-Nine colours, no others. There is no "AI" colour: AI status is shown by line style (below).
+## Theme and colour
+- Light by default, dark through the theme switch. No System option; a saved `system` loads as light.
+- Colours are `--rt-*` tokens in `src/index.css`, light under `:root, .light` and dark under `.dark`. Components use the token utilities (`bg-tile`, `text-ink-muted`, `text-critical-text`) or the shadcn names, never hex.
+- `-text` tokens for coloured text, the base tokens for strokes and icons. Shared class maps live in `src/lib/statusStyles.ts`.
+- Cobalt is the only action colour. Red and amber only when something is wrong.
+- Green only for what a machine check or a remediation verified: verified chips, the Verified badge, the confirmed-by-remediation trust line. Never for AI-written text.
+- Every text pair meets WCAG AA in both themes (DESIGN.md has the table).
 
-| Token | Hex | Tailwind | Use |
-|---|---|---|---|
-| ground | `#1B1E22` | `bg-ground`, `bg-background` | page, the rank-1 hypothesis block, code/log blocks |
-| panel | `#23272C` | `bg-panel`, `bg-muted`, `bg-accent`*, `bg-popover` | nav, drawer, dialog, popovers, hover/selected fill |
-| rule | `#343A41` | `border` (default), `border-rule` | all borders, inputs, section rules |
-| ink | `#E8E4DC` | `text-foreground`, `text-ink` | body text |
-| ink-muted | `#A09A90` | `text-muted-foreground`, `border-ink-muted` | secondary text, labels |
-| accent | `#6CA0DC` | `bg-primary`, `text-primary` | primary buttons, links, incident IDs, focus ring |
-| critical | `#E2574C` | `text-critical`, `destructive` | firing alerts, origin outline, contradicted |
-| warning | `#D9A441` | `text-warning` | degraded, unsupported, partial coverage |
-| healthy | `#5DB37E` | `text-healthy` | confirmed-by-remediation, verified action, verified citation chip |
+## Type
+- Archivo for UI (wide cut for display, narrow for tables); JetBrains Mono only for evidence IDs, logs, queries, raw values and trace IDs.
+- Nothing under 13px, chips and badges included. No `text-xs`.
+- One `h1` per page and no skipped levels: h1 page or incident title, h2 sections and tiles, h3 subsections. Headings wrap balanced.
+- Sentence case. No ALL CAPS, no " · " joins, no arrows in buttons or links.
+- Text from telemetry or people takes `wrap-anywhere` (plus `min-w-0` in flex). Wide tables and the service map scroll inside their own `ScrollBox`; the page never scrolls sideways.
 
-\* shadcn's `accent` is its hover surface, **not** our brand accent; the brand accent is `primary`.
-Never hard-code hex in components; add a token instead. Shared class maps live in `src/lib/statusStyles.ts`.
-
-### Contrast (WCAG AA, checked)
-- ink-muted: 5.99:1 on ground, 5.38:1 on panel, 4.11:1 on rule. So hover and selected fills use **panel**, never rule.
-- critical: 4.54:1 on ground, 4.08:1 on panel and on a 10 % critical tint. So critical **text only sits on ground**:
-  badges are outlines with no tinted fill, and on panels (drawer, dialog) critical goes on the outline and the text stays ink.
-- Degraded banner: ink on a 10 % warning tint over ground is 11.1:1, and warning on it is 6.3:1.
-- Primary button text (ground on accent) is 6.13:1.
-- Rule against ground is 1.46:1, so a rule-coloured line never carries meaning alone, and no hypothesis status line uses it.
-- Hypothesis status lines (non-text, 3:1 needed): ink-muted 5.99:1 on ground and 5.38:1 on panel; warning 7.44:1 and 6.68:1;
-  healthy 6.54:1 and 5.88:1; ink 13.2:1 and 11.9:1.
-
-## Type, shape and spacing
-- Atkinson Hyperlegible (`font-sans`, `@fontsource/atkinson-hyperlegible`) for all interface text. It ships 400 and 700 only:
-  use `font-normal` and `font-bold` (`font-medium` renders as 400, `font-semibold` as 700). Numbers are `tabular-nums` globally.
-- JetBrains Mono (`font-mono`) **only** for log lines, queries, raw JSON/diff/telemetry values, evidence IDs and trace IDs.
-  No mono on labels, badges, timestamps, hashes, service names or incident IDs.
-- Sentence case everywhere. No ALL-CAPS labels, no " · " joins, no "→" in buttons or links.
-- Radius 3px on controls (buttons, inputs, selects, badges, chips): `rounded-sm`/`md`/`lg` all resolve to 3px.
-  Panels have radius 0: `rounded-xl` and above resolve to 0. No box-shadows; focus rings are the only ring.
-- Tiles only on the incident board (see DESIGN.md). Everywhere else, sections (`components/layout/Section.tsx`) are separated by spacing and one rule line; a subsection has no rule.
-- 8 px grid: use even Tailwind steps (`2`=8px, `4`=16px, `6`=24px, `8`=32px). Odd steps only inside shadcn primitives.
+## Shape and layout
+- Tiles (18px radius, 24px padding) only on the incident board. Other pages are plain sections and ruled tables (`components/layout/Section.tsx`).
+- Controls have an 8px radius, and default buttons and inputs are 40px tall. Chips and badges have a 6px radius and are at least 24px tall.
+- Flat at rest; only hovered board tiles and the evidence drawer have shadows.
+- One focus ring, from `index.css`; components don't add their own.
+- Controls have `touch-action: manipulation`; scroll areas contain their overscroll.
 
 ## Motion
-- Only the drawer, dialog and popover open/close transitions remain. No hover transitions, entrance fades or skeleton pulse.
-- `prefers-reduced-motion: reduce` turns every animation and transition off (`src/index.css`).
+- Short hover and press transitions (120 to 160ms); drawer 200ms in, 160ms out.
+- The storm-to-answer collapse is the one authored animation, driven by real SSE events.
+- `prefers-reduced-motion` turns it all off.
 
-## Copy
-- Buttons say what happens: "Request dry-run", "Approve rollback", "Confirm hypothesis 1", "Check hash chain".
-  An action keeps its name through the flow: the button that opens the approval dialog and the dialog's submit
-  both say "Approve rollback" (from `actionNoun()` in `src/lib/statusStyles.ts`).
-- Icons only when they carry meaning (warning, check, shield, chevron for expand, external link). None beside headings.
+## Product rules
+- Every AI-written block says "Written by <model>" (model from the API) and carries a status tag.
+- Trust is the answer tile's line: dashed to solid to heavier, green only after remediation. Colour is never the only signal.
+- Every claim is an evidence chip that opens the evidence drawer. Hallucinated citations never reach the UI.
+- "What we don't know" is always visible, never a tooltip.
+- Approve stays disabled until the dry-run has returned and the target's name is typed.
+- Degraded mode shows the amber banner with the reason.
+- No business logic in the browser: statuses, confidence and verification come from the backend.
+- Buttons say what happens ("Request dry-run", "Approve rollback") and keep that name through the flow.
 
-## UX rules
-- Every AI-written block shows the model as plain text ("Written by gemini-2.5-pro") and a status tag. Nothing AI-written is ever coloured "resolved" green.
-- Every claim is a chip with an evidence ID; clicking it opens the raw item (EvidenceDrawer).
-  Unverified chips are grey with a warning icon; unlisted IDs are dashed and neutral. Hallucinated citations never reach the UI; they are only counted in the Gemini call log.
-  IDs wrapped in brackets in model text lose the brackets: "[E-L-001, E-M-006]" is two chips (`MechanismText`).
-- Badges only where state needs attention: severity and status are coloured only for active incidents (resolved ones are
-  muted text), coverage "Available" is plain text, and only Partial/Missing get an outline and icon.
-- "What we don't know" is a visible panel, never a tooltip.
-- Approve stays disabled until the dry-run has returned AND the user has typed the target name.
-- Degraded mode shows a full-width amber banner: "Gemini unavailable — ranking below is rule-based only."
-- No business logic in the browser: confidence, statuses and verification results come from the backend.
+## Routes and data
+- `/` Inbox, `/incidents/:id?tab=diagnosis|signals|timeline|actions`, `/evaluation`, `/audit`, `*` 404.
+- Evaluation, Audit and the service map are lazy chunks; keep the main chunk under 500 kB.
+- `src/lib/config.ts`: `VITE_API_BASE_URL` ("" means same-origin `/api`, proxied to :8000) and `VITE_USE_MOCKS` (default true, `src/mocks`).
+- All fetching goes through `src/lib/api.ts` and TanStack Query. Types follow `contracts/schemas/`; never invent fields.
 
-## Hypothesis status → line style
-AI status is shown by the line around the rank-1 block and on the status tag, not by text colour.
-The line hardens as trust grows. Text stays ink.
-
-| Status | Line |
-|---|---|
-| Proposed | 1px dashed, ink-muted (only dashed vs solid separates it from Evidence-verified) |
-| Evidence-verified | 1px solid, ink-muted |
-| Human-confirmed | 2px solid, ink |
-| Human-rejected | 1px solid, rule; muted text |
-| Human-corrected | 1px solid, rule; muted text + note |
-| Unsupported | 1px dashed, warning |
-| Remediation-inconclusive | 1px dashed, warning |
-| Confirmed-by-remediation | 1px solid, healthy: the ONLY green status (a human approved and telemetry recovered) |
-
-The rank-1 hypothesis is the one large element on the diagnosis tab. Ranks 2 and below are one-line rows
-that expand (`<details>`) to the same detail.
-
-## Routes
-`/` Inbox, `/incidents/:id?tab=diagnosis|signals|timeline|actions` (tab in URL, default diagnosis),
-`/evaluation`, `/audit`, `*` 404.
-
-## Data
-`src/lib/config.ts`: `VITE_API_BASE_URL` (default "" → same-origin `/api`, dev proxy to :8000),
-`VITE_USE_MOCKS` (default true → `src/mocks`). All fetching goes through `src/lib/api.ts` + TanStack Query.
-Types in `src/types/` follow `contracts/schemas/`; never invent fields the backend doesn't send.
-
-## Component tree
-```
-AppShell (TopNav, ModelBadge, UserMenu); Section, PageHeader
-InboxPage: StatsStrip (one sentence), IncidentList → IncidentRow, AlertFeed → AlertRow, SubmitAlertDialog
-IncidentWorkspacePage
-  IncidentHeader [StatusBadge, StepTracker, RerunButton]
-  ServiceMap
-  Tabs
-    DiagnosisTab: HypothesisCard (rank 1), HypothesisRow (rank 2+), UncertaintyPanel, ConsideredChangesList, ReviewBar, GeminiCallLog
-    SignalsTab, TimelineTab
-    ActionsTab: ActionCard, DryRunDiff, ApprovalDialog, VerificationStatus
-  EvidenceDrawer
-EvaluationPage: SummaryTable, RunTable, FailureList
-AuditPage: AuditTable
-```
-Folders: `components/layout` (shell), `components/incident`, `components/evidence`, `components/ui` (shadcn: add with
-`npx shadcn@latest add <name>`, don't hand-edit except `sonner.tsx`, pinned to dark, and the class strings that
-remove shadows, rings, tinted fills and transitions in `badge`, `button`, `card`, `dialog`, `input`, `select`, `sheet`,
-`skeleton`, `table`, `tabs` and `textarea`; re-apply those after any `shadcn add` that overwrites them).
+## Components
+- `components/ui` is shadcn (`npx shadcn@latest add <name>`). After an `add` that overwrites a file, re-apply our class changes (token colours, 13px minimum, radii).
+- Folders: `layout`, `inbox`, `incident`, `evidence`, `actions`, `evaluation`, `audit`.
 
 ## Checks
-`npm run typecheck && npm run lint && npm run build` before every merge.
+`npm run typecheck && npm run lint && npm test && npm run build` before every merge.

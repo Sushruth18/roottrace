@@ -66,7 +66,7 @@ export function GeminiCallLog({
       ) : calls.length === 0 ? (
         <StateNote>No Gemini calls recorded for this investigation.</StateNote>
       ) : (
-        <Table>
+        <Table scrollLabel="Gemini calls">
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead>Model</TableHead>

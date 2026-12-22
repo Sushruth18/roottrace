@@ -1,6 +1,6 @@
 import { AlertTriangleIcon, ChevronRightIcon, CircleXIcon } from 'lucide-react'
 
-import { MechanismText } from '@/components/incident/CitationChip'
+import { MechanismText, UnlistedChipNote } from '@/components/incident/CitationChip'
 import { FieldLabel } from '@/components/layout/Section'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -11,6 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { hasUnlistedChip } from '@/lib/unlistedChip'
 import type {
   CitationVerification,
   CoverageStatus,
@@ -63,7 +64,7 @@ function Coverage({ coverage }: { coverage: Investigation['coverage'] }) {
         {gaps === 0 ? 'Coverage: all signals available' : `Coverage: ${gaps} ${gaps === 1 ? 'gap' : 'gaps'}`}
       </summary>
       <div className="pt-2">
-        <Table>
+        <Table scrollLabel="Telemetry coverage">
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead>Service</TableHead>
@@ -115,10 +116,10 @@ export function UncertaintyPanel({
 
   return (
     <section className="flex flex-col gap-4 border-t border-line pt-4">
-      <h4 className="flex items-center gap-1.5 text-[13px] font-bold text-warning-text">
+      <h3 className="flex items-center gap-1.5 text-[13px] font-bold text-warning-text">
         <AlertTriangleIcon className="size-3.5 shrink-0 text-warning" aria-hidden />
         What we don't know
-      </h4>
+      </h3>
 
       <div className="flex flex-col gap-1">
         <FieldLabel>Key uncertainty</FieldLabel>
@@ -146,6 +147,9 @@ export function UncertaintyPanel({
             ))}
           </ul>
         )}
+        {investigation.data_gaps.some((gap) => hasUnlistedChip(gap, validEvidenceIds)) ? (
+          <UnlistedChipNote />
+        ) : null}
       </div>
 
       <div className="flex flex-col gap-1">

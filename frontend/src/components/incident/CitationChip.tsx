@@ -38,7 +38,7 @@ function chipState(verification: CitationVerification | undefined, contradicts: 
 }
 
 const CHIP =
-  'inline-flex h-6 shrink-0 items-center gap-1 rounded-chip border-[1.5px] px-1.5 align-baseline font-mono text-[12.5px] font-medium whitespace-nowrap text-ink transition-[background-color,transform] duration-[120ms] hover:bg-link-tint active:translate-y-px aria-expanded:bg-link-tint aria-expanded:outline-2 aria-expanded:outline-offset-1 aria-expanded:outline-link aria-expanded:outline-solid'
+  'inline-flex h-6 shrink-0 items-center gap-1 rounded-chip border-[1.5px] px-1.5 align-baseline font-mono text-[13px] font-medium whitespace-nowrap text-ink transition-[background-color,transform] duration-[120ms] hover:bg-link-tint active:translate-y-px aria-expanded:bg-link-tint aria-expanded:outline-2 aria-expanded:outline-offset-1 aria-expanded:outline-link aria-expanded:outline-solid'
 
 export interface CitationChipProps {
   evidenceId: string
@@ -109,6 +109,19 @@ const ID_RUN_REGEX = new RegExp(
   'g',
 )
 
+/** Says in words what a dashed chip is (DESIGN.md, Evidence chips). Shown only where one is on screen. */
+export function UnlistedChipNote({ className }: { className?: string }) {
+  return (
+    <p data-unlisted-note="" className={cn('flex items-center gap-2 text-[13px] text-ink-muted', className)}>
+      <span
+        aria-hidden
+        className="inline-block h-3.5 w-5 shrink-0 rounded-[4px] border-[1.5px] border-dashed border-ink-muted"
+      />
+      <span>A dashed chip is cited in the text but not listed as supporting evidence.</span>
+    </p>
+  )
+}
+
 interface MechanismTextProps {
   text: string
   validEvidenceIds: ReadonlySet<string>
@@ -119,11 +132,14 @@ interface MechanismTextProps {
   as?: 'p' | 'span'
   /** Every ID is a plain reference, with no verification behind it. */
   reference?: boolean
+  /** An ID that is not in the evidence list stays in the text as it was written, instead of vanishing. */
+  keepUnknown?: boolean
 }
 
 /**
  * Model text with evidence IDs as chips. IDs not in the evidence list (or
  * hallucinated) render as nothing; a bracket group with no chips left vanishes.
+ * With `keepUnknown`, an ID that is not in the list stays as plain text instead.
  */
 export function MechanismText({
   text,
@@ -133,6 +149,7 @@ export function MechanismText({
   className,
   as: Tag = 'p',
   reference = false,
+  keepUnknown = false,
 }: MechanismTextProps) {
   const nodes: ReactNode[] = []
   let lastIndex = 0
@@ -143,10 +160,12 @@ export function MechanismText({
     let before = text.slice(lastIndex, index)
 
     const chips: ReactNode[] = []
+    let known = 0
     for (const idMatch of run.matchAll(new RegExp(ID_SOURCE, 'g'))) {
       const id = idMatch[0]
       const verification = verificationById?.get(id)
       if (validEvidenceIds.has(id) && verification !== 'hallucinated') {
+        known += 1
         chips.push(
           <CitationChip
             key={`${id}-${index}-${idMatch.index}`}
@@ -157,7 +176,16 @@ export function MechanismText({
             onSelect={onSelectEvidence}
           />,
         )
+      } else if (keepUnknown) {
+        chips.push(<span key={`${id}-${index}-${idMatch.index}`} translate="no">{id}</span>)
       }
+    }
+
+    // Nothing in this run is an item we have: leave it exactly as written, brackets and all.
+    if (keepUnknown && known === 0) {
+      nodes.push(text.slice(lastIndex, index) + run)
+      lastIndex = index + run.length
+      continue
     }
 
     // "rose (E-M-001)." with nothing to show reads "rose." rather than "rose ."

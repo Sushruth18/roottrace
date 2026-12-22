@@ -1,244 +1,316 @@
-import { useState, type FormEvent } from 'react'
-import { toast } from 'sonner'
+import { useRef, useState } from 'react'
+import { ShieldAlertIcon } from 'lucide-react'
 
+import { ActionStatusBadge } from '@/components/actions/ActionStatusBadge'
+import { ApprovalDialog } from '@/components/actions/ApprovalDialog'
+import { DecisionForm } from '@/components/actions/DecisionForm'
+import { DecisionRecord } from '@/components/actions/DecisionRecord'
+import { DryRunPanel } from '@/components/actions/DryRunPanel'
+import { OutcomePanel, ProgressPanel } from '@/components/actions/ProgressPanel'
 import { FieldLabel } from '@/components/layout/Section'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
-import { ApiError } from '@/lib/api'
-import { useDecideAction, useDryRunAction } from '@/lib/queries'
-import {
-  ACTION_STATUS_STYLES,
-  RISK_STYLES,
-  actionNoun,
-  capitalize,
-  formatUtcTimestamp,
-  humanize,
-} from '@/lib/statusStyles'
+import { actionPhase, approvalExpiry, canBlock, canCancel, dryRunReturned } from '@/lib/actionState'
+import { ApiError } from '@/lib/apiError'
+import { describeError } from '@/lib/describeError'
+import { useApproveAndExecute, useExecuteAction } from '@/lib/queries'
+import { RISK_STYLES, actionNoun, capitalize, formatUtcTimestamp, humanize } from '@/lib/statusStyles'
+import { useNow } from '@/lib/useNow'
+import { useSingleFlight } from '@/lib/useSingleFlight'
+import { useStartCheck } from '@/lib/useStartCheck'
 import type { ActionRecord } from '@/types/api'
 
-const DECISION_WORDS = {
-  block: { doing: 'blocking', done: 'blocked' },
-  cancel: { doing: 'cancelling', done: 'cancelled' },
-} as const
-
-interface ActionCardProps {
+export function ActionCard({
+  action,
+  writtenBy,
+  fromRun = null,
+}: {
   action: ActionRecord
-  onOpenApprove: (action: ActionRecord) => void
-}
-
-export function ActionCard({ action, onOpenApprove }: ActionCardProps) {
-  const [pendingDecision, setPendingDecision] = useState<'block' | 'cancel' | null>(null)
-  const [decisionReason, setDecisionReason] = useState('')
-
-  const dryRunMutation = useDryRunAction(action.incident_id)
-  const decideMutation = useDecideAction(action.incident_id)
-
-  const isBusy = dryRunMutation.isPending || decideMutation.isPending
-  const canDryRun = action.status === 'proposed'
-  const canApprove = action.status === 'dry_run_done'
-  const canBlockOrCancel = action.status === 'proposed' || action.status === 'dry_run_done'
-
-  const paramEntries = Object.entries(action.params ?? {})
-
-  const handleDryRun = async () => {
-    try {
-      const updated = await dryRunMutation.mutateAsync(action.id)
-      toast.success(`Dry-run finished for ${humanize(updated.action_id)} on ${updated.target}`)
-    } catch (err) {
-      if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
-        toast.info('The backend does not offer dry-runs yet')
-      } else if (err instanceof ApiError && err.status === 409) {
-        toast.error(err.message)
-      } else {
-        toast.error(err instanceof Error ? err.message : 'The dry-run failed')
-      }
-    }
-  }
-
-  const handleReasonSubmit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    if (!pendingDecision || !decisionReason.trim()) return
-
-    try {
-      const updated = await decideMutation.mutateAsync({
-        actionId: action.id,
-        payload: { decision: pendingDecision, reason: decisionReason.trim() },
-      })
-      toast.success(`${capitalize(humanize(updated.action_id))} is now ${humanize(updated.status)}`)
-      setPendingDecision(null)
-      setDecisionReason('')
-    } catch (err) {
-      if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
-        toast.info('The backend does not accept action decisions yet')
-      } else if (err instanceof ApiError && err.status === 409) {
-        toast.error(err.message)
-      } else {
-        toast.error(
-          err instanceof Error
-            ? err.message
-            : `The action was not ${DECISION_WORDS[pendingDecision].done}`,
-        )
-      }
-    }
-  }
-
+  writtenBy?: string | null
+  /** "From the earlier run, started …" when an earlier run proposed it (after a re-run without an answer). */
+  fromRun?: string | null
+}) {
+  const phase = actionPhase(action)
   const noun = actionNoun(action.action_id)
+  const titleId = `action-title-${action.id}`
+
+  const cardRef = useRef<HTMLElement>(null)
+  const progressRef = useRef<HTMLHeadingElement>(null)
+  const approveRef = useRef<HTMLButtonElement>(null)
+  const blockRef = useRef<HTMLButtonElement>(null)
+  const cancelRef = useRef<HTMLButtonElement>(null)
+
+  const [openedHash, setOpenedHash] = useState<string | null>(null)
+  const [approvalOpen, setApprovalOpen] = useState(false)
+  const [decision, setDecision] = useState<'block' | 'cancel' | null>(null)
+
+  const approveFlow = useApproveAndExecute(action.incident_id)
+  const executeNow = useExecuteAction(action.incident_id)
+  const run = useSingleFlight()
+  // A start the server answered with a refusal, and a start that got no answer at all.
+  const [refusal, setRefusal] = useState<ApiError | null>(null)
+  const startCheck = useStartCheck(action.incident_id)
+  const now = useNow(phase === 'approved')
+  const expiry = approvalExpiry(action, now, refusal?.code ?? null)
+
+  /** What the attempt to start ended with: started, refused (the server said why), or not known. */
+  const settleStart = (err: Error | null) => {
+    if (err === null) return
+    if (err instanceof ApiError) setRefusal(err)
+    else startCheck.begin()
+  }
+  const forgetStart = () => {
+    setRefusal(null)
+    startCheck.reset()
+  }
+
+  const openApproval = () => {
+    approveFlow.reset()
+    setOpenedHash(action.action_hash)
+    setApprovalOpen(true)
+  }
+
+  const approve = ({ typedTarget, reason }: { typedTarget: string; reason: string }) =>
+    run(async () => {
+      forgetStart()
+      const result = await approveFlow
+        .mutateAsync({
+          actionId: action.id,
+          payload: { typed_target: typedTarget, reason: reason.trim() },
+        })
+        .catch(() => null)
+      // Approval went through: the dialog's work is done, whether or not the start was accepted.
+      if (result) {
+        setApprovalOpen(false)
+        settleStart(result.executeError)
+      }
+    })
+
+  const execute = () =>
+    run(async () => {
+      forgetStart()
+      await executeNow.mutateAsync(action.id).then(
+        () => settleStart(null),
+        (err: unknown) => settleStart(err instanceof Error ? err : new Error(String(err))),
+      )
+    })
+
+  // Approved but not started. A start with no answer may have reached the server: until a check says
+  // otherwise, Execute is not offered. An approval that ran out cannot start anything.
+  // The card may still read "dry-run done" if every read since the approval is on its way.
+  const unknownStart = startCheck.state.kind === 'checking' && (phase === 'approved' || phase === 'dry_run_done')
+  const canExecute = phase === 'approved' && !expiry.expired && !unknownStart
+  const executeError =
+    phase === 'approved' && !expiry.expired && !executeNow.isPending ? refusal : null
+  const notStarted = phase === 'approved' && !expiry.expired && startCheck.state.kind === 'checked'
+
+  const params = Object.entries(action.params ?? {})
+  const canOpenApproval = phase === 'dry_run_done' && dryRunReturned(action) && !unknownStart
+  const toggleDecision = (next: 'block' | 'cancel') => setDecision((cur) => (cur === next ? null : next))
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-xl font-bold text-foreground">
-            {capitalize(humanize(action.action_id))} on {action.target}
-          </h2>
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline" className={ACTION_STATUS_STYLES[action.status]}>
-              {capitalize(humanize(action.status))}
-            </Badge>
-            <Badge variant="outline" className={RISK_STYLES[action.risk]}>
-              {capitalize(action.risk)} risk
-            </Badge>
-          </div>
+    <article
+      ref={cardRef}
+      tabIndex={-1}
+      aria-labelledby={titleId}
+      className="flex flex-col gap-6 outline-none"
+    >
+      <header className="flex flex-col gap-3">
+        {fromRun ? (
+          <p data-earlier-run="" className="text-[13px] font-bold text-ink">
+            {fromRun}
+          </p>
+        ) : null}
+        <h2 id={titleId} className="text-xl font-bold wrap-anywhere text-foreground">
+          {capitalize(humanize(action.action_id))} on {action.target}
+        </h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <ActionStatusBadge action={action} />
+          <Badge variant="outline" className={RISK_STYLES[action.risk]}>
+            {capitalize(action.risk)} risk
+          </Badge>
+          <Badge variant="outline" className="border-transparent bg-warning-tint text-warning-text">
+            <ShieldAlertIcon aria-hidden="true" />
+            Requires human approval
+          </Badge>
         </div>
-      </div>
+      </header>
 
       <div className="grid gap-6 md:grid-cols-2">
         <div className="flex flex-col gap-1">
           <FieldLabel>Rationale</FieldLabel>
-          <p className="max-w-prose text-sm text-foreground">{action.rationale ?? '—'}</p>
+          <p className="max-w-prose text-sm wrap-anywhere text-foreground">{action.rationale ?? 'None given.'}</p>
         </div>
         <div className="flex flex-col gap-1">
           <FieldLabel>Expected effect</FieldLabel>
-          <p className="max-w-prose text-sm text-foreground">{action.expected_effect ?? '—'}</p>
-        </div>
-      </div>
-
-      {paramEntries.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          <FieldLabel>Parameters</FieldLabel>
-          <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
-            {paramEntries.map(([key, value]) => (
-              <div key={key}>
-                <dt className="text-xs text-muted-foreground">{humanize(key)}</dt>
-                <dd className="text-foreground">{String(value)}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      ) : null}
-
-      {action.latest_approval ? (
-        <div className="flex flex-col gap-1 border-l-2 border-ink-muted pl-4 text-sm">
-          <p className="text-foreground">
-            Latest decision:{' '}
-            <span className="font-bold">{humanize(action.latest_approval.decision)}</span>
+          <p className="max-w-prose text-sm wrap-anywhere text-foreground">
+            {action.expected_effect ?? 'None given.'}
           </p>
-          {action.latest_approval.expires_at ? (
-            <p className="text-xs text-muted-foreground">
-              Expires {formatUtcTimestamp(action.latest_approval.expires_at)}
-            </p>
-          ) : null}
-          {action.latest_approval.typed_target ? (
-            <p className="text-muted-foreground">
-              Typed target: {action.latest_approval.typed_target}
-            </p>
-          ) : null}
-          {action.latest_approval.reason ? (
-            <p className="max-w-prose text-foreground">{action.latest_approval.reason}</p>
-          ) : null}
         </div>
-      ) : null}
-
-      {pendingDecision ? (
-        <form
-          onSubmit={handleReasonSubmit}
-          className="grid gap-4 border-l-2 border-ink-muted pl-4"
-        >
-          <div className="grid gap-2">
-            <Label htmlFor={`action-reason-${action.id}`}>
-              Reason to {pendingDecision} this action (required)
-            </Label>
-            <Textarea
-              id={`action-reason-${action.id}`}
-              placeholder={`Explain why you are ${DECISION_WORDS[pendingDecision].doing} this action`}
-              value={decisionReason}
-              onChange={(e) => setDecisionReason(e.target.value)}
-              required
-            />
-          </div>
-          <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setPendingDecision(null)
-                setDecisionReason('')
-              }}
-              disabled={isBusy}
-            >
-              Back
-            </Button>
-            <Button
-              type="submit"
-              size="sm"
-              variant={pendingDecision === 'block' ? 'destructive' : 'secondary'}
-              disabled={!decisionReason.trim() || isBusy}
-            >
-              {pendingDecision === 'block' ? 'Block action' : 'Cancel action'}
-            </Button>
-          </div>
-        </form>
-      ) : null}
-
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
-        <div className="flex flex-wrap items-center gap-2">
-          {canDryRun ? (
-            <Button type="button" onClick={handleDryRun} disabled={isBusy}>
-              {dryRunMutation.isPending ? 'Running dry-run…' : 'Request dry-run'}
-            </Button>
-          ) : null}
-
-          {canApprove ? (
-            <Button type="button" onClick={() => onOpenApprove(action)} disabled={isBusy}>
-              Approve {noun}
-            </Button>
-          ) : null}
-
-          {!canDryRun && !canApprove ? (
-            <span className="text-sm text-muted-foreground">
-              Nothing to do here while the action is {humanize(action.status)}.
-            </span>
-          ) : null}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={!canBlockOrCancel || isBusy}
-            onClick={() => {
-              setPendingDecision('block')
-              setDecisionReason('')
-            }}
-          >
-            Block action
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={!canBlockOrCancel || isBusy}
-            onClick={() => {
-              setPendingDecision('cancel')
-              setDecisionReason('')
-            }}
-          >
-            Cancel action
-          </Button>
-        </div>
+        {writtenBy ? (
+          <p className="text-[13px] text-muted-foreground md:col-span-2">Written by {writtenBy}</p>
+        ) : null}
       </div>
+
+      <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
+        <div>
+          <dt className="text-[13px] text-muted-foreground">Target</dt>
+          <dd className="text-foreground">{action.target}</dd>
+        </div>
+        {params.length > 0 ? (
+          params.map(([key, value]) => (
+            <div key={key}>
+              <dt className="text-[13px] text-muted-foreground">{key}</dt>
+              <dd className="text-foreground">{String(value)}</dd>
+            </div>
+          ))
+        ) : (
+          <div>
+            <dt className="text-[13px] text-muted-foreground">Parameters</dt>
+            <dd className="text-muted-foreground">none</dd>
+          </div>
+        )}
+      </dl>
+
+      <DryRunPanel action={action} />
+      <ProgressPanel action={action} headingRef={progressRef} approvalExpired={expiry.expired} />
+      <OutcomePanel action={action} />
+      <DecisionRecord action={action} approvalExpired={expiry.expired} />
+
+      {unknownStart ? (
+        <StartUnknown failure={startCheck.state.kind === 'checking' ? startCheck.state.failure : null} onCheck={() => void startCheck.checkNow()} />
+      ) : null}
+
+      {expiry.expired ? <ApprovalExpired at={expiry.at} byServer={expiry.by === 'server'} refusal={refusal} /> : null}
+
+      {notStarted ? (
+        <p className="text-sm text-foreground">
+          Starting it got no answer, and the check shows it did not start. You can start it again, or cancel it.
+        </p>
+      ) : null}
+
+      {executeError ? (
+        <p role="alert" className="text-sm text-critical-text">
+          Approved, but starting the execution failed:{' '}
+          <span className="wrap-anywhere">{describeError(executeError)}</span> Nothing retries on its
+          own. You can start it again, or cancel it.
+        </p>
+      ) : null}
+
+      {canOpenApproval || canExecute || (canBlock(action) && !unknownStart) || canCancel(action) ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+          <div className="flex flex-wrap items-center gap-2">
+            {canOpenApproval ? (
+              <Button ref={approveRef} type="button" onClick={openApproval}>
+                Approve {noun}
+              </Button>
+            ) : null}
+            {canExecute ? (
+              <Button type="button" onClick={execute} disabled={executeNow.isPending}>
+                {executeNow.isPending ? 'Starting…' : 'Execute approved action'}
+              </Button>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {canBlock(action) && !unknownStart ? (
+              <Button
+                ref={blockRef}
+                type="button"
+                variant="outline"
+                aria-expanded={decision === 'block'}
+                onClick={() => toggleDecision('block')}
+              >
+                Block action
+              </Button>
+            ) : null}
+            {canCancel(action) ? (
+              <Button
+                ref={cancelRef}
+                type="button"
+                variant="ghost"
+                aria-expanded={decision === 'cancel'}
+                onClick={() => toggleDecision('cancel')}
+              >
+                Cancel action
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {decision && (decision === 'block' ? canBlock(action) : canCancel(action)) ? (
+        <DecisionForm
+          key={decision}
+          action={action}
+          decision={decision}
+          opener={decision === 'block' ? blockRef : cancelRef}
+          onClose={() => setDecision(null)}
+        />
+      ) : null}
+
+      <ApprovalDialog
+        action={action}
+        open={approvalOpen}
+        openedHash={openedHash}
+        pending={approveFlow.isPending}
+        error={approveFlow.isError ? approveFlow.error : null}
+        onSubmit={approve}
+        onClose={() => setApprovalOpen(false)}
+        opener={approveRef}
+        fromRun={fromRun}
+        succeeded={approveFlow.isSuccess}
+        focusAfterSuccess={() => progressRef.current ?? cardRef.current}
+      />
+    </article>
+  )
+}
+
+/** A start that got no answer: it may have reached the server, so it is checked before anything else. */
+function StartUnknown({ failure, onCheck }: { failure: string | null; onCheck: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <p role="status" className="text-sm font-bold text-warning-text">
+        {failure === null ? (
+          "We don't know if it started. Checking…"
+        ) : (
+          <>
+            We don&apos;t know if it started. The check failed too (
+            <span className="wrap-anywhere">{failure}</span>); checking again every few seconds.
+          </>
+        )}
+      </p>
+      {failure !== null ? (
+        <Button type="button" variant="outline" size="sm" onClick={onCheck}>
+          Check again
+        </Button>
+      ) : null}
     </div>
+  )
+}
+
+/**
+ * The approval ran out (the server said so, or expires_at has passed). The backend approves only a fresh
+ * dry-run, so this action cannot be approved again: a new one comes only from a new investigation run.
+ */
+function ApprovalExpired({ at, byServer, refusal }: { at: string | null; byServer: boolean; refusal: ApiError | null }) {
+  const when = at ? formatUtcTimestamp(at) : null
+  return (
+    <section aria-label="Approval expired" className="flex flex-col gap-1 border-l-2 border-warning pl-4 text-sm">
+      <p className="font-bold text-foreground">
+        {byServer ? (
+          <>
+            The server no longer accepts this approval
+            {refusal ? <span className="font-normal wrap-anywhere"> ({refusal.message})</span> : null}.{' '}
+            {when ? `It was valid until ${when}.` : 'No expiry time was recorded.'}
+          </>
+        ) : (
+          `The approval expired at ${when}. It can no longer start this action.`
+        )}
+      </p>
+      <p className="max-w-prose text-foreground">
+        To try again: cancel this action, then choose Re-run investigation at the top of the page. A new action
+        is proposed only if the new run proposes one again, and it needs its own dry-run and approval.
+      </p>
+    </section>
   )
 }

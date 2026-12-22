@@ -1,10 +1,9 @@
 import { ChevronRightIcon } from 'lucide-react'
 import type { KeyboardEvent } from 'react'
 
-import { Tile } from '@/components/incident/Tile'
+import { MAP_HEIGHT_PX, MapPlaceholder, ServiceMapFrame } from '@/components/incident/ServiceMapFrame'
+import { ScrollBox } from '@/components/layout/ScrollBox'
 import { StateNote } from '@/components/layout/Section'
-import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
   TableBody,
@@ -14,6 +13,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { correctOrigin, type OriginLabel } from '@/lib/correctedOrigin'
+import { answerOf } from '@/lib/trustLine'
 import { fitLabel, layoutServiceMap } from '@/lib/mapLayout'
 import { useTopology } from '@/lib/queries'
 import { cn } from '@/lib/utils'
@@ -25,8 +25,12 @@ import type {
   TopologyNode,
 } from '@/types/api'
 
-/** 15-unit labels render at 14px (DESIGN.md), whatever the number of services. */
-const PX_PER_UNIT = 219 / 234
+/**
+ * 15-unit labels render at 14px (DESIGN.md), whatever the number of services. The graph never draws
+ * narrower than this scale allows, so the 14-unit origin label stays at 13px or more; where the tile is
+ * narrower (a phone), the graph scrolls sideways in its own box.
+ */
+const PX_PER_UNIT = MAP_HEIGHT_PX / 234
 /** A call with this share of 5xx or more is drawn as an error edge. */
 const ERROR_EDGE_RATE = 0.05
 
@@ -67,11 +71,14 @@ const isErrorEdge = (edge: TopologyEdge | undefined) =>
 function Graph({
   topology,
   originLabel,
+  originFrom,
   selectedService,
   onSelectService,
 }: {
   topology: IncidentTopology
   originLabel: OriginLabel
+  /** Set when the origin is the earlier run's answer: "From the earlier run, started …". */
+  originFrom: string | null
   selectedService: Service | null
   onSelectService: (service: Service | null) => void
 }) {
@@ -85,7 +92,8 @@ function Graph({
 
   const origin = topology.nodes.find((n) => n.role === 'origin')?.service
   const calls = layout.edges.map((e) => `${e.from} calls ${e.to}`).join(', ')
-  const label = `Service map: ${calls}. ${origin ? `${origin} is the ${originLabel.toLowerCase()}.` : 'No likely origin yet.'}`
+  const from = originFrom ? `, ${originFrom.charAt(0).toLowerCase()}${originFrom.slice(1)}` : ''
+  const label = `Service map: ${calls}. ${origin ? `${origin} is the ${originLabel.toLowerCase()}${from}.` : 'No likely origin yet.'}`
 
   return (
     <svg
@@ -94,7 +102,7 @@ function Graph({
       viewBox={`${x} ${y} ${width} ${height}`}
       preserveAspectRatio="xMidYMid meet"
       className="block w-full"
-      style={{ height: Math.round(height * PX_PER_UNIT) }}
+      style={{ height: Math.round(height * PX_PER_UNIT), minWidth: Math.round(width * PX_PER_UNIT) }}
     >
       {layout.edges.map((edge) => {
         const error = isErrorEdge(edgeByName.get(`${edge.from} ${edge.to}`))
@@ -208,7 +216,7 @@ function EdgeMetrics({ edges }: { edges: TopologyEdge[] }) {
       </summary>
       <div className="pt-2">
         {reported ? (
-          <Table>
+          <Table scrollLabel="Edge metrics">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead>From</TableHead>
@@ -246,7 +254,28 @@ interface ServiceMapProps {
   onSelectService: (service: Service | null) => void
   /** The rank-1 answer: a person's correction moves the origin. */
   answer?: HypothesisView
+  /** A run is in progress: no origin is drawn, because none has been answered yet. */
+  withholdOrigin?: boolean
+  /**
+   * The latest run ended without an answer and the page shows the earlier run's answer: the origin drawn is
+   * that answer's, labelled with where it is from. The topology's own origin is not used then.
+   */
+  earlier?: { answer: HypothesisView; label: string } | null
   className?: string
+}
+
+/** Marks `service` as the origin and nothing else. */
+function withOrigin(topology: IncidentTopology, service: Service): IncidentTopology {
+  const listed = topology.nodes.some((n) => n.service === service)
+  const nodes = topology.nodes.map((node) =>
+    node.service === service
+      ? { ...node, role: 'origin' as const }
+      : node.role === 'origin'
+        ? { ...node, role: 'unknown' as const }
+        : node,
+  )
+  if (!listed) nodes.push({ service, anomaly: 'none', role: 'origin' })
+  return { ...topology, nodes }
 }
 
 export function ServiceMap({
@@ -254,44 +283,38 @@ export function ServiceMap({
   selectedService,
   onSelectService,
   answer,
+  withholdOrigin = false,
+  earlier = null,
   className,
 }: ServiceMapProps) {
-  const { data: reported, isLoading, isError, error } = useTopology(incidentId)
-  const drawn = reported ? correctOrigin(reported, answer) : null
+  const { data: fetched, isLoading, isError, error } = useTopology(incidentId)
+  const reported =
+    fetched && withholdOrigin
+      ? {
+          ...fetched,
+          nodes: fetched.nodes.map((node) =>
+            node.role === 'origin' ? { ...node, role: 'unknown' as const } : node,
+          ),
+        }
+      : fetched
+  const fromEarlier = earlier && !withholdOrigin ? answerOf(earlier.answer) : null
+  const drawn =
+    reported && earlier && fromEarlier
+      ? {
+          topology: withOrigin(reported, fromEarlier.service),
+          originLabel: (fromEarlier.struckService ? 'Corrected origin' : 'Likely origin') as OriginLabel,
+        }
+      : reported
+        ? correctOrigin(reported, answer)
+        : null
   const topology = drawn?.topology
   const originLabel = drawn?.originLabel ?? 'Likely origin'
+  const originFrom = fromEarlier ? (earlier?.label ?? null) : null
 
   return (
-    <Tile
-      title="Service map"
-      className={className}
-      meta={
-        selectedService ? (
-          // The negative margin keeps the header its height, so the map does not move under the pointer.
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            className="-my-1"
-            onClick={() => onSelectService(null)}
-          >
-            Show all services
-          </Button>
-        ) : null
-      }
-    >
-      <p className="mb-2 text-[13px] text-ink-muted">
-        {selectedService ? (
-          <>
-            Filtered to <span className="font-bold text-ink">{selectedService}</span>.
-          </>
-        ) : (
-          'Select a service to filter hypotheses, signals and the timeline.'
-        )}
-      </p>
-
+    <ServiceMapFrame selectedService={selectedService} onSelectService={onSelectService} className={className}>
       {isLoading ? (
-        <Skeleton className="h-[219px] w-full" />
+        <MapPlaceholder />
       ) : isError ? (
         <StateNote tone="critical">
           {error instanceof Error ? error.message : 'The service map could not be loaded.'}
@@ -300,14 +323,22 @@ export function ServiceMap({
         <StateNote>Service topology is not available from the backend yet.</StateNote>
       ) : (
         <>
-          <div translate="no">
-            <Graph
-              topology={topology}
-              originLabel={originLabel}
-              selectedService={selectedService}
-              onSelectService={onSelectService}
-            />
-          </div>
+          <ScrollBox label="Service map">
+            <div translate="no">
+              <Graph
+                topology={topology}
+                originLabel={originLabel}
+                originFrom={originFrom}
+                selectedService={selectedService}
+                onSelectService={onSelectService}
+              />
+            </div>
+          </ScrollBox>
+          {originFrom ? (
+            <p data-earlier-run="" className="mt-2 text-[13px] font-bold text-ink">
+              <span className="font-normal text-ink-muted">{originLabel}:</span> <span>{originFrom}</span>
+            </p>
+          ) : null}
           <ul aria-label="Legend" className="mt-2 flex flex-wrap gap-4 text-[13px] text-ink-muted">
             {legend(originLabel).map(({ look, label, swatch }) => (
               <li key={look} className="flex items-center gap-1.5">
@@ -319,6 +350,6 @@ export function ServiceMap({
           <EdgeMetrics edges={topology.edges} />
         </>
       )}
-    </Tile>
+    </ServiceMapFrame>
   )
 }

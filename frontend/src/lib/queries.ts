@@ -1,8 +1,13 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { isInFlight } from '@/lib/actionState'
+import { AUDIT_PAGE_SIZE, type AuditUrlFilters } from '@/lib/auditView'
+import { USE_MOCKS } from '@/lib/config'
 import {
+  approveAction,
   decideAction,
   dryRunAction,
+  executeAction,
   getEvalResults,
   getIncident,
   getInvestigation,
@@ -12,6 +17,7 @@ import {
   listAlerts,
   listAuditLog,
   listEvidence,
+  listInvestigations,
   listIncidents,
   listLlmCalls,
   postAlert,
@@ -20,8 +26,10 @@ import {
   verifyAuditChain,
 } from '@/lib/api'
 import type {
-  ActionApprovalPayload,
-  AuditLogFilters,
+  ActionRecord,
+  ActionReasonPayload,
+  ApproveActionPayload,
+  AuditVerifyResult,
   EvidenceFilters,
   HypothesisReviewPayload,
   IncidentStatus,
@@ -33,6 +41,7 @@ export const queryKeys = {
   incidents: (status?: IncidentStatus) => ['incidents', status ?? 'all'] as const,
   incident: (id: string) => ['incident', id] as const,
   investigation: (id: string) => ['investigation', id] as const,
+  investigations: (incidentId: string) => ['investigations', incidentId] as const,
   // Evidence IDs are unique ONLY per investigation; investigationId must be in the key.
   evidenceList: (investigationId: string, filters?: EvidenceFilters) =>
     ['evidence', investigationId, 'list', filters?.type ?? 'all', filters?.service ?? 'all'] as const,
@@ -42,8 +51,11 @@ export const queryKeys = {
   stats: () => ['stats'] as const,
   topology: (incidentId: string) => ['topology', incidentId] as const,
   actions: (incidentId: string) => ['actions', incidentId] as const,
-  audit: (filters?: AuditLogFilters) =>
-    ['audit', filters?.actor ?? 'all', filters?.entity ?? '', filters?.q ?? ''] as const,
+  // The log list lives outside the ['audit'] prefix that writes invalidate: its pages are cursors,
+  // and refetching them one by one after new rows arrived would drop or repeat entries.
+  auditList: (filters: AuditUrlFilters) =>
+    ['auditLog', 'list', filters.actor ?? '', filters.entity ?? '', filters.q ?? '', filters.since ?? ''] as const,
+  auditEntry: (id: number) => ['auditLog', 'entry', id] as const,
   auditVerify: () => ['audit', 'verify'] as const,
   evaluation: () => ['evaluation'] as const,
 }
@@ -55,19 +67,41 @@ export function useIncidents(status?: IncidentStatus) {
   })
 }
 
-export function useIncident(id: string) {
+/** How often the incident page asks for the run's state while the event stream is down. */
+export const POLL_MS = 3000
+
+/** `pollMs` re-fetches on that interval: the fallback when the event stream is lost. */
+export function useIncident(id: string, pollMs = 0) {
   return useQuery({
     queryKey: queryKeys.incident(id),
     queryFn: () => getIncident(id),
     enabled: Boolean(id),
+    refetchInterval: pollMs > 0 ? pollMs : false,
   })
 }
 
-export function useInvestigation(id: string) {
+export function useInvestigation(id: string, pollMs = 0) {
   return useQuery({
     queryKey: queryKeys.investigation(id),
     queryFn: () => getInvestigation(id),
     enabled: Boolean(id),
+    // Polls only while it is not finished: a finished result does not change.
+    refetchInterval:
+      pollMs > 0
+        ? (query) => {
+            const status = query.state.data?.status
+            return status === 'done' || status === 'degraded' || status === 'failed' ? false : pollMs
+          }
+        : false,
+  })
+}
+
+/** The incident's runs, newest first. Only asked for when `enabled` (a re-run ended without an answer). */
+export function useInvestigations(incidentId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.investigations(incidentId),
+    queryFn: () => listInvestigations(incidentId),
+    enabled: enabled && Boolean(incidentId),
   })
 }
 
@@ -123,6 +157,7 @@ export function useRerunInvestigation(incidentId: string) {
     onSuccess: (res) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.incident(incidentId) })
       void queryClient.invalidateQueries({ queryKey: queryKeys.investigation(res.investigation_id) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.investigations(incidentId) })
       void queryClient.invalidateQueries({ queryKey: ['incidents'] })
       void queryClient.invalidateQueries({ queryKey: queryKeys.stats() })
       void queryClient.invalidateQueries({ queryKey: ['audit'] })
@@ -160,59 +195,168 @@ export function useReviewHypothesis(incidentId: string) {
   })
 }
 
-export function useActions(incidentId: string) {
+/** While an action runs, ask again every few seconds in case the event stream dropped (reads only). */
+const IN_FLIGHT_POLL_MS = 5000
+
+/**
+ * How often to re-read the actions: `streamPollMs` while the event stream is down (nothing else would say
+ * they changed), else every few seconds while one runs, else not at all.
+ */
+export function actionsPollMs(
+  data: readonly ActionRecord[] | null | undefined,
+  streamPollMs: number,
+): number | false {
+  if (streamPollMs > 0) return streamPollMs
+  return data?.some(isInFlight) ? IN_FLIGHT_POLL_MS : false
+}
+
+/** `pollMs` is the page's polling while the event stream is down (0 while it is up). */
+export function useActions(incidentId: string, pollMs = 0) {
   return useQuery({
     queryKey: queryKeys.actions(incidentId),
     queryFn: () => listActions(incidentId),
     enabled: Boolean(incidentId),
+    refetchInterval: (query) => (USE_MOCKS ? false : actionsPollMs(query.state.data, pollMs)),
   })
 }
+
+/** A write changes what the page shows in several places, so every settle (also a refusal) re-reads them. */
+function useRefreshAfterWrite(incidentId: string) {
+  const queryClient = useQueryClient()
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.actions(incidentId) })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.incident(incidentId) })
+    void queryClient.invalidateQueries({ queryKey: ['investigation'] })
+    void queryClient.invalidateQueries({ queryKey: ['incidents'] })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.topology(incidentId) })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.stats() })
+    void queryClient.invalidateQueries({ queryKey: ['audit'] })
+  }
+}
+
+// None of the writes below retries: a failed or unanswered POST is shown, and a person decides.
 
 export function useDryRunAction(incidentId: string) {
-  const queryClient = useQueryClient()
-
+  const refresh = useRefreshAfterWrite(incidentId)
   return useMutation({
     mutationFn: (actionId: string) => dryRunAction(actionId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.actions(incidentId) })
-      void queryClient.invalidateQueries({ queryKey: ['audit'] })
-    },
+    retry: false,
+    onSettled: refresh,
   })
 }
 
-export function useDecideAction(incidentId: string) {
-  const queryClient = useQueryClient()
+export interface ApproveResult {
+  action: ActionRecord
+  /** Approval went through but starting the execution was refused or failed. Null otherwise. */
+  executeError: Error | null
+}
 
+/**
+ * One click, two writes: approve, then execute only if approve succeeded (the approval token lasts
+ * minutes and nothing else starts the execution). A refused approve throws; a refused execute is
+ * returned so the card can show it next to the approved action.
+ */
+export function useApproveAndExecute(incidentId: string) {
+  const refresh = useRefreshAfterWrite(incidentId)
   return useMutation({
-    mutationFn: ({
+    mutationFn: async ({
       actionId,
       payload,
     }: {
       actionId: string
-      payload: ActionApprovalPayload
-    }) => decideAction(actionId, payload),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.actions(incidentId) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.incident(incidentId) })
-      void queryClient.invalidateQueries({ queryKey: ['investigation'] })
-      void queryClient.invalidateQueries({ queryKey: ['incidents'] })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.topology(incidentId) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.stats() })
-      void queryClient.invalidateQueries({ queryKey: ['audit'] })
+      payload: ApproveActionPayload
+    }): Promise<ApproveResult> => {
+      const approved = await approveAction(actionId, payload)
+      try {
+        return { action: await executeAction(actionId), executeError: null }
+      } catch (err) {
+        return { action: approved, executeError: err instanceof Error ? err : new Error(String(err)) }
+      }
     },
+    retry: false,
+    onSettled: refresh,
   })
 }
 
-export function useAuditLog(filters?: AuditLogFilters) {
-  return useQuery({
-    queryKey: queryKeys.audit(filters),
-    queryFn: () => listAuditLog(filters),
-  })
-}
-
-export function useVerifyAuditChain() {
+/** The manual start of an action that was approved but not started. */
+export function useExecuteAction(incidentId: string) {
+  const refresh = useRefreshAfterWrite(incidentId)
   return useMutation({
-    mutationFn: () => verifyAuditChain(),
+    mutationFn: (actionId: string) => executeAction(actionId),
+    retry: false,
+    onSettled: refresh,
+  })
+}
+
+export function useDecideAction(incidentId: string) {
+  const refresh = useRefreshAfterWrite(incidentId)
+  return useMutation({
+    mutationFn: ({ actionId, payload }: { actionId: string; payload: ActionReasonPayload }) =>
+      decideAction(actionId, payload),
+    retry: false,
+    onSettled: refresh,
+  })
+}
+
+/**
+ * The audit log as pages of AUDIT_PAGE_SIZE, newest first. Each older page asks for before_id = the oldest
+ * entry loaded, so a row written meanwhile can neither repeat nor open a gap. The pages are never refetched
+ * behind the reader's back (that would shift them); "Refresh" resets to the newest page.
+ */
+export function useAuditList(filters: AuditUrlFilters) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.auditList(filters),
+    queryFn: ({ pageParam }) =>
+      listAuditLog({ ...filters, limit: AUDIT_PAGE_SIZE, ...(pageParam === null ? {} : { before_id: pageParam }) }),
+    initialPageParam: null as number | null,
+    getNextPageParam: (lastPage) =>
+      lastPage.length >= AUDIT_PAGE_SIZE ? lastPage[lastPage.length - 1].id : undefined,
+    retry: false, // a failure is shown with "Try again"; a 422 would only repeat itself
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
+}
+
+/** One entry by id: the newest entry below id + 1. Null when the log has no such entry. */
+export function useAuditEntry(id: number | null) {
+  return useQuery({
+    queryKey: queryKeys.auditEntry(id ?? 0),
+    queryFn: async () => {
+      const [found] = await listAuditLog({ before_id: (id as number) + 1, limit: 1 })
+      return found?.id === id ? found : null
+    },
+    enabled: id !== null,
+    retry: false,
+    staleTime: Infinity,
+  })
+}
+
+function isVerifyResult(value: unknown): value is AuditVerifyResult {
+  const v = value as Partial<AuditVerifyResult> | null
+  return (
+    typeof v?.valid === 'boolean' &&
+    typeof v.checked_entries === 'number' &&
+    (v.valid || typeof v.broken_at_id === 'number')
+  )
+}
+
+/**
+ * The hash-chain check over the whole log. An answer that is not shaped like one is an error, so a bad
+ * reply can never read as "intact". It is not retried and not kept: every visit checks again.
+ */
+export function useAuditChain() {
+  return useQuery({
+    queryKey: queryKeys.auditVerify(),
+    queryFn: async () => {
+      const result = await verifyAuditChain()
+      if (!isVerifyResult(result)) throw new Error('The check returned an answer that could not be read.')
+      return result
+    },
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
   })
 }
 

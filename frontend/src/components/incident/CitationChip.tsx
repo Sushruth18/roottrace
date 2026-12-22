@@ -119,11 +119,14 @@ interface MechanismTextProps {
   as?: 'p' | 'span'
   /** Every ID is a plain reference, with no verification behind it. */
   reference?: boolean
+  /** An ID that is not in the evidence list stays in the text as it was written, instead of vanishing. */
+  keepUnknown?: boolean
 }
 
 /**
  * Model text with evidence IDs as chips. IDs not in the evidence list (or
  * hallucinated) render as nothing; a bracket group with no chips left vanishes.
+ * With `keepUnknown`, an ID that is not in the list stays as plain text instead.
  */
 export function MechanismText({
   text,
@@ -133,6 +136,7 @@ export function MechanismText({
   className,
   as: Tag = 'p',
   reference = false,
+  keepUnknown = false,
 }: MechanismTextProps) {
   const nodes: ReactNode[] = []
   let lastIndex = 0
@@ -143,10 +147,12 @@ export function MechanismText({
     let before = text.slice(lastIndex, index)
 
     const chips: ReactNode[] = []
+    let known = 0
     for (const idMatch of run.matchAll(new RegExp(ID_SOURCE, 'g'))) {
       const id = idMatch[0]
       const verification = verificationById?.get(id)
       if (validEvidenceIds.has(id) && verification !== 'hallucinated') {
+        known += 1
         chips.push(
           <CitationChip
             key={`${id}-${index}-${idMatch.index}`}
@@ -157,7 +163,16 @@ export function MechanismText({
             onSelect={onSelectEvidence}
           />,
         )
+      } else if (keepUnknown) {
+        chips.push(<span key={`${id}-${index}-${idMatch.index}`} translate="no">{id}</span>)
       }
+    }
+
+    // Nothing in this run is an item we have: leave it exactly as written, brackets and all.
+    if (keepUnknown && known === 0) {
+      nodes.push(text.slice(lastIndex, index) + run)
+      lastIndex = index + run.length
+      continue
     }
 
     // "rose (E-M-001)." with nothing to show reads "rose." rather than "rose ."

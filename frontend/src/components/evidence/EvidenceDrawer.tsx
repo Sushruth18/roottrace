@@ -29,6 +29,11 @@ interface EvidenceDrawerProps {
   investigationId: string
   /** Undefined until the investigation has loaded. */
   hypotheses: HypothesisView[] | undefined
+  /**
+   * The IDs the reader can see, top to bottom (the Signals tab's rows). Previous and next follow it.
+   * Without it, or when the open item is not in it, they follow the whole list.
+   */
+  order?: readonly string[]
   /** Changes each time the drawer opens: focus moves to the heading. A swap does not change it. */
   focusRequest: number
   onStep: (evidenceId: string) => void
@@ -39,6 +44,7 @@ export function EvidenceDrawer({
   evidenceId,
   investigationId,
   hypotheses,
+  order,
   focusRequest,
   onStep,
   onClose,
@@ -46,7 +52,7 @@ export function EvidenceDrawer({
   const titleRef = useRef<HTMLHeadingElement>(null)
   const prevRef = useRef<HTMLButtonElement>(null)
   const nextRef = useRef<HTMLButtonElement>(null)
-  // The whole list, in the table's order, whatever the table is filtered to or showing.
+  // The whole list, in the API's order: what the drawer steps through unless the page gave it an order.
   const { data: items, isError, isFetching, error } = useEvidenceList(investigationId)
 
   // The content stays while the panel slides out.
@@ -73,14 +79,18 @@ export function EvidenceDrawer({
 
   if (!id) return null
 
-  const index = items?.findIndex((item) => item.id === id) ?? -1
-  const item = items?.[index]
+  const item = items?.find((candidate) => candidate.id === id)
+  // The rows in view when the page gave their order and this item is one of them; the whole list otherwise.
+  const sequence: readonly { id: string }[] | undefined = order?.includes(id)
+    ? order.map((orderedId) => ({ id: orderedId }))
+    : items
+  const index = sequence?.findIndex((entry) => entry.id === id) ?? -1
 
   const step = (by: 1 | -1) => {
-    const to = items && stepEvidence(items, id, by)
-    if (!items || !to) return
+    const to = sequence && stepEvidence(sequence, id, by)
+    if (!sequence || !to) return
     // The button is about to be disabled, which would drop focus out of the drawer.
-    const atEnd = to === items[by < 0 ? 0 : items.length - 1].id
+    const atEnd = to === sequence[by < 0 ? 0 : sequence.length - 1].id
     if (atEnd && document.activeElement === (by < 0 ? prevRef : nextRef).current) {
       titleRef.current?.focus({ preventScroll: true })
     }
@@ -110,7 +120,7 @@ export function EvidenceDrawer({
     >
       <header className="flex flex-col gap-3 border-b border-line px-6 pt-4 pb-4.5">
         <div className="flex items-center gap-2">
-          {item && items ? (
+          {item && sequence ? (
             <>
               <Button
                 ref={prevRef}
@@ -124,7 +134,7 @@ export function EvidenceDrawer({
                 <ChevronLeftIcon aria-hidden />
               </Button>
               <span className="min-w-16 text-center text-[13px] text-ink-muted">
-                {index + 1} of {items.length}
+                {index + 1} of {sequence.length}
               </span>
               <Button
                 ref={nextRef}
@@ -132,7 +142,7 @@ export function EvidenceDrawer({
                 variant="outline"
                 size="icon"
                 aria-label="Next evidence"
-                disabled={index === items.length - 1}
+                disabled={index === sequence.length - 1}
                 onClick={() => step(1)}
               >
                 <ChevronRightIcon aria-hidden />

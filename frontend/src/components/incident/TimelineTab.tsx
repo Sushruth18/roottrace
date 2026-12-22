@@ -1,28 +1,34 @@
+import { MechanismText } from '@/components/incident/CitationChip'
 import { Section, StateNote } from '@/components/layout/Section'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { useEvidenceTrigger, type SelectEvidence } from '@/lib/openEvidence'
-import { humanize } from '@/lib/statusStyles'
-import type {
-  ActionRecord,
-  Alert,
-  CitationVerification,
-  Investigation,
-  ReviewVerdict,
-  Service,
-  TimelineEvent,
-  TimelineEventKind,
-} from '@/types/api'
+import type { SelectEvidence } from '@/lib/openEvidence'
+import { buildTimeline, withGaps, type TimelineEntry } from '@/lib/timeline'
+import { capitalize } from '@/lib/statusStyles'
+import { cn } from '@/lib/utils'
+import type { ActionRecord, Alert, EvidenceItem, Investigation, Service } from '@/types/api'
 
-const KIND_STYLES: Record<TimelineEventKind, string> = {
-  alert: 'border-critical text-critical',
-  change: 'border-warning text-warning',
-  investigation: 'border-dashed border-ink-muted text-foreground',
-  review: 'border-primary text-primary',
-  action: 'border-line-strong text-foreground',
+/** Where a part of the timeline comes from, and how loading it went. */
+export interface TimelineSource {
+  name: string
+  isLoading: boolean
+  isError: boolean
+  error: unknown
+  refetch: () => unknown
 }
 
-const KIND_LABELS: Record<TimelineEventKind, string> = {
+interface TimelineTabProps {
+  alerts: Alert[]
+  investigation: Investigation | null
+  actions: ActionRecord[] | null | undefined
+  evidence: readonly EvidenceItem[] | undefined
+  /** The investigation and the actions, which load after the incident does. */
+  sources: TimelineSource[]
+  selectedService: Service | null
+  onClearService: () => void
+  onSelectEvidence: SelectEvidence
+}
+
+const KIND_LABELS: Record<TimelineEntry['kind'], string> = {
   alert: 'Alert',
   change: 'Change',
   investigation: 'Investigation',
@@ -30,211 +36,155 @@ const KIND_LABELS: Record<TimelineEventKind, string> = {
   action: 'Action',
 }
 
-const VERDICT_PAST: Record<ReviewVerdict, string> = {
-  confirm: 'confirmed',
-  correct: 'corrected',
-  reject: 'rejected',
+/** An alert says its severity. Colour only marks a fault; the words carry the same meaning. */
+function labelOf(entry: TimelineEntry): string {
+  if (entry.kind === 'alert') return `${capitalize(entry.tone === 'critical' ? 'critical' : entry.tone === 'warning' ? 'warning' : 'info')} alert`
+  return KIND_LABELS[entry.kind]
 }
 
-function isValidTimestamp(iso: string | null | undefined): iso is string {
-  return Boolean(iso && iso.trim() && !Number.isNaN(Date.parse(iso)))
-}
-
-function formatUtcTimestamp(iso: string): string {
-  return new Date(iso).toISOString().replace('T', ' ').slice(0, 19) + 'Z'
-}
-
-interface TimelineTabProps {
-  alerts: Alert[]
-  investigation: Investigation | null
-  actions: ActionRecord[] | null | undefined
-  selectedService: Service | null
-  onSelectEvidence: SelectEvidence
-}
+const TONE_TEXT = { critical: 'text-critical-text', warning: 'text-warning-text' } as const
+const TONE_DOT = { critical: 'bg-critical', warning: 'bg-warning' } as const
 
 export function TimelineTab({
   alerts,
   investigation,
   actions,
+  evidence,
+  sources,
   selectedService,
+  onClearService,
   onSelectEvidence,
 }: TimelineTabProps) {
-  const events: TimelineEvent[] = []
-  const validEvidenceIds = new Set<string>(investigation?.evidence_ids ?? [])
+  const loading = sources.filter((source) => source.isLoading)
+  const failed = sources.filter((source) => source.isError)
 
-  for (const alert of alerts) {
-    if (!isValidTimestamp(alert.started_at)) continue
-    events.push({
-      id: `alert-${alert.id}`,
-      at: alert.started_at,
-      kind: 'alert',
-      title: `Alert firing: ${alert.name}`,
-      detail: alert.summary || `${alert.severity} alert`,
-      service: alert.service,
-      badge: alert.severity,
-    })
+  const all = buildTimeline({ alerts, investigation, actions, evidence })
+  // An entry that names no service belongs to every view of the incident.
+  const entries = selectedService ? all.filter((e) => !e.service || e.service === selectedService) : all
+  const validIds = new Set<string>(evidence?.map((item) => item.id) ?? [])
+
+  let body
+  if (loading.length > 0) {
+    body = <StateNote>Loading timeline…</StateNote>
+  } else if (entries.length === 0) {
+    body =
+      all.length > 0 && selectedService ? (
+        <div className="flex flex-col items-start gap-2">
+          <StateNote className="pb-0">
+            No events involve <span translate="no">{selectedService}</span>.
+          </StateNote>
+          <Button type="button" variant="outline" size="sm" onClick={onClearService}>
+            Show all services
+          </Button>
+        </div>
+      ) : failed.length > 0 ? null : (
+        <StateNote>No events have been recorded for this incident yet.</StateNote>
+      )
+  } else {
+    body = (
+      <ol className="flex flex-col">
+        {withGaps(entries).map((row, index) => {
+          if (row.type === 'day') {
+            return (
+              <li key={`day-${row.date}`} className={cn('pb-1 text-[13px] font-bold text-ink-muted', index > 0 && 'pt-3')}>
+                {row.date}
+              </li>
+            )
+          }
+          if (row.type === 'gap') {
+            return (
+              <li key={`gap-${index}`} className="grid grid-cols-[4.75rem_minmax(0,1fr)] gap-x-3">
+                <span aria-hidden />
+                <span className="border-l border-line py-1.5 pl-4 text-[13px] text-ink-muted italic">{row.label}</span>
+              </li>
+            )
+          }
+          return (
+            <EntryRow
+              key={row.entry.id}
+              entry={row.entry}
+              validIds={validIds}
+              onSelectEvidence={onSelectEvidence}
+            />
+          )
+        })}
+      </ol>
+    )
   }
-
-  if (investigation) {
-    if (isValidTimestamp(investigation.started_at)) {
-      events.push({
-        id: `inv-start-${investigation.id}`,
-        at: investigation.started_at,
-        kind: 'investigation',
-        title: `Investigation started (${investigation.mode ?? 'live'})`,
-        detail: `Status: ${humanize(investigation.status)}`,
-        badge: investigation.id.slice(0, 8),
-      })
-    }
-    if (isValidTimestamp(investigation.finished_at)) {
-      events.push({
-        id: `inv-end-${investigation.id}`,
-        at: investigation.finished_at,
-        kind: 'investigation',
-        title: `Investigation ${humanize(investigation.status)}`,
-        detail: investigation.model ? `Model: ${investigation.model}` : 'Completed',
-        badge: humanize(investigation.status),
-      })
-    }
-
-    for (const cc of investigation.considered_changes) {
-      if (!isValidTimestamp(cc.at)) continue
-      const hasValidChip = Boolean(cc.evidence_id && validEvidenceIds.has(cc.evidence_id))
-      events.push({
-        id: `change-${cc.change_event_id ?? cc.evidence_id ?? cc.at}`,
-        at: cc.at,
-        kind: 'change',
-        title: `Change evaluated: ${humanize(cc.verdict)}`,
-        detail: cc.reason,
-        service: (cc.service as Service | null | undefined) ?? null,
-        badge: humanize(cc.verdict),
-        evidence_id: hasValidChip ? cc.evidence_id : null,
-        verification: 'verified',
-      })
-    }
-
-    for (const hyp of investigation.hypotheses) {
-      if (hyp.review && isValidTimestamp(hyp.review.at)) {
-        events.push({
-          id: `review-${hyp.id}`,
-          at: hyp.review.at,
-          kind: 'review',
-          title: `Hypothesis ${hyp.rank} ${VERDICT_PAST[hyp.review.verdict] ?? hyp.review.verdict} by ${hyp.review.user.name}`,
-          detail: hyp.review.note ?? `Status: ${humanize(hyp.status)}`,
-          service: hyp.suspected_service,
-          badge: humanize(hyp.status),
-        })
-      }
-    }
-  }
-
-  for (const action of actions ?? []) {
-    if (isValidTimestamp(action.created_at)) {
-      events.push({
-        id: `action-created-${action.id}`,
-        at: action.created_at,
-        kind: 'action',
-        title: `Action proposed: ${humanize(action.action_id)}`,
-        detail: action.rationale ?? `Target: ${action.target}`,
-        service: action.target,
-        badge: `${action.risk} risk`,
-      })
-    }
-    if (isValidTimestamp(action.executed_at)) {
-      events.push({
-        id: `action-executed-${action.id}`,
-        at: action.executed_at,
-        kind: 'action',
-        title: `Action executed: ${humanize(action.action_id)}`,
-        detail: `Target: ${action.target}`,
-        service: action.target,
-        badge: 'executed',
-      })
-    }
-    if (isValidTimestamp(action.verified_at)) {
-      events.push({
-        id: `action-verified-${action.id}`,
-        at: action.verified_at,
-        kind: 'action',
-        title: `Action ${humanize(action.status)}: ${humanize(action.action_id)}`,
-        detail: `Post-remediation checks on ${action.target}`,
-        service: action.target,
-        badge: humanize(action.status),
-      })
-    }
-  }
-
-  const filteredEvents = selectedService
-    ? events.filter((ev) => !ev.service || ev.service === selectedService)
-    : events
-
-  const sortedEvents = [...filteredEvents].sort(
-    (a, b) => Date.parse(a.at) - Date.parse(b.at),
-  )
 
   return (
     <Section
       title="Timeline"
+      description={loading.length === 0 && entries.length > 0 ? 'Times are UTC. Each line says what was known at that moment.' : undefined}
     >
-      {sortedEvents.length === 0 ? (
-        <StateNote>No timestamped events recorded yet.</StateNote>
-      ) : (
-        <ol className="flex flex-col border-l">
-          {sortedEvents.map((ev) => (
-            <li key={ev.id} className="flex flex-col gap-1 py-3 pl-6">
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="text-muted-foreground">{formatUtcTimestamp(ev.at)}</span>
-                <Badge variant="outline" className={KIND_STYLES[ev.kind]}>
-                  {KIND_LABELS[ev.kind]}
-                </Badge>
-                {ev.service ? (
-                  <span translate="no" className="text-muted-foreground">
-                    {ev.service}
-                  </span>
-                ) : null}
-                {ev.badge ? (
-                  <span className="ml-auto text-muted-foreground">{ev.badge}</span>
-                ) : null}
-              </div>
-
-              <p className="text-sm font-bold text-foreground">{ev.title}</p>
-              <p className="max-w-prose text-sm text-muted-foreground">{ev.detail}</p>
-
-              {ev.evidence_id ? (
-                <div className="pt-1">
-                  <OpenButton
-                    evidenceId={ev.evidence_id}
-                    verification={ev.verification}
-                    onSelectEvidence={onSelectEvidence}
-                  />
-                </div>
-              ) : null}
-            </li>
+      {loading.length === 0 && failed.length > 0 ? (
+        <div className="flex flex-col items-start gap-2">
+          {failed.map((source) => (
+            <StateNote key={source.name} tone="critical" className="pb-0">
+              The {source.name} could not be loaded, so this timeline is incomplete
+              {source.error instanceof Error ? `: ${source.error.message}` : '.'}
+            </StateNote>
           ))}
-        </ol>
-      )}
+          <Button type="button" variant="outline" size="sm" onClick={() => failed.forEach((s) => void s.refetch())}>
+            Try again
+          </Button>
+        </div>
+      ) : null}
+      {body}
     </Section>
   )
 }
 
-function OpenButton({
-  evidenceId,
-  verification,
+function EntryRow({
+  entry,
+  validIds,
   onSelectEvidence,
 }: {
-  evidenceId: string
-  verification?: CitationVerification
+  entry: TimelineEntry
+  validIds: ReadonlySet<string>
   onSelectEvidence: SelectEvidence
 }) {
+  const text = (value: string, className?: string) => (
+    <MechanismText
+      as="span"
+      reference
+      keepUnknown
+      text={value}
+      validEvidenceIds={validIds}
+      onSelectEvidence={onSelectEvidence}
+      className={className}
+    />
+  )
+
   return (
-    <Button
-      type="button"
-      variant="outline"
-      size="xs"
-      {...useEvidenceTrigger(evidenceId)}
-      onClick={(event) => onSelectEvidence(evidenceId, verification, event.currentTarget)}
-    >
-      Open <span className="font-mono font-normal">{evidenceId}</span>
-    </Button>
+    <li className="grid grid-cols-[4.75rem_minmax(0,1fr)] gap-x-3">
+      <time dateTime={entry.at} className="pt-0.5 text-[13px] text-ink-muted tabular-nums">
+        {entry.at.slice(11, 19)}
+      </time>
+      <div className="relative flex min-w-0 flex-col gap-0.5 border-l border-line pb-3 pl-4">
+        <span
+          aria-hidden
+          className={cn(
+            'absolute top-2 -left-[4.5px] size-2 rounded-full',
+            entry.tone ? TONE_DOT[entry.tone] : 'bg-line-strong',
+          )}
+        />
+        <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          {/* The label names the kind. A headline that already starts with it ("Investigation started") needs none. */}
+          {entry.headline.startsWith(labelOf(entry)) ? null : (
+            <span className={cn('text-[13px] font-bold', entry.tone ? TONE_TEXT[entry.tone] : 'text-ink-muted')}>
+              {labelOf(entry)}{' '}
+            </span>
+          )}
+          {text(entry.headline, cn('font-bold', entry.headline.startsWith(labelOf(entry)) && entry.tone && TONE_TEXT[entry.tone]))}
+        </p>
+        {entry.details?.map((detail, i) => (
+          <p key={i} className="max-w-prose">
+            {text(detail, 'text-ink-muted')}
+          </p>
+        ))}
+        {entry.writtenBy ? <p className="text-xs text-ink-muted">Written by {entry.writtenBy}</p> : null}
+      </div>
+    </li>
   )
 }

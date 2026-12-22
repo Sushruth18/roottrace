@@ -50,6 +50,9 @@ import type {
   StartInvestigationResponse,
 } from '@/types/api'
 
+/** The one signed-in person, in reviews, approvals and the audit log (the live API also has one). */
+const MOCK_USER_ID = 'd3c3b75b-291e-4292-aee9-8f2b41d77793'
+
 const SEVERITY_RANK: Record<AlertSeverity, number> = {
   info: 0,
   warning: 1,
@@ -321,7 +324,7 @@ export async function mockPostAlert(payload: NewAlert): Promise<PostAlertRespons
     name: payload.name,
     service: payload.service,
     severity: payload.severity,
-  }, 'USR-0001')
+  }, MOCK_USER_ID)
 
   return {
     alert: { ...newAlert },
@@ -495,7 +498,7 @@ export async function mockReviewHypothesis(
         corrected_category:
           payload.verdict === 'correct' ? (payload.corrected_category ?? null) : null,
         note: cleanNote,
-        user: { id: 'USR-0001', name: 'Local Responder' },
+        user: { id: MOCK_USER_ID, name: 'Local Responder' },
         at: nowIso,
       },
       review_note: cleanNote,
@@ -517,7 +520,7 @@ export async function mockReviewHypothesis(
         status: updated.status,
         note: cleanNote,
       },
-      'USR-0001',
+      MOCK_USER_ID,
     )
     return { hypothesis: updated }
   }
@@ -530,7 +533,6 @@ export async function mockReviewHypothesis(
 // `?mock=` in the page URL: not_verified, unknown, fail (the executor refuses), refuse (approve is
 // refused by policy) or refuse-execute (approve works, execute is refused). Default: verified.
 
-const MOCK_USER_ID = 'd3c3b75b-291e-4292-aee9-8f2b41d77793'
 const DRY_RUN_MS = 900
 const EXECUTE_MS = 3000
 const CHECK_EVERY_S = 4

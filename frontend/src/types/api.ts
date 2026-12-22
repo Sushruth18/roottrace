@@ -586,22 +586,3 @@ export interface AuditVerifyResult {
   checked_entries: number
   broken_at_id: number | null
 }
-
-export type TimelineEventKind =
-  | 'alert'
-  | 'change'
-  | 'investigation'
-  | 'review'
-  | 'action'
-
-export interface TimelineEvent {
-  id: string
-  at: string
-  kind: TimelineEventKind
-  title: string
-  detail: string
-  service?: Service | null
-  badge?: string
-  evidence_id?: string | null
-  verification?: CitationVerification
-}

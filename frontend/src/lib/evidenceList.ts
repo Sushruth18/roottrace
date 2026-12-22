@@ -1,9 +1,9 @@
 /** Reading the evidence list: stepping through it, and what the answer's citations say about an item. */
 
-import type { EvidenceItem, HypothesisView } from '@/types/api'
+import type { HypothesisView } from '@/types/api'
 
 /** The ID one step along the list, or null past either end (no wrapping). */
-export function stepEvidence(items: EvidenceItem[], id: string, step: 1 | -1): string | null {
+export function stepEvidence(items: readonly { id: string }[], id: string, step: 1 | -1): string | null {
   const index = items.findIndex((item) => item.id === id)
   return index < 0 ? null : (items[index + step]?.id ?? null)
 }

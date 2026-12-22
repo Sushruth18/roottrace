@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import type { UseQueryResult } from '@tanstack/react-query'
 import { Link, useParams, useSearchParams } from 'react-router'
 
 import { ActionsTab } from '@/components/actions/ActionsTab'
@@ -12,10 +13,11 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { observeInvestigation, reduceRun, runIsActive } from '@/lib/investigationRun'
-import { POLL_MS, useActions, useIncident, useInvestigation } from '@/lib/queries'
+import { POLL_MS, useActions, useEvidenceList, useIncident, useInvestigation } from '@/lib/queries'
 import { readEvidenceParam, withEvidenceParam } from '@/lib/evidenceParam'
 import { OpenEvidenceContext, returnFocus, type SelectEvidence } from '@/lib/openEvidence'
 import { useIncidentStream } from '@/lib/useIncidentStream'
+import { useSignalsView } from '@/lib/useSignalsView'
 import type { Service } from '@/types/api'
 import { WORKSPACE_TABS, type WorkspaceTab } from '@/types/domain'
 
@@ -31,6 +33,14 @@ const TAB_LABELS: Record<WorkspaceTab, string> = {
 function isWorkspaceTab(value: string | null): value is WorkspaceTab {
   return (WORKSPACE_TABS as readonly string[]).includes(value ?? '')
 }
+
+/** The part of a query result a timeline source reports. */
+const pick = ({ isLoading, isError, error, refetch }: Pick<UseQueryResult, 'isLoading' | 'isError' | 'error' | 'refetch'>) => ({
+  isLoading,
+  isError,
+  error,
+  refetch,
+})
 
 export function IncidentWorkspacePage() {
   const { id = '' } = useParams()
@@ -52,6 +62,17 @@ export function IncidentWorkspacePage() {
   const latestInvestigationId = latestInvestigation?.id ?? ''
   const investigationQuery = useInvestigation(latestInvestigationId, pollMs)
   const actionsQuery = useActions(id)
+  // The whole evidence list, once: the Signals tab, the Timeline's chips and the drawer all read it.
+  const evidenceQuery = useEvidenceList(latestInvestigationId)
+  const signals = useSignalsView({
+    items: evidenceQuery.data,
+    hypotheses: investigationQuery.data?.hypotheses,
+    params: searchParams,
+    // Filters change in place: they are not places to go back to.
+    setParams: (next) => setSearchParams(next, { replace: true }),
+    mapService: selectedService,
+    selectedEvidence,
+  })
 
   // The stream's steps, plus what the fetched incident says: they agree, or one is ahead of the other.
   const observedAt = incidentQuery.dataUpdatedAt
@@ -191,8 +212,17 @@ export function IncidentWorkspacePage() {
 
           <TabsContent value="signals" className="grid grid-cols-1 gap-8">
             <SignalsTab
-              investigationId={investigation?.id ?? ''}
-              selectedService={selectedService}
+              investigationId={latestInvestigationId}
+              query={{
+                items: evidenceQuery.data,
+                isLoading: evidenceQuery.isLoading,
+                isError: evidenceQuery.isError,
+                error: evidenceQuery.error,
+                refetch: evidenceQuery.refetch,
+              }}
+              citationsKnown={Boolean(investigationQuery.data)}
+              view={signals}
+              mapService={selectedService}
               onSelectEvidence={handleSelectEvidence}
             />
           </TabsContent>
@@ -202,7 +232,15 @@ export function IncidentWorkspacePage() {
               alerts={alerts}
               investigation={investigation}
               actions={actionsQuery.data}
+              evidence={evidenceQuery.data}
+              sources={[
+                ...(latestInvestigationId
+                  ? [{ name: 'investigation', ...pick(investigationQuery) }]
+                  : []),
+                { name: 'actions', ...pick(actionsQuery) },
+              ]}
               selectedService={selectedService}
+              onClearService={() => setSelectedService(null)}
               onSelectEvidence={handleSelectEvidence}
             />
           </TabsContent>
@@ -216,6 +254,7 @@ export function IncidentWorkspacePage() {
           evidenceId={selectedEvidence}
           investigationId={latestInvestigationId}
           hypotheses={investigation?.hypotheses}
+          order={tab === 'signals' ? signals.visibleIds : undefined}
           focusRequest={focusRequest}
           onStep={showEvidence}
           onClose={closeEvidence}

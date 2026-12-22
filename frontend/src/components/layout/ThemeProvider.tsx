@@ -10,19 +10,17 @@ function browserController(): ThemeController {
       getItem: (key) => window.localStorage.getItem(key),
       setItem: (key, value) => window.localStorage.setItem(key, value),
     },
-    darkQuery: window.matchMedia('(prefers-color-scheme: dark)'),
     root: document.documentElement,
   })
 }
 
 /**
- * Light, Dark or System, stored under "roottrace-theme", default light (DESIGN.md, theme setup).
+ * Light or Dark, stored under "roottrace-theme", default light (DESIGN.md, theme setup).
  * index.html has already set the class before the first paint; this keeps it in step afterwards.
  */
 export function ThemeProvider({ children, controller: injected }: { children: ReactNode; controller?: ThemeController }) {
   const [controller] = useState(() => injected ?? browserController())
   const theme = useSyncExternalStore(controller.subscribe, controller.getTheme, controller.getTheme)
-  const resolvedTheme = useSyncExternalStore(controller.subscribe, controller.getResolvedTheme, controller.getResolvedTheme)
 
   const setTheme = useCallback(
     (next: Theme) => {
@@ -35,6 +33,6 @@ export function ThemeProvider({ children, controller: injected }: { children: Re
     [controller],
   )
 
-  const value = useMemo(() => ({ theme, resolvedTheme, setTheme }), [theme, resolvedTheme, setTheme])
+  const value = useMemo(() => ({ theme, setTheme }), [theme, setTheme])
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
 }

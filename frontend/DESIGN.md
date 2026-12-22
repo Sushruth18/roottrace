@@ -247,7 +247,7 @@ The only hex left anywhere is inside the two token blocks.
 
 ### Roles
 
-- **Cobalt** (`cobalt`, `link`): primary buttons, links, incident IDs, the focus ring and the current pipeline step. In night it is lightened to `#7096FF` and its button text turns dark (`on-cobalt-night`) so the button keeps 6.9:1.
+- **Cobalt** (`cobalt`, `link`): primary buttons, links, incident IDs, the focus ring and the step tracker's finished and current steps and filled line. In night it is lightened to `#7096FF` and its button text turns dark (`on-cobalt-night`) so the button keeps 6.9:1.
 - **Critical** (`critical`, `critical-text`, `critical-tint`): firing alert counts, the likely-origin node and its label, error edges on the map, and contradicting evidence (chip border, Contradicts badge, error span rows). `critical` is for strokes and icons. `critical-text` is for text, because it is darker in light and lighter in night so small text stays at 4.5:1 or better.
 - **Warning** (`warning`, `warning-text`, `warning-tint`): alerting nodes, unsupported and inconclusive trust lines, the "What we don't know" heading, the degraded banner, and citations that are not verified.
 - **Green** (`healthy`): see below.
@@ -376,7 +376,8 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 
 - Rows 1 and 2 hug their content. The rank 2 tile hugs its content too: row 3 takes whatever extra height the answer adds, and the floor shows below the right column. The service map never stretches and its graph sits right under its heading.
 - "What we don't know" is a section inside the answer tile, under the evidence lists, with a top rule and a warning heading. It is always visible, never a tooltip.
-- The answer's buttons rest at the bottom of the tile (`margin-top: auto`) and stay pinned to the viewport bottom while the tile is partly on screen, at 1100px and up (`position: sticky; bottom: 0`, on the tile surface with a `line` top rule). Below 1100px they stay in place. The trust line draws above the bar, and `scroll-padding-bottom` keeps focused content clear of it.
+- The answer's review block (note field, Confirm, Correct, Reject) is ordinary content, the last part of the tile, resting at its bottom (`margin-top: auto`). It is never sticky or fixed, at any width, so it never covers the service name or anything else. A small "Review" text button at the right end of the "Rank 1 of 2" row scrolls to it and focuses its first control (instant scroll under reduced motion). It shows only while the review controls exist.
+- The incident title takes the room up to the Re-run button and wraps cleanly; the button drops below it only when less than 20rem is left. No `ch` cap on the title.
 
 **While the storm is firing:**
 - The storm tile spans all 12 columns in row 1, and the alert list flows in two columns.
@@ -399,7 +400,7 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 ## Shapes
 
 - **Tile radius 18px.** The answer's trust line is inset 1.5px with radius 17px, so it follows the tile.
-- **Control radius 8px:** buttons, inputs and the theme switch. The switch's outer ring is 11px, its 8px buttons plus its 3px padding.
+- **Control radius 8px:** buttons and inputs, including the 32px icon buttons (user menu, theme switch).
 - **Chip and badge radius 6px.**
 - **Map nodes:** 7px in viewBox units.
 - **Circles** only for pipeline step dots.
@@ -415,7 +416,7 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 - A meta row at the top holds "Rank 1 of 2", the status tag and "Written by <model>". The model name comes from the API, never hard-coded.
 - Below it: the service name (display), then the category and confidence, then the lede.
 - Then "Supporting evidence (n)" and "Contradicting evidence (n)". Each claim is a chip with its evidence ID followed by the claim text.
-- Then "What we don't know", then the buttons.
+- Then "What we don't know", then the review block. The "Review" text button sits at the right end of the meta row.
 
 | Status | Line |
 |---|---|
@@ -527,9 +528,28 @@ Each state also has a text tag in the meta row, with the same border and the sta
 - It shows `degraded_reason` in plain words.
 - It is amber, never red, and never dismissable while the state holds.
 
+### Step tracker
+A stepper in the incident header: Queued, Collecting, Scoring, Gemini, Verifying, Complete, joined by a 2px line. It is an ordered list; each step carries screen-reader text for its state, and the current one has `aria-current="step"`.
+
+| State | Dot | Line into the step | Label |
+|---|---|---|---|
+| Finished | filled `link` | solid `link` | `ink-muted` |
+| Current | filled `link` with a ring (pulses, unless reduced motion) | solid `link`: the line is filled up to it | bold `ink` |
+| Waiting | hollow, `line-strong` ring | `line` | `ink-muted` |
+| Run complete | every dot and line filled `link` | | |
+| Failed | 16px `critical` dot with an X icon, at the step the run stopped at | solid up to it, nothing after | bold `critical-text` |
+| Degraded | Verifying is a 16px hollow ring with a minus (skipped, not done); the end is a 16px `warning` dot | dashed from Gemini on | the end reads "Degraded" |
+
+- Never green: the tracker reports progress, not verification.
+- A step is whole. The fill is all or nothing per step and moves only when a real step event arrives (a 300ms `ease-out` transform); there is no partial progress inside a step. A page opened on a finished run is already filled.
+- If a failed run's step is not known (the page opened after it ended), only the end is marked "Failed" and no earlier step is claimed.
+- Below 768px (so at 390px too) every dot and the line stay and only the focused step's label shows (the current step, the failed step, or the end of a finished run). The other labels stay for screen readers.
+- Dots and the filled line are `link` on the floor: at least 3:1 in both themes.
+
 ### Theme switch
-- A Light / Dark / System radio group in the nav: 3px padding, a 1px `line` ring, and the selected item in an ink fill with tile-coloured text.
-- Below 768px it shows icons only; each name stays in its label for screen readers. The header may wrap to a second row there.
+- One 32px icon button in the nav, the same quiet ghost button as the user menu beside it: no fill at rest, `ink-muted` icon, the usual hover fill and focus ring.
+- It shows the theme a click switches to (a moon in light, a sun in dark). Its name says the same: "Switch to dark theme" or "Switch to light theme".
+- There is no System option. Light and dark only, light by default.
 - Switching adds a `switching` class to `<html>` for one frame to suppress transitions, so colours don't animate.
 
 ## Theme setup (React, shadcn, Tailwind v4)
@@ -537,20 +557,19 @@ Each state also has a text tag in the meta row, with the same border and the sta
 This follows shadcn's Vite dark-mode guide (checked with Context7).
 
 1. **ThemeProvider** (`src/components/theme-provider.tsx`):
-   - `type Theme = "dark" | "light" | "system"`, with `storageKey="roottrace-theme"`.
-   - On change, it removes `light` and `dark` from `document.documentElement` and adds the resolved class. "system" resolves through `matchMedia("(prefers-color-scheme: dark)")` and listens for changes while selected.
+   - `type Theme = "dark" | "light"`, with `storageKey="roottrace-theme"`.
+   - On change, it removes `light` and `dark` from `document.documentElement` and adds the chosen class. It never reads `prefers-color-scheme`. A saved `"system"` (from an older version) is not a theme and loads as light.
    - It also sets `document.documentElement.style.colorScheme`.
 2. **Default theme:**
-   - For the hackathon: `defaultTheme="light"`. A first visit is light even when the OS is dark; System follows the OS only once someone picks it.
-   - After the hackathon: change it to `defaultTheme="system"`.
+   - `defaultTheme="light"`. A first visit is light even when the OS is dark.
 3. **`index.html`:**
    - Remove the hard-coded `class="dark"` from `<html>`.
    - Change `<meta name="color-scheme" content="dark">` to `content="light dark"`.
    - Add this inline script in `<head>`, before the stylesheet, so the first paint is already the right theme:
      ```html
-     <script data-theme-prepaint>(function(){var t=null;try{t=localStorage.getItem('roottrace-theme')}catch(err){}if(t!=='light'&&t!=='dark'&&t!=='system')t='light';var r=t==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;var e=document.documentElement;e.classList.remove('light','dark');e.classList.add(r);e.style.colorScheme=r})();</script>
+     <script data-theme-prepaint>(function(){var t=null;try{t=localStorage.getItem('roottrace-theme')}catch(err){}if(t!=='light'&&t!=='dark')t='light';var e=document.documentElement;e.classList.remove('light','dark');e.classList.add(t);e.style.colorScheme=t})();</script>
      ```
-     Only the storage read is inside `try`, so blocked storage still gets a class and a colour scheme. `src/lib/themePrepaint.test.mjs` runs this script against fake browser APIs. When the default becomes System, change its fallback from `'light'` to `'system'` as well, together with `DEFAULT_THEME` in `src/lib/theme.ts`.
+     Only the storage read is inside `try`, so blocked storage still gets a class and a colour scheme. `src/lib/themePrepaint.test.mjs` runs this script against fake browser APIs, and fails if it reads the OS colour scheme. A saved `"system"` falls back to light here too, so the first paint never flashes.
 4. **`src/index.css`:**
    - Keep `@custom-variant dark (&:is(.dark *));`.
    - Replace the single dark token block with `:root, .light { … }` and `.dark { … }` carrying every `--rt-*` token from the front matter, then map them in `@theme inline`.
@@ -600,6 +619,7 @@ This follows shadcn's Vite dark-mode guide (checked with Context7).
   4. About 900ms later the trust line's dashes close from proposed to evidence-verified.
 
   It is driven by the real SSE events (`investigation.step`, then `hypothesis.updated`), never by a timer in production.
+- **Step tracker:** its line fills over 300ms (`ease-out`, a transform) when a step event arrives, and the current dot's ring pulses gently. Neither runs under reduced motion.
 - With reduced motion, the final state shows at once.
 
 ## Rule changes against UI_RULES.md
@@ -609,7 +629,7 @@ This follows shadcn's Vite dark-mode guide (checked with Context7).
 | UI_RULES.md says | Becomes |
 |---|---|
 | No cards | **Tiles only on the incident board.** Every other page stays plain sections and ruled tables. **Decided by Sushruth (delegated by SU), 2026-12-15.** |
-| Dark only | Light is the default for the demo, night through the theme switch, System after the hackathon |
+| Dark only | Light is the default, night through the theme switch. There is no System option |
 | Nine colours | A token set with light and night values: neutrals, cobalt, link, critical, warning, healthy, each with `-text` and `-tint` roles where needed |
 | Atkinson Hyperlegible | Archivo (width axis) for UI and display, JetBrains Mono for mono |
 | 3px radius, no large radius | 18px tiles, 8px controls, 6px chips |
@@ -632,7 +652,7 @@ These rules stay as they are:
 | Date | Decision | Rationale |
 |------|----------|-----------|
 | 2026-12-15 | Control room chosen from four directions (Graphite, Casefile, Control room, Flight deck) | Readable on a projector, stands apart from incident.io and PagerDuty, gives the answer the most space |
-| 2026-12-15 | Light is the default for the demo; after the hackathon the default becomes System | The demo is on a projector in a lit room, where light keeps its tile structure. The switch already offers System |
+| 2026-12-15 | Light is the default for the demo; after the hackathon the default becomes System | The demo is on a projector in a lit room, where light keeps its tile structure. The switch already offers System. **Superseded 2026-12-22: System is removed; light stays the default** |
 | 2026-12-15 | Control room night added as a second value set, same layout, type and trust ladder | On request; for dim rooms and personal use |
 | 2026-12-15 | Night `line` raised from `#313A45` to `#4E5967` | Tiles stay distinct under the projector filter: 2.70:1 raw, 2.10:1 filtered |
 | 2026-12-15 | Evidence drawer is non-modal (complementary landmark) | The answer stays visible and usable beside the evidence; clicking another chip swaps the content |
@@ -640,10 +660,14 @@ These rules stay as they are:
 | 2026-12-15 | Service map hugs its content; rank 2 absorbs the slack | Removes the empty band above the graph |
 | 2026-12-15 | Rank 2 hugs its content; empty floor below the right column is fine | Decided by Sushruth; a stretched tile with nothing in it read as missing content. Supersedes the row above for rank 2 |
 | 2026-12-15 | human_corrected gets a solid ink 3.5px line, with the original answer struck through | Decided by Sushruth; a correction is a person's answer, not a rejection |
-| 2026-12-15 | Answer review buttons pin to the viewport bottom at 1100px and up, resting at the tile's bottom | Decided by Sushruth (delegated by SU), 2026-12-15. The answer is taller than a 720px screen, so the buttons were off screen |
+| 2026-12-15 | Answer review buttons pin to the viewport bottom at 1100px and up, resting at the tile's bottom | Decided by Sushruth (delegated by SU), 2026-12-15. The answer is taller than a 720px screen, so the buttons were off screen. **Superseded 2026-12-22: no longer pinned; a Review button reaches them** |
 | 2026-12-15 | Cobalt stays as the primary button colour | One colour for action, separate from status colours |
 | 2026-12-15 | "No cards" becomes "tiles only on the incident board" | Decided by Sushruth (delegated by SU), 2026-12-15 |
 | 2026-12-15 | Archivo replaces Atkinson Hyperlegible | The width axis gives display presence and dense tables from one family; distinct letterforms at 13px and up |
 | 2026-12-15 | Focus ring drawn inside on table rows, dropdown options, the main landmark and service map nodes | An outside ring is clipped there; everywhere else stays offset 2px |
 | 2026-12-15 | Long strings wrap with `wrap-anywhere` | `break-words` does not shrink flex items or table cells, so one long string still widened the layout |
+| 2026-12-22 | Answer review block is ordinary content at the end of the tile, not sticky at any width. A "Review" button in the Rank row scrolls to it and focuses its first control | Decided by Sushruth. The pinned bar covered the service name at the top of the page. Supersedes the 2026-12-15 pinning rule; `--rt-review-bar-h` and the bottom scroll padding are gone |
+| 2026-12-22 | Step tracker is a stepper: dots joined by a line, filled in `link`; failed stops at its step, degraded shows Verifying as skipped | Decided by Sushruth. The unjoined dots did not read as a sequence. Never green |
+| 2026-12-22 | The theme switch loses System: one 32px icon button, light and dark only, light by default. A saved `system` loads as light | Decided by Sushruth. Supersedes the 2026-12-15 plan to make System the default after the hackathon, and the three-part radio group |
+| 2026-12-22 | The incident title is no longer capped at 34ch | Decided by Sushruth. It wrapped while the row had free space beside the Re-run button |
 | 2026-12-15 | Display size becomes `clamp(36px, 12vw, 64px)` | Decided by Sushruth (delegated by SU), 2026-12-15. At 390px a 64px "inventory" in the wide cut broke mid-word; it stays 64px from 540px up |

@@ -63,6 +63,8 @@ export function IncidentWorkspacePage() {
     [streamRun, latestInvestigation, observedAt],
   )
   const liveStepStatus = run.outcome ?? run.current
+  // A failed run stopped at the last step the stream reported before it.
+  const failedAt = run.outcome === 'failed' ? run.current : null
 
   const selectTab = (value: string) => {
     if (!isWorkspaceTab(value)) return
@@ -135,6 +137,7 @@ export function IncidentWorkspacePage() {
           incident={incident}
           investigation={investigation}
           liveStepStatus={liveStepStatus}
+          failedAt={failedAt}
           connectionState={connectionState}
         />
 

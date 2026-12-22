@@ -25,7 +25,6 @@ after(() => server.close())
 test('main is not focusable at rest, so a mouse click cannot put a ring round the whole page', () => {
   const controller = mods.theme.createThemeController({
     storage: { getItem: () => null, setItem: () => {} },
-    darkQuery: { matches: false, addEventListener: () => {}, removeEventListener: () => {} },
     root: { classList: { add() {}, remove() {} }, style: {} },
   })
   const html = renderToStaticMarkup(

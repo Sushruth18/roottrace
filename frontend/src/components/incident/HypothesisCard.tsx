@@ -1,9 +1,11 @@
 import { ChevronRightIcon } from 'lucide-react'
+import { useRef } from 'react'
 
 import { CitationChip, MechanismText } from '@/components/incident/CitationChip'
 import { ReviewBar } from '@/components/incident/ReviewBar'
 import { StatusTag, TrustLine } from '@/components/incident/TrustLine'
 import { FieldLabel } from '@/components/layout/Section'
+import { goToReviewBlock, hasReviewControls } from '@/lib/reviewBlock'
 import { capitalize, formatUtcTimestamp, humanize } from '@/lib/statusStyles'
 import { TRUST_LINES, answerOf, type Answer } from '@/lib/trustLine'
 import { cn } from '@/lib/utils'
@@ -225,9 +227,11 @@ export function HypothesisCard({
 }: HypothesisProps & { total: number; children?: React.ReactNode }) {
   const answer: Answer = answerOf(hypothesis)
   const muted = TRUST_LINES[hypothesis.status].mutedText
+  const tile = useRef<HTMLElement>(null)
 
   return (
     <article
+      ref={tile}
       aria-label={`Hypothesis ${hypothesis.rank}`}
       data-status={hypothesis.status}
       className="relative flex h-full min-w-0 flex-col gap-5 rounded-tile bg-tile p-8"
@@ -240,6 +244,15 @@ export function HypothesisCard({
         </span>
         <StatusTag status={hypothesis.status} />
         <WrittenBy model={model} />
+        {hasReviewControls(hypothesis) ? (
+          <button
+            type="button"
+            onClick={() => goToReviewBlock(tile.current)}
+            className="ml-auto rounded-control px-1.5 py-0.5 text-[13px] font-bold text-link underline-offset-4 hover:underline"
+          >
+            Review
+          </button>
+        ) : null}
       </div>
 
       <div className="flex flex-wrap items-baseline gap-x-5 gap-y-2">
@@ -277,7 +290,7 @@ export function HypothesisCard({
 
       {children}
 
-      <ReviewBar key={hypothesis.id} incidentId={incidentId} hypothesis={hypothesis} pinned />
+      <ReviewBar key={hypothesis.id} incidentId={incidentId} hypothesis={hypothesis} last />
     </article>
   )
 }

@@ -7,7 +7,7 @@
     <meta name="color-scheme" content="light dark" />
     <!-- Sets the theme class before the first paint so the wrong theme never flashes.
          Same decision as src/lib/theme.ts (key roottrace-theme, default light); themePrepaint.test.mjs checks it. -->
-    <script data-theme-prepaint>(function(){var t=null;try{t=localStorage.getItem('roottrace-theme')}catch(err){}if(t!=='light'&&t!=='dark'&&t!=='system')t='light';var r=t==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;var e=document.documentElement;e.classList.remove('light','dark');e.classList.add(r);e.style.colorScheme=r})();</script>
+    <script data-theme-prepaint>(function(){var t=null;try{t=localStorage.getItem('roottrace-theme')}catch(err){}if(t!=='light'&&t!=='dark')t='light';var e=document.documentElement;e.classList.remove('light','dark');e.classList.add(t);e.style.colorScheme=t})();</script>
     <title>RootTrace</title>
   </head>
   <body>

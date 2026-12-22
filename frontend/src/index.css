@@ -247,13 +247,6 @@ main:focus-visible,
   outline-offset: -2px;
 }
 
-/* The answer tile's review bar is pinned to the viewport bottom here (ReviewBar publishes its height). */
-@media (min-width: 1100px) {
-  html {
-    scroll-padding-bottom: var(--rt-review-bar-h, 0px);
-  }
-}
-
 /* Dropdowns focus whatever the pointer is over; that already has its highlight, so no ring as well. */
 [role='option']:hover:focus-visible {
   outline: none;

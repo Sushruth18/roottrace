@@ -20,6 +20,8 @@ interface IncidentHeaderProps {
   incident: IncidentSummary
   investigation: Investigation | null
   liveStepStatus: InvestigationStatus | null
+  /** The step a failed run stopped at, when the stream reported one. */
+  failedAt?: InvestigationStatus | null
   connectionState: StreamConnectionState
 }
 
@@ -27,6 +29,7 @@ export function IncidentHeader({
   incident,
   investigation,
   liveStepStatus,
+  failedAt = null,
   connectionState,
 }: IncidentHeaderProps) {
   const rerunMutation = useRerunInvestigation(incident.id)
@@ -50,7 +53,8 @@ export function IncidentHeader({
     <header className="mb-4 flex flex-col gap-4">
       <title>{`${incident.id} – RootTrace`}</title>
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex min-w-0 flex-col gap-2.5">
+        {/* Takes the room up to the button; the button drops below it only when less than 20rem is left. */}
+        <div className="flex min-w-0 grow basis-80 flex-col gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <span translate="no" className="text-[15px] font-bold text-link">
               {incident.id}
@@ -74,7 +78,7 @@ export function IncidentHeader({
               </span>
             ) : null}
           </div>
-          <h1 className="type-h1 max-w-[34ch] wrap-anywhere text-ink">{incident.title}</h1>
+          <h1 className="type-h1 wrap-anywhere text-ink">{incident.title}</h1>
           <p className="text-sm wrap-anywhere text-ink-muted">
             {alertCount} since first signal {formatUtcTimestamp(incident.opened_at)}
             {incident.services.length > 0 ? (
@@ -91,7 +95,7 @@ export function IncidentHeader({
         </Button>
       </div>
 
-      <StepTracker status={effectiveStatus} />
+      <StepTracker status={effectiveStatus} failedAt={failedAt} />
     </header>
   )
 }

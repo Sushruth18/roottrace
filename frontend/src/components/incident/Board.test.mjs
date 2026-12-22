@@ -289,37 +289,31 @@ test('the summary says it was written before a correction', () => {
   assert.ok(!text(render({ investigation: { hypotheses: second } })).includes(NOTE))
 })
 
-test('the answer tile\'s review bar pins at 1100px and up, and nowhere else', () => {
+test('the review block is ordinary content at the end of the answer tile, sticky at no width', () => {
   const html = render({ investigation: lead({ allowed_verdicts: undefined }) })
   const tile = answer(html)
-  const bar = tile.match(/<div class="([^"]*min-\[1100px\]:sticky[^"]*)"/)?.[1]
-  assert.ok(bar, 'the bar in the answer tile is sticky')
-  assert.match(bar, /min-\[1100px\]:bottom-0/)
-  assert.match(bar, /min-\[1100px\]:bg-tile/)
-  assert.match(bar, /min-\[1100px\]:border-line/)
-  assert.match(bar, /min-\[1100px\]:rounded-b-tile/)
-  assert.match(bar, /(^| )mt-auto( |$)/, 'at rest it still sits at the bottom of the tile')
-  // Never sticky below 1100px: every position class carries the width variant.
-  assert.doesNotMatch(html, /class="[^"]*(^|[ "])(sticky|fixed)( |")/)
+  // No position utility pins anything in the board, bare or behind a breakpoint.
+  assert.doesNotMatch(html, /class="[^"]*(^|[ "\]:])(sticky|fixed)( |")/)
+  assert.doesNotMatch(tile, /bottom-0/)
   assert.ok(text(tile).includes('Confirm hypothesis 1'))
-
-  // Not on rank 2+, not once the form or the locked message replaces the buttons.
-  assert.ok(!html.slice(html.indexOf('aria-label="Other hypotheses"')).includes('sticky'))
-  assert.ok(!answer(render({ investigation: lead({ allowed_verdicts: [] }) })).includes('sticky'))
+  assert.match(tile, /data-review-block/)
+  // It rests at the tile's bottom, and nothing else in the tile comes after it.
+  const block = tile.match(/<div data-review-block[^>]*class="([^"]*)"|<div class="([^"]*)"[^>]*data-review-block/)
+  assert.match((block?.[1] ?? block?.[2]) ?? '', /(^| )mt-auto( |$)/)
+  assert.ok(tile.indexOf('data-review-block') > tile.indexOf('Supporting evidence'))
 })
 
-test('the trust line draws above the pinned bar, so the bar never covers it', () => {
-  const tile = answer(render())
-  assert.match(tile, /<svg[^>]*data-trust[^>]*z-10/)
+test('the "Review" button is in the Rank row only while review controls exist', () => {
+  const open = answer(render({ investigation: lead({ allowed_verdicts: undefined }) }))
+  assert.match(open, /Rank 1 of 2[\s\S]*?<button[^>]*>Review<\/button>/)
+  const locked = answer(render({ investigation: lead({ allowed_verdicts: [] }) }))
+  assert.ok(!/>Review<\/button>/.test(locked))
+  assert.ok(!locked.includes('data-review-block'))
 })
 
-test('the scroll padding that keeps focus clear of the bar exists only at 1100px and up', () => {
+test('no stylesheet rule or variable remains for a pinned review bar', () => {
   const css = readFileSync(new URL('../../index.css', import.meta.url), 'utf8')
-  const rules = [...css.matchAll(/scroll-padding-bottom:[^;]*;/g)]
-  assert.equal(rules.length, 1)
-  assert.match(rules[0][0], /--rt-review-bar-h/)
-  const media = css.match(/@media \(min-width: 1100px\) \{[\s\S]*?\n\}/)?.[0] ?? ''
-  assert.ok(media.includes(rules[0][0]), 'inside the 1100px query')
+  assert.doesNotMatch(css, /--rt-review-bar-h|scroll-padding-bottom/)
 })
 
 test('review buttons follow allowed_verdicts', () => {

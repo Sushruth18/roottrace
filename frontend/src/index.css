@@ -285,3 +285,103 @@ main:focus-visible,
     scroll-behavior: auto !important;
   }
 }
+
+/*
+ * Motion (DESIGN.md, Motion). Controls use short transitions; the storm-to-answer moment is the one
+ * authored animation.
+ */
+:root {
+  --rt-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --rt-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --rt-dur-fold: 560ms;
+  --rt-dur-land: 520ms;
+  --rt-row-stagger: 60ms;
+}
+
+/* Alert rows land one by one when the storm tile is first drawn. */
+@keyframes rt-row-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+.rt-row-in {
+  animation: rt-row-in 240ms var(--rt-ease-out) backwards;
+  animation-delay: calc(var(--i, 0) * var(--rt-row-stagger));
+}
+
+/*
+ * Storm to one answer. The names exist only while html.rt-reveal is set (answerReveal.ts sets it for
+ * the length of one transition), so nothing else on the page is captured or turned into a stacking
+ * context. The storm folds into its slot and the Investigating tile morphs into the answer.
+ */
+html.rt-reveal .vt-answer {
+  view-transition-name: rt-answer;
+}
+html.rt-reveal .vt-storm {
+  view-transition-name: rt-storm;
+}
+html.rt-reveal .vt-map {
+  view-transition-name: rt-map;
+}
+html.rt-reveal .vt-others {
+  view-transition-name: rt-others;
+}
+/* An open evidence drawer is named too, so it stays above the morph and does not move. */
+html.rt-reveal .vt-drawer {
+  view-transition-name: rt-drawer;
+}
+
+/* The rest of the page is already in its final state: no cross-fade over it. */
+::view-transition-old(root) {
+  display: none;
+}
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-group(rt-answer) {
+  animation-duration: var(--rt-dur-land);
+  animation-timing-function: var(--rt-ease-out);
+}
+::view-transition-group(rt-storm),
+::view-transition-group(rt-map) {
+  animation-duration: var(--rt-dur-fold);
+  animation-timing-function: var(--rt-ease-in-out);
+}
+::view-transition-group(rt-others) {
+  animation-duration: var(--rt-dur-land);
+  animation-timing-function: var(--rt-ease-out);
+}
+::view-transition-group(rt-drawer) {
+  animation: none;
+}
+::view-transition-old(rt-drawer) {
+  display: none;
+}
+::view-transition-new(rt-drawer) {
+  animation: none;
+}
+
+/* Clicks go through to the page while the transition plays. */
+::view-transition,
+::view-transition-group(*),
+::view-transition-image-pair(*),
+::view-transition-old(*),
+::view-transition-new(*) {
+  pointer-events: none;
+}
+
+/* Pseudo-elements are not matched by *, so reduced motion needs its own rule. */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-image-pair(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+  .rt-row-in {
+    animation: none;
+  }
+}

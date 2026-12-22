@@ -246,6 +246,8 @@ interface ServiceMapProps {
   onSelectService: (service: Service | null) => void
   /** The rank-1 answer: a person's correction moves the origin. */
   answer?: HypothesisView
+  /** A run is in progress: no origin is drawn, because none has been answered yet. */
+  withholdOrigin?: boolean
   className?: string
 }
 
@@ -254,9 +256,19 @@ export function ServiceMap({
   selectedService,
   onSelectService,
   answer,
+  withholdOrigin = false,
   className,
 }: ServiceMapProps) {
-  const { data: reported, isLoading, isError, error } = useTopology(incidentId)
+  const { data: fetched, isLoading, isError, error } = useTopology(incidentId)
+  const reported =
+    fetched && withholdOrigin
+      ? {
+          ...fetched,
+          nodes: fetched.nodes.map((node) =>
+            node.role === 'origin' ? { ...node, role: 'unknown' as const } : node,
+          ),
+        }
+      : fetched
   const drawn = reported ? correctOrigin(reported, answer) : null
   const topology = drawn?.topology
   const originLabel = drawn?.originLabel ?? 'Likely origin'

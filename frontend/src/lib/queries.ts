@@ -61,19 +61,32 @@ export function useIncidents(status?: IncidentStatus) {
   })
 }
 
-export function useIncident(id: string) {
+/** How often the incident page asks for the run's state while the event stream is down. */
+export const POLL_MS = 3000
+
+/** `pollMs` re-fetches on that interval: the fallback when the event stream is lost. */
+export function useIncident(id: string, pollMs = 0) {
   return useQuery({
     queryKey: queryKeys.incident(id),
     queryFn: () => getIncident(id),
     enabled: Boolean(id),
+    refetchInterval: pollMs > 0 ? pollMs : false,
   })
 }
 
-export function useInvestigation(id: string) {
+export function useInvestigation(id: string, pollMs = 0) {
   return useQuery({
     queryKey: queryKeys.investigation(id),
     queryFn: () => getInvestigation(id),
     enabled: Boolean(id),
+    // Polls only while it is not finished: a finished result does not change.
+    refetchInterval:
+      pollMs > 0
+        ? (query) => {
+            const status = query.state.data?.status
+            return status === 'done' || status === 'degraded' || status === 'failed' ? false : pollMs
+          }
+        : false,
   })
 }
 

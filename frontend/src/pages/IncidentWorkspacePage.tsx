@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 
 import { ActionsTab } from '@/components/actions/ActionsTab'
@@ -11,7 +11,8 @@ import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { useActions, useIncident, useInvestigation } from '@/lib/queries'
+import { observeInvestigation, reduceRun, runIsActive } from '@/lib/investigationRun'
+import { POLL_MS, useActions, useIncident, useInvestigation } from '@/lib/queries'
 import { readEvidenceParam, withEvidenceParam } from '@/lib/evidenceParam'
 import { OpenEvidenceContext, returnFocus, type SelectEvidence } from '@/lib/openEvidence'
 import { useIncidentStream } from '@/lib/useIncidentStream'
@@ -43,11 +44,25 @@ export function IncidentWorkspacePage() {
   const [focusRequest, setFocusRequest] = useState(0)
   const openerRef = useRef<HTMLElement | null>(null)
 
-  const incidentQuery = useIncident(id)
-  const latestInvestigationId = incidentQuery.data?.latest_investigation?.id ?? ''
-  const investigationQuery = useInvestigation(latestInvestigationId)
+  const { run: streamRun, connectionState } = useIncidentStream(id)
+  // While the event stream is down the page asks for the state instead, and says so.
+  const pollMs = connectionState === 'reconnecting' ? POLL_MS : 0
+  const incidentQuery = useIncident(id, pollMs)
+  const latestInvestigation = incidentQuery.data?.latest_investigation ?? null
+  const latestInvestigationId = latestInvestigation?.id ?? ''
+  const investigationQuery = useInvestigation(latestInvestigationId, pollMs)
   const actionsQuery = useActions(id)
-  const { liveStepStatus, connectionState } = useIncidentStream(id)
+
+  // The stream's steps, plus what the fetched incident says: they agree, or one is ahead of the other.
+  const observedAt = incidentQuery.dataUpdatedAt
+  const run = useMemo(
+    () =>
+      latestInvestigation
+        ? reduceRun(streamRun, observeInvestigation(latestInvestigation, observedAt))
+        : streamRun,
+    [streamRun, latestInvestigation, observedAt],
+  )
+  const liveStepStatus = run.outcome ?? run.current
 
   const selectTab = (value: string) => {
     if (!isWorkspaceTab(value)) return
@@ -146,7 +161,8 @@ export function IncidentWorkspacePage() {
           ) : null}
 
           <TabsContent value="diagnosis">
-            {latestInvestigationId && investigationQuery.isLoading ? (
+            {/* A run that is known to be in progress shows its Investigating tile at once, not a skeleton. */}
+            {latestInvestigationId && investigationQuery.isLoading && !runIsActive(run) ? (
               <div className="grid gap-4">
                 <p className="text-sm text-muted-foreground">Loading diagnosis…</p>
                 <Skeleton className="h-32 w-full" />
@@ -162,6 +178,10 @@ export function IncidentWorkspacePage() {
                 selectedEvidenceId={selectedEvidence}
                 onSelectEvidence={handleSelectEvidence}
                 onOpenActions={() => selectTab('actions')}
+                alerts={alerts}
+                run={run}
+                connectionState={connectionState}
+                pollingMs={pollMs}
               />
             )}
           </TabsContent>

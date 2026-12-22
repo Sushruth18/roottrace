@@ -101,7 +101,7 @@ export function EvidenceDrawer({
       aria-label="Evidence detail"
       onKeyDown={onArrows}
       className={cn(
-        'fixed inset-y-0 right-0 z-40 w-[min(480px,100vw)] flex-col border-l-[1.5px] border-line-strong bg-tile text-ink shadow-drawer',
+        'vt-drawer fixed inset-y-0 right-0 z-40 w-[min(480px,100vw)] flex-col border-l-[1.5px] border-line-strong bg-tile text-ink shadow-drawer',
         'transition-[translate,display] transition-discrete ease-[cubic-bezier(0.16,1,0.3,1)]',
         isOpen
           ? 'flex translate-x-0 duration-200 starting:translate-x-full'

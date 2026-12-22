@@ -1,5 +1,11 @@
 import { ApiError } from '@/lib/apiError'
 import {
+  ensureFirstMockRun,
+  mockRunIsActive,
+  mockRunState,
+  startMockRun,
+} from '@/mocks/runPlayer'
+import {
   computeMockAuditHash,
   GENESIS_AUDIT_HASH,
   s7AuditLog,
@@ -102,23 +108,69 @@ export async function mockListIncidents(status?: IncidentStatus): Promise<Incide
   return rows.map((inc) => ({ ...inc, services: [...inc.services] }))
 }
 
+/**
+ * What a fetch of the investigation sees. A scripted run (?mock=run, see runPlayer.ts) has the status
+ * the stream has announced; until it is done there is no answer, and a failed or degraded run never
+ * gets one. Any other investigation is returned as stored.
+ */
+function shown(inv: Investigation): Investigation {
+  const run = mockRunState(inv.id)
+  if (!run) return inv
+  const timing = { status: run.status, started_at: run.startedAt, finished_at: run.finishedAt }
+  if (run.status === 'done') return { ...inv, ...timing }
+  const reachedScoring = run.status !== 'queued' && run.status !== 'collecting' && run.status !== 'scoring'
+  return {
+    ...inv,
+    ...timing,
+    error: run.status === 'failed' ? run.reason : null,
+    degraded: run.status === 'degraded',
+    degraded_reason: run.status === 'degraded' ? run.reason : null,
+    model: null,
+    summary: null,
+    uncertainty: null,
+    considered_changes: [],
+    hypotheses: [],
+    llm_calls: [],
+    // Evidence is stored when scoring ends.
+    evidence_ids: reachedScoring ? inv.evidence_ids : [],
+  }
+}
+
+/** False while the first scripted run has not reached `done`, or ended without an answer. */
+function scriptedAnswerExists(): boolean {
+  const run = mockRunState(s7Investigation.id)
+  return run === null || run.status === 'done'
+}
+
+/** A fetch takes a moment, so the stream's `done` really does come before the result is in hand. */
+const RUN_FETCH_MS = 400
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
 export async function mockGetIncident(id: string): Promise<IncidentDetail> {
   const incident = incidentsState.find((inc) => inc.id === id)
   if (!incident) {
     throw new Error(`Incident ${id} not found`)
   }
+  ensureFirstMockRun(id, s7Investigation.id, s7Investigation.evidence_ids.length)
   const alerts = alertsState.filter((a) => a.incident_id === id)
-  const latest =
+  const stored =
     Array.from(investigationsById.values())
       .filter((inv) => inv.incident_id === id)
       .at(-1) ?? null
+  const latest = stored ? shown(stored) : null
+  const run = stored ? mockRunState(stored.id) : null
   return {
-    incident: { ...incident, services: [...incident.services] },
+    incident: {
+      ...incident,
+      status: run && mockRunIsActive(run) ? 'investigating' : incident.status,
+      services: [...incident.services],
+    },
     alerts: alerts.map((a) => ({ ...a })),
     latest_investigation: latest
       ? {
           id: latest.id,
           status: latest.status,
+          degraded_reason: latest.degraded_reason,
           mode: latest.mode,
           started_at: latest.started_at,
           finished_at: latest.finished_at,
@@ -132,7 +184,8 @@ export async function mockGetInvestigation(id: string): Promise<Investigation> {
   if (!inv) {
     throw new Error(`Investigation ${id} not found`)
   }
-  return inv
+  if (mockRunState(id)) await pause(RUN_FETCH_MS)
+  return shown(inv)
 }
 
 export async function mockGetEvidence(
@@ -151,6 +204,9 @@ export async function mockListEvidence(
   filters?: EvidenceFilters,
 ): Promise<EvidenceItem[]> {
   const inv = investigationsById.get(investigationId)
+  const run = mockRunState(investigationId)
+  // A run stores its evidence when scoring ends.
+  if (run && ['queued', 'collecting', 'scoring', 'failed'].includes(run.status)) return []
   const verificationMap = new Map<string, CitationVerification>()
   if (inv) {
     for (const hyp of inv.hypotheses) {
@@ -184,7 +240,8 @@ export async function mockListEvidence(
 
 export async function mockListLlmCalls(investigationId: string): Promise<LlmCallsResponse> {
   const inv = investigationsById.get(investigationId)
-  const calls = inv?.llm_calls ?? []
+  const run = mockRunState(investigationId)
+  const calls = run && run.status !== 'done' ? [] : (inv?.llm_calls ?? [])
   const costs = calls.map((c) => c.est_cost_usd).filter((v): v is number => v !== null)
   return {
     llm_calls: calls,
@@ -318,6 +375,8 @@ export async function mockRerunInvestigation(
       incident_id: incidentId,
       mode: cloned.mode,
     })
+    // A scripted run plays out again instead of finishing at once.
+    startMockRun(incidentId, nextId, cloned.evidence_ids.length)
     return { investigation_id: nextId, status: 'queued' }
   }
 
@@ -390,7 +449,11 @@ export async function mockGetTopology(incidentId: string): Promise<IncidentTopol
   }
   if (incidentId === s7IncidentSummary.id) {
     return {
-      nodes: s7Topology.nodes.map((n) => ({ ...n })),
+      // Like the backend, which draws an origin from an investigation's stored candidates: a
+      // scripted run that has not produced an answer has none.
+      nodes: s7Topology.nodes.map((n) =>
+        n.role === 'origin' && !scriptedAnswerExists() ? { ...n, role: 'unknown' as const } : { ...n },
+      ),
       edges: s7Topology.edges.map((e) => ({ ...e })),
     }
   }
@@ -534,6 +597,8 @@ function newApproval(
 }
 
 export async function mockListActions(incidentId: string): Promise<ActionRecord[]> {
+  // An action is proposed from an answer: none before a scripted run has produced one.
+  if (!scriptedAnswerExists()) return []
   return actionsState
     .filter((a) => a.incident_id === incidentId)
     .map((a) => ({ ...a, params: { ...a.params } }))

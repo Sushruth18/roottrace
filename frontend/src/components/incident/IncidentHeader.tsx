@@ -4,7 +4,6 @@ import { StepTracker } from '@/components/incident/StepTracker'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ApiError } from '@/lib/api'
-import { USE_MOCKS } from '@/lib/config'
 import { useRerunInvestigation } from '@/lib/queries'
 import {
   INCIDENT_STATUS_LABELS,
@@ -62,7 +61,7 @@ export function IncidentHeader({
             <Badge variant="outline" className={INCIDENT_STATUS_STYLES[incident.status]}>
               {INCIDENT_STATUS_LABELS[incident.status]}
             </Badge>
-            {!USE_MOCKS && connectionState !== 'idle' ? (
+            {connectionState === 'live' || connectionState === 'reconnecting' ? (
               <span className="inline-flex items-center gap-1 text-[13px] text-ink-muted">
                 <span
                   aria-hidden

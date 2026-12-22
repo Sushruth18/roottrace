@@ -9,35 +9,39 @@ import { ServiceMap } from '@/components/incident/ServiceMap'
 import { StormTile } from '@/components/incident/StormTile'
 import { Tile } from '@/components/incident/Tile'
 import { UncertaintyPanel } from '@/components/incident/UncertaintyPanel'
+import { InvestigatingTile, RunEndedTile } from '@/components/incident/InvestigatingTile'
 import { Button } from '@/components/ui/button'
+import { EMPTY_RUN, type RunState } from '@/lib/investigationRun'
 import { formatUtcTimestamp, humanize } from '@/lib/statusStyles'
+import { useAnswerReveal } from '@/lib/useAnswerReveal'
+import type { StreamConnectionState } from '@/lib/useIncidentStream'
 import { cn } from '@/lib/utils'
 import type {
+  Alert,
   CitationVerification,
   IncidentSummary,
   Investigation,
-  InvestigationStatus,
   Service,
 } from '@/types/api'
 
 const DEFAULT_DEGRADED_BANNER = 'Gemini unavailable — ranking below is rule-based only.'
 
-const RUNNING_STATUSES: InvestigationStatus[] = [
-  'queued',
-  'collecting',
-  'scoring',
-  'gemini',
-  'verifying',
-]
-
 /** Below 1100px every tile takes the one column, in DOM order. */
 const STACK = 'max-[1100px]:col-[1/-1] max-[1100px]:row-auto'
+/** While a run is in progress: the storm across the top, the Investigating tile beside the map. */
+const FIRING = {
+  answer: cn('vt-answer col-[1/8] row-[2/4] min-w-0', STACK),
+  storm: cn('vt-storm col-[1/13] row-[1]', STACK),
+  map: cn('vt-map col-[8/13] row-[2/4]', STACK),
+}
+
 const SLOT = {
-  answer: cn('col-[1/8] row-[1/4] min-w-0', STACK),
-  storm: cn('col-[8/13] row-[1]', STACK),
-  map: cn('col-[8/13] row-[2]', STACK),
+  // The vt-* classes name these tiles for the storm-to-answer view transition (index.css).
+  answer: cn('vt-answer col-[1/8] row-[1/4] min-w-0', STACK),
+  storm: cn('vt-storm col-[8/13] row-[1]', STACK),
+  map: cn('vt-map col-[8/13] row-[2]', STACK),
   // Hugs its content: the floor shows below the right column.
-  others: cn('col-[8/13] row-[3] self-start', STACK),
+  others: cn('vt-others col-[8/13] row-[3] self-start', STACK),
   evidence: cn('col-[1/9] row-[4]', STACK),
   // Hugs its content too, so it does not stretch beside a long evidence table.
   action: cn('col-[9/13] row-[4] self-start', STACK),
@@ -58,6 +62,13 @@ interface DiagnosisTabProps {
   selectedEvidenceId?: string | null
   onSelectEvidence: (evidenceId: string, verification?: CitationVerification) => void
   onOpenActions: () => void
+  /** The alerts of the incident, listed in the storm tile while a run is in progress. */
+  alerts?: Alert[]
+  /** What the backend has reported about the run being watched. */
+  run?: RunState
+  connectionState?: StreamConnectionState
+  /** Set while the event stream is down and the page polls instead: the interval in ms. */
+  pollingMs?: number
 }
 
 /** The incident board: the answer first and largest, what supports it around it. */
@@ -70,12 +81,20 @@ export function DiagnosisTab({
   selectedEvidenceId = null,
   onSelectEvidence,
   onOpenActions,
+  alerts,
+  run = EMPTY_RUN,
+  connectionState = 'idle',
+  pollingMs = 0,
 }: DiagnosisTabProps) {
+  const reveal = useAnswerReveal(investigation, run)
+  const { firing } = reveal
   const isDegraded =
-    investigation !== null && (investigation.status === 'degraded' || investigation.degraded)
+    !firing &&
+    investigation !== null &&
+    (investigation.status === 'degraded' || investigation.degraded)
   const degradedReason =
     typeof investigation?.degraded_reason === 'string' ? investigation.degraded_reason.trim() : ''
-  const isReplay = investigation?.mode === 'bundle'
+  const isReplay = !firing && investigation?.mode === 'bundle'
 
   const validEvidenceIds = new Set<string>(investigation?.evidence_ids ?? [])
   const ranked = [...(investigation?.hypotheses ?? [])].sort((a, b) => a.rank - b.rank)
@@ -89,10 +108,14 @@ export function DiagnosisTab({
   // Only the overall rank 1 takes the answer tile; everything else is a row.
   const lead = filtered[0] && filtered[0].id === ranked[0]?.id ? filtered[0] : null
   const others = lead ? filtered.slice(1) : filtered
-  const running =
-    ranked.length === 0 && investigation !== null && RUNNING_STATUSES.includes(investigation.status)
+  const ended =
+    !firing &&
+    investigation !== null &&
+    ranked.length === 0 &&
+    (investigation.status === 'failed' || investigation.status === 'degraded')
+  const slot = firing ? FIRING : SLOT
 
-  const unknowns = investigation ? (
+  const unknowns = investigation && !firing ? (
     <UncertaintyPanel
       investigation={investigation}
       validEvidenceIds={validEvidenceIds}
@@ -104,6 +127,10 @@ export function DiagnosisTab({
 
   return (
     <div className="flex flex-col gap-4">
+      {/* Filled once, when a watched run's result is on screen. The region is always there so it is announced. */}
+      <p role="status" className="sr-only" data-testid="run-announcer">
+        {reveal.announcement}
+      </p>
       {isDegraded ? (
         <div
           role="alert"
@@ -125,28 +152,27 @@ export function DiagnosisTab({
       ) : null}
 
       <div className="grid grid-cols-12 grid-rows-[auto_auto_1fr] gap-4 max-[1100px]:grid-cols-1 max-[1100px]:grid-rows-none">
-        <div className={SLOT.answer}>
-          {lead && investigation ? (
+        <div className={slot.answer}>
+          {firing ? (
+            <InvestigatingTile
+              run={run}
+              connectionState={connectionState}
+              pollingMs={pollingMs}
+              replacesAnswer={reveal.replacesAnswer}
+            />
+          ) : lead && investigation ? (
             <HypothesisCard {...citing} hypothesis={lead} model={investigation.model} total={ranked.length}>
               {unknowns}
             </HypothesisCard>
-          ) : running ? (
-            <section
-              aria-label="Investigation in progress"
-              aria-live="polite"
-              className="flex h-full flex-col gap-4 rounded-tile border-2 border-dashed border-line-strong bg-tile p-8"
-            >
-              <span className="self-start rounded-chip border-2 border-line-strong px-2.5 text-[13px] leading-[22px] font-bold text-ink-muted">
-                Not ready
-              </span>
-              <h3 className="text-[40px] leading-none font-[780] tracking-[-0.03em] text-ink font-stretch-[118%]">
-                Investigating
-              </h3>
-              <p className="text-[15px] text-ink">
-                Current step: {humanize(investigation.status)}.
-              </p>
-              <p className="mt-auto text-sm text-ink-muted">Nothing here is a finding yet.</p>
-            </section>
+          ) : ended && investigation ? (
+            <RunEndedTile
+              outcome={investigation.status === 'failed' ? 'failed' : 'degraded'}
+              reason={
+                (investigation.status === 'failed' ? investigation.error : degradedReason) ||
+                run.reason
+              }
+              run={run.investigationId === investigation.id && run.current ? run : null}
+            />
           ) : (
             <section
               aria-label="No answer"
@@ -189,16 +215,21 @@ export function DiagnosisTab({
           )}
         </div>
 
-        <StormTile incident={incident} className={SLOT.storm} />
+        <StormTile
+          incident={incident}
+          alerts={firing ? alerts : undefined}
+          className={slot.storm}
+        />
         <ServiceMap
           incidentId={incident.id}
           selectedService={selectedService}
           onSelectService={onSelectService}
-          answer={ranked[0]}
-          className={SLOT.map}
+          answer={firing ? undefined : ranked[0]}
+          withholdOrigin={firing}
+          className={slot.map}
         />
 
-        {others.length > 0 && investigation ? (
+        {!firing && others.length > 0 && investigation ? (
           <Tile title="Other hypotheses" className={SLOT.others}>
             <ul className="flex flex-col divide-y divide-line">
               {others.map((hypothesis) => (
@@ -213,7 +244,7 @@ export function DiagnosisTab({
           </Tile>
         ) : null}
 
-        {investigation ? (
+        {investigation && !firing ? (
           <EvidenceTile
             investigationId={investigation.id}
             answer={ranked[0]}
@@ -223,13 +254,15 @@ export function DiagnosisTab({
             className={SLOT.evidence}
           />
         ) : null}
-        <ActionTile
-          incidentId={incident.id}
-          onOpenActions={onOpenActions}
-          className={investigation ? SLOT.action : SLOT.actionAlone}
-        />
+        {firing ? null : (
+          <ActionTile
+            incidentId={incident.id}
+            onOpenActions={onOpenActions}
+            className={investigation ? SLOT.action : SLOT.actionAlone}
+          />
+        )}
 
-        {investigation ? (
+        {investigation && !firing ? (
           <>
             <ConsideredChangesList
               changes={investigation.considered_changes}

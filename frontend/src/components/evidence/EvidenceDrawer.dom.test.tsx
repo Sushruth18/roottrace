@@ -52,6 +52,9 @@ const heading = () => within(drawer()).getByRole('heading', { level: 2 })
 const evParam = (router: ReturnType<typeof setup>['router']) =>
   new URLSearchParams(router.state.location.search).get('ev')
 const focused = () => document.activeElement
+/** The not-found line, whose ID is in its own span (translate="no"), so match on the paragraph's text. */
+const notFound = (id: string) => (_: string, el: Element | null) =>
+  el?.tagName === 'P' && el.textContent === `${id} isn't in this investigation`
 
 /** The chip for an ID in the answer, which is the first on the page. */
 const chip = (id: string, nth = 0) => screen.getAllByRole('button', { name: new RegExp(`^${id}\\b`) })[nth]
@@ -233,7 +236,7 @@ describe('missing and loading', () => {
   it('an ID that is not in the investigation says so and offers a close button', async () => {
     const { router, user } = setup('?ev=E-X-999')
 
-    await screen.findByText("E-X-999 isn't in this investigation")
+    await screen.findByText(notFound('E-X-999'))
     expect(heading().textContent).toBe('E-X-999')
     expect(within(drawer()).queryByRole('button', { name: 'Next evidence' })).toBeNull()
 
@@ -243,7 +246,7 @@ describe('missing and loading', () => {
 
   it('a refetch shows "Loading evidence…", not the not-found line', async () => {
     const { client } = setup('?ev=E-X-999')
-    await screen.findByText("E-X-999 isn't in this investigation")
+    await screen.findByText(notFound('E-X-999'))
 
     vi.mocked(listEvidence).mockReturnValue(new Promise(() => {}))
     act(() => {
@@ -251,7 +254,7 @@ describe('missing and loading', () => {
     })
 
     await screen.findByText('Loading evidence…')
-    expect(screen.queryByText("E-X-999 isn't in this investigation")).toBeNull()
+    expect(screen.queryByText(notFound('E-X-999'))).toBeNull()
   })
 
   it('a first load shows "Loading evidence…" too', async () => {
@@ -260,5 +263,21 @@ describe('missing and loading', () => {
 
     await screen.findByText('Loading evidence…')
     await waitFor(() => expect(heading().textContent).toBe(at(3)))
+  })
+})
+
+describe('the evidence table\'s row toggle', () => {
+  it('keeps its changing label and carries no aria-expanded', async () => {
+    const { user } = setup()
+    const show = await screen.findByRole('button', { name: 'Show all 48 rows' })
+    expect(show.hasAttribute('aria-expanded')).toBe(false)
+    expect(show.getAttribute('aria-controls')).toBeTruthy()
+
+    await user.click(show)
+    const hide = screen.getByRole('button', { name: 'Show first 12 rows' })
+    expect(hide.hasAttribute('aria-expanded')).toBe(false)
+
+    await user.click(hide)
+    expect(screen.getByRole('button', { name: 'Show all 48 rows' }).hasAttribute('aria-expanded')).toBe(false)
   })
 })

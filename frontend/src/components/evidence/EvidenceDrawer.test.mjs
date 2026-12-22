@@ -14,6 +14,8 @@ let lib
 let open
 let chips
 let tile
+let raw
+let queries
 
 before(async () => {
   server = await ssrTestServer()
@@ -22,6 +24,8 @@ before(async () => {
   open = await server.ssrLoadModule('/src/lib/openEvidence.ts')
   chips = await server.ssrLoadModule('/src/components/incident/CitationChip.tsx')
   tile = await server.ssrLoadModule('/src/components/incident/EvidenceTile.tsx')
+  raw = await server.ssrLoadModule('/src/components/evidence/EvidenceRaw.tsx')
+  queries = await server.ssrLoadModule('/src/lib/queries.ts')
 })
 after(() => server.close())
 
@@ -87,6 +91,8 @@ test('a plain aside labelled "Evidence detail", whose visible heading is the ID,
   assert.match(html.match(/^<aside[^>]*>/)[0], /aria-label="Evidence detail"/)
   assert.match(html, new RegExp(`<h2[^>]*tabindex="-1"[^>]*>${id(12)}</h2>`))
   assert.doesNotMatch(html, /role="dialog"|aria-modal|data-slot="sheet/)
+  // The title is as wide as the ID (not the header), so its focus ring hugs the ID; a long ID still wraps.
+  assert.match(html.match(/<h2[^>]*>/)[0], /class="[^"]*\bself-start\b[^"]*\bwrap-anywhere\b/)
 })
 
 test('next from item 12 goes to item 13 of 48', () => {
@@ -137,7 +143,7 @@ test('it shows everything the item has', () => {
   ]) {
     assert.ok(shown.includes(part), part)
   }
-  assert.match(html, /<pre class="[^"]*font-mono[^"]*wrap-anywhere/)
+  assert.match(html, /<pre[^>]*class="[^"]*font-mono[^"]*wrap-anywhere/)
   assert.match(html, /<a href="http:\/\/localhost:3100\/explore"[^>]*rel="noopener noreferrer"/)
 })
 
@@ -247,6 +253,98 @@ test('the table row whose evidence is open is marked', () => {
   const rows = html.match(/<tbody[\s\S]*<\/tbody>/)[0].split('</tr>')
   assert.match(rows[1], /<tr[^>]*class="[^"]*bg-link-tint/)
   assert.match(rows[1], /<button[^>]*aria-expanded="true"/)
-  assert.doesNotMatch(rows[0], /bg-link-tint|aria-expanded="true"/)
+  assert.doesNotMatch(rows[0], /(?<![:\w-])bg-link-tint|aria-expanded="true"/)
   assert.match(html, /<h2[^>]*data-evidence-heading[^>]*>Evidence<\/h2>/)
+})
+
+// ---- Guidelines pass: link announcement, translate="no", column scope, hover.
+
+/** Every element whose class list has `font-mono` (identifiers, queries, raw values) must not be translated. */
+const monoWithoutTranslateNo = (html) =>
+  [...html.matchAll(/<(\w+)([^>]*\bclass="[^"]*\bfont-mono\b[^"]*"[^>]*)>/g)]
+    .filter((m) => !/\btranslate="no"/.test(m[2]))
+    .map((m) => m[0].slice(0, 90))
+
+test('the source link announces its purpose once: sr-only text, with the icon hidden', () => {
+  const link = render(id(1)).match(/<a [^>]*target="_blank"[\s\S]*?<\/a>/)[0]
+  assert.equal(text(link).match(/opens in a new tab/g)?.length, 1)
+  assert.match(link, /<span class="sr-only">[^<]*opens in a new tab\)?<\/span>/)
+  const icon = link.match(/<svg[^>]*>/)[0]
+  assert.match(icon, /aria-hidden="true"/)
+  assert.doesNotMatch(icon, /aria-label|role=/)
+  assert.match(link, /hover:bg-link-tint/)
+})
+
+test('the drawer: ID, service names and the query are not translated', () => {
+  const html = render(id(1))
+  assert.match(html, new RegExp(`<h2[^>]*translate="no"[^>]*>${id(1)}</h2>`))
+  assert.match(html, /<dd[^>]*translate="no"[^>]*>payment<\/dd>/)
+  assert.match(html, /<pre[^>]*translate="no"/)
+  assert.match(html, /Hypothesis 1, <span translate="no">payment<\/span>/)
+  assert.deepEqual(monoWithoutTranslateNo(html), [])
+})
+
+test('the not-found line keeps its wording and does not translate the ID', () => {
+  const html = render('E-X-999')
+  assert.match(html, /<span translate="no">E-X-999<\/span> isn(?:'|&#x27;)t in this investigation/)
+})
+
+test('the live-region announcement does not translate the ID or the service', () => {
+  const live = render(id(2)).match(/<p aria-live="polite"[^>]*>[\s\S]*?<\/p>/)[0]
+  assert.match(live, new RegExp(`<span translate="no">${id(2)}</span>`))
+  assert.match(live, /<span translate="no">payment<\/span>/)
+  assert.equal(text(live), `Showing ${id(2)}, log cluster, payment`)
+})
+
+test('chips and table rows: IDs are not translated; the ID button and open table state have hover', () => {
+  const chip = renderToStaticMarkup(
+    createElement(chips.CitationChip, {
+      evidenceId: id(1),
+      validEvidenceIds: new Set([id(1)]),
+      verification: 'verified',
+      onSelect: () => {},
+    }),
+  )
+  assert.match(chip, /<button[^>]*translate="no"/)
+  assert.deepEqual(monoWithoutTranslateNo(chip), [])
+
+  // The tile reads the list filtered to its service, which is a different cache entry from the whole list.
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
+  client.setQueryData(queries.queryKeys.evidenceList(INV, { service: 'payment' }), items)
+  const html = renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(tile.EvidenceTile, {
+        investigationId: INV,
+        answer: undefined,
+        selectedService: 'payment',
+        onSelectEvidence: () => {},
+      }),
+    ),
+  ).replaceAll('<!-- -->', '')
+  assert.deepEqual(monoWithoutTranslateNo(html), [])
+  const idButton = html.match(/<tbody[\s\S]*?<button[^>]*>/)[0].match(/<button[^>]*>$/)[0]
+  assert.match(idButton, /hover:bg-link-tint/)
+  // "Showing 12 of 48 for payment": the service name inside the sentence is not translated.
+  assert.match(html, /for <span translate="no">payment<\/span>/)
+})
+
+const rawFixtures = {
+  version_split: { '1.4.0': { requests: 12917, ratio: 0 }, '1.5.0': { requests: 11310, ratio: 0.6087 } },
+  spans: { spans: [['gateway', 'POST /api/orders', 502, {}]] },
+  points: { unit: 'ratio | ms', points: [['12:00:00Z', 0.2, 40]] },
+  logs: { level: 'ERROR', examples: [{ line: 'charge failed' }] },
+  change: { kind: 'rollout', from: 'shoplite:payment-1.4.0', to: 'shoplite:payment-1.5.0' },
+}
+
+test('raw values: every monospace element is not translated; column headers carry scope="col"', () => {
+  for (const [name, data] of Object.entries(rawFixtures)) {
+    const type = name === 'version_split' ? 'version_split' : 'metric'
+    const html = renderToStaticMarkup(createElement(raw.EvidenceRaw, { type, summary: { text: 'x', data } }))
+    assert.deepEqual(monoWithoutTranslateNo(html), [], `${name}: font-mono without translate="no"`)
+    const heads = [...html.matchAll(/<th[ >][^>]*>/g)].map((m) => m[0])
+    for (const th of heads) assert.match(th, /scope="col"/, `${name}: ${th}`)
+    if (['version_split', 'spans', 'points'].includes(name)) assert.ok(heads.length > 0, `${name} has headers`)
+  }
 })

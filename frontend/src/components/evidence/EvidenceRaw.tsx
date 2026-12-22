@@ -40,6 +40,7 @@ function Table({ head, rows, error, nowrap = 0 }: TableProps) {
             {head.map((label, i) => (
               <th
                 key={i}
+                scope="col"
                 className="border-b-[1.5px] border-line-strong pr-3 pb-1.5 text-left text-[13px] font-bold text-ink-muted"
               >
                 {label}
@@ -53,6 +54,7 @@ function Table({ head, rows, error, nowrap = 0 }: TableProps) {
               {row.map((value, j) => (
                 <td
                   key={j}
+                  translate="no"
                   className={cn(
                     'border-b border-line py-1.5 pr-3 align-top whitespace-pre-line',
                     MONO,
@@ -103,7 +105,7 @@ function Value({ name, value, unit }: { name: string; value: unknown; unit: unkn
     return (
       <ul className="flex flex-col gap-2 rounded-control bg-diff-bg px-3 py-2.5">
         {value.map((entry, i) => (
-          <li key={i} className={cn(MONO, 'whitespace-pre-wrap')}>
+          <li key={i} translate="no" className={cn(MONO, 'whitespace-pre-wrap')}>
             {isFields(entry)
               ? Object.entries(entry)
                   .map(([key, inner]) => (key === 'line' ? show(inner) : `${key}: ${show(inner)}`))
@@ -114,7 +116,11 @@ function Value({ name, value, unit }: { name: string; value: unknown; unit: unkn
       </ul>
     )
   }
-  return <span className={MONO}>{show(value)}</span>
+  return (
+    <span translate="no" className={MONO}>
+      {show(value)}
+    </span>
+  )
 }
 
 /** Everything in the summary but its text. The live API nests the values under "data"; the mocks do not. */
@@ -159,7 +165,7 @@ export function EvidenceRaw({ type, summary }: { type: EvidenceType; summary: Fi
   return isChange ? (
     <>
       {list}
-      <div className={cn('rounded-control bg-diff-bg px-3 py-2.5 whitespace-pre-wrap', MONO)}>
+      <div translate="no" className={cn('rounded-control bg-diff-bg px-3 py-2.5 whitespace-pre-wrap', MONO)}>
         <del className="block text-diff-removed no-underline">- {from}</del>
         <ins className="block font-bold text-diff-added no-underline">+ {to}</ins>
       </div>

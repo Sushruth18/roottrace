@@ -70,6 +70,7 @@ export function CitationChip({
       <button
         type="button"
         {...trigger}
+        translate="no"
         onClick={(event) => onSelect(evidenceId, undefined, event.currentTarget)}
         aria-label={evidenceId}
         className={cn(CHIP, REFERENCE.border)}
@@ -86,6 +87,7 @@ export function CitationChip({
     <button
       type="button"
       {...trigger}
+      translate="no"
       onClick={(event) => onSelect(evidenceId, verification, event.currentTarget)}
       title={state ? undefined : UNLISTED_LABEL}
       aria-label={state ? `${evidenceId}, ${state.word}` : `${evidenceId}: ${UNLISTED_LABEL}`}

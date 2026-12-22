@@ -101,7 +101,18 @@ export function EvidenceTile({
       evidenceHeading
       className={className}
       meta={
-        count ? `${count}${selectedService ? ` for ${selectedService}` : ''}. Select a row to open it.` : null
+        count ? (
+          <>
+            {count}
+            {selectedService ? (
+              <>
+                {' '}
+                for <span translate="no">{selectedService}</span>
+              </>
+            ) : null}
+            . Select a row to open it.
+          </>
+        ) : null
       }
     >
       {isLoading ? (
@@ -154,7 +165,8 @@ export function EvidenceTile({
                         aria-expanded={isOpen}
                         aria-controls={isOpen ? DRAWER_ID : undefined}
                         onClick={(event) => open(event.currentTarget)}
-                        className="font-mono text-[13px] font-medium text-link underline underline-offset-3"
+                        translate="no"
+                        className="rounded-chip font-mono text-[13px] font-medium text-link underline underline-offset-3 transition-[background-color] duration-[120ms] hover:bg-link-tint"
                       >
                         {item.id}
                       </button>
@@ -180,7 +192,6 @@ export function EvidenceTile({
               type="button"
               variant="outline"
               className="mt-3"
-              aria-expanded={expanded}
               aria-controls={tableId}
               onClick={() => setExpanded((open) => !open)}
             >

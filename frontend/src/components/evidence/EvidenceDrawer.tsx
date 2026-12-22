@@ -156,15 +156,21 @@ export function EvidenceDrawer({
         <h2
           ref={titleRef}
           tabIndex={-1}
+          translate="no"
           data-drawer-title
-          className="font-mono text-2xl font-semibold tracking-[-0.01em] wrap-anywhere"
+          className="self-start font-mono text-2xl font-semibold tracking-[-0.01em] wrap-anywhere"
         >
           {id}
         </h2>
         {item ? <Meta item={item} hypotheses={hypotheses} /> : null}
         {/* Stepping keeps focus on the button, so the new item is announced from here. */}
         <p aria-live="polite" className="sr-only">
-          {item ? `Showing ${item.id}, ${humanize(item.type)}, ${item.service ?? 'no service'}` : ''}
+          {item ? (
+            <>
+              Showing <span translate="no">{item.id}</span>, {humanize(item.type)},{' '}
+              {item.service ? <span translate="no">{item.service}</span> : 'no service'}
+            </>
+          ) : null}
         </p>
       </header>
 
@@ -172,7 +178,9 @@ export function EvidenceDrawer({
         {item ? (
           <Body item={item} hypotheses={hypotheses} />
         ) : (items && !isFetching) || !investigationId ? (
-          <p className="text-[15px] wrap-anywhere">{id} isn't in this investigation</p>
+          <p className="text-[15px] wrap-anywhere">
+            <span translate="no">{id}</span> isn't in this investigation
+          </p>
         ) : isError ? (
           <p role="alert" className="text-[15px] wrap-anywhere text-critical-text">
             {error instanceof Error ? error.message : 'This evidence could not be loaded.'}
@@ -239,7 +247,9 @@ function Meta({
       ].map(([label, value]) => (
         <div key={label} className="flex min-w-0 gap-1.5">
           <dt className="text-ink-muted">{label}</dt>
-          <dd className="min-w-0 wrap-anywhere">{value}</dd>
+          <dd translate={label === 'Service' ? 'no' : undefined} className="min-w-0 wrap-anywhere">
+            {value}
+          </dd>
         </div>
       ))}
     </dl>
@@ -294,7 +304,7 @@ function Body({
                 <li key={i} className="flex flex-col gap-1 py-2 first:pt-0">
                   <div className="flex flex-wrap items-center gap-2.5 text-[13px]">
                     <b className="text-sm">
-                      Hypothesis {citation.rank}, {citation.service}
+                      Hypothesis {citation.rank}, <span translate="no">{citation.service}</span>
                     </b>
                     {citation.contradicts ? (
                       <span className="inline-flex h-[22px] items-center gap-1 rounded-chip bg-critical-tint px-2 font-bold text-critical-text">
@@ -333,7 +343,7 @@ function Body({
         }
       >
         {item.query ? (
-          <pre className="rounded-control bg-diff-bg px-3 py-2.5 font-mono text-[13px] whitespace-pre-wrap wrap-anywhere">
+          <pre translate="no" className="rounded-control bg-diff-bg px-3 py-2.5 font-mono text-[13px] whitespace-pre-wrap wrap-anywhere">
             {item.query}
           </pre>
         ) : (
@@ -348,10 +358,11 @@ function Body({
               href={item.source_url}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-link underline underline-offset-3"
+              className="rounded-chip text-link underline underline-offset-3 transition-[background-color] duration-[120ms] hover:bg-link-tint"
             >
               {item.source_url}
-              <ExternalLinkIcon className="ml-1 inline size-3" aria-label="opens in a new tab" />
+              <ExternalLinkIcon className="ml-1 inline size-3" aria-hidden />
+              <span className="sr-only"> (opens in a new tab)</span>
             </a>
           </p>
         </Part>

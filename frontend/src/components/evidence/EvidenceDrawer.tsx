@@ -1,211 +1,361 @@
-import { ExternalLinkIcon } from 'lucide-react'
+/**
+ * The evidence drawer (DESIGN.md): a non-modal side panel. No backdrop and no focus trap, so the
+ * answer beside it stays usable.
+ */
+
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import {
+  AlertTriangleIcon,
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ExternalLinkIcon,
+  XIcon,
+} from 'lucide-react'
 import { toast } from 'sonner'
 
-import { FieldLabel } from '@/components/layout/Section'
-import { Badge } from '@/components/ui/badge'
+import { EvidenceRaw } from '@/components/evidence/EvidenceRaw'
 import { Button } from '@/components/ui/button'
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet'
-import { Skeleton } from '@/components/ui/skeleton'
-import { useEvidence } from '@/lib/queries'
-import { humanize } from '@/lib/statusStyles'
-import type { CitationVerification } from '@/types/api'
-
-// The drawer is a panel: critical text fails AA on it, so colour goes on the outline only.
-const VERIFICATION_STYLES: Record<CitationVerification, string> = {
-  verified: 'border-healthy text-foreground',
-  contradicted: 'border-critical text-foreground',
-  unverified: 'border-dashed border-ink-muted text-foreground',
-  hallucinated: 'border-critical text-foreground',
-}
-
-const VERIFICATION_LABELS: Record<CitationVerification, string> = {
-  verified: 'Verified',
-  contradicted: 'Contradicted',
-  unverified: 'Unverified',
-  hallucinated: 'Hallucinated',
-}
-
-function formatUtcTimestamp(iso: string | null): string {
-  if (!iso) return '—'
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return date.toISOString().replace('T', ' ').slice(0, 19) + 'Z'
-}
-
-function renderSummaryValue(value: unknown): string {
-  if (value === null || value === undefined) return '—'
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-    return String(value)
-  }
-  return JSON.stringify(value, null, 2)
-}
+import { citationsOf, stepEvidence } from '@/lib/evidenceList'
+import { DRAWER_ID } from '@/lib/openEvidence'
+import { useEvidenceList } from '@/lib/queries'
+import { capitalize, formatUtcTimestamp, humanize } from '@/lib/statusStyles'
+import { cn } from '@/lib/utils'
+import type { EvidenceItem, HypothesisView } from '@/types/api'
 
 interface EvidenceDrawerProps {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  investigationId: string
+  /** Null when closed. */
   evidenceId: string | null
-  verification?: CitationVerification
+  investigationId: string
+  /** Undefined until the investigation has loaded. */
+  hypotheses: HypothesisView[] | undefined
+  /** Changes each time the drawer opens: focus moves to the heading. A swap does not change it. */
+  focusRequest: number
+  onStep: (evidenceId: string) => void
+  onClose: () => void
 }
 
 export function EvidenceDrawer({
-  open,
-  onOpenChange,
-  investigationId,
   evidenceId,
-  verification,
+  investigationId,
+  hypotheses,
+  focusRequest,
+  onStep,
+  onClose,
 }: EvidenceDrawerProps) {
-  const { data: item, isLoading, isError, error } = useEvidence(
-    investigationId,
-    evidenceId ?? '',
-  )
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const prevRef = useRef<HTMLButtonElement>(null)
+  const nextRef = useRef<HTMLButtonElement>(null)
+  // The whole list, in the table's order, whatever the table is filtered to or showing.
+  const { data: items, isError, isFetching, error } = useEvidenceList(investigationId)
 
-  const summaryEntries = item
-    ? Object.entries(item.summary).filter(([key]) => key !== 'text')
-    : []
-  const displayVerification = verification ?? item?.verification ?? undefined
+  // The content stays while the panel slides out.
+  const [lastId, setLastId] = useState(evidenceId)
+  if (evidenceId && evidenceId !== lastId) setLastId(evidenceId)
+  const id = evidenceId ?? lastId
 
-  const handleCopyQuery = async (query: string) => {
-    try {
-      await navigator.clipboard.writeText(query)
-      toast.success('Query copied to clipboard')
-    } catch {
-      toast.error('The query was not copied')
+  useEffect(() => {
+    titleRef.current?.focus({ preventScroll: true })
+  }, [focusRequest])
+
+  const isOpen = evidenceId !== null
+  useEffect(() => {
+    if (!isOpen) return
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      // A dropdown or dialog that used the key to close itself has already prevented it.
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      event.preventDefault()
+      onClose()
     }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [isOpen, onClose])
+
+  if (!id) return null
+
+  const index = items?.findIndex((item) => item.id === id) ?? -1
+  const item = items?.[index]
+
+  const step = (by: 1 | -1) => {
+    const to = items && stepEvidence(items, id, by)
+    if (!items || !to) return
+    // The button is about to be disabled, which would drop focus out of the drawer.
+    const atEnd = to === items[by < 0 ? 0 : items.length - 1].id
+    if (atEnd && document.activeElement === (by < 0 ? prevRef : nextRef).current) {
+      titleRef.current?.focus({ preventScroll: true })
+    }
+    onStep(to)
+  }
+
+  const onArrows = (event: KeyboardEvent) => {
+    // With a modifier the arrows belong to the browser (Alt+Left is back).
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    step(event.key === 'ArrowLeft' ? -1 : 1)
   }
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
-        <SheetHeader className="gap-2 border-b p-6">
-          <div className="flex flex-wrap items-center gap-2 pr-8">
-            <SheetTitle className="font-mono text-lg text-foreground">
-              {evidenceId ?? 'Evidence'}
-            </SheetTitle>
-            {displayVerification ? (
-              <Badge variant="outline" className={VERIFICATION_STYLES[displayVerification]}>
-                {VERIFICATION_LABELS[displayVerification]}
-              </Badge>
-            ) : null}
-          </div>
-          <SheetDescription>
-            {item ? (
-              <>
-                {humanize(item.type)} on{' '}
-                <span translate="no">{item.service ?? 'no service'}</span>, from investigation{' '}
-                {investigationId || 'unknown'}
-              </>
-            ) : (
-              `From investigation ${investigationId || 'unknown'}`
-            )}
-          </SheetDescription>
-        </SheetHeader>
-
-        <div className="flex flex-col gap-6 px-6 pb-6">
-          {isLoading ? (
-            <div className="flex flex-col gap-4">
-              <p className="text-sm text-muted-foreground">Loading evidence…</p>
-              <Skeleton className="h-6 w-3/4" />
-              <Skeleton className="h-20 w-full" />
-              <Skeleton className="h-32 w-full" />
-            </div>
-          ) : isError ? (
-            <p role="alert" className="border-l-2 border-critical pl-4 text-sm text-foreground">
-              {error instanceof Error ? error.message : 'This evidence item could not be loaded.'}
-            </p>
-          ) : !item ? (
-            <p className="text-sm text-muted-foreground">Select a citation to inspect evidence.</p>
-          ) : (
+    <aside
+      id={DRAWER_ID}
+      aria-label="Evidence detail"
+      onKeyDown={onArrows}
+      className={cn(
+        'fixed inset-y-0 right-0 z-40 w-[min(480px,100vw)] flex-col border-l-[1.5px] border-line-strong bg-tile text-ink shadow-drawer',
+        'transition-[translate,display] transition-discrete ease-[cubic-bezier(0.16,1,0.3,1)]',
+        isOpen
+          ? 'flex translate-x-0 duration-200 starting:translate-x-full'
+          : 'hidden translate-x-full duration-[160ms]',
+      )}
+    >
+      <header className="flex flex-col gap-3 border-b border-line px-6 pt-4 pb-4.5">
+        <div className="flex items-center gap-2">
+          {item && items ? (
             <>
-              <div className="flex flex-col gap-1">
-                <FieldLabel>Summary</FieldLabel>
-                <p className="text-base leading-relaxed text-foreground">
-                  {item.summary.text ?? '—'}
-                </p>
-              </div>
-
-              <dl className="grid grid-cols-2 gap-4 text-sm">
-                <div className="flex flex-col gap-1">
-                  <dt className="text-xs text-muted-foreground">Start</dt>
-                  <dd className="text-foreground">{formatUtcTimestamp(item.ts_start)}</dd>
-                </div>
-                <div className="flex flex-col gap-1">
-                  <dt className="text-xs text-muted-foreground">End</dt>
-                  <dd className="text-foreground">{formatUtcTimestamp(item.ts_end)}</dd>
-                </div>
-              </dl>
-
-              {summaryEntries.length > 0 ? (
-                <div className="flex flex-col gap-2">
-                  <FieldLabel>Raw details</FieldLabel>
-                  <div className="flex flex-col divide-y border-y">
-                    {summaryEntries.map(([key, value]) => {
-                      const formatted = renderSummaryValue(value)
-                      const isMultiline = formatted.includes('\n')
-                      return (
-                        <div key={key} className="flex flex-col gap-1 py-2">
-                          <span className="text-xs text-muted-foreground">{humanize(key)}</span>
-                          {isMultiline ? (
-                            <pre className="overflow-x-auto rounded-control bg-diff-bg p-2 font-mono text-xs text-foreground">
-                              {formatted}
-                            </pre>
-                          ) : (
-                            <span className="font-mono text-xs break-all text-foreground">
-                              {formatted}
-                            </span>
-                          )}
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              ) : null}
-
-                            <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <FieldLabel>Query</FieldLabel>
-                  {item.query ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      onClick={() => handleCopyQuery(item.query)}
-                    >
-                      Copy query
-                    </Button>
-                  ) : null}
-                </div>
-                {item.query ? (
-                  <pre className="overflow-x-auto rounded-control border border-line bg-diff-bg p-4 font-mono text-xs text-foreground">
-                    {item.query}
-                  </pre>
-                ) : (
-                  <p className="text-sm text-muted-foreground">
-                    No query was recorded for this evidence item.
-                  </p>
-                )}
-              </div>
-
-              {item.source_url ? (
-                <div>
-                  <Button variant="outline" size="sm" asChild>
-                    <a href={item.source_url} target="_blank" rel="noopener noreferrer">
-                      Open in source
-                      <ExternalLinkIcon className="size-3" aria-label="opens in a new tab" />
-                    </a>
-                  </Button>
-                </div>
-              ) : null}
+              <Button
+                ref={prevRef}
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label="Previous evidence"
+                disabled={index === 0}
+                onClick={() => step(-1)}
+              >
+                <ChevronLeftIcon aria-hidden />
+              </Button>
+              <span className="min-w-16 text-center text-[13px] text-ink-muted">
+                {index + 1} of {items.length}
+              </span>
+              <Button
+                ref={nextRef}
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label="Next evidence"
+                disabled={index === items.length - 1}
+                onClick={() => step(1)}
+              >
+                <ChevronRightIcon aria-hidden />
+              </Button>
+              <span className="ml-1 text-xs text-ink-muted max-sm:hidden">
+                Left and right arrows move
+              </span>
             </>
-          )}
+          ) : null}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="ml-auto"
+            aria-label="Close evidence"
+            onClick={onClose}
+          >
+            <XIcon aria-hidden />
+          </Button>
         </div>
-      </SheetContent>
-    </Sheet>
+        <h2
+          ref={titleRef}
+          tabIndex={-1}
+          data-drawer-title
+          className="font-mono text-2xl font-semibold tracking-[-0.01em] wrap-anywhere"
+        >
+          {id}
+        </h2>
+        {item ? <Meta item={item} hypotheses={hypotheses} /> : null}
+        {/* Stepping keeps focus on the button, so the new item is announced from here. */}
+        <p aria-live="polite" className="sr-only">
+          {item ? `Showing ${item.id}, ${humanize(item.type)}, ${item.service ?? 'no service'}` : ''}
+        </p>
+      </header>
+
+      <div className="flex flex-1 flex-col gap-6 overflow-y-auto overscroll-contain px-6 pt-5 pb-8">
+        {item ? (
+          <Body item={item} hypotheses={hypotheses} />
+        ) : (items && !isFetching) || !investigationId ? (
+          <p className="text-[15px] wrap-anywhere">{id} isn't in this investigation</p>
+        ) : isError ? (
+          <p role="alert" className="text-[15px] wrap-anywhere text-critical-text">
+            {error instanceof Error ? error.message : 'This evidence could not be loaded.'}
+          </p>
+        ) : (
+          <p className="text-[15px] text-ink-muted">Loading evidence…</p>
+        )}
+      </div>
+    </aside>
+  )
+}
+
+const BADGES = {
+  verified: { label: 'Verified', border: 'border-healthy', Icon: CheckIcon, tint: 'text-healthy' },
+  unverified: {
+    label: 'Not verified',
+    border: 'border-line-strong',
+    Icon: AlertTriangleIcon,
+    tint: 'text-warning',
+  },
+  uncited: { label: 'Not cited', border: 'border-line-strong', Icon: null, tint: '' },
+}
+
+const BADGE = 'inline-flex h-6 items-center gap-1 rounded-chip border-[1.5px] px-2 text-[13px] font-bold'
+
+function Meta({
+  item,
+  hypotheses,
+}: {
+  item: EvidenceItem
+  hypotheses: HypothesisView[] | undefined
+}) {
+  const citations = hypotheses && citationsOf(hypotheses, item.id)
+  const badge =
+    citations &&
+    BADGES[
+      citations.length === 0
+        ? 'uncited'
+        : citations.every((c) => c.passed)
+          ? 'verified'
+          : 'unverified'
+    ]
+  const start = formatUtcTimestamp(item.ts_start, '')
+  const end = formatUtcTimestamp(item.ts_end, '')
+  const time = start && end && start !== end ? `${start} to ${end}` : start || end || 'not recorded'
+
+  return (
+    <dl className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+      {badge ? (
+        <div>
+          <dt className="sr-only">Citation check</dt>
+          <dd>
+            <span data-badge className={cn(BADGE, badge.border)}>
+              {badge.Icon ? <badge.Icon className={cn('size-3', badge.tint)} aria-hidden /> : null}
+              {badge.label}
+            </span>
+          </dd>
+        </div>
+      ) : null}
+      {[
+        ['Type', capitalize(humanize(item.type))],
+        ['Service', item.service ?? 'none'],
+        ['Time', time],
+      ].map(([label, value]) => (
+        <div key={label} className="flex min-w-0 gap-1.5">
+          <dt className="text-ink-muted">{label}</dt>
+          <dd className="min-w-0 wrap-anywhere">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+function Part({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="flex min-w-0 flex-col gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-[13px] font-bold text-ink-muted">{title}</h3>
+        {action}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+async function copyQuery(query: string) {
+  try {
+    await navigator.clipboard.writeText(query)
+    toast.success('Query copied to clipboard')
+  } catch {
+    toast.error('The query was not copied')
+  }
+}
+
+function Body({
+  item,
+  hypotheses,
+}: {
+  item: EvidenceItem
+  hypotheses: HypothesisView[] | undefined
+}) {
+  const citations = hypotheses && citationsOf(hypotheses, item.id)
+
+  return (
+    <>
+      <Part title="Summary">
+        <p className="text-[17px] leading-normal wrap-anywhere">
+          {item.summary.text ?? 'No summary text was recorded.'}
+        </p>
+      </Part>
+
+      {citations ? (
+        <Part title="Cited by">
+          {citations.length === 0 ? (
+            <p className="text-[15px] text-ink-muted">No hypothesis cites this item.</p>
+          ) : (
+            <ul className="flex flex-col divide-y divide-line">
+              {citations.map((citation, i) => (
+                <li key={i} className="flex flex-col gap-1 py-2 first:pt-0">
+                  <div className="flex flex-wrap items-center gap-2.5 text-[13px]">
+                    <b className="text-sm">
+                      Hypothesis {citation.rank}, {citation.service}
+                    </b>
+                    {citation.contradicts ? (
+                      <span className="inline-flex h-[22px] items-center gap-1 rounded-chip bg-critical-tint px-2 font-bold text-critical-text">
+                        <XIcon className="size-3 text-critical" aria-hidden />
+                        Contradicts
+                      </span>
+                    ) : (
+                      <span className="inline-flex h-[22px] items-center rounded-chip border-[1.5px] border-line-strong px-2 font-bold">
+                        Supports
+                      </span>
+                    )}
+                    <span className="text-ink-muted">
+                      {citation.passed ? 'Citation verified' : 'Citation not verified'}
+                    </span>
+                  </div>
+                  <p className="text-[15px] wrap-anywhere">{citation.claim}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Part>
+      ) : null}
+
+      <Part title="Raw item">
+        <EvidenceRaw type={item.type} summary={item.summary} />
+      </Part>
+
+      <Part
+        title="Query"
+        action={
+          item.query ? (
+            <Button type="button" variant="ghost" size="xs" onClick={() => copyQuery(item.query)}>
+              Copy query
+            </Button>
+          ) : null
+        }
+      >
+        {item.query ? (
+          <pre className="rounded-control bg-diff-bg px-3 py-2.5 font-mono text-[13px] whitespace-pre-wrap wrap-anywhere">
+            {item.query}
+          </pre>
+        ) : (
+          <p className="text-[15px] text-ink-muted">No query was recorded for this item.</p>
+        )}
+      </Part>
+
+      {item.source_url ? (
+        <Part title="Source">
+          <p className="text-sm wrap-anywhere">
+            <a
+              href={item.source_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-link underline underline-offset-3"
+            >
+              {item.source_url}
+              <ExternalLinkIcon className="ml-1 inline size-3" aria-label="opens in a new tab" />
+            </a>
+          </p>
+        </Part>
+      ) : null}
+    </>
   )
 }

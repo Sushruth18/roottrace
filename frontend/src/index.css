@@ -259,6 +259,11 @@ main:focus-visible,
   outline: none;
 }
 
+/* The drawer's title takes focus so it is read out; it is not a control, so no ring. */
+[data-drawer-title]:focus-visible {
+  outline: none;
+}
+
 /* Service map nodes can touch the map's edges, so they draw their own ring inside the border. */
 [data-map-node]:focus-visible {
   outline: none;

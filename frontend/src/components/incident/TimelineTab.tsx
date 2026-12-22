@@ -1,6 +1,7 @@
 import { Section, StateNote } from '@/components/layout/Section'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { useEvidenceTrigger, type SelectEvidence } from '@/lib/openEvidence'
 import { humanize } from '@/lib/statusStyles'
 import type {
   ActionRecord,
@@ -48,7 +49,7 @@ interface TimelineTabProps {
   investigation: Investigation | null
   actions: ActionRecord[] | null | undefined
   selectedService: Service | null
-  onSelectEvidence: (evidenceId: string, verification?: CitationVerification) => void
+  onSelectEvidence: SelectEvidence
 }
 
 export function TimelineTab({
@@ -201,14 +202,11 @@ export function TimelineTab({
 
               {ev.evidence_id ? (
                 <div className="pt-1">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    onClick={() => onSelectEvidence(ev.evidence_id!, ev.verification)}
-                  >
-                    Open <span className="font-mono font-normal">{ev.evidence_id}</span>
-                  </Button>
+                  <OpenButton
+                    evidenceId={ev.evidence_id}
+                    verification={ev.verification}
+                    onSelectEvidence={onSelectEvidence}
+                  />
                 </div>
               ) : null}
             </li>
@@ -216,5 +214,27 @@ export function TimelineTab({
         </ol>
       )}
     </Section>
+  )
+}
+
+function OpenButton({
+  evidenceId,
+  verification,
+  onSelectEvidence,
+}: {
+  evidenceId: string
+  verification?: CitationVerification
+  onSelectEvidence: SelectEvidence
+}) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="xs"
+      {...useEvidenceTrigger(evidenceId)}
+      onClick={(event) => onSelectEvidence(evidenceId, verification, event.currentTarget)}
+    >
+      Open <span className="font-mono font-normal">{evidenceId}</span>
+    </Button>
   )
 }

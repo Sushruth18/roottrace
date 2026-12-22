@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 
 import { Badge } from '@/components/ui/badge'
 import { Section, StateNote } from '@/components/layout/Section'
@@ -18,8 +18,10 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { formatSummaryPreview, formatUtcWindow } from '@/lib/evidenceFormat'
+import { DRAWER_ID, OpenEvidenceContext, type SelectEvidence } from '@/lib/openEvidence'
 import { useEvidenceList } from '@/lib/queries'
 import { humanize } from '@/lib/statusStyles'
+import { cn } from '@/lib/utils'
 import type { CitationVerification, EvidenceType, Service } from '@/types/api'
 import { EVIDENCE_TYPES, SERVICES } from '@/types/domain'
 
@@ -40,7 +42,7 @@ const VERIFICATION_LABELS: Record<CitationVerification, string> = {
 interface SignalsTabProps {
   investigationId: string
   selectedService: Service | null
-  onSelectEvidence: (evidenceId: string, verification?: CitationVerification) => void
+  onSelectEvidence: SelectEvidence
 }
 
 export function SignalsTab({
@@ -48,6 +50,7 @@ export function SignalsTab({
   selectedService,
   onSelectEvidence,
 }: SignalsTabProps) {
+  const openId = useContext(OpenEvidenceContext)
   const [typeFilter, setTypeFilter] = useState<'all' | EvidenceType>('all')
   const [serviceOverride, setServiceOverride] = useState<'all' | Service>('all')
 
@@ -69,7 +72,7 @@ export function SignalsTab({
 
   return (
     <Section
-      title="Signals"
+      title={<span data-evidence-heading>Signals</span>}
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <Select
@@ -135,14 +138,21 @@ export function SignalsTab({
                   key={item.id}
                   tabIndex={0}
                   role="button"
-                  onClick={() => onSelectEvidence(item.id, item.verification ?? undefined)}
+                  aria-expanded={item.id === openId}
+                  aria-controls={item.id === openId ? DRAWER_ID : undefined}
+                  onClick={(e) =>
+                    onSelectEvidence(item.id, item.verification ?? undefined, e.currentTarget)
+                  }
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault()
-                      onSelectEvidence(item.id, item.verification ?? undefined)
+                      onSelectEvidence(item.id, item.verification ?? undefined, e.currentTarget)
                     }
                   }}
-                  className="cursor-pointer focus-visible:bg-tile-2"
+                  className={cn(
+                    'cursor-pointer focus-visible:bg-tile-2',
+                    item.id === openId && 'bg-link-tint hover:bg-link-tint',
+                  )}
                 >
                   <TableCell className="font-mono text-[13px] text-link">{item.id}</TableCell>
                   <TableCell className="text-sm text-foreground">{humanize(item.type)}</TableCell>

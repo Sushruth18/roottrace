@@ -206,7 +206,8 @@ test('twelve rows or fewer have no button', () => {
   const { tile, rows } = evidenceTile({ evidence: evidenceRows(12) })
   assert.equal(rows, 12)
   assert.ok(!text(tile).includes('Show all'))
-  assert.doesNotMatch(tile, /aria-expanded="/)
+  assert.doesNotMatch(tile.replace(/<tbody[\s\S]*<\/tbody>/, ''), /aria-expanded=/)
+  assert.doesNotMatch(tile, /aria-expanded="true"/)
 })
 
 test('an open item that is hidden opens the list; a visible one leaves it closed', () => {

@@ -9,7 +9,8 @@ import { subscribeMockRun } from '@/mocks/runPlayer'
 
 /**
  * idle: no stream (mock data). connecting: before the first open. live: open. reconnecting: the
- * connection dropped; the browser keeps retrying and the page polls meanwhile.
+ * connection dropped; the browser retries, or (once it gives up) this hook opens a new stream after a
+ * backoff, and the page polls meanwhile.
  */
 export type StreamConnectionState = 'idle' | 'connecting' | 'live' | 'reconnecting'
 
@@ -35,6 +36,10 @@ interface StreamState {
 }
 
 const START: StreamState = { incidentId: '', run: EMPTY_RUN, connection: 'idle' }
+
+/** After the browser gives up on a stream (it does on an error status), the wait before a new one doubles from this. */
+export const STREAM_RETRY_BASE_MS = 1000
+export const STREAM_RETRY_MAX_MS = 30_000
 
 /**
  * The incident's event stream. `investigation.step` events are folded into `run` (steps in the
@@ -110,23 +115,67 @@ export function useIncidentStream(incidentId: string): {
     }
 
     const url = `${API_BASE_URL}/api/incidents/${encodeURIComponent(incidentId)}/stream`
-    const source = new EventSource(url)
-
-    source.onopen = () => setConnection('live')
-    source.onerror = () => setConnection('reconnecting')
-
     const onStepEvent = (event: MessageEvent<string>) => onStep(event.data)
     const onHypothesisEvent = (event: MessageEvent<string>) => onHypothesisUpdated(event.data)
 
-    source.addEventListener('investigation.step', onStepEvent)
-    source.addEventListener('hypothesis.updated', onHypothesisEvent)
-    source.addEventListener('action.updated', onActionUpdated)
+    // On reconnect the backend sends only the run's latest step, so what changed in the gap is read again.
+    const refreshAfterGap = () => {
+      refreshIncident()
+      void queryClient.invalidateQueries({ queryKey: queryKeys.actions(incidentId) })
+    }
+
+    let source: EventSource | null = null
+    let retry: ReturnType<typeof setTimeout> | null = null
+    let failures = 0
+    let gap = false
+    let disposed = false
+
+    const detach = (es: EventSource) => {
+      es.onopen = null
+      es.onerror = null
+      es.removeEventListener('investigation.step', onStepEvent)
+      es.removeEventListener('hypothesis.updated', onHypothesisEvent)
+      es.removeEventListener('action.updated', onActionUpdated)
+      es.close()
+    }
+
+    const open = () => {
+      if (disposed) return
+      const es = new EventSource(url)
+      source = es
+      es.onopen = () => {
+        failures = 0
+        setConnection('live')
+        if (gap) {
+          gap = false
+          refreshAfterGap()
+        }
+      }
+      es.onerror = () => {
+        gap = true
+        setConnection('reconnecting')
+        // CONNECTING: the browser retries by itself. CLOSED: it has given up, so a new stream is opened.
+        if (es.readyState !== EventSource.CLOSED) return
+        detach(es)
+        source = null
+        const wait = Math.min(STREAM_RETRY_MAX_MS, STREAM_RETRY_BASE_MS * 2 ** failures)
+        failures += 1
+        retry = setTimeout(() => {
+          retry = null
+          open()
+        }, wait)
+      }
+      es.addEventListener('investigation.step', onStepEvent)
+      es.addEventListener('hypothesis.updated', onHypothesisEvent)
+      es.addEventListener('action.updated', onActionUpdated)
+    }
+
+    open()
 
     return () => {
-      source.removeEventListener('investigation.step', onStepEvent)
-      source.removeEventListener('hypothesis.updated', onHypothesisEvent)
-      source.removeEventListener('action.updated', onActionUpdated)
-      source.close()
+      disposed = true
+      if (retry !== null) clearTimeout(retry)
+      if (source) detach(source)
     }
   }, [incidentId, queryClient])
 

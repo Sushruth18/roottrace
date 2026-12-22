@@ -239,3 +239,13 @@ describe('gaps', () => {
     expect(rows.map((r) => r.type)).toEqual(['day', 'entry', 'gap', 'day', 'entry'])
   })
 })
+
+describe('times are UTC whatever offset the API wrote', () => {
+  it('puts an entry with an offset at its UTC time and on its UTC day', () => {
+    const shifted = { ...liveAlerts[0], id: 'shifted', started_at: '2026-12-14T00:30:00+02:00' }
+    const entries = buildTimeline({ alerts: [shifted], investigation: null, actions: null })
+    expect(entries[0].at).toBe('2026-12-13T22:30:00.000Z')
+    const rows = withGaps(entries)
+    expect(rows[0]).toEqual({ type: 'day', date: '2026-12-13' })
+  })
+})

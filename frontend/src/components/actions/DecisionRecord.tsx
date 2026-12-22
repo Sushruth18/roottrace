@@ -10,7 +10,14 @@ function whoLabel(userId: string): string {
 }
 
 /** Who decided, when and why, from the latest approval row. */
-export function DecisionRecord({ action }: { action: ActionRecord }) {
+export function DecisionRecord({
+  action,
+  approvalExpired = false,
+}: {
+  action: ActionRecord
+  /** The card says when an approval ran out; this line then says nothing more. */
+  approvalExpired?: boolean
+}) {
   const approval = action.latest_approval
   const phase = actionPhase(action)
 
@@ -41,7 +48,7 @@ export function DecisionRecord({ action }: { action: ActionRecord }) {
       {approval.decision === 'approve' && approval.typed_target ? (
         <p className="text-muted-foreground">Typed target: {approval.typed_target}</p>
       ) : null}
-      {phase === 'approved' && approval.expires_at ? (
+      {phase === 'approved' && !approvalExpired && approval.expires_at ? (
         <p className="text-muted-foreground">
           The approval token expires at {formatUtcTimestamp(approval.expires_at)}.
         </p>

@@ -10,11 +10,14 @@ import { OutcomePanel, ProgressPanel } from '@/components/actions/ProgressPanel'
 import { FieldLabel } from '@/components/layout/Section'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { actionPhase, canBlock, canCancel, dryRunReturned } from '@/lib/actionState'
+import { actionPhase, approvalExpiry, canBlock, canCancel, dryRunReturned } from '@/lib/actionState'
+import { ApiError } from '@/lib/apiError'
 import { describeError } from '@/lib/describeError'
 import { useApproveAndExecute, useExecuteAction } from '@/lib/queries'
-import { RISK_STYLES, actionNoun, capitalize, humanize } from '@/lib/statusStyles'
+import { RISK_STYLES, actionNoun, capitalize, formatUtcTimestamp, humanize } from '@/lib/statusStyles'
+import { useNow } from '@/lib/useNow'
 import { useSingleFlight } from '@/lib/useSingleFlight'
+import { useStartCheck } from '@/lib/useStartCheck'
 import type { ActionRecord } from '@/types/api'
 
 export function ActionCard({
@@ -44,6 +47,22 @@ export function ActionCard({
   const approveFlow = useApproveAndExecute(action.incident_id)
   const executeNow = useExecuteAction(action.incident_id)
   const run = useSingleFlight()
+  // A start the server answered with a refusal, and a start that got no answer at all.
+  const [refusal, setRefusal] = useState<ApiError | null>(null)
+  const startCheck = useStartCheck(action.incident_id)
+  const now = useNow(phase === 'approved')
+  const expiry = approvalExpiry(action, now, refusal?.code ?? null)
+
+  /** What the attempt to start ended with: started, refused (the server said why), or not known. */
+  const settleStart = (err: Error | null) => {
+    if (err === null) return
+    if (err instanceof ApiError) setRefusal(err)
+    else startCheck.begin()
+  }
+  const forgetStart = () => {
+    setRefusal(null)
+    startCheck.reset()
+  }
 
   const openApproval = () => {
     approveFlow.reset()
@@ -53,6 +72,7 @@ export function ActionCard({
 
   const approve = ({ typedTarget, reason }: { typedTarget: string; reason: string }) =>
     run(async () => {
+      forgetStart()
       const result = await approveFlow
         .mutateAsync({
           actionId: action.id,
@@ -60,23 +80,32 @@ export function ActionCard({
         })
         .catch(() => null)
       // Approval went through: the dialog's work is done, whether or not the start was accepted.
-      if (result) setApprovalOpen(false)
+      if (result) {
+        setApprovalOpen(false)
+        settleStart(result.executeError)
+      }
     })
 
-  const execute = () => run(() => executeNow.mutateAsync(action.id).catch(() => undefined))
+  const execute = () =>
+    run(async () => {
+      forgetStart()
+      await executeNow.mutateAsync(action.id).then(
+        () => settleStart(null),
+        (err: unknown) => settleStart(err instanceof Error ? err : new Error(String(err))),
+      )
+    })
 
-  // Approved but not started: show why the start failed, from whichever request failed last.
+  // Approved but not started. A start with no answer may have reached the server: until a check says
+  // otherwise, Execute is not offered. An approval that ran out cannot start anything.
+  // The card may still read "dry-run done" if every read since the approval is on its way.
+  const unknownStart = startCheck.state.kind === 'checking' && (phase === 'approved' || phase === 'dry_run_done')
+  const canExecute = phase === 'approved' && !expiry.expired && !unknownStart
   const executeError =
-    phase !== 'approved'
-      ? null
-      : executeNow.isError
-        ? executeNow.error
-        : executeNow.isPending
-          ? null
-          : (approveFlow.data?.executeError ?? null)
+    phase === 'approved' && !expiry.expired && !executeNow.isPending ? refusal : null
+  const notStarted = phase === 'approved' && !expiry.expired && startCheck.state.kind === 'checked'
 
   const params = Object.entries(action.params ?? {})
-  const canOpenApproval = phase === 'dry_run_done' && dryRunReturned(action)
+  const canOpenApproval = phase === 'dry_run_done' && dryRunReturned(action) && !unknownStart
   const toggleDecision = (next: 'block' | 'cancel') => setDecision((cur) => (cur === next ? null : next))
 
   return (
@@ -144,9 +173,21 @@ export function ActionCard({
       </dl>
 
       <DryRunPanel action={action} />
-      <ProgressPanel action={action} headingRef={progressRef} />
+      <ProgressPanel action={action} headingRef={progressRef} approvalExpired={expiry.expired} />
       <OutcomePanel action={action} />
-      <DecisionRecord action={action} />
+      <DecisionRecord action={action} approvalExpired={expiry.expired} />
+
+      {unknownStart ? (
+        <StartUnknown failure={startCheck.state.kind === 'checking' ? startCheck.state.failure : null} onCheck={() => void startCheck.checkNow()} />
+      ) : null}
+
+      {expiry.expired ? <ApprovalExpired at={expiry.at} byServer={expiry.by === 'server'} refusal={refusal} /> : null}
+
+      {notStarted ? (
+        <p className="text-sm text-foreground">
+          Starting it got no answer, and the check shows it did not start. You can start it again, or cancel it.
+        </p>
+      ) : null}
 
       {executeError ? (
         <p role="alert" className="text-sm text-critical-text">
@@ -156,7 +197,7 @@ export function ActionCard({
         </p>
       ) : null}
 
-      {canOpenApproval || phase === 'approved' || canBlock(action) || canCancel(action) ? (
+      {canOpenApproval || canExecute || (canBlock(action) && !unknownStart) || canCancel(action) ? (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
           <div className="flex flex-wrap items-center gap-2">
             {canOpenApproval ? (
@@ -164,14 +205,14 @@ export function ActionCard({
                 Approve {noun}
               </Button>
             ) : null}
-            {phase === 'approved' ? (
+            {canExecute ? (
               <Button type="button" onClick={execute} disabled={executeNow.isPending}>
                 {executeNow.isPending ? 'Starting…' : 'Execute approved action'}
               </Button>
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {canBlock(action) ? (
+            {canBlock(action) && !unknownStart ? (
               <Button
                 ref={blockRef}
                 type="button"
@@ -221,5 +262,55 @@ export function ActionCard({
         focusAfterSuccess={() => progressRef.current ?? cardRef.current}
       />
     </article>
+  )
+}
+
+/** A start that got no answer: it may have reached the server, so it is checked before anything else. */
+function StartUnknown({ failure, onCheck }: { failure: string | null; onCheck: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <p role="status" className="text-sm font-bold text-warning-text">
+        {failure === null ? (
+          "We don't know if it started. Checking…"
+        ) : (
+          <>
+            We don&apos;t know if it started. The check failed too (
+            <span className="wrap-anywhere">{failure}</span>); checking again every few seconds.
+          </>
+        )}
+      </p>
+      {failure !== null ? (
+        <Button type="button" variant="outline" size="sm" onClick={onCheck}>
+          Check again
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * The approval ran out (the server said so, or expires_at has passed). The backend approves only a fresh
+ * dry-run, so this action cannot be approved again: a new one comes only from a new investigation run.
+ */
+function ApprovalExpired({ at, byServer, refusal }: { at: string | null; byServer: boolean; refusal: ApiError | null }) {
+  const when = at ? formatUtcTimestamp(at) : null
+  return (
+    <section aria-label="Approval expired" className="flex flex-col gap-1 border-l-2 border-warning pl-4 text-sm">
+      <p className="font-bold text-foreground">
+        {byServer ? (
+          <>
+            The server no longer accepts this approval
+            {refusal ? <span className="font-normal wrap-anywhere"> ({refusal.message})</span> : null}.{' '}
+            {when ? `It was valid until ${when}.` : 'No expiry time was recorded.'}
+          </>
+        ) : (
+          `The approval expired at ${when}. It can no longer start this action.`
+        )}
+      </p>
+      <p className="max-w-prose text-foreground">
+        To try again: cancel this action, then choose Re-run investigation at the top of the page. A new action
+        is proposed only if the new run proposes one again, and it needs its own dry-run and approval.
+      </p>
+    </section>
   )
 }

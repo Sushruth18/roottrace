@@ -127,7 +127,7 @@ export function EvaluationPage() {
 
           <ResultsTable summary={activeResults.summary} citationGrades={activeResults.citation_grades} />
 
-          <FailureList failures={activeResults.failures} />
+          <FailureList failures={activeResults.failures} attempts={activeResults.k} />
 
           <RunTable runs={activeResults.runs} />
 

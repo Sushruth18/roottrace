@@ -10,10 +10,14 @@ import {
   countdown,
   dryRunRefusal,
   dryRunReturned,
+  approvalExpiry,
+  healthyFor,
   isConfirmedByRemediation,
+  verificationSilentSince,
 } from '@/lib/actionState'
 import {
   ACTION_HASH,
+  APPROVAL,
   EXECUTED,
   LONG_PAST,
   makeAction,
@@ -201,5 +205,106 @@ describe('countdown', () => {
     expect(countdown(verification({ deadline_at: null }), started)).toBeNull()
     expect(countdown(null, started)).toBeNull()
     expect(countdown(verification({ deadline_at: LONG_PAST }), started)?.expired).toBe(true)
+  })
+})
+
+describe('healthyFor (from the backend\'s samples, never the browser clock)', () => {
+  const since = '2026-12-13T13:49:00Z'
+  const sampleAt = (at: string) => ({ at, service: 'payment', err_ratio: 0, p95_s: 0.08, alerts: [] })
+
+  it('counts from healthy_since to the newest sample', () => {
+    const v = verification({
+      healthy_since: since,
+      samples: [sampleAt('2026-12-13T13:49:00Z'), sampleAt('2026-12-13T13:49:10Z'), sampleAt('2026-12-13T13:49:04Z')],
+    })
+    expect(healthyFor(v)).toEqual({ seconds: 10, of: 30 })
+  })
+
+  it('does not grow while no new sample arrives, however much time passes', () => {
+    const v = verification({ healthy_since: since, samples: [sampleAt('2026-12-13T13:49:10Z')] })
+    // No clock argument at all: the same record always gives the same answer.
+    expect(healthyFor.length).toBe(1)
+    expect(healthyFor(v)).toEqual({ seconds: 10, of: 30 })
+  })
+
+  it('stops at the deadline: a sample after it adds nothing', () => {
+    const v = verification({
+      healthy_since: since,
+      deadline_at: '2026-12-13T13:49:20Z',
+      samples: [sampleAt('2026-12-13T13:49:50Z')],
+    })
+    expect(healthyFor(v)).toEqual({ seconds: 20, of: 30 })
+  })
+
+  it('is capped at the stable window', () => {
+    const v = verification({ healthy_since: since, samples: [sampleAt('2026-12-13T13:52:00Z')] })
+    expect(healthyFor(v)).toEqual({ seconds: 30, of: 30 })
+  })
+
+  it('is null without healthy_since, a stable window or a dated sample', () => {
+    expect(healthyFor(verification({ healthy_since: null }))).toBeNull()
+    expect(healthyFor(verification({ healthy_since: since, stable_s: null }))).toBeNull()
+    expect(healthyFor(verification({ healthy_since: since, samples: [] }))).toBeNull()
+    expect(healthyFor(null)).toBeNull()
+  })
+})
+
+describe('approvalExpiry (the server\'s answer wins over the browser clock)', () => {
+  const approved = makeAction({ status: 'approved', latest_approval: APPROVAL })
+  const before = Date.parse(APPROVAL.expires_at) - 1000
+  const after = Date.parse(APPROVAL.expires_at) + 1000
+
+  it('is not expired before expires_at', () => {
+    expect(approvalExpiry(approved, before, null)).toEqual({ expired: false, at: APPROVAL.expires_at, by: null })
+  })
+
+  it('is expired by the clock at and after expires_at', () => {
+    expect(approvalExpiry(approved, Date.parse(APPROVAL.expires_at), null).expired).toBe(true)
+    expect(approvalExpiry(approved, after, null)).toEqual({ expired: true, at: APPROVAL.expires_at, by: 'clock' })
+  })
+
+  it.each(['approval_token_expired', 'approval_token_invalid'])(
+    'is expired when the server says %s, even if the clock says there is time left',
+    (code) => {
+      expect(approvalExpiry(approved, before, code)).toEqual({ expired: true, at: APPROVAL.expires_at, by: 'server' })
+    },
+  )
+
+  it('ignores other refusals', () => {
+    expect(approvalExpiry(approved, before, 'invalid_transition').expired).toBe(false)
+  })
+
+  it('only applies to an approved action', () => {
+    const executing = makeAction({ status: 'executing', latest_approval: APPROVAL })
+    expect(approvalExpiry(executing, after, null).expired).toBe(false)
+    expect(approvalExpiry(executing, after, 'approval_token_expired').expired).toBe(false)
+  })
+
+  it('without expires_at, only the server can say it expired', () => {
+    const noExpiry = makeAction({ status: 'approved', latest_approval: { ...APPROVAL, expires_at: null } })
+    expect(approvalExpiry(noExpiry, after, null).expired).toBe(false)
+    expect(approvalExpiry(noExpiry, after, 'approval_token_expired')).toEqual({ expired: true, at: null, by: 'server' })
+  })
+})
+
+describe('verificationSilentSince', () => {
+  const executedAt = Date.parse(EXECUTED.executed_at)
+  const executed = (over = {}) => makeAction({ status: 'executed', ...EXECUTED, verification: null, ...over })
+
+  it('is null for the first 60 s after execution', () => {
+    expect(verificationSilentSince(executed(), executedAt + 59_999)).toBeNull()
+  })
+
+  it('names the execution time once 60 s have passed with no verification record', () => {
+    expect(verificationSilentSince(executed(), executedAt + 60_000)).toBe(EXECUTED.executed_at)
+  })
+
+  it('is null once any verification record exists', () => {
+    expect(verificationSilentSince(executed({ verification: verification() }), executedAt + 600_000)).toBeNull()
+  })
+
+  it('is null without executed_at, or for an action that is not verifying', () => {
+    expect(verificationSilentSince(executed({ executed_at: null }), executedAt + 600_000)).toBeNull()
+    expect(verificationSilentSince(makeAction({ status: 'executing', ...EXECUTED }), executedAt + 600_000)).toBeNull()
   })
 })

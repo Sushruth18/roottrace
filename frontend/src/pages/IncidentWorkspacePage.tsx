@@ -84,7 +84,7 @@ export function IncidentWorkspacePage() {
   const earlierRuns: EarlierRuns | null = keepEarlier
     ? { latestId: latestInvestigationId, earlier: earlier?.hypotheses.length ? earlier : null, runs: runsQuery.data }
     : null
-  const actionsQuery = useActions(id)
+  const actionsQuery = useActions(id, pollMs)
   // The whole evidence list, once: the Signals tab, the Timeline's chips and the drawer all read it.
   const evidenceQuery = useEvidenceList(latestInvestigationId)
   const signals = useSignalsView({

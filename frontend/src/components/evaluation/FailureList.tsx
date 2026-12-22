@@ -19,8 +19,16 @@ const FAILURE_STYLES: Partial<Record<EvalFailureKind, string>> = {
  * Every failure, always shown. One row per run and system, with all its reasons together: our own first,
  * then the baselines'. The count is of runs, not of entries in the report.
  */
-export function FailureList({ failures }: { failures: EvalFailure[] }) {
+export function FailureList({
+  failures,
+  attempts,
+}: {
+  failures: EvalFailure[]
+  /** The report's k: attempts per run. Above 1, each row says which attempt it is. */
+  attempts?: number | null
+}) {
   const rows = groupFailures(failures)
+  const showAttempt = (attempts ?? 1) > 1 || rows.some((row) => row.repetition > 1)
 
   return (
     <Section
@@ -29,7 +37,7 @@ export function FailureList({ failures }: { failures: EvalFailure[] }) {
       description={
         rows.length === 0
           ? undefined
-          : `${failedRunsBySystem(rows)}. Each row is one run and system, with every reason it failed. Our own runs come first.`
+          : `${failedRunsBySystem(rows)}. Each row is one ${showAttempt ? 'attempt of a run' : 'run'} and system, with every reason it failed. Our own runs come first.`
       }
     >
       {rows.length === 0 ? (
@@ -37,7 +45,7 @@ export function FailureList({ failures }: { failures: EvalFailure[] }) {
       ) : (
         <ul aria-label="Failed runs" className="flex flex-col divide-y">
           {rows.map((row) => (
-            <li key={`${row.system}-${row.runId}`} className="flex flex-col gap-2 py-4 first:pt-0">
+            <li key={`${row.system}-${row.runId}-${row.repetition}`} className="flex flex-col gap-2 py-4 first:pt-0">
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
                 <span translate="no" className="font-bold wrap-anywhere text-primary">
                   {row.runId}
@@ -46,6 +54,12 @@ export function FailureList({ failures }: { failures: EvalFailure[] }) {
                   {systemLabel(row.system)}
                 </span>
                 <span className="text-muted-foreground">{row.split} run</span>
+                {showAttempt ? (
+                  <span className="text-muted-foreground">
+                    attempt {row.repetition}
+                    {attempts && attempts > 1 ? ` of ${attempts}` : ''}
+                  </span>
+                ) : null}
               </div>
 
               <ul className="flex flex-col gap-1.5">

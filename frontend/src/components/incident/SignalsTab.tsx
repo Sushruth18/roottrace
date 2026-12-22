@@ -2,7 +2,7 @@ import { useContext, useId } from 'react'
 import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react'
 
 import { SignalTable } from '@/components/incident/SignalTable'
-import { Section, StateNote } from '@/components/layout/Section'
+import { RefreshFailed, Section, StateNote } from '@/components/layout/Section'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { parseLogCap, type LogCap } from '@/lib/logCap'
@@ -57,13 +57,15 @@ export function SignalsTab({
     return <Section title={title} description="Run an investigation to collect telemetry signals for this incident." />
   }
 
-  const waiting = query.isLoading || (filters.citedOnly && !citationsKnown && !query.isError)
+  // A refresh that failed after the list loaded keeps the list; only a first load that failed has nothing.
+  const failed = query.isError && !items
+  const waiting = query.isLoading || (filters.citedOnly && !citationsKnown && !failed)
   const shown = groups.reduce((n, g) => n + g.items.length, 0)
 
   let body
   if (waiting) {
     body = <StateNote>Loading signals…</StateNote>
-  } else if (query.isError) {
+  } else if (failed) {
     body = (
       <div className="flex flex-col items-start gap-2">
         <StateNote tone="critical" className="pb-0">
@@ -110,7 +112,7 @@ export function SignalsTab({
     <Section
       title={title}
       description={
-        items && items.length > 0 && !waiting && !query.isError
+        items && items.length > 0 && !waiting && !failed
           ? filtered
             ? `${shown} of ${items.length} signals match. Times are UTC.`
             : `${items.length} signals. Times are UTC.`
@@ -169,6 +171,9 @@ export function SignalsTab({
         </div>
       }
     >
+      {query.isError && items ? (
+        <RefreshFailed what="signals" error={query.error} onRetry={() => void query.refetch()} />
+      ) : null}
       {body}
     </Section>
   )

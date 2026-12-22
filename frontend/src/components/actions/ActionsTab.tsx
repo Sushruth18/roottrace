@@ -1,6 +1,6 @@
 import { ActionCard } from '@/components/actions/ActionCard'
 import { NoActionNote } from '@/components/actions/NoActionNote'
-import { StateNote } from '@/components/layout/Section'
+import { RefreshFailed, StateNote } from '@/components/layout/Section'
 import { Skeleton } from '@/components/ui/skeleton'
 import { runLabelFor, type EarlierRuns } from '@/lib/earlierAnswer'
 import { useActions, useIncident, useInvestigation } from '@/lib/queries'
@@ -13,7 +13,7 @@ export function ActionsTab({
   /** Set after a re-run ended without an answer: an action an earlier run proposed says so. */
   earlierRuns?: EarlierRuns | null
 }) {
-  const { data: actions, isLoading, isError, error } = useActions(incidentId)
+  const { data: actions, isLoading, isError, error, refetch } = useActions(incidentId)
   const incident = useIncident(incidentId)
   const investigation = useInvestigation(incident.data?.latest_investigation?.id ?? '')
 
@@ -27,12 +27,10 @@ export function ActionsTab({
     )
   }
 
-  if (isError) {
-    return (
-      <StateNote tone="critical">
-        {error instanceof Error ? error.message : 'Remediation actions could not be loaded.'}
-      </StateNote>
-    )
+  const message = error instanceof Error ? error.message : 'Remediation actions could not be loaded.'
+  // Only a first load that failed has nothing to show; a failed refresh keeps the cards it has.
+  if (isError && actions === undefined) {
+    return <StateNote tone="critical">{message}</StateNote>
   }
 
   if (actions === null || actions === undefined) {
@@ -45,6 +43,7 @@ export function ActionsTab({
 
   return (
     <div className="flex flex-col gap-8">
+      {isError ? <RefreshFailed what="actions" error={error} onRetry={() => void refetch()} /> : null}
       {actions.map((action) => {
         const fromRun = runLabelFor(earlierRuns, action.investigation_id)
         // An earlier run's action was written by that run's model, not the latest one's.

@@ -105,6 +105,8 @@ export interface FailureReason {
 export interface FailureRow {
   runId: string
   system: string
+  /** Which attempt of the run this was (1 unless the report ran each case k > 1 times). */
+  repetition: number
   split: EvalFailure['split']
   reasons: FailureReason[]
   /** What the system answered, and the truth, as the report words them. Different values for one run are all kept. */
@@ -115,16 +117,17 @@ export interface FailureRow {
 const unique = (values: (string | null | undefined)[]) => [...new Set(values.filter((v): v is string => Boolean(v)))]
 
 /**
- * One row per run and system, with every reason that run failed for. Our own rows come first, then the
- * baselines'; inside each, by run id.
+ * One row per run, system and attempt, with every reason that attempt failed for. Our own rows come first,
+ * then the baselines'; inside each, by run id, then attempt.
  */
 export function groupFailures(failures: readonly EvalFailure[]): FailureRow[] {
   const rows = new Map<string, FailureRow & { answers: string[]; truths: string[] }>()
   for (const f of failures) {
-    const key = `${f.system}\u0000${f.run_id}\u0000${f.repetition ?? 1}`
+    const repetition = f.repetition ?? 1
+    const key = `${f.system}\u0000${f.run_id}\u0000${repetition}`
     let row = rows.get(key)
     if (!row) {
-      row = { runId: f.run_id, system: f.system, split: f.split, reasons: [], answer: '', truth: '', answers: [], truths: [] }
+      row = { runId: f.run_id, system: f.system, repetition, split: f.split, reasons: [], answer: '', truth: '', answers: [], truths: [] }
       rows.set(key, row)
     }
     row.reasons.push({ kind: f.kind, detail: f.detail })
@@ -137,18 +140,30 @@ export function groupFailures(failures: readonly EvalFailure[]): FailureRow[] {
     answer: unique(answers).join('; '),
     truth: unique(truths).join('; '),
   }))
-  return ourSystemFirst(grouped.sort((a, b) => a.runId.localeCompare(b.runId)))
+  return ourSystemFirst(grouped.sort((a, b) => a.runId.localeCompare(b.runId) || a.repetition - b.repetition))
 }
 
-/** "16 runs failed", "1 run failed". */
+/** The distinct runs among the rows, per system: one run id is one run, however many attempts failed. */
+function runsBySystem(rows: readonly FailureRow[]): Map<string, Set<string>> {
+  const runs = new Map<string, Set<string>>()
+  for (const row of rows) {
+    if (!runs.has(row.system)) runs.set(row.system, new Set())
+    runs.get(row.system)!.add(row.runId)
+  }
+  return runs
+}
+
+/** "16 runs failed", "1 run failed", and with several attempts per run "3 runs failed, in 5 attempts". */
 export function failedRunsPhrase(rows: readonly FailureRow[]): string {
-  return `${rows.length} ${rows.length === 1 ? 'run' : 'runs'} failed`
+  const runs = [...runsBySystem(rows).values()].reduce((n, set) => n + set.size, 0)
+  const phrase = `${runs} ${runs === 1 ? 'run' : 'runs'} failed`
+  return rows.length === runs ? phrase : `${phrase}, in ${rows.length} attempts`
 }
 
 /** "5 for RootTrace, 11 for Raw-log baseline (B1)": the failed runs of each system. */
 export function failedRunsBySystem(rows: readonly FailureRow[]): string {
   const counts = new Map<string, number>()
-  for (const row of rows) counts.set(row.system, (counts.get(row.system) ?? 0) + 1)
+  for (const [system, set] of runsBySystem(rows)) counts.set(system, set.size)
   return ourSystemFirst([...counts].map(([system, n]) => ({ system, n })))
     .map(({ system, n }) => `${n} for ${systemLabel(system)}`)
     .join(', ')

@@ -20,6 +20,7 @@ import { EvidenceRaw } from '@/components/evidence/EvidenceRaw'
 import { Button } from '@/components/ui/button'
 import { citationsOf, stepEvidence } from '@/lib/evidenceList'
 import { DRAWER_ID } from '@/lib/openEvidence'
+import { httpUrl } from '@/lib/safeUrl'
 import { useEvidenceList } from '@/lib/queries'
 import { capitalize, formatUtcTimestamp, humanize } from '@/lib/statusStyles'
 import { cn } from '@/lib/utils'
@@ -394,20 +395,35 @@ function Body({
 
       {item.source_url ? (
         <Part title="Source">
-          <p className="text-sm wrap-anywhere">
-            <a
-              href={item.source_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="rounded-chip text-link underline underline-offset-3 transition-[background-color] duration-[120ms] hover:bg-link-tint"
-            >
-              {item.source_url}
-              <ExternalLinkIcon className="ml-1 inline size-3" aria-hidden />
-              <span className="sr-only"> (opens in a new tab)</span>
-            </a>
-          </p>
+          <SourceLink url={item.source_url} />
         </Part>
       ) : null}
     </>
+  )
+}
+
+/** A link for an http(s) URL; anything else (javascript:, data:, a relative path) stays plain text. */
+function SourceLink({ url }: { url: string }) {
+  const href = httpUrl(url)
+  if (!href) {
+    return (
+      <p translate="no" className="font-mono text-[13px] wrap-anywhere">
+        {url}
+      </p>
+    )
+  }
+  return (
+    <p className="text-sm wrap-anywhere">
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="rounded-chip text-link underline underline-offset-3 transition-[background-color] duration-[120ms] hover:bg-link-tint"
+      >
+        {url}
+        <ExternalLinkIcon className="ml-1 inline size-3" aria-hidden />
+        <span className="sr-only"> (opens in a new tab)</span>
+      </a>
+    </p>
   )
 }

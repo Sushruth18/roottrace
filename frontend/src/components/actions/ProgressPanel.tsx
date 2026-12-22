@@ -9,6 +9,7 @@ import {
   formatClock,
   healthyFor,
   latestSamples,
+  verificationSilentSince,
   type ActionPhase,
 } from '@/lib/actionState'
 import { PHASE_LABELS, formatUtcTimestamp } from '@/lib/statusStyles'
@@ -81,7 +82,8 @@ function VerifyingDetails({ action }: { action: ActionRecord }) {
   const v = action.verification
   const now = useNow(true)
   const left = countdown(v, now)
-  const healthy = healthyFor(v, now)
+  const healthy = healthyFor(v)
+  const silentSince = verificationSilentSince(action, now)
   const samples = latestSamples(v)
   const errLimit = v?.thresholds?.error_ratio
   const p95Limit = v?.thresholds?.p95_s
@@ -100,6 +102,11 @@ function VerifyingDetails({ action }: { action: ActionRecord }) {
             >
               {formatClock(left.remainingS)}
             </span>
+          </p>
+        ) : silentSince ? (
+          <p className="text-sm font-bold text-warning-text">
+            Nothing has reported on verification since {formatUtcTimestamp(silentSince)}, when the action was
+            executed. Only the backend decides the outcome; this is still waiting for it.
           </p>
         ) : (
           <p className="text-sm text-muted-foreground">Verification is starting.</p>
@@ -180,9 +187,12 @@ function VerifyingDetails({ action }: { action: ActionRecord }) {
 export function ProgressPanel({
   action,
   headingRef,
+  approvalExpired = false,
 }: {
   action: ActionRecord
   headingRef: Ref<HTMLHeadingElement>
+  /** An approved action whose approval ran out will not start: the status line says so. */
+  approvalExpired?: boolean
 }) {
   const phase = actionPhase(action)
   const steps = stepStates(phase)
@@ -212,7 +222,9 @@ export function ProgressPanel({
         ))}
       </ol>
       <p role="status" className="text-sm text-foreground">
-        {ANNOUNCEMENT[phase]}
+        {phase === 'approved' && approvalExpired
+          ? 'Approved, but the approval has expired. Nothing will start.'
+          : ANNOUNCEMENT[phase]}
       </p>
       {phase === 'verifying' ? <VerifyingDetails action={action} /> : null}
     </section>

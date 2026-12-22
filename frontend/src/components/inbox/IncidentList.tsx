@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
 import { IncidentRow } from '@/components/inbox/IncidentRow'
-import { Section, StateNote } from '@/components/layout/Section'
+import { RefreshFailed, Section, StateNote } from '@/components/layout/Section'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -62,9 +62,12 @@ export function IncidentList({ className }: { className?: string }) {
         </Select>
       }
     >
+      {isError && incidents ? (
+        <RefreshFailed what="incidents" error={error} onRetry={() => void refetch()} />
+      ) : null}
       {isPending ? (
         <StateNote>Loading incidents…</StateNote>
-      ) : isError ? (
+      ) : isError && !incidents ? (
         <div className="flex flex-col items-start gap-2">
           <StateNote tone="critical" className="pb-0">
             {error instanceof Error ? error.message : 'Incidents could not be loaded.'}

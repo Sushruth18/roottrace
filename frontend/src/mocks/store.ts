@@ -563,7 +563,20 @@ export async function mockReviewHypothesis(
 // Dry-run is queued and answers later; approve only approves; execute is a second write; verification
 // runs on its own clock and ends in verified, not_verified or unknown. Choose what happens with
 // `?mock=` in the page URL: not_verified, unknown, fail (the executor refuses), refuse (approve is
-// refused by policy) or refuse-execute (approve works, execute is refused). Default: verified.
+// refused by policy), refuse-execute (approve works, execute is refused), and three for a start gone wrong:
+//   lost-execute      the server takes the start but the answer is lost, and reads fail for LOST_NETWORK_MS;
+//   expired-approval  the approval lasts EXPIRING_APPROVAL_MS; until then a start is refused as unavailable
+//                     (nothing is spent), after it as approval_token_expired;
+//   silent-verify     the action is executed and verification never reports.
+// Every other value, with or without ?mock= (run, audit-long and the rest), ends in verified
+// (see scenarioEndings.test.ts).
+
+/** ?mock=lost-execute: how long reads keep failing after the lost answer. */
+export const LOST_NETWORK_MS = 8000
+/** ?mock=expired-approval: how long the approval lasts. */
+export const EXPIRING_APPROVAL_MS = 15_000
+/** Until then, reads of the actions fail as if the network were down (?mock=lost-execute). */
+let networkDownUntil = 0
 
 const DRY_RUN_MS = 900
 const EXECUTE_MS = 3000
@@ -626,12 +639,16 @@ function newApproval(
     typed_target: typedTarget,
     action_hash: hash,
     nonce: decision === 'approve' ? `nonce-${Date.now().toString(16)}` : null,
-    expires_at: decision === 'approve' ? new Date(Date.now() + 5 * 60_000).toISOString() : null,
+    expires_at:
+      decision === 'approve'
+        ? new Date(Date.now() + (mockScenario() === 'expired-approval' ? EXPIRING_APPROVAL_MS : 5 * 60_000)).toISOString()
+        : null,
     created_at: new Date().toISOString(),
   }
 }
 
 export async function mockListActions(incidentId: string): Promise<ActionRecord[]> {
+  if (Date.now() < networkDownUntil) throw new TypeError('Failed to fetch')
   // An action is proposed from an answer: none before a scripted run has produced one.
   if (!firstAnswerExists()) return []
   return actionsState
@@ -710,9 +727,21 @@ export async function mockExecuteAction(actionId: string): Promise<ActionRecord>
   if (mockScenario() === 'refuse-execute') {
     throw new ApiError(409, 'stored approval token has expired', 'approval_token_expired')
   }
+  // Like queue_execute_action: a token past its expiry starts nothing.
+  const expires = Date.parse(current.latest_approval?.expires_at ?? '')
+  if (!Number.isNaN(expires) && Date.now() >= expires) {
+    throw new ApiError(409, 'stored approval token has expired', 'approval_token_expired')
+  }
   const scenario = mockScenario()
+  if (scenario === 'expired-approval') {
+    throw new ApiError(503, 'the executor is not taking jobs right now; nothing was started', 'executor_unavailable')
+  }
+  // lost-execute: the network goes down as the server takes the start, so neither the answer nor the event
+  // that follows it reaches the page, and reads fail for a while longer.
+  if (scenario === 'lost-execute') networkDownUntil = Date.now() + LOST_NETWORK_MS
   const queued = patchAction(actionId, { status: 'executing' })
   setTimeout(() => finishExecution(actionId, scenario), EXECUTE_MS)
+  if (scenario === 'lost-execute') throw new TypeError('Failed to fetch')
   return { ...queued }
 }
 
@@ -748,9 +777,11 @@ function finishExecution(actionId: string, scenario: string) {
       new_revision: 29,
       new_replicaset: 'payment-d5c6649d5',
     },
-    verification: verificationRecord(nowIso, scenario, 0),
+    // silent-verify: the verify job never runs, so no record is ever written.
+    verification: scenario === 'silent-verify' ? null : verificationRecord(nowIso, scenario, 0),
   })
   appendAudit('executor', 'action.executed', 'action', actionId, { outcome: 'succeeded' })
+  if (scenario === 'silent-verify') return
   appendAudit('executor', 'action.verification_started', 'action', actionId, {})
   setTimeout(() => verifyTick(actionId, scenario, 1, Date.now()), CHECK_EVERY_S * 1000)
   void current
@@ -817,13 +848,14 @@ function verifyTick(actionId: string, scenario: string, n: number, startedMs: nu
   next.healthy_since = healthyNow ? (previous?.healthy_since ?? new Date().toISOString()) : null
   const healthySeconds = next.healthy_since ? (Date.now() - Date.parse(next.healthy_since)) / 1000 : 0
 
-  if (scenario === 'verified' || scenario === 'refuse-execute') {
-    if (healthyNow && healthySeconds >= STABLE_S) {
-      finishVerification(actionId, next, 'verified')
+  // Only the verification scenarios time out; every other one (runs, audit, a lost answer) recovers.
+  if (scenario === 'not_verified' || scenario === 'unknown') {
+    if (elapsedS >= TIMEOUT_S) {
+      finishVerification(actionId, next, scenario)
       return
     }
-  } else if (elapsedS >= TIMEOUT_S) {
-    finishVerification(actionId, next, scenario === 'unknown' ? 'unknown' : 'not_verified')
+  } else if (healthyNow && healthySeconds >= STABLE_S) {
+    finishVerification(actionId, next, 'verified')
     return
   }
   patchAction(actionId, { verification: next })

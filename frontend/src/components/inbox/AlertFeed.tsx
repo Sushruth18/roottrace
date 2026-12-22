@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { AlertRow } from '@/components/inbox/AlertRow'
-import { Section, StateNote } from '@/components/layout/Section'
+import { RefreshFailed, Section, StateNote } from '@/components/layout/Section'
 import { Button } from '@/components/ui/button'
 import { useAlerts, useIncidents } from '@/lib/queries'
 import { useNow } from '@/lib/useNow'
@@ -44,9 +44,10 @@ export function AlertFeed({ className }: { className?: string }) {
 
   return (
     <Section title="Alert feed" className={className}>
+      {isError && alerts ? <RefreshFailed what="alerts" error={error} onRetry={() => void refetch()} /> : null}
       {isPending ? (
         <StateNote>Loading alerts…</StateNote>
-      ) : isError ? (
+      ) : isError && !alerts ? (
         <div className="flex flex-col items-start gap-2">
           <StateNote tone="critical" className="pb-0">
             {error instanceof Error ? error.message : 'Alerts could not be loaded.'}

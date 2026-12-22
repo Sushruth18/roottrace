@@ -68,7 +68,8 @@ function setupCached(action: ActionRecord) {
   return client
 }
 
-const approvedRecord = makeAction({ status: 'approved', latest_approval: APPROVAL })
+// expires_at far ahead: these tests are about other things than a token running out.
+const approvedRecord = makeAction({ status: 'approved', latest_approval: { ...APPROVAL, expires_at: '2099-01-01T00:00:00Z' } })
 const executingRecord = makeAction({ status: 'executing', latest_approval: APPROVAL })
 
 async function openApproval(user: ReturnType<typeof userEvent.setup>) {
@@ -114,6 +115,17 @@ describe('action card', () => {
     expect(screen.getByText('Payment 5xx drops to zero.')).toBeTruthy()
     expect(screen.getByText(/low risk/i)).toBeTruthy()
     expect(screen.getByText('replicas')).toBeTruthy()
+  })
+
+  it('keeps the cards when a later refresh fails, and says the refresh failed', async () => {
+    const { client } = setup([makeAction()])
+    await screen.findByRole('button', { name: 'Approve rollback' })
+    vi.mocked(listActions).mockRejectedValue(new TypeError('Failed to fetch'))
+    await act(async () => {
+      await client.refetchQueries({ queryKey: queryKeys.actions(s7IncidentId) })
+    })
+    expect(await screen.findByText(/couldn't refresh the actions/i)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Approve rollback' })).toBeTruthy()
   })
 
   it('says why when there is no action to approve', async () => {
@@ -330,6 +342,28 @@ describe('approval dialog', () => {
       return approvedRecord
     })
     vi.mocked(executeAction).mockRejectedValue(
+      new ApiError(409, "cannot execute action when status is 'executing' (allowed: approved)", 'invalid_transition'),
+    )
+    const { user } = setup()
+    const dialog = await openApproval(user)
+    await user.type(targetField(dialog), 'payment')
+    await user.type(reasonField(dialog), 'Confirmed.')
+    await user.click(submitButton(dialog))
+
+    const note = await screen.findByText(/cannot execute action when status is 'executing'/i)
+    expect(note.closest('[role="alert"]')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Execute approved action' })).toBeTruthy()
+    await new Promise((r) => setTimeout(r, 600))
+    expect(executeAction).toHaveBeenCalledTimes(1)
+    expect(approveAction).toHaveBeenCalledTimes(1)
+  })
+
+  it('an expired token is not offered again: Execute goes and the card says why', async () => {
+    vi.mocked(approveAction).mockImplementation(async () => {
+      server = [approvedRecord]
+      return approvedRecord
+    })
+    vi.mocked(executeAction).mockRejectedValue(
       new ApiError(409, 'stored approval token has expired', 'approval_token_expired'),
     )
     const { user } = setup()
@@ -338,9 +372,9 @@ describe('approval dialog', () => {
     await user.type(reasonField(dialog), 'Confirmed.')
     await user.click(submitButton(dialog))
 
-    const note = await screen.findByText(/stored approval token has expired/i)
-    expect(note.closest('[role="alert"]')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Execute approved action' })).toBeTruthy()
+    expect(await screen.findByText(/stored approval token has expired/i)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Execute approved action' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Cancel action' })).toBeTruthy()
     await new Promise((r) => setTimeout(r, 600))
     expect(executeAction).toHaveBeenCalledTimes(1)
     expect(approveAction).toHaveBeenCalledTimes(1)

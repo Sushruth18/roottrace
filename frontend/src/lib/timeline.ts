@@ -208,8 +208,11 @@ export function buildTimeline({ alerts, investigation, actions, evidence }: Time
   }
 
   // Oldest first. Array.sort is stable, so entries of one moment keep the order they were added in:
-  // for an action that is the order of its life.
-  return entries.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+  // for an action that is the order of its life. A time with an offset is rewritten in UTC, so the clock
+  // and the day lines, which read the string, say UTC; one already in UTC keeps its full precision.
+  return entries
+    .map((entry) => (/Z$/i.test(entry.at) ? entry : { ...entry, at: new Date(entry.at).toISOString() }))
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
 }
 
 // ---- Layout: days and gaps ----------------------------------------------------------------------

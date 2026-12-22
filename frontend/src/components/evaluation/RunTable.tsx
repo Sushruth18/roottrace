@@ -63,10 +63,16 @@ export function RunTable({ runs }: { runs: EvalRun[] }) {
     if (statusFilter !== 'all' && run.status !== statusFilter) return false
     return true
   })
+  // With more than one attempt per run (k > 1) a row is an attempt: say which, and count runs apart.
+  const attempts = runs.some((run) => run.repetition > 1)
+  const distinct = new Set(filtered.map((run) => `${run.system}\u0000${run.run_id}`)).size
+  const title = attempts
+    ? `Runs (${distinct} ${distinct === 1 ? 'run' : 'runs'}, ${filtered.length} ${filtered.length === 1 ? 'attempt' : 'attempts'})`
+    : `Runs (${filtered.length})`
 
   return (
     <Section
-      title={`Runs (${filtered.length})`}
+      title={title}
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <Select value={systemFilter} onValueChange={setSystemFilter}>
@@ -145,7 +151,12 @@ export function RunTable({ runs }: { runs: EvalRun[] }) {
                   const outcome = formatOutcome(run)
                   return (
                     <TableRow key={`${run.run_id}-${run.system}-${run.repetition}`}>
-                      <TableCell className="text-sm text-primary">{run.run_id}</TableCell>
+                      <TableCell className="text-sm text-primary">
+                        {run.run_id}
+                        {attempts ? (
+                          <span className="block text-[13px] text-muted-foreground">attempt {run.repetition}</span>
+                        ) : null}
+                      </TableCell>
                       <TableCell translate="no" className="text-sm text-foreground">
                         {systemLabel(run.system)}
                       </TableCell>

@@ -198,13 +198,25 @@ export function useReviewHypothesis(incidentId: string) {
 /** While an action runs, ask again every few seconds in case the event stream dropped (reads only). */
 const IN_FLIGHT_POLL_MS = 5000
 
-export function useActions(incidentId: string) {
+/**
+ * How often to re-read the actions: `streamPollMs` while the event stream is down (nothing else would say
+ * they changed), else every few seconds while one runs, else not at all.
+ */
+export function actionsPollMs(
+  data: readonly ActionRecord[] | null | undefined,
+  streamPollMs: number,
+): number | false {
+  if (streamPollMs > 0) return streamPollMs
+  return data?.some(isInFlight) ? IN_FLIGHT_POLL_MS : false
+}
+
+/** `pollMs` is the page's polling while the event stream is down (0 while it is up). */
+export function useActions(incidentId: string, pollMs = 0) {
   return useQuery({
     queryKey: queryKeys.actions(incidentId),
     queryFn: () => listActions(incidentId),
     enabled: Boolean(incidentId),
-    refetchInterval: (query) =>
-      !USE_MOCKS && query.state.data?.some(isInFlight) ? IN_FLIGHT_POLL_MS : false,
+    refetchInterval: (query) => (USE_MOCKS ? false : actionsPollMs(query.state.data, pollMs)),
   })
 }
 

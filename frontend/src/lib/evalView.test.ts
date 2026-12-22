@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
 import real from '../../../eval/reports/2026-12-10/results.json'
-import { buildHeadline, groupFailures, systemLabel } from '@/lib/evalView'
+import { buildHeadline, failedRunsBySystem, failedRunsPhrase, groupFailures, systemLabel } from '@/lib/evalView'
 import { validateEvalResults } from '@/lib/evalValidation'
-import type { EvalResults } from '@/types/api'
+import type { EvalFailure, EvalResults } from '@/types/api'
 
 const report = (): EvalResults => {
   const checked = validateEvalResults(structuredClone(real))
@@ -111,5 +111,46 @@ describe('groupFailures', () => {
 
   it('is empty without failures', () => {
     expect(groupFailures([])).toEqual([])
+  })
+})
+
+describe('groupFailures with more than one attempt per run (k > 1)', () => {
+  const failure = (run_id: string, system: string, repetition: number, kind: EvalFailure['kind'] = 'miss'): EvalFailure => ({
+    ...report().failures[0],
+    run_id,
+    system,
+    repetition,
+    kind,
+  })
+  const failures = [
+    failure('r-1', 'RT', 1),
+    failure('r-1', 'RT', 1, 'false_positive'),
+    failure('r-1', 'RT', 2),
+    failure('r-1', 'RT', 3),
+    failure('r-2', 'RT', 2),
+    failure('r-1', 'B1', 1),
+  ]
+  const rows = groupFailures(failures)
+
+  it('keeps one row per run, system and attempt, with the attempt on it', () => {
+    expect(rows.map((r) => `${r.system}|${r.runId}|${r.repetition}`)).toEqual([
+      'RT|r-1|1',
+      'RT|r-1|2',
+      'RT|r-1|3',
+      'RT|r-2|2',
+      'B1|r-1|1',
+    ])
+    expect(rows[0].reasons.map((r) => r.kind)).toEqual(['miss', 'false_positive'])
+  })
+
+  it('counts runs, not attempts', () => {
+    expect(failedRunsPhrase(rows)).toBe('3 runs failed, in 5 attempts')
+    expect(failedRunsBySystem(rows)).toBe('2 for RootTrace, 1 for Raw-log baseline (B1)')
+  })
+
+  it('says nothing about attempts when each run failed once', () => {
+    const once = groupFailures([failure('r-1', 'RT', 1), failure('r-2', 'RT', 1)])
+    expect(failedRunsPhrase(once)).toBe('2 runs failed')
+    expect(failedRunsPhrase(groupFailures([failure('r-1', 'RT', 1)]))).toBe('1 run failed')
   })
 })

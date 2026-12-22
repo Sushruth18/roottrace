@@ -503,34 +503,22 @@ export async function getEvalResults(): Promise<EvalResults | null> {
   return getStaticEvalResults()
 }
 
-export async function listAuditLog(
-  filters?: AuditLogFilters,
-): Promise<AuditLogEntry[] | null> {
+/** GET /api/audit: newest first. A 422 (bad since, limit or before_id) is thrown as an ApiError. */
+export async function listAuditLog(filters?: AuditLogFilters): Promise<AuditLogEntry[]> {
   if (USE_MOCKS) return mockListAuditLog(filters)
   const search = new URLSearchParams()
   if (filters?.actor) search.set('actor', filters.actor)
   if (filters?.entity) search.set('entity', filters.entity)
   if (filters?.q) search.set('q', filters.q)
   if (filters?.since) search.set('since', filters.since)
+  if (filters?.limit !== undefined) search.set('limit', String(filters.limit))
+  if (filters?.before_id !== undefined) search.set('before_id', String(filters.before_id))
   const qs = search.toString()
-  try {
-    return await apiGet<AuditLogEntry[]>(`/audit${qs ? `?${qs}` : ''}`)
-  } catch (err) {
-    if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
-      return null
-    }
-    throw err
-  }
+  return apiGet<AuditLogEntry[]>(`/audit${qs ? `?${qs}` : ''}`)
 }
 
-export async function verifyAuditChain(): Promise<AuditVerifyResult | null> {
+/** GET /api/audit/verify: walks the whole log, whatever filters the list uses. */
+export async function verifyAuditChain(): Promise<AuditVerifyResult> {
   if (USE_MOCKS) return mockVerifyAuditChain()
-  try {
-    return await apiGet<AuditVerifyResult>('/audit/verify')
-  } catch (err) {
-    if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
-      return null
-    }
-    throw err
-  }
+  return apiGet<AuditVerifyResult>('/audit/verify')
 }

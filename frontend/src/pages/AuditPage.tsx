@@ -1,140 +1,170 @@
-import { useState } from 'react'
-import { ShieldAlertIcon, ShieldCheckIcon } from 'lucide-react'
-import { toast } from 'sonner'
+import { useEffect, useRef } from 'react'
+import { RefreshCwIcon, XIcon } from 'lucide-react'
+import { useSearchParams } from 'react-router'
+import { useQueryClient } from '@tanstack/react-query'
 
+import { AuditFilters } from '@/components/audit/AuditFilters'
 import { AuditTable } from '@/components/audit/AuditTable'
+import { ChainBanner } from '@/components/audit/ChainBanner'
 import { PageHeader } from '@/components/layout/PageHeader'
-import { Badge } from '@/components/ui/badge'
+import { Section, StateNote } from '@/components/layout/Section'
 import { Button } from '@/components/ui/button'
-import { StateNote } from '@/components/layout/Section'
-import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useAuditLog, useVerifyAuditChain } from '@/lib/queries'
-import { cn } from '@/lib/utils'
-import type { AuditActor, AuditVerifyResult } from '@/types/api'
-import { AUDIT_ACTORS } from '@/types/domain'
-
-type ActorFilter = 'all' | AuditActor
+import {
+  auditFieldErrors,
+  clearAuditFilters,
+  hasAuditFilters,
+  readAuditFilters,
+  readEntryParam,
+  setAuditParam,
+  uniqueNewestFirst,
+  withEntryParam,
+  type AuditFilterKey,
+} from '@/lib/auditView'
+import { useAuditEntry, useAuditList } from '@/lib/queries'
 
 export function AuditPage() {
-  const [actorFilter, setActorFilter] = useState<ActorFilter>('all')
-  const [searchQuery, setSearchQuery] = useState('')
-  const [verifyResult, setVerifyResult] = useState<AuditVerifyResult | null>(null)
+  const [params, setParams] = useSearchParams()
+  const filters = readAuditFilters(params)
+  const entryId = readEntryParam(params)
+  const filtered = hasAuditFilters(filters)
 
-  const trimmedQuery = searchQuery.trim()
-  const { data: entries, isLoading, isError, error } = useAuditLog({
-    actor: actorFilter === 'all' ? undefined : actorFilter,
-    q: trimmedQuery || undefined,
-  })
-  const verifyMutation = useVerifyAuditChain()
+  const list = useAuditList(filters)
+  const entries = uniqueNewestFirst(list.data?.pages.flat() ?? [])
+  // An error with pages in hand means an older page failed: the entries stay, the footer says so.
+  const listFailed = list.isError && !list.data
+  const fieldErrors = listFailed ? auditFieldErrors(list.error) : null
 
-  const handleVerify = async () => {
-    try {
-      const result = await verifyMutation.mutateAsync()
-      if (result === null) {
-        toast.info('The backend cannot check the hash chain yet')
-        return
-      }
-      setVerifyResult(result)
-      if (result.valid) {
-        toast.success(`Hash chain intact across ${result.checked_entries} entries`)
-      } else {
-        toast.error(`Hash chain broken at entry ${result.broken_at_id ?? 'unknown'}`)
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'The hash chain check did not run')
-    }
+  const queryClient = useQueryClient()
+  const refresh = () => void queryClient.resetQueries({ queryKey: ['auditLog', 'list'] })
+
+  // Filters are the only thing the list follows; the chain banner does not see them.
+  const changeFilter = (key: AuditFilterKey, value: string) => {
+    const isText = key !== 'actor'
+    setParams((prev) => setAuditParam(prev, key, value), { replace: isText })
   }
 
   return (
     <>
-      <PageHeader
-        title="Audit"
-        subtitle="Every review, approval and action, with who and when."
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            {verifyResult ? (
-              <Badge
-                variant="outline"
-                className={cn(
-                  verifyResult.valid
-                    ? 'border-line-strong text-foreground'
-                    : 'border-critical text-critical',
-                )}
-              >
-                {verifyResult.valid ? (
-                  <ShieldCheckIcon className="size-3" />
-                ) : (
-                  <ShieldAlertIcon className="size-3" />
-                )}
-                {verifyResult.valid
-                  ? `Intact, ${verifyResult.checked_entries} entries`
-                  : `Broken at entry ${verifyResult.broken_at_id ?? 'unknown'}`}
-              </Badge>
-            ) : null}
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleVerify}
-              disabled={verifyMutation.isPending || entries === null}
-            >
-              {verifyMutation.isPending ? 'Checking hash chain…' : 'Check hash chain'}
-            </Button>
-          </div>
-        }
+      <PageHeader title="Audit" subtitle="Every review, approval and action, with who and when." />
+
+      <ChainBanner />
+
+      {entryId !== null ? (
+        <PinnedEntry
+          key={entryId}
+          id={entryId}
+          onClose={() => setParams((prev) => withEntryParam(prev, null), { replace: true })}
+        />
+      ) : null}
+
+      <AuditFilters
+        filters={filters}
+        errors={fieldErrors}
+        onChange={changeFilter}
+        onClear={() => setParams((prev) => clearAuditFilters(prev))}
       />
 
-      <div className="mb-6 flex flex-wrap items-center gap-4">
-        <Select
-          value={actorFilter}
-          onValueChange={(value) => setActorFilter(value as ActorFilter)}
-        >
-          <SelectTrigger aria-label="Filter audit by actor" className="w-44">
-            <SelectValue placeholder="All actors" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All actors</SelectItem>
-            {AUDIT_ACTORS.map((actor) => (
-              <SelectItem key={actor} value={actor}>
-                {actor.charAt(0).toUpperCase() + actor.slice(1)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        <Input
-          aria-label="Search audit events or entities"
-          placeholder="Search events, entities, IDs and payloads"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="max-w-sm"
-        />
-      </div>
-
-      {isLoading ? (
-        <div className="flex flex-col gap-4">
-          <p className="text-sm text-muted-foreground">Loading audit log…</p>
-          <Skeleton className="h-12 w-full" />
-          <Skeleton className="h-64 w-full" />
-        </div>
-      ) : isError ? (
-        <StateNote tone="critical">
-          {error instanceof Error ? error.message : 'The audit log could not be loaded.'}
-        </StateNote>
-      ) : entries === null || entries === undefined ? (
-        <StateNote>The backend does not serve the audit log yet.</StateNote>
-      ) : entries.length === 0 ? (
-        <StateNote>No audit entries match these filters.</StateNote>
-      ) : (
-        <AuditTable entries={entries} />
-      )}
+      <Section
+        title="Entries"
+        description="Newest first."
+        actions={
+          <Button type="button" variant="outline" onClick={refresh} disabled={list.isPending}>
+            <RefreshCwIcon aria-hidden="true" />
+            Refresh
+          </Button>
+        }
+      >
+        {list.isPending ? (
+          <div className="flex flex-col gap-3">
+            <p role="status" className="text-sm text-muted-foreground">
+              Loading audit entries…
+            </p>
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        ) : listFailed ? (
+          fieldErrors ? (
+            <StateNote tone="critical">
+              {fieldErrors.page
+                ? `These filters can't be applied: ${fieldErrors.page}`
+                : "These filters can't be applied. Fix the field marked above."}
+            </StateNote>
+          ) : (
+            <div className="flex flex-wrap items-center gap-4">
+              <StateNote tone="critical" className="py-0">
+                Couldn't load the audit log. {list.error instanceof Error ? list.error.message : ''}
+              </StateNote>
+              <Button type="button" variant="outline" onClick={() => void list.refetch()}>
+                Try again
+              </Button>
+            </div>
+          )
+        ) : entries.length === 0 ? (
+          <StateNote>{filtered ? 'No entries match these filters.' : 'The audit log is empty.'}</StateNote>
+        ) : (
+          <>
+            <AuditTable entries={entries} />
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+              <p className="text-sm text-muted-foreground">
+                {entries.length} {entries.length === 1 ? 'entry' : 'entries'} loaded
+              </p>
+              {list.isFetchNextPageError ? (
+                <div className="flex flex-wrap items-center gap-4">
+                  <StateNote tone="critical" className="py-0">
+                    Couldn't load older entries.
+                  </StateNote>
+                  <Button type="button" variant="outline" onClick={() => void list.fetchNextPage()}>
+                    Try again
+                  </Button>
+                </div>
+              ) : list.hasNextPage ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={list.isFetchingNextPage}
+                  onClick={() => void list.fetchNextPage()}
+                >
+                  {list.isFetchingNextPage ? 'Loading older entries…' : 'Load older entries'}
+                </Button>
+              ) : (
+                <p className="text-sm text-muted-foreground">No older entries.</p>
+              )}
+            </div>
+          </>
+        )}
+      </Section>
     </>
+  )
+}
+
+/** One entry by id (the broken one, from the banner), opened above the filtered list, whatever the filters. */
+function PinnedEntry({ id, onClose }: { id: number; onClose: () => void }) {
+  const entry = useAuditEntry(id)
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => heading.current?.focus(), [])
+
+  return (
+    <section aria-labelledby="audit-pinned-heading" className="mb-8 flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h2 id="audit-pinned-heading" ref={heading} tabIndex={-1} className="text-base font-bold text-foreground outline-offset-4">
+          Entry {id}
+        </h2>
+        <Button type="button" variant="ghost" onClick={onClose}>
+          <XIcon aria-hidden="true" />
+          Close entry
+        </Button>
+      </div>
+      {entry.isPending ? (
+        <StateNote>Loading entry {id}…</StateNote>
+      ) : entry.isError ? (
+        <StateNote tone="critical">Couldn't load entry {id}.</StateNote>
+      ) : entry.data === null ? (
+        <StateNote>Entry {id} is not in the log.</StateNote>
+      ) : (
+        <AuditTable entries={[entry.data]} expandAll />
+      )}
+    </section>
   )
 }

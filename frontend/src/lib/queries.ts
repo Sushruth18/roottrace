@@ -1,6 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { isInFlight } from '@/lib/actionState'
+import { AUDIT_PAGE_SIZE, type AuditUrlFilters } from '@/lib/auditView'
 import { USE_MOCKS } from '@/lib/config'
 import {
   approveAction,
@@ -27,7 +28,7 @@ import type {
   ActionRecord,
   ActionReasonPayload,
   ApproveActionPayload,
-  AuditLogFilters,
+  AuditVerifyResult,
   EvidenceFilters,
   HypothesisReviewPayload,
   IncidentStatus,
@@ -48,8 +49,11 @@ export const queryKeys = {
   stats: () => ['stats'] as const,
   topology: (incidentId: string) => ['topology', incidentId] as const,
   actions: (incidentId: string) => ['actions', incidentId] as const,
-  audit: (filters?: AuditLogFilters) =>
-    ['audit', filters?.actor ?? 'all', filters?.entity ?? '', filters?.q ?? ''] as const,
+  // The log list lives outside the ['audit'] prefix that writes invalidate: its pages are cursors,
+  // and refetching them one by one after new rows arrived would drop or repeat entries.
+  auditList: (filters: AuditUrlFilters) =>
+    ['auditLog', 'list', filters.actor ?? '', filters.entity ?? '', filters.q ?? '', filters.since ?? ''] as const,
+  auditEntry: (id: number) => ['auditLog', 'entry', id] as const,
   auditVerify: () => ['audit', 'verify'] as const,
   evaluation: () => ['evaluation'] as const,
 }
@@ -270,16 +274,65 @@ export function useDecideAction(incidentId: string) {
   })
 }
 
-export function useAuditLog(filters?: AuditLogFilters) {
-  return useQuery({
-    queryKey: queryKeys.audit(filters),
-    queryFn: () => listAuditLog(filters),
+/**
+ * The audit log as pages of AUDIT_PAGE_SIZE, newest first. Each older page asks for before_id = the oldest
+ * entry loaded, so a row written meanwhile can neither repeat nor open a gap. The pages are never refetched
+ * behind the reader's back (that would shift them); "Refresh" resets to the newest page.
+ */
+export function useAuditList(filters: AuditUrlFilters) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.auditList(filters),
+    queryFn: ({ pageParam }) =>
+      listAuditLog({ ...filters, limit: AUDIT_PAGE_SIZE, ...(pageParam === null ? {} : { before_id: pageParam }) }),
+    initialPageParam: null as number | null,
+    getNextPageParam: (lastPage) =>
+      lastPage.length >= AUDIT_PAGE_SIZE ? lastPage[lastPage.length - 1].id : undefined,
+    retry: false, // a failure is shown with "Try again"; a 422 would only repeat itself
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
 }
 
-export function useVerifyAuditChain() {
-  return useMutation({
-    mutationFn: () => verifyAuditChain(),
+/** One entry by id: the newest entry below id + 1. Null when the log has no such entry. */
+export function useAuditEntry(id: number | null) {
+  return useQuery({
+    queryKey: queryKeys.auditEntry(id ?? 0),
+    queryFn: async () => {
+      const [found] = await listAuditLog({ before_id: (id as number) + 1, limit: 1 })
+      return found?.id === id ? found : null
+    },
+    enabled: id !== null,
+    retry: false,
+    staleTime: Infinity,
+  })
+}
+
+function isVerifyResult(value: unknown): value is AuditVerifyResult {
+  const v = value as Partial<AuditVerifyResult> | null
+  return (
+    typeof v?.valid === 'boolean' &&
+    typeof v.checked_entries === 'number' &&
+    (v.valid || typeof v.broken_at_id === 'number')
+  )
+}
+
+/**
+ * The hash-chain check over the whole log. An answer that is not shaped like one is an error, so a bad
+ * reply can never read as "intact". It is not retried and not kept: every visit checks again.
+ */
+export function useAuditChain() {
+  return useQuery({
+    queryKey: queryKeys.auditVerify(),
+    queryFn: async () => {
+      const result = await verifyAuditChain()
+      if (!isVerifyResult(result)) throw new Error('The check returned an answer that could not be read.')
+      return result
+    },
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
   })
 }
 

@@ -570,19 +570,21 @@ export interface AuditLogEntry {
   actor_user_id: string | null
 }
 
-// PROVISIONAL (confirm with MS — audit router is still a stub)
+/** Query of GET /api/audit (backend/app/api/audit.py). Rows come newest first; before_id pages backwards. */
 export interface AuditLogFilters {
-  actor?: AuditActor
+  actor?: string
   entity?: string
   q?: string
   since?: string
+  limit?: number
+  before_id?: number
 }
 
-// PROVISIONAL (confirm with MS — audit router is still a stub)
+/** GET /api/audit/verify: the whole log is walked; checked_entries includes the broken entry. */
 export interface AuditVerifyResult {
   valid: boolean
   checked_entries: number
-  broken_at_id?: number | null
+  broken_at_id: number | null
 }
 
 export type TimelineEventKind =

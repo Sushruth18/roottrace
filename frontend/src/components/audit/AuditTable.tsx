@@ -1,167 +1,159 @@
 import { useState } from 'react'
-import { ChevronDownIcon, ChevronRightIcon, CopyIcon } from 'lucide-react'
+import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react'
 import { Link } from 'react-router'
-import { toast } from 'sonner'
 
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { formatUtcTimestamp, humanize } from '@/lib/statusStyles'
+import { auditEntryLink } from '@/lib/auditView'
+import { formatUtcTimestamp } from '@/lib/statusStyles'
 import { cn } from '@/lib/utils'
-import type { AuditActor, AuditLogEntry } from '@/types/api'
+import type { AuditLogEntry } from '@/types/api'
 
-// Gemini gets the "proposed" line (dashed): AI output is marked by line style, not colour.
-const ACTOR_STYLES: Record<AuditActor, string> = {
-  user: 'border-primary text-primary',
-  system: 'border-line-strong text-muted-foreground',
-  gemini: 'border-dashed border-ink-muted text-foreground',
-  executor: 'border-warning text-warning',
+// Wide screens: one line per entry. Under md each entry becomes a small stack, so nothing needs a sideways
+// scroll at phone width. The table roles are set by hand because display: grid drops the native ones.
+const CELL = 'px-2 py-2 align-top max-md:p-0'
+
+function Detail({ label, children, mono }: { label: string; children: React.ReactNode; mono?: boolean }) {
+  return (
+    <>
+      <dt className="text-[13px] font-bold text-muted-foreground">{label}</dt>
+      <dd className={cn('min-w-0 break-all text-[13px] text-foreground', mono && 'font-mono')} translate="no">
+        {children}
+      </dd>
+    </>
+  )
 }
 
-const ACTOR_LABELS: Record<AuditActor, string> = {
-  user: 'User',
-  system: 'System',
-  gemini: 'Gemini',
-  executor: 'Executor',
-}
-
-function truncateHash(hash: string | null): string {
-  if (!hash) return '—'
-  if (hash.length <= 16) return hash
-  return `${hash.slice(0, 8)}…${hash.slice(-6)}`
-}
-
-function AuditRow({ entry }: { entry: AuditLogEntry }) {
-  const [expanded, setExpanded] = useState(false)
-
-  const handleCopyHash = async (hash: string) => {
-    try {
-      await navigator.clipboard.writeText(hash)
-      toast.success('Audit hash copied')
-    } catch {
-      toast.error('The audit hash was not copied')
-    }
-  }
+function AuditRow({ entry, defaultExpanded }: { entry: AuditLogEntry; defaultExpanded: boolean }) {
+  const [expanded, setExpanded] = useState(defaultExpanded)
+  const detailsId = `audit-entry-${entry.id}`
+  const link = auditEntryLink(entry)
 
   return (
     <>
-      <TableRow>
-        <TableCell className="text-xs text-muted-foreground">
-          {formatUtcTimestamp(entry.at)}
-        </TableCell>
-        <TableCell>
-          <Badge variant="outline" className={cn(ACTOR_STYLES[entry.actor])}>
-            {ACTOR_LABELS[entry.actor]}
-          </Badge>
-        </TableCell>
-        <TableCell className="text-sm text-foreground">{humanize(entry.event)}</TableCell>
-        <TableCell className="text-sm">
-          <span className="text-muted-foreground">{humanize(entry.entity)} </span>
-          {entry.entity === 'incident' ? (
-            <Link
-              to={`/incidents/${entry.entity_id}`}
-              translate="no"
-              className="text-primary hover:underline"
-            >
-              {entry.entity_id}
-            </Link>
-          ) : (
-            <span translate="no" className="text-foreground">
-              {entry.entity_id}
-            </span>
-          )}
-        </TableCell>
-        <TableCell>
+      <tr
+        role="row"
+        className="border-b hover:bg-tile-2 has-aria-expanded:bg-tile-2 max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-2 max-md:gap-y-1 max-md:px-2 max-md:py-2"
+      >
+        <td role="cell" className={cn(CELL, 'w-10 max-md:row-span-1')}>
           <Button
             type="button"
             variant="ghost"
-            size="xs"
-            onClick={() => setExpanded((prev) => !prev)}
+            size="icon"
             aria-expanded={expanded}
+            aria-controls={detailsId}
+            aria-label={`Details for entry ${entry.id}`}
+            onClick={() => setExpanded((open) => !open)}
           >
-            {expanded ? <ChevronDownIcon className="size-3" /> : <ChevronRightIcon className="size-3" />}
-            {expanded ? 'Hide payload' : 'Show payload'}
+            {expanded ? <ChevronDownIcon aria-hidden="true" /> : <ChevronRightIcon aria-hidden="true" />}
           </Button>
-        </TableCell>
-        <TableCell>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span title={`Hash ${entry.hash}, previous ${entry.prev_hash ?? 'none'}`}>
-              {truncateHash(entry.hash)}
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Copy audit hash"
-              onClick={() => handleCopyHash(entry.hash)}
-            >
-              <CopyIcon className="size-3" />
-            </Button>
-          </div>
-        </TableCell>
-      </TableRow>
+        </td>
+        <td role="cell" className={cn(CELL, 'whitespace-nowrap text-muted-foreground')}>
+          <time dateTime={entry.at}>{formatUtcTimestamp(entry.at)}</time>
+        </td>
+        <td role="cell" className={cn(CELL, 'text-foreground max-md:text-right')}>
+          {entry.actor}
+        </td>
+        <td role="cell" className={cn(CELL, 'break-words text-foreground max-md:col-start-2 max-md:col-end-4 max-md:font-bold')}>
+          {entry.event}
+        </td>
+        <td
+          role="cell"
+          data-label="Entity"
+          className={cn(
+            CELL,
+            'text-foreground max-md:col-start-2 max-md:col-end-4 max-md:text-muted-foreground max-md:before:content-[attr(data-label)_":_"]',
+          )}
+        >
+          {entry.entity}
+        </td>
+        <td
+          role="cell"
+          data-label="Entity ID"
+          className={cn(
+            CELL,
+            'font-mono text-[13px] md:max-w-[22ch] md:truncate max-md:col-start-2 max-md:col-end-4 max-md:break-all max-md:text-muted-foreground max-md:before:font-sans max-md:before:content-[attr(data-label)_":_"]',
+          )}
+          translate="no"
+          title={entry.entity_id}
+        >
+          {entry.entity === 'incident' && link ? (
+            <Link to={link.to} className="text-primary underline-offset-4 hover:underline">
+              {entry.entity_id}
+            </Link>
+          ) : (
+            entry.entity_id
+          )}
+        </td>
+      </tr>
       {expanded ? (
-        <TableRow>
-          <TableCell colSpan={6} className="p-4 whitespace-normal">
-            <div className="flex flex-col gap-2">
-              <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs">
-                <div className="flex gap-1">
-                  <dt className="text-muted-foreground">Entry</dt>
-                  <dd className="text-foreground">{entry.id}</dd>
-                </div>
-                <div className="flex gap-1">
-                  <dt className="text-muted-foreground">Previous hash</dt>
-                  <dd className="break-all text-foreground">{entry.prev_hash ?? 'none'}</dd>
-                </div>
-                <div className="flex gap-1">
-                  <dt className="text-muted-foreground">Hash</dt>
-                  <dd className="break-all text-foreground">{entry.hash}</dd>
-                </div>
-                {entry.actor_user_id ? (
-                  <div className="flex gap-1">
-                    <dt className="text-muted-foreground">User</dt>
-                    <dd className="text-foreground">{entry.actor_user_id}</dd>
-                  </div>
+        <tr role="row" id={detailsId} className="border-b bg-tile-2 max-md:block">
+          <td role="cell" colSpan={6} className="px-2 pb-4 max-md:block md:pl-12">
+            <div role="group" aria-label={`Details of entry ${entry.id}`} className="flex min-w-0 flex-col gap-4 pt-2">
+              <dl className="grid min-w-0 grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2">
+                <Detail label="Entry">{entry.id}</Detail>
+                <Detail label="Entity ID" mono>
+                  {entry.entity_id}
+                </Detail>
+                <Detail label="Hash" mono>
+                  {entry.hash}
+                </Detail>
+                <Detail label="Previous hash" mono>
+                  {entry.prev_hash ?? 'none'}
+                </Detail>
+                <Detail label="Actor user ID" mono>
+                  {entry.actor_user_id ?? 'none'}
+                </Detail>
+                {link ? (
+                  <Detail label="Opens">
+                    <Link to={link.to} className="text-primary underline-offset-4 hover:underline">
+                      {link.label}
+                    </Link>
+                  </Detail>
                 ) : null}
               </dl>
-              <pre className="overflow-x-auto rounded-control border border-line bg-diff-bg p-4 font-mono text-xs text-foreground">
+              <pre
+                aria-label={`Payload of entry ${entry.id}`}
+                tabIndex={0}
+                className="max-h-96 overflow-auto rounded-control border border-line bg-diff-bg p-4 font-mono text-xs whitespace-pre-wrap break-all text-foreground"
+              >
                 {JSON.stringify(entry.payload, null, 2)}
               </pre>
             </div>
-          </TableCell>
-        </TableRow>
+          </td>
+        </tr>
       ) : null}
     </>
   )
 }
 
-export function AuditTable({ entries }: { entries: AuditLogEntry[] }) {
+/** The entries as a ruled table, in the order given. `expandAll` opens every row at first (a pinned entry). */
+export function AuditTable({ entries, expandAll = false }: { entries: AuditLogEntry[]; expandAll?: boolean }) {
   return (
-    <div className="border-y">
-      <Table>
-        <TableHeader>
-          <TableRow className="hover:bg-transparent">
-            <TableHead>Time (UTC)</TableHead>
-            <TableHead>Actor</TableHead>
-            <TableHead>Event</TableHead>
-            <TableHead>Entity</TableHead>
-            <TableHead>Payload</TableHead>
-            <TableHead>Hash</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
+    <div className="overflow-x-auto border-y">
+      <table role="table" className="w-full text-sm max-md:block">
+        <thead role="rowgroup" className="max-md:sr-only">
+          <tr role="row" className="border-b-[1.5px] border-line-strong">
+            <th role="columnheader" scope="col" className="w-10 px-2 py-2">
+              <span className="sr-only">Details</span>
+            </th>
+            {['Time (UTC)', 'Actor', 'Event', 'Entity', 'Entity ID'].map((name) => (
+              <th
+                key={name}
+                role="columnheader"
+                scope="col"
+                className="px-2 py-2 text-left text-[13px] font-bold whitespace-nowrap text-muted-foreground"
+              >
+                {name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody role="rowgroup" className="max-md:block [&>tr:last-child]:border-b-0">
           {entries.map((entry) => (
-            <AuditRow key={entry.id} entry={entry} />
+            <AuditRow key={entry.id} entry={entry} defaultExpanded={expandAll} />
           ))}
-        </TableBody>
-      </Table>
+        </tbody>
+      </table>
     </div>
   )
 }

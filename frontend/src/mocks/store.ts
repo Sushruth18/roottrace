@@ -5,6 +5,7 @@ import {
   mockRunState,
   startMockRun,
 } from '@/mocks/runPlayer'
+import { applyAuditScenario, auditScenario, validateAuditQuery } from '@/mocks/auditScenarios'
 import {
   computeMockAuditHash,
   GENESIS_AUDIT_HASH,
@@ -64,7 +65,7 @@ const evidenceByKey = new Map<string, EvidenceItem>(
   s7EvidenceItems.map((item) => [`${item.investigation_id}:${item.id}`, item]),
 )
 let actionsState: ActionRecord[] = [{ ...s7ProposedAction, params: { ...s7ProposedAction.params } }]
-let auditState: AuditLogEntry[] = s7AuditLog.map((e) => ({ ...e, payload: { ...e.payload } }))
+let auditState: AuditLogEntry[] = applyAuditScenario(s7AuditLog, auditScenario())
 
 function appendAudit(
   actor: AuditActor,
@@ -869,39 +870,37 @@ export async function mockDecideAction(
   }
 }
 
+/** Like GET /api/audit: newest first, exact actor and entity, before_id paging, 422 on a bad query. */
 export async function mockListAuditLog(
   filters?: AuditLogFilters,
 ): Promise<AuditLogEntry[]> {
-  let rows = auditState
-  if (filters?.actor) {
-    rows = rows.filter((entry) => entry.actor === filters.actor)
-  }
-  if (filters?.entity) {
-    const targetEntity = filters.entity.toLowerCase()
-    rows = rows.filter((entry) => entry.entity.toLowerCase().includes(targetEntity))
-  }
+  const { sinceMs, limit } = validateAuditQuery(filters)
+  let rows = [...auditState].sort((a, b) => b.id - a.id)
+  if (filters?.actor) rows = rows.filter((entry) => entry.actor === filters.actor)
+  if (filters?.entity) rows = rows.filter((entry) => entry.entity === filters.entity)
+  if (sinceMs !== null) rows = rows.filter((entry) => Date.parse(entry.at) >= sinceMs)
   if (filters?.q) {
     const q = filters.q.toLowerCase()
     rows = rows.filter(
       (entry) =>
         entry.event.toLowerCase().includes(q) ||
-        entry.entity.toLowerCase().includes(q) ||
         entry.entity_id.toLowerCase().includes(q) ||
         JSON.stringify(entry.payload).toLowerCase().includes(q),
     )
   }
-  if (filters?.since) {
-    const sinceMs = Date.parse(filters.since)
-    if (!Number.isNaN(sinceMs)) {
-      rows = rows.filter((entry) => Date.parse(entry.at) >= sinceMs)
-    }
+  if (filters?.before_id !== undefined) {
+    const beforeId = filters.before_id
+    rows = rows.filter((entry) => entry.id < beforeId)
   }
-  return rows.map((e) => ({ ...e, payload: { ...e.payload } }))
+  return rows.slice(0, limit).map((e) => ({ ...e, payload: { ...e.payload } }))
 }
 
+/** Like GET /api/audit/verify: walks the chain and stops at the first entry that does not check out. */
 export async function mockVerifyAuditChain(): Promise<AuditVerifyResult> {
   let expectedPrev = GENESIS_AUDIT_HASH
+  let checked = 0
   for (const entry of auditState) {
+    checked += 1
     const expectedHash = computeMockAuditHash(expectedPrev, {
       at: entry.at,
       actor: entry.actor,
@@ -912,19 +911,11 @@ export async function mockVerifyAuditChain(): Promise<AuditVerifyResult> {
       actor_user_id: entry.actor_user_id,
     })
     if (entry.prev_hash !== expectedPrev || entry.hash !== expectedHash) {
-      return {
-        valid: false,
-        checked_entries: auditState.length,
-        broken_at_id: entry.id,
-      }
+      return { valid: false, checked_entries: checked, broken_at_id: entry.id }
     }
     expectedPrev = entry.hash
   }
-  return {
-    valid: true,
-    checked_entries: auditState.length,
-    broken_at_id: null,
-  }
+  return { valid: true, checked_entries: checked, broken_at_id: null }
 }
 
 export async function mockGetEvalResults(): Promise<EvalResults> {

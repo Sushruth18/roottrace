@@ -2,15 +2,11 @@ import type { MouseEvent } from 'react'
 
 import { Tile } from '@/components/incident/Tile'
 import { StateNote } from '@/components/layout/Section'
+import { ActionStatusBadge } from '@/components/actions/ActionStatusBadge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useActions } from '@/lib/queries'
-import {
-  ACTION_STATUS_STYLES,
-  RISK_STYLES,
-  capitalize,
-  humanize,
-} from '@/lib/statusStyles'
+import { RISK_STYLES, capitalize, humanize } from '@/lib/statusStyles'
 
 /** A summary of the proposed actions. Dry-run and approval stay on the Actions tab. */
 export function ActionTile({
@@ -51,9 +47,7 @@ export function ActionTile({
                 {capitalize(humanize(action.action_id))} on {action.target}
               </p>
               <div className="flex flex-wrap gap-2">
-                <Badge variant="outline" className={ACTION_STATUS_STYLES[action.status]}>
-                  {capitalize(humanize(action.status))}
-                </Badge>
+                <ActionStatusBadge action={action} />
                 <Badge variant="outline" className={RISK_STYLES[action.risk]}>
                   {capitalize(action.risk)} risk
                 </Badge>

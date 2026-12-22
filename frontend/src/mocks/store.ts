@@ -1,3 +1,4 @@
+import { ApiError } from '@/lib/apiError'
 import {
   computeMockAuditHash,
   GENESIS_AUDIT_HASH,
@@ -11,8 +12,10 @@ import {
   s7Topology,
 } from '@/mocks/s7'
 import type {
-  ActionApprovalPayload,
+  ActionReasonPayload,
   ActionRecord,
+  ActionVerification,
+  ApproveActionPayload,
   Alert,
   AlertSeverity,
   AuditActor,
@@ -457,6 +460,79 @@ export async function mockReviewHypothesis(
   throw new Error(`Hypothesis ${hypothesisId} not found`)
 }
 
+// ---- Action lifecycle, shaped like the real backend (docs/executor.md) --------------------------
+// Dry-run is queued and answers later; approve only approves; execute is a second write; verification
+// runs on its own clock and ends in verified, not_verified or unknown. Choose what happens with
+// `?mock=` in the page URL: not_verified, unknown, fail (the executor refuses), refuse (approve is
+// refused by policy) or refuse-execute (approve works, execute is refused). Default: verified.
+
+const MOCK_USER_ID = 'd3c3b75b-291e-4292-aee9-8f2b41d77793'
+const DRY_RUN_MS = 900
+const EXECUTE_MS = 3000
+const CHECK_EVERY_S = 4
+const STABLE_S = 12
+const TIMEOUT_S = 40
+
+type ActionListener = () => void
+const actionListeners = new Set<ActionListener>()
+
+/** The mock's stand-in for the event stream: called whenever an action changes. */
+export function subscribeMockActionEvents(listener: ActionListener): () => void {
+  actionListeners.add(listener)
+  return () => {
+    actionListeners.delete(listener)
+  }
+}
+
+function mockScenario(): string {
+  if (typeof window === 'undefined') return 'verified'
+  return new URLSearchParams(window.location.search).get('mock') ?? 'verified'
+}
+
+function patchAction(actionId: string, patch: Partial<ActionRecord>): ActionRecord {
+  const idx = actionsState.findIndex((a) => a.id === actionId)
+  if (idx === -1) throw new ApiError(404, `action '${actionId}' not found`, 'not_found')
+  const updated = { ...actionsState[idx], ...patch }
+  actionsState = actionsState.map((a, i) => (i === idx ? updated : a))
+  actionListeners.forEach((listener) => listener())
+  return updated
+}
+
+function findAction(actionId: string): ActionRecord {
+  const found = actionsState.find((a) => a.id === actionId)
+  if (!found) throw new ApiError(404, `action '${actionId}' not found`, 'not_found')
+  return found
+}
+
+function invalidTransition(status: string, decision: string, allowed: string[]): ApiError {
+  return new ApiError(
+    409,
+    `cannot ${decision} action when status is '${status}' (allowed: ${allowed.join(', ')})`,
+    'invalid_transition',
+  )
+}
+
+function newApproval(
+  actionId: string,
+  decision: 'approve' | 'block' | 'cancel',
+  reason: string | null,
+  typedTarget: string | null,
+  hash: string | null,
+) {
+  return {
+    id: `apr-${Date.now().toString(16)}`,
+    action_id: actionId,
+    user_id: MOCK_USER_ID,
+    decision,
+    reason,
+    typed_target: typedTarget,
+    action_hash: hash,
+    nonce: decision === 'approve' ? `nonce-${Date.now().toString(16)}` : null,
+    expires_at: decision === 'approve' ? new Date(Date.now() + 5 * 60_000).toISOString() : null,
+    created_at: new Date().toISOString(),
+  }
+}
+
 export async function mockListActions(incidentId: string): Promise<ActionRecord[]> {
   return actionsState
     .filter((a) => a.incident_id === incidentId)
@@ -464,173 +540,268 @@ export async function mockListActions(incidentId: string): Promise<ActionRecord[
 }
 
 export async function mockDryRunAction(actionId: string): Promise<ActionRecord> {
-  const idx = actionsState.findIndex((a) => a.id === actionId)
-  if (idx === -1) {
-    throw new Error(`Action ${actionId} not found`)
-  }
-  const current = actionsState[idx]
+  const current = findAction(actionId)
   if (current.status !== 'proposed') {
-    throw new Error(`Cannot dry-run action in status ${current.status}`)
+    throw invalidTransition(current.status, 'dry_run', ['proposed'])
   }
+  appendAudit('user', 'action.dry_run_requested', 'action', actionId, { incident_id: current.incident_id }, MOCK_USER_ID)
+  // 202: the worker answers later, and the status moves then.
+  setTimeout(() => {
+    patchAction(actionId, {
+      status: 'dry_run_done',
+      action_hash: 'e5bc2c693570bdbc99cbca555d8174da872458ad35975e0adc9a9cb000f8f191',
+      dry_run_diff: {
+        resource: 'Deployment/payment',
+        namespace: 'shop',
+        from_revision: 28,
+        to_revision: 27,
+        replicas: 2,
+        dry_run_server_side: 'passed',
+        warnings: [],
+        changes: [
+          '- image (payment): shoplite:payment-1.5.0',
+          '+ image (payment): shoplite:payment-1.4.0',
+          `- annotation roottrace.io/action-id: 36bad4e1-e271-463d-8e6a-acd1642cd62b`,
+          `+ annotation roottrace.io/action-id: ${actionId}`,
+          '  replicas: 2 (unchanged)',
+        ],
+        expected: {
+          from_revision: 28,
+          to_revision: 27,
+          from_images: { payment: 'shoplite:payment-1.5.0' },
+          to_images: { payment: 'shoplite:payment-1.4.0' },
+        },
+      },
+    })
+    appendAudit('executor', 'action.dry_run', 'action', actionId, { outcome: 'ok' })
+  }, DRY_RUN_MS)
+  return { ...current }
+}
 
-  const updated: ActionRecord = {
-    ...current,
-    status: 'dry_run_done',
-    action_hash: 'sha256:7f4e9b21c8a30d55e1a044d6b83f21c09e12a7b4f8c3d210',
-    dry_run_diff: {
-      resource: 'Deployment/payment',
-      namespace: 'shop',
-      from_revision: 7,
-      to_revision: 6,
-      changes: [
-        '- image: shoplite/payment:1.5.0',
-        '+ image: shoplite/payment:1.4.0',
-      ],
-      dry_run_server_side: 'passed',
-    },
+export async function mockApproveAction(
+  actionId: string,
+  payload: ApproveActionPayload,
+): Promise<ActionRecord> {
+  const current = findAction(actionId)
+  if (current.status !== 'dry_run_done') {
+    throw invalidTransition(current.status, 'approve', ['dry_run_done'])
   }
-  actionsState = actionsState.map((a, i) => (i === idx ? updated : a))
-  appendAudit(
-    'user',
-    'action.dry_run',
-    'action',
-    actionId,
-    { incident_id: current.incident_id, action_hash: updated.action_hash },
-    'USR-0001',
-  )
-  return { ...updated }
+  // The real server trims what was typed; the UI is stricter than that and sends it exact.
+  if (payload.typed_target.trim() !== current.target) {
+    throw new ApiError(
+      422,
+      `typed_target '${payload.typed_target}' does not match action target '${current.target}'`,
+      'validation_error',
+    )
+  }
+  if (mockScenario() === 'refuse') {
+    throw new ApiError(409, "action 'rollback_deployment' on 'payment' is refused by policy", 'policy_denied')
+  }
+  const approval = newApproval(actionId, 'approve', payload.reason.trim() || null, payload.typed_target, current.action_hash)
+  appendAudit('user', 'action.approved', 'action', actionId, { incident_id: current.incident_id, action_hash: current.action_hash }, MOCK_USER_ID)
+  return { ...patchAction(actionId, { status: 'approved', latest_approval: approval }) }
+}
+
+export async function mockExecuteAction(actionId: string): Promise<ActionRecord> {
+  const current = findAction(actionId)
+  if (current.status !== 'approved') {
+    throw invalidTransition(current.status, 'execute', ['approved'])
+  }
+  if (mockScenario() === 'refuse-execute') {
+    throw new ApiError(409, 'stored approval token has expired', 'approval_token_expired')
+  }
+  const scenario = mockScenario()
+  const queued = patchAction(actionId, { status: 'executing' })
+  setTimeout(() => finishExecution(actionId, scenario), EXECUTE_MS)
+  return { ...queued }
+}
+
+function finishExecution(actionId: string, scenario: string) {
+  const nowIso = new Date().toISOString()
+  const current = findAction(actionId)
+  if (scenario === 'fail') {
+    patchAction(actionId, {
+      status: 'failed',
+      executed_at: null,
+      result: {
+        outcome: 'refused',
+        code: 'stale_approval',
+        reason: 'payment is no longer at revision 28 with shoplite:payment-1.5.0',
+        replayed: false,
+        duration_s: null,
+      },
+    })
+    appendAudit('executor', 'action.blocked', 'action', actionId, { code: 'stale_approval' })
+    return
+  }
+  patchAction(actionId, {
+    status: 'executed',
+    executed_at: nowIso,
+    result: {
+      outcome: 'succeeded',
+      code: null,
+      reason: null,
+      replayed: false,
+      duration_s: 3,
+      from_revision: 28,
+      to_revision: 27,
+      new_revision: 29,
+      new_replicaset: 'payment-d5c6649d5',
+    },
+    verification: verificationRecord(nowIso, scenario, 0),
+  })
+  appendAudit('executor', 'action.executed', 'action', actionId, { outcome: 'succeeded' })
+  appendAudit('executor', 'action.verification_started', 'action', actionId, {})
+  setTimeout(() => verifyTick(actionId, scenario, 1, Date.now()), CHECK_EVERY_S * 1000)
+  void current
+}
+
+/** Error ratios by check number: a recovery that takes a few checks, or none. */
+const RECOVERING = [0.617, 0.31, 0.08, 0.004, 0, 0, 0, 0]
+const FAILING = [0.617, 0.59, 0.07, 0.07, 0.07, 0.07, 0.07, 0.07, 0.07, 0.07]
+
+function verificationRecord(startedAtIso: string, scenario: string, n: number): ActionVerification {
+  const at = new Date().toISOString()
+  const started = Date.parse(startedAtIso)
+  const noData = scenario === 'unknown'
+  const series = scenario === 'not_verified' ? FAILING : RECOVERING
+  const ratio = series[Math.min(n, series.length - 1)]
+  const healthy = !noData && ratio < 0.01
+  const services = ['payment', 'order', 'gateway']
+  const samples = services.map((service) => ({
+    at,
+    service,
+    err_ratio: noData && service === 'gateway' ? null : service === 'payment' ? ratio : ratio * 0.9,
+    p95_s: noData && service === 'gateway' ? null : 0.08 + ratio * 0.4,
+    alerts: healthy ? [] : ratio > 0.2 ? ['HighErrorRate'] : ['ProbeFailing'],
+  }))
+  return {
+    outcome: null,
+    reason: null,
+    next_step: null,
+    started_at: startedAtIso,
+    deadline_at: new Date(started + TIMEOUT_S * 1000).toISOString(),
+    finished_at: null,
+    next_check_at: new Date(Date.now() + CHECK_EVERY_S * 1000).toISOString(),
+    healthy_since: null,
+    interval_s: CHECK_EVERY_S,
+    stable_s: STABLE_S,
+    timeout_s: TIMEOUT_S,
+    thresholds: { error_ratio: 0.01, p95_s: 0.8 },
+    samples,
+    checks: [],
+    blockers: healthy
+      ? []
+      : noData
+        ? [{ kind: 'no_data', text: 'no series for gateway', value: null, metric: 'error_ratio', service: 'gateway' }]
+        : [
+            {
+              kind: 'breach',
+              text: `payment 5xx ratio ${(ratio * 100).toFixed(1)}% (needs < 1%)`,
+              value: ratio,
+              metric: 'error_ratio',
+              service: 'payment',
+            },
+          ],
+  }
+}
+
+function verifyTick(actionId: string, scenario: string, n: number, startedMs: number) {
+  const current = findAction(actionId)
+  if (current.status !== 'executed') return
+  const startedIso = current.verification?.started_at ?? new Date(startedMs).toISOString()
+  const elapsedS = (Date.now() - Date.parse(startedIso)) / 1000
+  const next = verificationRecord(startedIso, scenario, n)
+  const previous = current.verification
+  const healthyNow = next.blockers?.length === 0
+  next.healthy_since = healthyNow ? (previous?.healthy_since ?? new Date().toISOString()) : null
+  const healthySeconds = next.healthy_since ? (Date.now() - Date.parse(next.healthy_since)) / 1000 : 0
+
+  if (scenario === 'verified' || scenario === 'refuse-execute') {
+    if (healthyNow && healthySeconds >= STABLE_S) {
+      finishVerification(actionId, next, 'verified')
+      return
+    }
+  } else if (elapsedS >= TIMEOUT_S) {
+    finishVerification(actionId, next, scenario === 'unknown' ? 'unknown' : 'not_verified')
+    return
+  }
+  patchAction(actionId, { verification: next })
+  setTimeout(() => verifyTick(actionId, scenario, n + 1, startedMs), CHECK_EVERY_S * 1000)
+}
+
+function finishVerification(
+  actionId: string,
+  record: ActionVerification,
+  outcome: 'verified' | 'not_verified' | 'unknown',
+) {
+  const nowIso = new Date().toISOString()
+  const done: ActionVerification = {
+    ...record,
+    outcome,
+    finished_at: nowIso,
+    next_check_at: null,
+    reason:
+      outcome === 'verified'
+        ? `payment, order, gateway healthy for ${STABLE_S} s: 5xx < 1%, p95 < 0.8 s, no alert firing; payment pods 2/2 Ready on shoplite:payment-1.4.0`
+        : outcome === 'not_verified'
+          ? 'payment 5xx ratio 7.0% (needs < 1%)'
+          : 'no series for gateway: no traffic reached it, or Prometheus could not be read',
+    next_step:
+      outcome === 'verified'
+        ? null
+        : outcome === 'not_verified'
+          ? 'Check the other ranked hypotheses; rollback may not be the fix.'
+          : 'Start the load generator, then check the services again.',
+    hypothesis_status: outcome === 'verified' ? 'confirmed_by_remediation' : 'remediation_inconclusive',
+  }
+  const current = findAction(actionId)
+  patchAction(actionId, {
+    status: outcome === 'verified' ? 'verified' : 'verification_failed',
+    verified_at: outcome === 'verified' ? nowIso : null,
+    verification: done,
+  })
+  appendAudit('executor', outcome === 'verified' ? 'action.verified' : 'action.verification_failed', 'action', actionId, {
+    incident_id: current.incident_id,
+    outcome,
+  })
+  setHypothesisStatus(current.hypothesis_id, outcome === 'verified' ? 'confirmed_by_remediation' : 'remediation_inconclusive')
+}
+
+function setHypothesisStatus(hypothesisId: string | null, status: HypothesisStatus) {
+  if (!hypothesisId) return
+  for (const [invId, inv] of investigationsById.entries()) {
+    const hIdx = inv.hypotheses.findIndex((h) => h.id === hypothesisId)
+    if (hIdx === -1) continue
+    const nextHyps = inv.hypotheses.map((h, i) =>
+      i === hIdx ? { ...h, status, allowed_verdicts: [] } : h,
+    )
+    investigationsById.set(invId, { ...inv, hypotheses: nextHyps })
+  }
 }
 
 export async function mockDecideAction(
   actionId: string,
-  payload: ActionApprovalPayload,
+  payload: ActionReasonPayload,
 ): Promise<ActionRecord> {
-  const idx = actionsState.findIndex((a) => a.id === actionId)
-  if (idx === -1) {
-    throw new Error(`Action ${actionId} not found`)
+  const current = findAction(actionId)
+  const reason = payload.reason.trim()
+  if (!reason) {
+    throw new ApiError(422, `reason is required to ${payload.decision} an action`, 'validation_error')
   }
-  const current = actionsState[idx]
-  const nowIso = new Date().toISOString()
-
-  if (payload.decision !== 'approve') {
-    if (!payload.reason.trim()) {
-      throw new Error(`Reason is required to ${payload.decision} an action`)
-    }
-    const nextStatus = payload.decision === 'block' ? 'blocked' : 'cancelled'
-    const approval = {
-      id: `APR-${String(Date.now()).slice(-4)}`,
-      action_id: actionId,
-      user_id: 'USR-0001',
-      decision: payload.decision,
-      reason: payload.reason.trim(),
-      typed_target: null,
-      action_hash: current.action_hash,
-      nonce: null,
-      expires_at: null,
-      created_at: nowIso,
-    }
-    const updated: ActionRecord = {
-      ...current,
-      status: nextStatus,
+  const allowed =
+    payload.decision === 'block' ? ['proposed', 'dry_run_done'] : ['proposed', 'dry_run_done', 'approved']
+  if (!allowed.includes(current.status)) {
+    throw invalidTransition(current.status, payload.decision, allowed)
+  }
+  const approval = newApproval(actionId, payload.decision, reason, null, current.action_hash)
+  appendAudit('user', `action.${payload.decision === 'block' ? 'blocked' : 'cancelled'}`, 'action', actionId, { incident_id: current.incident_id }, MOCK_USER_ID)
+  return {
+    ...patchAction(actionId, {
+      status: payload.decision === 'block' ? 'blocked' : 'cancelled',
       latest_approval: approval,
-      result: { decision: payload.decision, reason: payload.reason.trim() },
-    }
-    actionsState = actionsState.map((a, i) => (i === idx ? updated : a))
-    appendAudit(
-      'user',
-      `action.${payload.decision}`,
-      'action',
-      actionId,
-      { incident_id: current.incident_id, reason: payload.reason.trim() },
-      'USR-0001',
-    )
-    return { ...updated }
+    }),
   }
-
-  if (current.status !== 'dry_run_done') {
-    throw new Error('Dry-run must complete before approving an action')
-  }
-  if (payload.typed_target !== current.target) {
-    throw new Error(`Typed target must exactly match '${current.target}'`)
-  }
-
-  const approval = {
-    id: `APR-${String(Date.now()).slice(-4)}`,
-    action_id: actionId,
-    user_id: 'USR-0001',
-    decision: 'approve' as const,
-    reason: payload.reason?.trim() || null,
-    typed_target: payload.typed_target,
-    action_hash: current.action_hash,
-    nonce: `nonce-${Date.now().toString(16)}`,
-    expires_at: new Date(Date.now() + 5 * 60_000).toISOString(),
-    created_at: nowIso,
-  }
-
-  const updated: ActionRecord = {
-    ...current,
-    status: 'verified',
-    latest_approval: approval,
-    executed_at: nowIso,
-    verified_at: nowIso,
-    result: {
-      executor: 'roottrace-executor',
-      deployment: 'shop/payment',
-      rolled_back_to: 'shoplite/payment:1.4.0',
-      ready_replicas: '2/2',
-    },
-    verification: {
-      outcome: 'recovered',
-      payment_5xx_ratio_before: 0.184,
-      payment_5xx_ratio_after: 0.0,
-      order_5xx_ratio_after: 0.001,
-      gateway_5xx_ratio_after: 0.002,
-      window_checked: '2m post-rollback',
-    },
-  }
-  actionsState = actionsState.map((a, i) => (i === idx ? updated : a))
-
-  if (current.hypothesis_id) {
-    for (const [invId, inv] of investigationsById.entries()) {
-      const hIdx = inv.hypotheses.findIndex((h) => h.id === current.hypothesis_id)
-      if (hIdx !== -1) {
-        const nextHyps = inv.hypotheses.map((h, i) =>
-          i === hIdx
-            ? {
-                ...h,
-                status: 'confirmed_by_remediation' as const,
-                allowed_verdicts: [],
-              }
-            : h,
-        )
-        investigationsById.set(invId, { ...inv, hypotheses: nextHyps })
-      }
-    }
-  }
-
-  incidentsState = incidentsState.map((inc) =>
-    inc.id === current.incident_id ? { ...inc, status: 'resolved' } : inc,
-  )
-
-  appendAudit(
-    'user',
-    'action.approved',
-    'action',
-    actionId,
-    {
-      incident_id: current.incident_id,
-      typed_target: payload.typed_target,
-      action_hash: current.action_hash,
-    },
-    'USR-0001',
-  )
-  appendAudit('executor', 'action.verified', 'action', actionId, {
-    incident_id: current.incident_id,
-    target: current.target,
-    outcome: 'recovered',
-  })
-
-  return { ...updated }
 }
 
 export async function mockListAuditLog(

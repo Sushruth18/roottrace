@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 
 import { API_BASE_URL, USE_MOCKS } from '@/lib/config'
 import { queryKeys } from '@/lib/queries'
+import { subscribeMockActionEvents } from '@/mocks/store'
 import type { InvestigationStatus } from '@/types/api'
 
 export type StreamConnectionState = 'idle' | 'live' | 'reconnecting'
@@ -44,8 +45,14 @@ export function useIncidentStream(incidentId: string): {
   }>({ incidentId: '', state: 'idle' })
 
   useEffect(() => {
-    if (USE_MOCKS || !incidentId) {
-      return
+    if (!incidentId) return
+
+    // Mocks have no server: the mock store says when an action changed, like `action.updated` does.
+    if (USE_MOCKS) {
+      return subscribeMockActionEvents(() => {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.actions(incidentId) })
+        void queryClient.invalidateQueries({ queryKey: queryKeys.incident(incidentId) })
+      })
     }
 
     const url = `${API_BASE_URL}/api/incidents/${encodeURIComponent(incidentId)}/stream`

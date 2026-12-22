@@ -1,8 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { isInFlight } from '@/lib/actionState'
+import { USE_MOCKS } from '@/lib/config'
 import {
+  approveAction,
   decideAction,
   dryRunAction,
+  executeAction,
   getEvalResults,
   getIncident,
   getInvestigation,
@@ -20,7 +24,9 @@ import {
   verifyAuditChain,
 } from '@/lib/api'
 import type {
-  ActionApprovalPayload,
+  ActionRecord,
+  ActionReasonPayload,
+  ApproveActionPayload,
   AuditLogFilters,
   EvidenceFilters,
   HypothesisReviewPayload,
@@ -160,46 +166,94 @@ export function useReviewHypothesis(incidentId: string) {
   })
 }
 
+/** While an action runs, ask again every few seconds in case the event stream dropped (reads only). */
+const IN_FLIGHT_POLL_MS = 5000
+
 export function useActions(incidentId: string) {
   return useQuery({
     queryKey: queryKeys.actions(incidentId),
     queryFn: () => listActions(incidentId),
     enabled: Boolean(incidentId),
+    refetchInterval: (query) =>
+      !USE_MOCKS && query.state.data?.some(isInFlight) ? IN_FLIGHT_POLL_MS : false,
   })
 }
+
+/** A write changes what the page shows in several places, so every settle (also a refusal) re-reads them. */
+function useRefreshAfterWrite(incidentId: string) {
+  const queryClient = useQueryClient()
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.actions(incidentId) })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.incident(incidentId) })
+    void queryClient.invalidateQueries({ queryKey: ['investigation'] })
+    void queryClient.invalidateQueries({ queryKey: ['incidents'] })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.topology(incidentId) })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.stats() })
+    void queryClient.invalidateQueries({ queryKey: ['audit'] })
+  }
+}
+
+// None of the writes below retries: a failed or unanswered POST is shown, and a person decides.
 
 export function useDryRunAction(incidentId: string) {
-  const queryClient = useQueryClient()
-
+  const refresh = useRefreshAfterWrite(incidentId)
   return useMutation({
     mutationFn: (actionId: string) => dryRunAction(actionId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.actions(incidentId) })
-      void queryClient.invalidateQueries({ queryKey: ['audit'] })
-    },
+    retry: false,
+    onSettled: refresh,
   })
 }
 
-export function useDecideAction(incidentId: string) {
-  const queryClient = useQueryClient()
+export interface ApproveResult {
+  action: ActionRecord
+  /** Approval went through but starting the execution was refused or failed. Null otherwise. */
+  executeError: Error | null
+}
 
+/**
+ * One click, two writes: approve, then execute only if approve succeeded (the approval token lasts
+ * minutes and nothing else starts the execution). A refused approve throws; a refused execute is
+ * returned so the card can show it next to the approved action.
+ */
+export function useApproveAndExecute(incidentId: string) {
+  const refresh = useRefreshAfterWrite(incidentId)
   return useMutation({
-    mutationFn: ({
+    mutationFn: async ({
       actionId,
       payload,
     }: {
       actionId: string
-      payload: ActionApprovalPayload
-    }) => decideAction(actionId, payload),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.actions(incidentId) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.incident(incidentId) })
-      void queryClient.invalidateQueries({ queryKey: ['investigation'] })
-      void queryClient.invalidateQueries({ queryKey: ['incidents'] })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.topology(incidentId) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.stats() })
-      void queryClient.invalidateQueries({ queryKey: ['audit'] })
+      payload: ApproveActionPayload
+    }): Promise<ApproveResult> => {
+      const approved = await approveAction(actionId, payload)
+      try {
+        return { action: await executeAction(actionId), executeError: null }
+      } catch (err) {
+        return { action: approved, executeError: err instanceof Error ? err : new Error(String(err)) }
+      }
     },
+    retry: false,
+    onSettled: refresh,
+  })
+}
+
+/** The manual start of an action that was approved but not started. */
+export function useExecuteAction(incidentId: string) {
+  const refresh = useRefreshAfterWrite(incidentId)
+  return useMutation({
+    mutationFn: (actionId: string) => executeAction(actionId),
+    retry: false,
+    onSettled: refresh,
+  })
+}
+
+export function useDecideAction(incidentId: string) {
+  const refresh = useRefreshAfterWrite(incidentId)
+  return useMutation({
+    mutationFn: ({ actionId, payload }: { actionId: string; payload: ActionReasonPayload }) =>
+      decideAction(actionId, payload),
+    retry: false,
+    onSettled: refresh,
   })
 }
 

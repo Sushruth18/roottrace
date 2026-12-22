@@ -567,13 +567,8 @@ export const s7ProposedAction: ActionRecord = {
   investigation_id: s7InvestigationId,
   action_id: 'rollback_deployment',
   target: 'payment',
-  params: {
-    namespace: 'shop',
-    deployment: 'payment',
-    from_image: 'shoplite/payment:1.5.0',
-    to_image: 'shoplite/payment:1.4.0',
-    target_revision: 6,
-  },
+  // The real API sends {} for a rollback: the target is the Deployment name.
+  params: {},
   status: 'proposed',
   risk: 'medium',
   rationale: s7ExampleAnswer.proposed_action.rationale,

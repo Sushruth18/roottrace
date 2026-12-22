@@ -1,8 +1,11 @@
+import { ApiError } from '@/lib/apiError'
 import { API_BASE_URL, USE_MOCKS } from '@/lib/config'
 import { getStaticEvalResults } from '@/lib/evalStatic'
 import {
+  mockApproveAction,
   mockDecideAction,
   mockDryRunAction,
+  mockExecuteAction,
   mockGetEvidence,
   mockGetEvalResults,
   mockGetIncident,
@@ -21,8 +24,9 @@ import {
   mockVerifyAuditChain,
 } from '@/mocks/store'
 import type {
-  ActionApprovalPayload,
+  ActionReasonPayload,
   ActionRecord,
+  ApproveActionPayload,
   Alert,
   AlertSeverity,
   AlertStatus,
@@ -62,17 +66,7 @@ import type {
   VerifiedCitation,
 } from '@/types/api'
 
-export class ApiError extends Error {
-  readonly status: number
-  readonly code?: string
-
-  constructor(status: number, message: string, code?: string) {
-    super(message)
-    this.name = 'ApiError'
-    this.status = status
-    this.code = code
-  }
-}
+export { ApiError }
 
 async function parseError(res: Response, method: string, path: string): Promise<ApiError> {
   try {
@@ -450,29 +444,52 @@ export async function listActions(incidentId: string): Promise<ActionRecord[] | 
   }
 }
 
+/** The ack of a queued job: the action in the state it was in when the request was accepted. */
+interface QueuedActionResponse {
+  job_id: number
+  status: string
+  action: ActionRecord
+}
+
+/** Queues the dry-run (202). The result arrives later, as `action.updated` and a new status. */
 export async function dryRunAction(actionId: string): Promise<ActionRecord> {
   if (USE_MOCKS) return mockDryRunAction(actionId)
-  return apiPost<Record<string, never>, ActionRecord>(
+  const res = await apiPost<Record<string, never>, QueuedActionResponse>(
     `/actions/${encodeURIComponent(actionId)}/dry-run`,
     {},
   )
+  return res.action
 }
 
+/** Approver only. Sets `approved` and stores the approval token; it does not run anything. */
+export async function approveAction(
+  actionId: string,
+  payload: ApproveActionPayload,
+): Promise<ActionRecord> {
+  if (USE_MOCKS) return mockApproveAction(actionId, payload)
+  const res = await apiPost<ApproveActionPayload, { action: ActionRecord }>(
+    `/actions/${encodeURIComponent(actionId)}/approve`,
+    payload,
+  )
+  return res.action
+}
+
+/** Approver only. Queues execution of an `approved` action (202); the status becomes `executing`. */
+export async function executeAction(actionId: string): Promise<ActionRecord> {
+  if (USE_MOCKS) return mockExecuteAction(actionId)
+  const res = await apiPost<Record<string, never>, QueuedActionResponse>(
+    `/actions/${encodeURIComponent(actionId)}/execute`,
+    {},
+  )
+  return res.action
+}
+
+/** Block (proposed, dry_run_done) or cancel (also approved): the reason is required. */
 export async function decideAction(
   actionId: string,
-  payload: ActionApprovalPayload,
+  payload: ActionReasonPayload,
 ): Promise<ActionRecord> {
   if (USE_MOCKS) return mockDecideAction(actionId, payload)
-  if (payload.decision === 'approve') {
-    const res = await apiPost<
-      { typed_target: string; reason?: string | null },
-      { action: ActionRecord }
-    >(`/actions/${encodeURIComponent(actionId)}/approve`, {
-      typed_target: payload.typed_target,
-      reason: payload.reason ?? null,
-    })
-    return res.action
-  }
   const res = await apiPost<{ reason: string }, { action: ActionRecord }>(
     `/actions/${encodeURIComponent(actionId)}/${payload.decision}`,
     { reason: payload.reason },

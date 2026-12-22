@@ -2,7 +2,8 @@
  * Presentation-only class maps shared by several components (see frontend/DESIGN.md).
  * Hypothesis status lines live in lib/trustLine.ts.
  */
-import type { ActionStatus, AlertSeverity, IncidentStatus, Risk } from '@/types/api'
+import type { ActionPhase } from '@/lib/actionState'
+import type { AlertSeverity, IncidentStatus, Risk } from '@/types/api'
 
 const CRITICAL_BADGE = 'border-transparent bg-critical-tint text-critical-text'
 const WARNING_BADGE = 'border-transparent bg-warning-tint text-warning-text'
@@ -41,19 +42,36 @@ export const INCIDENT_STATUS_LABELS: Record<IncidentStatus, string> = {
   resolved: 'Resolved',
 }
 
-/** Action status; healthy only once telemetry confirmed recovery after a human approval. */
-export const ACTION_STATUS_STYLES: Record<ActionStatus, string> = {
+/**
+ * Action phase (lib/actionState.ts). Green is the border of "Confirmed by remediation" and nothing
+ * else: not verified, unknown and failed are never green, and green is never used for text.
+ */
+export const PHASE_STYLES: Record<ActionPhase, string> = {
   proposed: WARNING_BADGE,
   dry_run_done: 'border-link text-link',
   approved: 'border-link text-link',
   executing: 'border-link text-link',
-  executed: 'border-link text-link',
-  // Green is the border only: it is never used for text.
+  verifying: 'border-link text-link',
   verified: 'border-healthy text-ink',
-  blocked: CRITICAL_BADGE,
+  not_verified: WARNING_BADGE,
+  unknown: WARNING_BADGE,
   failed: CRITICAL_BADGE,
-  verification_failed: CRITICAL_BADGE,
+  blocked: CRITICAL_BADGE,
   cancelled: NEUTRAL_BADGE,
+}
+
+export const PHASE_LABELS: Record<ActionPhase, string> = {
+  proposed: 'Proposed',
+  dry_run_done: 'Dry-run done',
+  approved: 'Approved',
+  executing: 'Executing',
+  verifying: 'Verifying',
+  verified: 'Confirmed by remediation',
+  not_verified: 'Not verified',
+  unknown: 'Unknown',
+  failed: 'Execution failed',
+  blocked: 'Blocked',
+  cancelled: 'Cancelled',
 }
 
 export const RISK_STYLES: Record<Risk, string> = {

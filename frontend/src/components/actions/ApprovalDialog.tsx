@@ -33,6 +33,8 @@ interface ApprovalDialogProps {
   /** Where focus goes instead, when the dialog closes after a successful approval. */
   focusAfterSuccess: () => HTMLElement | null
   succeeded: boolean
+  /** "From the earlier run, started …" when an earlier run proposed the action. */
+  fromRun?: string | null
 }
 
 export function ApprovalDialog({
@@ -46,6 +48,7 @@ export function ApprovalDialog({
   opener,
   focusAfterSuccess,
   succeeded,
+  fromRun = null,
 }: ApprovalDialogProps) {
   const noun = actionNoun(action.action_id)
   return (
@@ -66,6 +69,11 @@ export function ApprovalDialog({
         }}
       >
         <DialogHeader>
+          {fromRun ? (
+            <p data-earlier-run="" className="text-[13px] font-bold text-ink">
+              {fromRun}
+            </p>
+          ) : null}
           <DialogTitle>Approve {noun}</DialogTitle>
           <DialogDescription>
             This approves the exact action below and starts it straight away. The approval is a

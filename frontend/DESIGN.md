@@ -359,6 +359,7 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 - Text that comes from telemetry or people (alert names and summaries, service names, incident titles) takes `wrap-anywhere`, so an unbroken 80-character string wraps instead of widening the page.
 - Use `wrap-anywhere`, not `break-words`: only `wrap-anywhere` lets a flex item or table cell shrink below the longest word. A flex item also needs `min-w-0`.
 - Tables that are still too wide scroll inside their own box; the page never scrolls sideways. A grid around such a table needs `grid-cols-1` or `min-w-0`, or the table stretches it.
+- **Scroll boxes and the keyboard** (`ScrollBox`, used by the shared `Table`, the drawer's raw tables, the audit, verification and diff boxes): only while the content really overflows (measured, re-measured on resize and on new content) is the box `tabindex="0"`, `role="region"` and labelled "<name>, scrolls sideways", the name coming from the table's label or caption when none is given. A box that fits is a plain div: no tab stop, no landmark. Inside an overflowing box, Left and Right scroll it 40px (instantly under reduced motion) and the key goes no further, so it never steps the evidence drawer. With a modifier, or in a control that uses arrows itself, the key is left alone.
 - Applied so far: the inbox (alert feed and incident table). The incident and evaluation pages don't follow it yet.
 
 ## Layout
@@ -385,7 +386,7 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 - The map sits beside it (columns 8 to 12, rows 2 to 3), and its nodes take the warning outline as their alerts arrive.
 - The answer and rank 2 are hidden until the collapse.
 
-**Density:** table rows are 36px, tile padding 24px, and the answer tile 32px. Below 1100px the board becomes one column in the order answer, storm, map, rank 2, evidence, action. While firing it is storm, investigating, map.
+**Density:** table rows are 36px, and tile padding 24px, the answer tile included (it was 32px). Below 1100px the board becomes one column in the order answer, storm, map, rank 2, evidence, action. While firing it is storm, investigating, map.
 
 **Everywhere else** (inbox, evaluation, audit, settings): plain sections on the floor colour, ruled tables, no tiles.
 
@@ -414,9 +415,13 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 ### Answer tile and the trust ladder
 - The tile's border is an SVG rect drawn over it, so the dash pattern, width and colour can animate.
 - A meta row at the top holds "Rank 1 of 2", the status tag and "Written by <model>". The model name comes from the API, never hard-coded.
-- Below it: the service name (display), then the category and confidence, then the lede.
+- Below it: the service name (display), with the category and confidence beside it, bottom-aligned to it, then the explanation.
+- **The explanation, split after its first sentence:** the first sentence is the lede (20px), and the rest follows directly below it (6px) at body size, 15px, always in full: it is never clamped or collapsed. The split uses `Intl.Segmenter` (sentence granularity), so a version ("1.5.0"), a time ("12:21:51Z") or a decimal never ends a sentence, and no word is changed or dropped. It is kept only when it is certain: the first part ends on `.`, `?` or `!`, the second starts with a capital letter and not with an evidence ID or a bracket, and the boundary is not inside an ID or a dotted or coloned number. Otherwise (one sentence, no `Intl.Segmenter`, an uncertain boundary) the whole explanation is the lede, as before. Only the answer tile splits; rank 2 rows keep one paragraph.
 - Then "Supporting evidence (n)" and "Contradicting evidence (n)". Each claim is a chip with its evidence ID followed by the claim text.
-- Then "What we don't know", then the review block. The "Review" text button sits at the right end of the meta row.
+  - Supporting evidence shows its first 3 items and a "Show all N" text button (`aria-expanded`, `aria-controls` on the list) when there are more; pressed, it shows them all and reads "Show first 3".
+  - Contradicting evidence is never collapsed, nor is "What we don't know".
+- Then the confidence breakdown, "Why cause, not correlation" and "Confirm by", then "What we don't know", then the review block. The "Review" text button sits at the right end of the meta row.
+- **The fold:** the order and spacing (24px padding, 16px gaps, 6px between evidence rows) put the service, cause, confidence, lede and first supporting item inside a 1280×640 window for a short explanation (the S7 answer: first item ends at y≈621). For long live answers this is not a requirement: the explanation is never clamped and the lede token stays 20px. Decided by Sushruth, 2026-12-22.
 
 | Status | Line |
 |---|---|
@@ -429,6 +434,16 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 | human_rejected | 1.5px solid, `line-strong`; the service name and lede go muted |
 
 Each state also has a text tag in the meta row, with the same border and the state's name. Colour is never the only signal.
+
+### Failed re-run
+- When the latest run ended without an answer (failed, or degraded with no hypotheses), the answer slot shows that run's failure tile first, then the earlier run's answer below it.
+- The earlier run is the newest other run that finished done or degraded, from `GET /api/incidents/{id}/investigations`, with its detail from `GET /api/investigations/{id}`. Nothing is fetched unless the latest run ended without an answer.
+- The earlier answer is the same answer tile, read-only: a first line "From the earlier run, started <UTC time>", its own status tag, trust line, "Written by" and "What we don't know", and **no Review button and no review or approval controls**. Its accessible name is "Earlier answer, hypothesis 1", so it is never taken for the current answer.
+- Its chips open the drawer on the earlier run's evidence; the drawer's "Cited by" follows that run too.
+- **Everything else that still comes from an earlier run says so**, with the same words and time as the earlier answer's first line ("From the earlier run, started <UTC time>", one function, `earlierRunLabel`), in 13px bold ink:
+  - the service map: the origin drawn is the earlier answer's service (the corrected one, if a person corrected it), with "Likely origin: From the earlier run, started …" under the graph, and the same words in the graph's `aria-label`. The topology's own origin is not drawn then: the backend takes it from the latest run's rank 1, which this run does not have. With no earlier answer, no origin is drawn.
+  - the proposed action, on the Diagnosis tab's tile, on the Actions tab's card and in its approval dialog. An action belongs to the run in its `investigation_id`; an action of an older run takes that run's start time, from the run list. An action whose `investigation_id` is missing, or is the latest run, has no label: nothing is guessed. Dry-run and approval work as before, as far as the backend allows them; the card's "Written by" is the earlier run's model.
+- None of these labels shows unless the latest run ended without an answer.
 
 ### Investigating tile
 - 2px dashed `line-strong` border and a "Not ready" tag. It shares the view-transition name `rt-answer` with the answer, so it morphs into it.
@@ -445,6 +460,7 @@ Each state also has a text tag in the meta row, with the same border and the sta
   - not verified: `line-strong` border and a warning-coloured alert icon
   - contradicting: `critical` border and a cross icon
 - Hover fills `link-tint`. Press moves the chip down 1px. While its item is open in the drawer, it gets `aria-expanded="true"` and a 2px `link` outline.
+- **Cited, not listed** (an ID in the model's prose that is in the evidence list but not one of its citations): a 1.5px *dashed* `ink-muted` border and no icon. Its name and tooltip say "cited, not listed as supporting", and the same meaning is in visible text: one 13px muted line, "A dashed chip is cited in the text but not listed as supporting evidence.", with a small dashed sample, directly under the paragraph that holds the first such chip (the explanation, as a whole when it is split; the causality note; or the data gaps list). It shows only when such a chip is on screen, once per block.
 - Every chip is a button. Clicking it opens the evidence drawer.
 
 ### Badges and tags
@@ -481,16 +497,18 @@ Each state also has a text tag in the meta row, with the same border and the sta
 - There is no business logic in the browser. The gate reflects state the API returns.
 
 ### Evidence drawer (non-modal)
-- A right-side panel, `min(480px, 100vw)` wide, full height. It is a **complementary landmark**: `<aside aria-label="Evidence detail">`.
+- A right-side overlay, `min(480px, 100vw)` wide. It is a **complementary landmark**: `<aside aria-label="Evidence detail">`.
+- **It starts below the sticky header** (`top: var(--rt-header-height)`, which TopNav publishes, 56px when unset) and runs to the bottom of the window, so the navigation and the theme switch stay visible and usable while it is open.
 - It is not modal:
-  - There is no `aria-modal`, no `inert` on the page and no click-to-close scrim.
-  - The answer tile stays visible and usable beside it.
+  - There is no `aria-modal`, no focus trap and no click-to-close scrim.
+  - Where it is narrower than the window, the answer tile stays visible and usable beside it.
+- **Where it is full width** (a window 480px wide or less, so phones): nothing is beside it, so `<main>` gets `inert` while it is open and loses it on close; the header is outside `<main>` and stays usable. It follows the window width while open. The page renders the drawer into `<body>` (a portal), outside `<main>`, so the drawer itself is never inert.
 - **Opening:** any evidence chip or evidence table row opens it, with the trigger getting `aria-controls` and `aria-expanded`.
   - On the first open, focus moves to the drawer title (the evidence ID, `tabindex="-1"`). It shows the global focus ring when it takes `:focus-visible` (a keyboard open), and usually none after a mouse open. The title is `self-start`, so the ring hugs the ID.
   - Clicking another chip or row while it's open swaps the content in place. Focus stays where the reader is, and a polite live region announces "Showing E-T-002, Trace, gateway". The latest trigger becomes the one that gets focus back.
 - **Moving through evidence:**
   - Previous and next buttons, with an "N of 14" counter.
-  - Left and right arrow keys while focus is inside the drawer.
+  - Left and right arrow keys while focus is inside the drawer, except inside a raw-data box that scrolls sideways, where they scroll the box (see Long strings).
 - **Closing:** Esc (anywhere on the page) or the close button closes it and returns focus to the latest trigger.
 - **URL:** kept in sync as `?ev=E-C-001` through `history.replaceState`. Loading that URL opens the drawer on that item.
 - **Content, top to bottom:**
@@ -597,7 +615,7 @@ This follows shadcn's Vite dark-mode guide (checked with Context7).
 - **Don't** use tiles outside the incident board.
 - **Don't** add a hue for "AI". Trust is line style, and it is earned.
 - **Don't** add gradients, glows, glass, decorative illustration or a dark-mode-only treatment.
-- **Don't** dim the page behind the drawer, or close the drawer on an outside click.
+- **Don't** dim the page behind the drawer, or close the drawer on an outside click. Making the page inert behind a full-width drawer is not dimming: nothing changes on screen.
 
 ## Motion
 
@@ -670,4 +688,11 @@ These rules stay as they are:
 | 2026-12-22 | Step tracker is a stepper: dots joined by a line, filled in `link`; failed stops at its step, degraded shows Verifying as skipped | Decided by Sushruth. The unjoined dots did not read as a sequence. Never green |
 | 2026-12-22 | The theme switch loses System: one 32px icon button, light and dark only, light by default. A saved `system` loads as light | Decided by Sushruth. Supersedes the 2026-12-15 plan to make System the default after the hackathon, and the three-part radio group |
 | 2026-12-22 | The incident title is no longer capped at 34ch | Decided by Sushruth. It wrapped while the row had free space beside the Re-run button |
+| 2026-12-22 | The evidence drawer starts below the header; where it is full width (480px and less) the page behind it is inert while it is open | Decided by Sushruth. At full height it covered the theme switch and navigation; at full width there is nothing beside it to use. Supersedes "no inert on the page" for that width only |
+| 2026-12-22 | Sideways scroll boxes are focusable, labelled regions only while they overflow; arrows inside them scroll them, not the drawer | Decided by Sushruth. Keyboard users could not scroll a wide table; a tab stop on a box that fits is noise |
+| 2026-12-22 | Dashed "cited, not listed" chips are explained in visible text beside them, only when one is present | Decided by Sushruth. A tooltip alone does not reach a projector, touch or keyboard reader |
+| 2026-12-22 | Answer tile: 24px padding, category and confidence bottom-aligned to the service, the breakdown after the evidence, supporting evidence shows 3 then "Show all N"; contradicting evidence and "What we don't know" never collapse | Decided by Sushruth. At 1,300px tall the evidence started below a 640px window |
+| 2026-12-22 | After a failed re-run the earlier run's answer stays below the failure, labelled with its start time and read-only | Decided by Sushruth. The earlier answer vanished when a re-run failed |
+| 2026-12-22 | The answer's explanation splits after its first sentence (Intl.Segmenter): the first is the 20px lede, the rest follows in full at 15px. Never clamped; the lede token stays 20px; the 1280×640 fold is not required for long live answers | Decided by Sushruth. Long live explanations made the whole lede 7 or more lines at 20px |
+| 2026-12-22 | After a re-run without an answer, the map's origin and the proposed action say "From the earlier run, started …", on both tabs and in the approval dialog | Decided by Sushruth. They still came from the earlier run but read as current |
 | 2026-12-15 | Display size becomes `clamp(36px, 12vw, 64px)` | Decided by Sushruth (delegated by SU), 2026-12-15. At 390px a 64px "inventory" in the wide cut broke mid-word; it stays 64px from 540px up |

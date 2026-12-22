@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { Link, useParams, useSearchParams } from 'react-router'
 
@@ -13,7 +14,15 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { observeInvestigation, reduceRun, runIsActive } from '@/lib/investigationRun'
-import { POLL_MS, useActions, useEvidenceList, useIncident, useInvestigation } from '@/lib/queries'
+import { earlierRunId, keepsEarlierAnswer, type EarlierRuns } from '@/lib/earlierAnswer'
+import {
+  POLL_MS,
+  useActions,
+  useEvidenceList,
+  useIncident,
+  useInvestigation,
+  useInvestigations,
+} from '@/lib/queries'
 import { readEvidenceParam, withEvidenceParam } from '@/lib/evidenceParam'
 import { OpenEvidenceContext, returnFocus, type SelectEvidence } from '@/lib/openEvidence'
 import { useIncidentStream } from '@/lib/useIncidentStream'
@@ -52,6 +61,8 @@ export function IncidentWorkspacePage() {
   // A link with ?ev= opens the drawer on that item.
   const [selectedEvidence, setSelectedEvidence] = useState(() => readEvidenceParam(searchParams))
   const [focusRequest, setFocusRequest] = useState(0)
+  // Which run's evidence the drawer shows: the latest, or the earlier one kept after a failed re-run.
+  const [drawerRun, setDrawerRun] = useState<'latest' | 'earlier'>('latest')
   const openerRef = useRef<HTMLElement | null>(null)
 
   const { run: streamRun, connectionState } = useIncidentStream(id)
@@ -61,6 +72,18 @@ export function IncidentWorkspacePage() {
   const latestInvestigation = incidentQuery.data?.latest_investigation ?? null
   const latestInvestigationId = latestInvestigation?.id ?? ''
   const investigationQuery = useInvestigation(latestInvestigationId, pollMs)
+  // A re-run that ended without an answer: the newest earlier run's answer stays on the page, read-only.
+  const keepEarlier =
+    investigationQuery.data?.id === latestInvestigationId && keepsEarlierAnswer(investigationQuery.data ?? null)
+  const runsQuery = useInvestigations(id, keepEarlier)
+  const earlierId = keepEarlier ? (earlierRunId(runsQuery.data, latestInvestigationId) ?? '') : ''
+  const earlierQuery = useInvestigation(earlierId)
+  const earlier = earlierId ? (earlierQuery.data ?? null) : null
+  const drawerShowsEarlier = drawerRun === 'earlier' && earlier !== null
+  // The Actions tab labels an action an earlier run proposed, as the Diagnosis tab does.
+  const earlierRuns: EarlierRuns | null = keepEarlier
+    ? { latestId: latestInvestigationId, earlier: earlier?.hypotheses.length ? earlier : null, runs: runsQuery.data }
+    : null
   const actionsQuery = useActions(id)
   // The whole evidence list, once: the Signals tab, the Timeline's chips and the drawer all read it.
   const evidenceQuery = useEvidenceList(latestInvestigationId)
@@ -102,16 +125,22 @@ export function IncidentWorkspacePage() {
     setSearchParams((prev) => withEvidenceParam(prev, id), { replace: true })
   }
 
-  const handleSelectEvidence: SelectEvidence = (...[evidenceId, , opener]) => {
+  const openEvidence = (which: 'latest' | 'earlier', evidenceId: string, opener?: HTMLElement) => {
+    setDrawerRun(which)
     // The latest trigger gets focus back on close.
     openerRef.current = opener ?? null
     // Focus moves into the drawer only when it opens; a swap leaves it where the reader is.
     if (selectedEvidence === null) setFocusRequest((n) => n + 1)
     showEvidence(evidenceId)
   }
+  const handleSelectEvidence: SelectEvidence = (...[evidenceId, , opener]) =>
+    openEvidence('latest', evidenceId, opener)
+  const handleSelectEarlierEvidence: SelectEvidence = (...[evidenceId, , opener]) =>
+    openEvidence('earlier', evidenceId, opener)
 
   const closeEvidence = () => {
     showEvidence(null)
+    setDrawerRun('latest')
     returnFocus(openerRef.current)
   }
 
@@ -152,7 +181,7 @@ export function IncidentWorkspacePage() {
   const investigation = latestInvestigationId ? (investigationQuery.data ?? null) : null
 
   return (
-    <OpenEvidenceContext value={selectedEvidence}>
+    <OpenEvidenceContext value={drawerShowsEarlier ? null : selectedEvidence}>
       <div className="mx-auto flex w-full max-w-[1432px] flex-col">
         <IncidentHeader
           incident={incident}
@@ -206,6 +235,10 @@ export function IncidentWorkspacePage() {
                 run={run}
                 connectionState={connectionState}
                 pollingMs={pollMs}
+                earlier={earlier}
+                onSelectEarlierEvidence={handleSelectEarlierEvidence}
+                earlierOpenEvidence={drawerShowsEarlier ? selectedEvidence : null}
+                runs={runsQuery.data}
               />
             )}
           </TabsContent>
@@ -247,19 +280,23 @@ export function IncidentWorkspacePage() {
           </TabsContent>
 
           <TabsContent value="actions" className="grid grid-cols-1 gap-8">
-            <ActionsTab incidentId={incident.id} />
+            <ActionsTab incidentId={incident.id} earlierRuns={earlierRuns} />
           </TabsContent>
         </Tabs>
 
-        <EvidenceDrawer
-          evidenceId={selectedEvidence}
-          investigationId={latestInvestigationId}
-          hypotheses={investigation?.hypotheses}
-          order={tab === 'signals' ? signals.visibleIds : undefined}
-          focusRequest={focusRequest}
-          onStep={showEvidence}
-          onClose={closeEvidence}
-        />
+        {/* Outside <main>, so a full-width drawer can make the page behind it inert (DESIGN.md). */}
+        {createPortal(
+          <EvidenceDrawer
+            evidenceId={selectedEvidence}
+            investigationId={drawerShowsEarlier ? earlier.id : latestInvestigationId}
+            hypotheses={drawerShowsEarlier ? earlier.hypotheses : investigation?.hypotheses}
+            order={tab === 'signals' && !drawerShowsEarlier ? signals.visibleIds : undefined}
+            focusRequest={focusRequest}
+            onStep={showEvidence}
+            onClose={closeEvidence}
+          />,
+          document.body,
+        )}
       </div>
     </OpenEvidenceContext>
   )

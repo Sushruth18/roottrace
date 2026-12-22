@@ -12,11 +12,12 @@
  *   run-failed    stops at scoring, failed
  *   run-degraded  Gemini gives no answer, degraded
  *   run-lost      the event stream drops during Gemini; the page polls and still finds the end
+ *   rerun-failed  the page opens on the finished answer; Re-run investigation then fails at scoring
  */
 import type { InvestigationStatus } from '@/types/api'
 
-export type RunScenario = 'run' | 'run-failed' | 'run-degraded' | 'run-lost'
-const SCENARIOS: readonly string[] = ['run', 'run-failed', 'run-degraded', 'run-lost']
+export type RunScenario = 'run' | 'run-failed' | 'run-degraded' | 'run-lost' | 'rerun-failed'
+const SCENARIOS: readonly string[] = ['run', 'run-failed', 'run-degraded', 'run-lost', 'rerun-failed']
 
 export type MockRunMessage =
   | { kind: 'step'; data: string }
@@ -47,7 +48,7 @@ const HEAD: Beat[] = [
   { wait: 6000, step: 'scoring' },
   { wait: 3000, step: 'gemini', detail: (s) => ({ evidence: s.evidenceCount }) },
 ]
-const TAIL: Record<Exclude<RunScenario, 'run-failed'>, Beat[]> = {
+const TAIL: Record<Exclude<RunScenario, 'run-failed' | 'rerun-failed'>, Beat[]> = {
   run: [
     { wait: 22_000, step: 'verifying' },
     { wait: 2500, step: 'done', detail: () => ({ hypotheses: 2, hallucinated_dropped: 0 }) },
@@ -129,7 +130,9 @@ export function mockRunIsActive(state: MockRunState): boolean {
 
 /** Starts the run of the first investigation, once, when the page first asks for the incident. */
 export function ensureFirstMockRun(incidentId: string, investigationId: string, evidenceCount: number) {
-  if (firstRunStarted || mockRunScenario() === null) return
+  const scenario = mockRunScenario()
+  // rerun-failed: the first investigation is already finished; only a re-run plays.
+  if (firstRunStarted || scenario === null || scenario === 'rerun-failed') return
   firstRunStarted = true
   startMockRun(incidentId, investigationId, evidenceCount)
 }
@@ -151,7 +154,7 @@ export function startMockRun(incidentId: string, investigationId: string, eviden
   emit({ kind: 'connection', state: 'live' })
 
   const beats =
-    scenario === 'run-failed'
+    scenario === 'run-failed' || scenario === 'rerun-failed'
       ? [HEAD[0], HEAD[1], FAILED_AT_SCORING]
       : [...HEAD, ...TAIL[scenario]]
   const scale = speed()

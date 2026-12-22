@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { AlertTriangleIcon } from 'lucide-react'
 
+import { ScrollBox } from '@/components/layout/ScrollBox'
 import { FieldLabel, Section } from '@/components/layout/Section'
 import { Button } from '@/components/ui/button'
 import { canRequestDryRun, dryRunRefusal } from '@/lib/actionState'
@@ -64,21 +65,23 @@ export function DiffView({ action }: { action: ActionRecord }) {
       <div className="flex flex-col gap-1">
         <FieldLabel>Change, before and after</FieldLabel>
         {changes.length > 0 ? (
-          <pre className="overflow-x-auto rounded-control bg-diff-bg p-4 font-mono text-[13px] leading-relaxed">
-            {changes.map((line, i) => (
-              <div
-                key={i}
-                className={cn(
-                  'whitespace-pre',
-                  line.startsWith('-') && 'text-diff-removed',
-                  line.startsWith('+') && 'font-bold text-diff-added',
-                  !line.startsWith('-') && !line.startsWith('+') && 'text-foreground',
-                )}
-              >
-                {line}
-              </div>
-            ))}
-          </pre>
+          <ScrollBox label="Change, before and after" className="rounded-control bg-diff-bg">
+            <pre className="p-4 font-mono text-[13px] leading-relaxed">
+              {changes.map((line, i) => (
+                <div
+                  key={i}
+                  className={cn(
+                    'whitespace-pre',
+                    line.startsWith('-') && 'text-diff-removed',
+                    line.startsWith('+') && 'font-bold text-diff-added',
+                    !line.startsWith('-') && !line.startsWith('+') && 'text-foreground',
+                  )}
+                >
+                  {line}
+                </div>
+              ))}
+            </pre>
+          </ScrollBox>
         ) : (
           <p className="text-sm text-muted-foreground">The dry-run reported no line-by-line change.</p>
         )}

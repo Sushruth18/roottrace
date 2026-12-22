@@ -43,6 +43,7 @@ import type {
   IncidentSummary,
   IncidentTopology,
   Investigation,
+  InvestigationSummary,
   ListAlertsParams,
   LlmCallsResponse,
   NewAlert,
@@ -143,9 +144,23 @@ function shown(inv: Investigation): Investigation {
   }
 }
 
-/** False while the first scripted run has not reached `done`, or ended without an answer. */
-function scriptedAnswerExists(): boolean {
+/** An action stays once proposed: none only before the first scripted run has produced an answer. */
+function firstAnswerExists(): boolean {
   const run = mockRunState(s7Investigation.id)
+  return run === null || run.status === 'done'
+}
+
+/**
+ * Whether the incident's latest investigation has an answer, as the backend's topology reads it: the origin
+ * comes from the latest run's rank 1 only. False while a scripted run has not reached `done`, or after it
+ * ended without an answer (a failed re-run included).
+ */
+function scriptedAnswerExists(incidentId: string = s7IncidentSummary.id): boolean {
+  const latest = Array.from(investigationsById.values())
+    .filter((inv) => inv.incident_id === incidentId)
+    .at(-1)
+  if (!latest) return false
+  const run = mockRunState(latest.id)
   return run === null || run.status === 'done'
 }
 
@@ -184,6 +199,27 @@ export async function mockGetIncident(id: string): Promise<IncidentDetail> {
         }
       : null,
   }
+}
+
+/** Every investigation of an incident, newest first, as GET /incidents/{id}/investigations lists them. */
+export async function mockListInvestigations(incidentId: string): Promise<InvestigationSummary[]> {
+  if (!incidentsState.some((inc) => inc.id === incidentId)) {
+    throw new Error(`Incident ${incidentId} not found`)
+  }
+  return Array.from(investigationsById.values())
+    .filter((inv) => inv.incident_id === incidentId)
+    .reverse()
+    .map((stored) => {
+      const inv = shown(stored)
+      return {
+        id: inv.id,
+        status: inv.status,
+        degraded_reason: inv.degraded_reason,
+        mode: inv.mode,
+        started_at: inv.started_at,
+        finished_at: inv.finished_at,
+      }
+    })
 }
 
 export async function mockGetInvestigation(id: string): Promise<Investigation> {
@@ -608,7 +644,7 @@ function newApproval(
 
 export async function mockListActions(incidentId: string): Promise<ActionRecord[]> {
   // An action is proposed from an answer: none before a scripted run has produced one.
-  if (!scriptedAnswerExists()) return []
+  if (!firstAnswerExists()) return []
   return actionsState
     .filter((a) => a.incident_id === incidentId)
     .map((a) => ({ ...a, params: { ...a.params } }))

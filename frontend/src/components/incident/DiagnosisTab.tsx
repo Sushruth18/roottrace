@@ -15,12 +15,15 @@ import { EMPTY_RUN, type RunState } from '@/lib/investigationRun'
 import { formatUtcTimestamp, humanize } from '@/lib/statusStyles'
 import { useAnswerReveal } from '@/lib/useAnswerReveal'
 import type { StreamConnectionState } from '@/lib/useIncidentStream'
+import { earlierRunLabel, keepsEarlierAnswer, type EarlierRuns } from '@/lib/earlierAnswer'
+import { OpenEvidenceContext, type SelectEvidence } from '@/lib/openEvidence'
 import { cn } from '@/lib/utils'
 import type {
   Alert,
   CitationVerification,
   IncidentSummary,
   Investigation,
+  InvestigationSummary,
   Service,
 } from '@/types/api'
 
@@ -69,6 +72,17 @@ interface DiagnosisTabProps {
   connectionState?: StreamConnectionState
   /** Set while the event stream is down and the page polls instead: the interval in ms. */
   pollingMs?: number
+  /**
+   * The newest earlier run, fetched when the latest one ended without an answer. Its answer is shown
+   * read-only below the failure.
+   */
+  earlier?: Investigation | null
+  /** Opens the drawer on the earlier run's evidence. */
+  onSelectEarlierEvidence?: SelectEvidence
+  /** The item open in the drawer when it shows the earlier run's evidence. */
+  earlierOpenEvidence?: string | null
+  /** The incident's runs, newest first, once loaded: dates an action from an older run. */
+  runs?: readonly InvestigationSummary[]
 }
 
 /** The incident board: the answer first and largest, what supports it around it. */
@@ -85,6 +99,10 @@ export function DiagnosisTab({
   run = EMPTY_RUN,
   connectionState = 'idle',
   pollingMs = 0,
+  earlier = null,
+  onSelectEarlierEvidence,
+  earlierOpenEvidence = null,
+  runs,
 }: DiagnosisTabProps) {
   const reveal = useAnswerReveal(investigation, run)
   const { firing } = reveal
@@ -114,6 +132,20 @@ export function DiagnosisTab({
     ranked.length === 0 &&
     (investigation.status === 'failed' || investigation.status === 'degraded')
   const slot = firing ? FIRING : SLOT
+
+  // A re-run that ended without an answer keeps the earlier run's answer below it, read-only.
+  const afterAnswerlessRerun = ended && keepsEarlierAnswer(investigation)
+  const earlierLead =
+    afterAnswerlessRerun && earlier && earlier.id !== investigation.id
+      ? [...earlier.hypotheses].sort((a, b) => a.rank - b.rank)[0]
+      : undefined
+  const earlierShown = earlierLead && earlier ? earlier : null
+  const earlierLabel = earlierShown ? earlierRunLabel(earlierShown.started_at) : null
+  // Anything on the board that still comes from an earlier run says so (DESIGN.md, Failed re-run).
+  const earlierRuns: EarlierRuns | null =
+    afterAnswerlessRerun && investigation
+      ? { latestId: investigation.id, earlier: earlierShown, runs }
+      : null
 
   const unknowns = investigation && !firing ? (
     <UncertaintyPanel
@@ -165,14 +197,42 @@ export function DiagnosisTab({
               {unknowns}
             </HypothesisCard>
           ) : ended && investigation ? (
-            <RunEndedTile
-              outcome={investigation.status === 'failed' ? 'failed' : 'degraded'}
-              reason={
-                (investigation.status === 'failed' ? investigation.error : degradedReason) ||
-                run.reason
-              }
-              run={run.investigationId === investigation.id && run.current ? run : null}
-            />
+            <div className="flex h-full flex-col gap-4">
+              <RunEndedTile
+                outcome={investigation.status === 'failed' ? 'failed' : 'degraded'}
+                reason={
+                  (investigation.status === 'failed' ? investigation.error : degradedReason) ||
+                  run.reason
+                }
+                run={run.investigationId === investigation.id && run.current ? run : null}
+                className={earlierLead ? 'h-auto' : undefined}
+              />
+              {earlierLead && earlier ? (
+                <OpenEvidenceContext value={earlierOpenEvidence}>
+                  <HypothesisCard
+                    incidentId={incident.id}
+                    hypothesis={earlierLead}
+                    model={earlier.model}
+                    total={earlier.hypotheses.length}
+                    validEvidenceIds={new Set<string>(earlier.evidence_ids)}
+                    onSelectEvidence={onSelectEarlierEvidence ?? onSelectEvidence}
+                    readOnly
+                    label={`Earlier answer, hypothesis ${earlierLead.rank}`}
+                    heading={
+                      <p className="text-[15px] font-bold text-ink">
+                        {earlierLabel}
+                      </p>
+                    }
+                  >
+                    <UncertaintyPanel
+                      investigation={earlier}
+                      validEvidenceIds={new Set<string>(earlier.evidence_ids)}
+                      onSelectEvidence={onSelectEarlierEvidence ?? onSelectEvidence}
+                    />
+                  </HypothesisCard>
+                </OpenEvidenceContext>
+              ) : null}
+            </div>
           ) : (
             <section
               aria-label="No answer"
@@ -225,7 +285,10 @@ export function DiagnosisTab({
           selectedService={selectedService}
           onSelectService={onSelectService}
           answer={firing ? undefined : ranked[0]}
-          withholdOrigin={firing}
+          // After a re-run without an answer the topology's origin is not this run's: the earlier answer's
+          // is drawn instead, labelled, or none.
+          withholdOrigin={firing || (afterAnswerlessRerun && !earlierLead)}
+          earlier={earlierLead && earlierLabel ? { answer: earlierLead, label: earlierLabel } : null}
           className={slot.map}
         />
 
@@ -258,6 +321,7 @@ export function DiagnosisTab({
           <ActionTile
             incidentId={incident.id}
             onOpenActions={onOpenActions}
+            earlierRuns={earlierRuns}
             className={investigation ? SLOT.action : SLOT.actionAlone}
           />
         )}

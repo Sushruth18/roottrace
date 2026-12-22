@@ -5,6 +5,7 @@ import { StateNote } from '@/components/layout/Section'
 import { ActionStatusBadge } from '@/components/actions/ActionStatusBadge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { runLabelFor, type EarlierRuns } from '@/lib/earlierAnswer'
 import { useActions } from '@/lib/queries'
 import { RISK_STYLES, capitalize, humanize } from '@/lib/statusStyles'
 
@@ -12,10 +13,13 @@ import { RISK_STYLES, capitalize, humanize } from '@/lib/statusStyles'
 export function ActionTile({
   incidentId,
   onOpenActions,
+  earlierRuns = null,
   className,
 }: {
   incidentId: string
   onOpenActions: () => void
+  /** Set after a re-run ended without an answer: an action an earlier run proposed says so. */
+  earlierRuns?: EarlierRuns | null
   className?: string
 }) {
   const { data: actions, isLoading, isError, error } = useActions(incidentId)
@@ -41,8 +45,15 @@ export function ActionTile({
         <StateNote>No remediation action has been proposed for this incident yet.</StateNote>
       ) : (
         <ul className="flex flex-col divide-y divide-line">
-          {actions.map((action) => (
+          {actions.map((action) => {
+            const fromRun = runLabelFor(earlierRuns, action.investigation_id)
+            return (
             <li key={action.id} className="flex flex-col gap-2.5 py-3 first:pt-0">
+              {fromRun ? (
+                <p data-earlier-run="" className="text-[13px] font-bold text-ink">
+                  {fromRun}
+                </p>
+              ) : null}
               <p className="text-[22px] leading-[1.2] font-[780] tracking-[-0.02em] wrap-anywhere text-ink font-stretch-[118%]">
                 {capitalize(humanize(action.action_id))} on {action.target}
               </p>
@@ -59,7 +70,8 @@ export function ActionTile({
                 </p>
               ) : null}
             </li>
-          ))}
+            )
+          })}
         </ul>
       )}
 

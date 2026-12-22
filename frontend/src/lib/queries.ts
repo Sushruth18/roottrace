@@ -17,6 +17,7 @@ import {
   listAlerts,
   listAuditLog,
   listEvidence,
+  listInvestigations,
   listIncidents,
   listLlmCalls,
   postAlert,
@@ -40,6 +41,7 @@ export const queryKeys = {
   incidents: (status?: IncidentStatus) => ['incidents', status ?? 'all'] as const,
   incident: (id: string) => ['incident', id] as const,
   investigation: (id: string) => ['investigation', id] as const,
+  investigations: (incidentId: string) => ['investigations', incidentId] as const,
   // Evidence IDs are unique ONLY per investigation; investigationId must be in the key.
   evidenceList: (investigationId: string, filters?: EvidenceFilters) =>
     ['evidence', investigationId, 'list', filters?.type ?? 'all', filters?.service ?? 'all'] as const,
@@ -91,6 +93,15 @@ export function useInvestigation(id: string, pollMs = 0) {
             return status === 'done' || status === 'degraded' || status === 'failed' ? false : pollMs
           }
         : false,
+  })
+}
+
+/** The incident's runs, newest first. Only asked for when `enabled` (a re-run ended without an answer). */
+export function useInvestigations(incidentId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.investigations(incidentId),
+    queryFn: () => listInvestigations(incidentId),
+    enabled: enabled && Boolean(incidentId),
   })
 }
 
@@ -146,6 +157,7 @@ export function useRerunInvestigation(incidentId: string) {
     onSuccess: (res) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.incident(incidentId) })
       void queryClient.invalidateQueries({ queryKey: queryKeys.investigation(res.investigation_id) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.investigations(incidentId) })
       void queryClient.invalidateQueries({ queryKey: ['incidents'] })
       void queryClient.invalidateQueries({ queryKey: queryKeys.stats() })
       void queryClient.invalidateQueries({ queryKey: ['audit'] })

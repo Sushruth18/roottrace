@@ -2,9 +2,17 @@ import { ActionCard } from '@/components/actions/ActionCard'
 import { NoActionNote } from '@/components/actions/NoActionNote'
 import { StateNote } from '@/components/layout/Section'
 import { Skeleton } from '@/components/ui/skeleton'
+import { runLabelFor, type EarlierRuns } from '@/lib/earlierAnswer'
 import { useActions, useIncident, useInvestigation } from '@/lib/queries'
 
-export function ActionsTab({ incidentId }: { incidentId: string }) {
+export function ActionsTab({
+  incidentId,
+  earlierRuns = null,
+}: {
+  incidentId: string
+  /** Set after a re-run ended without an answer: an action an earlier run proposed says so. */
+  earlierRuns?: EarlierRuns | null
+}) {
   const { data: actions, isLoading, isError, error } = useActions(incidentId)
   const incident = useIncident(incidentId)
   const investigation = useInvestigation(incident.data?.latest_investigation?.id ?? '')
@@ -37,11 +45,21 @@ export function ActionsTab({ incidentId }: { incidentId: string }) {
 
   return (
     <div className="flex flex-col gap-8">
-      {actions.map((action) => (
-        <div key={action.id} className="border-t pt-6 first:border-t-0 first:pt-0">
-          <ActionCard action={action} writtenBy={investigation.data?.model ?? null} />
-        </div>
-      ))}
+      {actions.map((action) => {
+        const fromRun = runLabelFor(earlierRuns, action.investigation_id)
+        // An earlier run's action was written by that run's model, not the latest one's.
+        const writtenBy =
+          fromRun && action.investigation_id === earlierRuns?.earlier?.id
+            ? (earlierRuns.earlier.model ?? null)
+            : fromRun
+              ? null
+              : (investigation.data?.model ?? null)
+        return (
+          <div key={action.id} className="border-t pt-6 first:border-t-0 first:pt-0">
+            <ActionCard action={action} writtenBy={writtenBy} fromRun={fromRun} />
+          </div>
+        )
+      })}
     </div>
   )
 }

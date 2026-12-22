@@ -17,7 +17,16 @@ import { RISK_STYLES, actionNoun, capitalize, humanize } from '@/lib/statusStyle
 import { useSingleFlight } from '@/lib/useSingleFlight'
 import type { ActionRecord } from '@/types/api'
 
-export function ActionCard({ action, writtenBy }: { action: ActionRecord; writtenBy?: string | null }) {
+export function ActionCard({
+  action,
+  writtenBy,
+  fromRun = null,
+}: {
+  action: ActionRecord
+  writtenBy?: string | null
+  /** "From the earlier run, started …" when an earlier run proposed it (after a re-run without an answer). */
+  fromRun?: string | null
+}) {
   const phase = actionPhase(action)
   const noun = actionNoun(action.action_id)
   const titleId = `action-title-${action.id}`
@@ -78,6 +87,11 @@ export function ActionCard({ action, writtenBy }: { action: ActionRecord; writte
       className="flex flex-col gap-6 outline-none"
     >
       <header className="flex flex-col gap-3">
+        {fromRun ? (
+          <p data-earlier-run="" className="text-[13px] font-bold text-ink">
+            {fromRun}
+          </p>
+        ) : null}
         <h2 id={titleId} className="text-xl font-bold wrap-anywhere text-foreground">
           {capitalize(humanize(action.action_id))} on {action.target}
         </h2>
@@ -202,6 +216,7 @@ export function ActionCard({ action, writtenBy }: { action: ActionRecord; writte
         onSubmit={approve}
         onClose={() => setApprovalOpen(false)}
         opener={approveRef}
+        fromRun={fromRun}
         succeeded={approveFlow.isSuccess}
         focusAfterSuccess={() => progressRef.current ?? cardRef.current}
       />

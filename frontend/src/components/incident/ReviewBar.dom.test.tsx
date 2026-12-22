@@ -19,15 +19,14 @@ describe('ReviewBar', () => {
     expect(screen.queryByText(/before any remediation is proposed/i)).toBeNull()
   })
 
-  it('says review is optional, and what approval does need', () => {
+  it('says in one short sentence that review is optional and what reject and correct do', () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <ReviewBar incidentId="INC-0001" hypothesis={hypothesis} />
       </QueryClientProvider>,
     )
-    const text = screen.getByText(/Review is optional/).textContent ?? ''
-    expect(text).toMatch(/approved while the cause is evidence-verified, confirmed or corrected/)
-    expect(text).toMatch(/Rejecting it blocks approval/)
-    expect(text).toMatch(/correction limits it to the corrected service/)
+    expect(screen.getByText(/Review is optional/).textContent).toBe(
+      'Review is optional. Rejecting blocks the action; correcting limits it to the service you choose.',
+    )
   })
 })

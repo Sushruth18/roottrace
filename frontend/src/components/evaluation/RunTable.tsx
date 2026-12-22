@@ -122,7 +122,7 @@ export function RunTable({ runs }: { runs: EvalRun[] }) {
           <StateNote>No runs match these filters.</StateNote>
         ) : (
           <div>
-            <Table>
+            <Table scrollLabel="Evaluation runs">
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
                   <TableHead>Run ID</TableHead>

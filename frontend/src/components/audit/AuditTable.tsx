@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react'
 import { Link } from 'react-router'
 
+import { ScrollBox } from '@/components/layout/ScrollBox'
 import { Button } from '@/components/ui/button'
 import { auditEntryLink } from '@/lib/auditView'
 import { formatUtcTimestamp } from '@/lib/statusStyles'
@@ -129,7 +130,7 @@ function AuditRow({ entry, defaultExpanded }: { entry: AuditLogEntry; defaultExp
 /** The entries as a ruled table, in the order given. `expandAll` opens every row at first (a pinned entry). */
 export function AuditTable({ entries, expandAll = false }: { entries: AuditLogEntry[]; expandAll?: boolean }) {
   return (
-    <div className="overflow-x-auto border-y">
+    <ScrollBox label="Audit log" className="border-y">
       <table role="table" className="w-full text-sm max-md:block">
         <thead role="rowgroup" className="max-md:sr-only">
           <tr role="row" className="border-b-[1.5px] border-line-strong">
@@ -154,6 +155,6 @@ export function AuditTable({ entries, expandAll = false }: { entries: AuditLogEn
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollBox>
   )
 }

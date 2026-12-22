@@ -14,6 +14,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { correctOrigin, type OriginLabel } from '@/lib/correctedOrigin'
+import { answerOf } from '@/lib/trustLine'
 import { fitLabel, layoutServiceMap } from '@/lib/mapLayout'
 import { useTopology } from '@/lib/queries'
 import { cn } from '@/lib/utils'
@@ -67,11 +68,14 @@ const isErrorEdge = (edge: TopologyEdge | undefined) =>
 function Graph({
   topology,
   originLabel,
+  originFrom,
   selectedService,
   onSelectService,
 }: {
   topology: IncidentTopology
   originLabel: OriginLabel
+  /** Set when the origin is the earlier run's answer: "From the earlier run, started …". */
+  originFrom: string | null
   selectedService: Service | null
   onSelectService: (service: Service | null) => void
 }) {
@@ -85,7 +89,8 @@ function Graph({
 
   const origin = topology.nodes.find((n) => n.role === 'origin')?.service
   const calls = layout.edges.map((e) => `${e.from} calls ${e.to}`).join(', ')
-  const label = `Service map: ${calls}. ${origin ? `${origin} is the ${originLabel.toLowerCase()}.` : 'No likely origin yet.'}`
+  const from = originFrom ? `, ${originFrom.charAt(0).toLowerCase()}${originFrom.slice(1)}` : ''
+  const label = `Service map: ${calls}. ${origin ? `${origin} is the ${originLabel.toLowerCase()}${from}.` : 'No likely origin yet.'}`
 
   return (
     <svg
@@ -208,7 +213,7 @@ function EdgeMetrics({ edges }: { edges: TopologyEdge[] }) {
       </summary>
       <div className="pt-2">
         {reported ? (
-          <Table>
+          <Table scrollLabel="Edge metrics">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead>From</TableHead>
@@ -248,7 +253,26 @@ interface ServiceMapProps {
   answer?: HypothesisView
   /** A run is in progress: no origin is drawn, because none has been answered yet. */
   withholdOrigin?: boolean
+  /**
+   * The latest run ended without an answer and the page shows the earlier run's answer: the origin drawn is
+   * that answer's, labelled with where it is from. The topology's own origin is not used then.
+   */
+  earlier?: { answer: HypothesisView; label: string } | null
   className?: string
+}
+
+/** Marks `service` as the origin and nothing else. */
+function withOrigin(topology: IncidentTopology, service: Service): IncidentTopology {
+  const listed = topology.nodes.some((n) => n.service === service)
+  const nodes = topology.nodes.map((node) =>
+    node.service === service
+      ? { ...node, role: 'origin' as const }
+      : node.role === 'origin'
+        ? { ...node, role: 'unknown' as const }
+        : node,
+  )
+  if (!listed) nodes.push({ service, anomaly: 'none', role: 'origin' })
+  return { ...topology, nodes }
 }
 
 export function ServiceMap({
@@ -257,6 +281,7 @@ export function ServiceMap({
   onSelectService,
   answer,
   withholdOrigin = false,
+  earlier = null,
   className,
 }: ServiceMapProps) {
   const { data: fetched, isLoading, isError, error } = useTopology(incidentId)
@@ -269,9 +294,19 @@ export function ServiceMap({
           ),
         }
       : fetched
-  const drawn = reported ? correctOrigin(reported, answer) : null
+  const fromEarlier = earlier && !withholdOrigin ? answerOf(earlier.answer) : null
+  const drawn =
+    reported && earlier && fromEarlier
+      ? {
+          topology: withOrigin(reported, fromEarlier.service),
+          originLabel: (fromEarlier.struckService ? 'Corrected origin' : 'Likely origin') as OriginLabel,
+        }
+      : reported
+        ? correctOrigin(reported, answer)
+        : null
   const topology = drawn?.topology
   const originLabel = drawn?.originLabel ?? 'Likely origin'
+  const originFrom = fromEarlier ? (earlier?.label ?? null) : null
 
   return (
     <Tile
@@ -316,10 +351,16 @@ export function ServiceMap({
             <Graph
               topology={topology}
               originLabel={originLabel}
+              originFrom={originFrom}
               selectedService={selectedService}
               onSelectService={onSelectService}
             />
           </div>
+          {originFrom ? (
+            <p data-earlier-run="" className="mt-2 text-[13px] font-bold text-ink">
+              <span className="font-normal text-ink-muted">{originLabel}:</span> <span>{originFrom}</span>
+            </p>
+          ) : null}
           <ul aria-label="Legend" className="mt-2 flex flex-wrap gap-4 text-[13px] text-ink-muted">
             {legend(originLabel).map(({ look, label, swatch }) => (
               <li key={look} className="flex items-center gap-1.5">

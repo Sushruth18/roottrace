@@ -76,7 +76,7 @@ export function IncidentList({ className }: { className?: string }) {
       ) : !incidents || incidents.length === 0 ? (
         <StateNote>No incidents match this filter.</StateNote>
       ) : (
-        <Table>
+        <Table scrollLabel="Incidents">
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead>Incident</TableHead>

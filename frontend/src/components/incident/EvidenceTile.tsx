@@ -125,7 +125,7 @@ export function EvidenceTile({
         <StateNote>No evidence matches this view.</StateNote>
       ) : (
         <>
-          <Table id={tableId} className="font-stretch-[92%]">
+          <Table id={tableId} scrollLabel="Evidence" className="font-stretch-[92%]">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead>ID</TableHead>

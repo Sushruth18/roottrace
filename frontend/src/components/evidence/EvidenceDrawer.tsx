@@ -1,9 +1,11 @@
 /**
- * The evidence drawer (DESIGN.md): a non-modal side panel. No backdrop and no focus trap, so the
- * answer beside it stays usable.
+ * The evidence drawer (DESIGN.md): a side panel over the page, below the sticky header. No backdrop and
+ * no focus trap, so the answer beside it stays usable. Where it takes the full width (phones) there is
+ * nothing beside it, so the page behind it is inert while it is open; the header stays usable.
+ * The page renders it outside <main> (a portal), so making <main> inert leaves the drawer alone.
  */
 
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import {
   AlertTriangleIcon,
   CheckIcon,
@@ -22,6 +24,30 @@ import { useEvidenceList } from '@/lib/queries'
 import { capitalize, formatUtcTimestamp, humanize } from '@/lib/statusStyles'
 import { cn } from '@/lib/utils'
 import type { EvidenceItem, HypothesisView } from '@/types/api'
+
+/** The drawer is min(480px, 100vw) wide: at this width and below it covers the whole page. */
+export const FULL_WIDTH_QUERY = '(max-width: 480px)'
+
+/** While `active` on a screen where the drawer is full width, <main> is inert. */
+function usePageInertBehind(active: boolean, drawer: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    if (!active || typeof matchMedia !== 'function') return
+    const main = document.getElementById('main-content')
+    // Inside <main> the drawer would go inert too; the page portals it out.
+    if (!main || (drawer.current && main.contains(drawer.current))) return
+    const query = matchMedia(FULL_WIDTH_QUERY)
+    const apply = () => {
+      if (query.matches) main.setAttribute('inert', '')
+      else main.removeAttribute('inert')
+    }
+    apply()
+    query.addEventListener('change', apply)
+    return () => {
+      query.removeEventListener('change', apply)
+      main.removeAttribute('inert')
+    }
+  }, [active, drawer])
+}
 
 interface EvidenceDrawerProps {
   /** Null when closed. */
@@ -52,6 +78,7 @@ export function EvidenceDrawer({
   const titleRef = useRef<HTMLHeadingElement>(null)
   const prevRef = useRef<HTMLButtonElement>(null)
   const nextRef = useRef<HTMLButtonElement>(null)
+  const asideRef = useRef<HTMLElement>(null)
   // The whole list, in the API's order: what the drawer steps through unless the page gave it an order.
   const { data: items, isError, isFetching, error } = useEvidenceList(investigationId)
 
@@ -65,6 +92,7 @@ export function EvidenceDrawer({
   }, [focusRequest])
 
   const isOpen = evidenceId !== null
+  usePageInertBehind(isOpen, asideRef)
   useEffect(() => {
     if (!isOpen) return
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -98,6 +126,8 @@ export function EvidenceDrawer({
   }
 
   const onArrows = (event: KeyboardEvent) => {
+    // A raw-data box that scrolls sideways took the arrow to scroll itself.
+    if (event.defaultPrevented) return
     // With a modifier the arrows belong to the browser (Alt+Left is back).
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
@@ -107,11 +137,12 @@ export function EvidenceDrawer({
 
   return (
     <aside
+      ref={asideRef}
       id={DRAWER_ID}
       aria-label="Evidence detail"
       onKeyDown={onArrows}
       className={cn(
-        'vt-drawer fixed inset-y-0 right-0 z-40 w-[min(480px,100vw)] flex-col border-l-[1.5px] border-line-strong bg-tile text-ink shadow-drawer',
+        'vt-drawer fixed top-[var(--rt-header-height,3.5rem)] right-0 bottom-0 z-40 w-[min(480px,100vw)] flex-col border-l-[1.5px] border-line-strong bg-tile text-ink shadow-drawer',
         'transition-[translate,display] transition-discrete ease-[cubic-bezier(0.16,1,0.3,1)]',
         isOpen
           ? 'flex translate-x-0 duration-200 starting:translate-x-full'

@@ -17,6 +17,7 @@ import {
   mockListAuditLog,
   mockListEvidence,
   mockListIncidents,
+  mockListInvestigations,
   mockListLlmCalls,
   mockPostAlert,
   mockRerunInvestigation,
@@ -313,6 +314,12 @@ export async function listEvidence(
   if (filters?.type) search.set('type', filters.type)
   if (filters?.service) search.set('service', filters.service)
   return apiGet<EvidenceItem[]>(`/evidence?${search.toString()}`)
+}
+
+/** Every run of an incident, newest first. */
+export async function listInvestigations(incidentId: string): Promise<InvestigationSummary[]> {
+  if (USE_MOCKS) return mockListInvestigations(incidentId)
+  return apiGet<InvestigationSummary[]>(`/incidents/${encodeURIComponent(incidentId)}/investigations`)
 }
 
 export async function getInvestigation(id: string): Promise<Investigation> {

@@ -109,6 +109,19 @@ const ID_RUN_REGEX = new RegExp(
   'g',
 )
 
+/** Says in words what a dashed chip is (DESIGN.md, Evidence chips). Shown only where one is on screen. */
+export function UnlistedChipNote({ className }: { className?: string }) {
+  return (
+    <p data-unlisted-note="" className={cn('flex items-center gap-2 text-[13px] text-ink-muted', className)}>
+      <span
+        aria-hidden
+        className="inline-block h-3.5 w-5 shrink-0 rounded-[4px] border-[1.5px] border-dashed border-ink-muted"
+      />
+      <span>A dashed chip is cited in the text but not listed as supporting evidence.</span>
+    </p>
+  )
+}
+
 interface MechanismTextProps {
   text: string
   validEvidenceIds: ReadonlySet<string>

@@ -1,6 +1,7 @@
 import { AlertTriangleIcon, CheckIcon, CircleIcon, XIcon } from 'lucide-react'
 import type { ReactNode, Ref } from 'react'
 
+import { ScrollBox } from '@/components/layout/ScrollBox'
 import { FieldLabel } from '@/components/layout/Section'
 import {
   actionPhase,
@@ -118,7 +119,7 @@ function VerifyingDetails({ action }: { action: ActionRecord }) {
       ) : null}
 
       {samples.length > 0 ? (
-        <div className="overflow-x-auto">
+        <ScrollBox>
           <table className="w-full min-w-[28rem] text-left text-sm">
             <caption className="sr-only">Latest values against the success limits</caption>
             <thead>
@@ -158,7 +159,7 @@ function VerifyingDetails({ action }: { action: ActionRecord }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollBox>
       ) : null}
 
       {blockers.length > 0 ? (

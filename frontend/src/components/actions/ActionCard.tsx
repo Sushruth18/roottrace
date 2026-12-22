@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ShieldAlertIcon } from 'lucide-react'
 
 import { ActionStatusBadge } from '@/components/actions/ActionStatusBadge'
@@ -19,6 +19,9 @@ import { useNow } from '@/lib/useNow'
 import { useSingleFlight } from '@/lib/useSingleFlight'
 import { useStartCheck } from '@/lib/useStartCheck'
 import type { ActionRecord } from '@/types/api'
+
+/** The server's words end in a full stop, so the sentence after them reads as a new one. */
+const asSentence = (text: string) => (/[.!?]$/.test(text.trim()) ? text : `${text.trim()}.`)
 
 export function ActionCard({
   action,
@@ -108,6 +111,17 @@ export function ActionCard({
   const canOpenApproval = phase === 'dry_run_done' && dryRunReturned(action) && !unknownStart
   const toggleDecision = (next: 'block' | 'cancel') => setDecision((cur) => (cur === next ? null : next))
 
+  // When the dry-run result arrives, Request dry-run goes away. If it had focus, focus fell to <body>:
+  // it moves on to the next step, Approve. Focus anywhere else on the page stays where it is.
+  const couldOpenApproval = useRef(canOpenApproval)
+  useEffect(() => {
+    const became = canOpenApproval && !couldOpenApproval.current
+    couldOpenApproval.current = canOpenApproval
+    if (!became) return
+    const active = document.activeElement
+    if (active === null || active === document.body) approveRef.current?.focus()
+  }, [canOpenApproval])
+
   return (
     <article
       ref={cardRef}
@@ -192,8 +206,8 @@ export function ActionCard({
       {executeError ? (
         <p role="alert" className="text-sm text-critical-text">
           Approved, but starting the execution failed:{' '}
-          <span className="wrap-anywhere">{describeError(executeError)}</span> Nothing retries on its
-          own. You can start it again, or cancel it.
+          <span className="wrap-anywhere">{asSentence(describeError(executeError))}</span> Nothing retries on
+          its own. You can start it again, or cancel it.
         </p>
       ) : null}
 

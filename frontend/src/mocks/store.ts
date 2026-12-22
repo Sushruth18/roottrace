@@ -897,18 +897,46 @@ function finishVerification(
     incident_id: current.incident_id,
     outcome,
   })
-  setHypothesisStatus(current.hypothesis_id, outcome === 'verified' ? 'confirmed_by_remediation' : 'remediation_inconclusive')
+  moveHypothesis(current, outcome === 'verified')
 }
 
-function setHypothesisStatus(hypothesisId: string | null, status: HypothesisStatus) {
-  if (!hypothesisId) return
+/** The statuses a check's end may move a hypothesis from (_MOVABLE in backend/executor/verify_job.py). */
+const MOVABLE: readonly HypothesisStatus[] = ['evidence_verified', 'human_confirmed', 'human_corrected']
+
+type HypothesisListener = (raw: string) => void
+const hypothesisListeners = new Set<HypothesisListener>()
+
+/** The mock's stand-in for the stream's `hypothesis.updated`: the raw envelope, as the stream sends it. */
+export function subscribeMockHypothesisEvents(listener: HypothesisListener): () => void {
+  hypothesisListeners.add(listener)
+  return () => {
+    hypothesisListeners.delete(listener)
+  }
+}
+
+/** Like verify_job._finish: sets the hypothesis status, then publishes hypothesis.updated. */
+function moveHypothesis(action: ActionRecord, verified: boolean) {
+  if (!action.hypothesis_id) return
+  const status: HypothesisStatus = verified ? 'confirmed_by_remediation' : 'remediation_inconclusive'
   for (const [invId, inv] of investigationsById.entries()) {
-    const hIdx = inv.hypotheses.findIndex((h) => h.id === hypothesisId)
+    const hIdx = inv.hypotheses.findIndex((h) => h.id === action.hypothesis_id)
     if (hIdx === -1) continue
-    const nextHyps = inv.hypotheses.map((h, i) =>
-      i === hIdx ? { ...h, status, allowed_verdicts: [] } : h,
-    )
+    const hypothesis = inv.hypotheses[hIdx]
+    if (!MOVABLE.includes(hypothesis.status)) return
+    // After a correction the action targets another service than the hypothesis names: its recovery must
+    // not turn the corrected-away hypothesis green.
+    if (verified && hypothesis.suspected_service !== action.target) return
+    const nextHyps = inv.hypotheses.map((h, i) => (i === hIdx ? { ...h, status, allowed_verdicts: [] } : h))
     investigationsById.set(invId, { ...inv, hypotheses: nextHyps })
+    const raw = JSON.stringify({
+      id: `mock-hyp-${Date.now()}`,
+      incident_id: action.incident_id,
+      event: 'hypothesis.updated',
+      data: { investigation_id: invId, hypothesis_id: hypothesis.id, rank: hypothesis.rank, status },
+      at: new Date().toISOString(),
+    })
+    hypothesisListeners.forEach((listener) => listener(raw))
+    return
   }
 }
 

@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal, flushSync } from 'react-dom'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { Link, useParams, useSearchParams } from 'react-router'
 
@@ -10,6 +10,7 @@ import { IncidentHeader } from '@/components/incident/IncidentHeader'
 import { SignalsTab } from '@/components/incident/SignalsTab'
 import { TimelineTab } from '@/components/incident/TimelineTab'
 import { PageHeader } from '@/components/layout/PageHeader'
+import { RefreshFailed } from '@/components/layout/Section'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -110,8 +111,16 @@ export function IncidentWorkspacePage() {
   // A failed run stopped at the last step the stream reported before it.
   const failedAt = run.outcome === 'failed' ? run.current : null
 
+  // One click on a tab asks twice (Radix calls onValueChange on mousedown and again on focus) before the
+  // URL has changed, and each ask would add a history entry. The tab asked for is kept until the URL
+  // shows a tab again, so a click is one entry and Back takes one press.
+  const requestedTab = useRef<WorkspaceTab | null>(null)
+  useEffect(() => {
+    requestedTab.current = null
+  }, [tab])
   const selectTab = (value: string) => {
-    if (!isWorkspaceTab(value)) return
+    if (!isWorkspaceTab(value) || value === tab || value === requestedTab.current) return
+    requestedTab.current = value
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev)
       next.set('tab', value)
@@ -139,8 +148,12 @@ export function IncidentWorkspacePage() {
     openEvidence('earlier', evidenceId, opener)
 
   const closeEvidence = () => {
-    showEvidence(null)
-    setDrawerRun('latest')
+    // On a phone the page behind the drawer is inert until the drawer has closed, and a browser does not
+    // focus inside an inert part of the page. Committing the close first lifts it, so focus can go back.
+    flushSync(() => {
+      showEvidence(null)
+      setDrawerRun('latest')
+    })
     returnFocus(openerRef.current)
   }
 
@@ -157,7 +170,9 @@ export function IncidentWorkspacePage() {
     )
   }
 
-  if (incidentQuery.isError || !incidentQuery.data) {
+  // Only an incident that never loaded gives way to the error. A refresh that fails later (the API went
+  // away while the page polls) keeps the incident on screen and says so below the header.
+  if (!incidentQuery.data) {
     return (
       <>
         <PageHeader
@@ -190,6 +205,11 @@ export function IncidentWorkspacePage() {
           failedAt={failedAt}
           connectionState={connectionState}
         />
+        {incidentQuery.isError ? (
+          <div className="mb-4">
+            <RefreshFailed what="incident" error={incidentQuery.error} onRetry={() => void incidentQuery.refetch()} />
+          </div>
+        ) : null}
 
         <Tabs value={tab} onValueChange={selectTab} className="min-w-0 gap-4">
           <TabsList variant="line" className="w-full justify-start overflow-x-auto overscroll-x-contain border-b border-line pb-1 group-data-horizontal/tabs:h-10">

@@ -10,7 +10,8 @@
  *  - the investigation started and finished (started_at, finished_at: how it ended is true at the end),
  *  - a person reviewed a hypothesis (review.at),
  *  - an action was proposed (created_at), decided (latest_approval.created_at), executed (executed_at)
- *    and verified (verified_at, with the check's own outcome).
+ *    and its check ended (verified_at when it passed; the backend sets that only then, so a check that
+ *    ended not verified or unknown is read from verification.finished_at), with the check's own outcome.
  * If the API does not give a moment, there is no entry for it.
  */
 
@@ -184,7 +185,8 @@ export function buildTimeline({ alerts, investigation, actions, evidence }: Time
     }
 
     const verification = action.verification
-    if (isTime(action.verified_at) && verification?.outcome) {
+    const checkEnded = action.verified_at ?? verification?.finished_at
+    if (isTime(checkEnded) && verification?.outcome) {
       const passed = verification.outcome === 'verified'
       const status = verification.hypothesis_status
       const standing =
@@ -195,7 +197,7 @@ export function buildTimeline({ alerts, investigation, actions, evidence }: Time
       entries.push({
         ...base,
         id: `action-verified-${action.id}`,
-        at: action.verified_at,
+        at: checkEnded,
         headline: passed
           ? `${noun} verified on ${action.target}`
           : verification.outcome === 'not_verified'

@@ -192,7 +192,7 @@ export function IncidentWorkspacePage() {
         />
 
         <Tabs value={tab} onValueChange={selectTab} className="min-w-0 gap-4">
-          <TabsList variant="line" className="w-full justify-start overflow-x-auto border-b border-line pb-1 group-data-horizontal/tabs:h-10">
+          <TabsList variant="line" className="w-full justify-start overflow-x-auto overscroll-x-contain border-b border-line pb-1 group-data-horizontal/tabs:h-10">
             {WORKSPACE_TABS.map((t) => (
               <TabsTrigger key={t} value={t} className="flex-none px-3">
                 {TAB_LABELS[t]}

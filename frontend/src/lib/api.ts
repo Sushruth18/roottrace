@@ -1,12 +1,10 @@
 import { ApiError } from '@/lib/apiError'
 import { API_BASE_URL, USE_MOCKS } from '@/lib/config'
-import { getStaticEvalResults } from '@/lib/evalStatic'
 import {
   mockApproveAction,
   mockDecideAction,
   mockDryRunAction,
   mockExecuteAction,
-  mockGetEvidence,
   mockGetEvalResults,
   mockGetIncident,
   mockGetInvestigation,
@@ -367,15 +365,6 @@ export async function getInvestigation(id: string): Promise<Investigation> {
   }
 }
 
-export async function getEvidence(
-  investigationId: string,
-  evidenceId: string,
-): Promise<EvidenceItem> {
-  if (USE_MOCKS) return mockGetEvidence(investigationId, evidenceId)
-  const qs = new URLSearchParams({ investigation_id: investigationId }).toString()
-  return apiGet<EvidenceItem>(`/evidence/${encodeURIComponent(evidenceId)}?${qs}`)
-}
-
 export async function listAlerts(params?: ListAlertsParams): Promise<Alert[]> {
   if (USE_MOCKS) return mockListAlerts(params)
   const search = new URLSearchParams()
@@ -508,9 +497,11 @@ export async function decideAction(
   return res.action
 }
 
-// Statically bundled from eval/reports/2026-12-10/results.json while /api/evaluation is a stub.
+// Bundled from eval/reports/2026-12-10/results.json while /api/evaluation is a stub; its own chunk, loaded
+// with the Evaluation page.
 export async function getEvalResults(): Promise<EvalResults | null> {
   if (USE_MOCKS) return mockGetEvalResults()
+  const { getStaticEvalResults } = await import('@/lib/evalStatic')
   return getStaticEvalResults()
 }
 

@@ -47,7 +47,7 @@ describe('the answer tile, top to bottom', () => {
   it('puts service, cause and confidence, then the explanation, then the first evidence before the breakdown', () => {
     mount()
     const order = [
-      within(tile()).getByRole('heading', { level: 3, name: 'payment' }),
+      within(tile()).getByRole('heading', { level: 2, name: 'payment' }),
       within(tile()).getByText('Deployment regression'),
       within(tile()).getByText('High confidence'),
       within(tile()).getByText(/^Payment 1\.5\.0 mishandles/),

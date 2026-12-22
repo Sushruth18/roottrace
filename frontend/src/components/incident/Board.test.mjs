@@ -17,6 +17,10 @@ before(async () => {
   server = await ssrTestServer()
   board = await server.ssrLoadModule('/src/components/incident/DiagnosisTab.tsx')
   mocks = await server.ssrLoadModule('/src/mocks/s7.ts')
+  // The map's code is a lazy chunk: one render starts loading it, then every render below draws it.
+  render()
+  await server.ssrLoadModule('/src/components/incident/ServiceMap.tsx')
+  await new Promise((resolve) => setTimeout(resolve, 0))
 })
 after(() => server.close())
 
@@ -242,7 +246,7 @@ test('a corrected answer shows the correction and strikes through the original',
       }),
     }),
   )
-  assert.match(html, /<h3[^>]*>order<\/h3>/)
+  assert.match(html, /<h2[^>]*>order<\/h2>/)
   assert.match(html, /<s [^>]*><span class="sr-only">[^<]*<\/span>payment<\/s>/)
   assert.ok(text(html).includes('Config error'))
   assert.ok(text(html).includes('Human-corrected'))

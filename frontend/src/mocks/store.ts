@@ -231,17 +231,6 @@ export async function mockGetInvestigation(id: string): Promise<Investigation> {
   return shown(inv)
 }
 
-export async function mockGetEvidence(
-  investigationId: string,
-  evidenceId: string,
-): Promise<EvidenceItem> {
-  const item = evidenceByKey.get(`${investigationId}:${evidenceId}`)
-  if (!item) {
-    throw new Error(`Evidence ${evidenceId} not found in investigation ${investigationId}`)
-  }
-  return item
-}
-
 export async function mockListEvidence(
   investigationId: string,
   filters?: EvidenceFilters,

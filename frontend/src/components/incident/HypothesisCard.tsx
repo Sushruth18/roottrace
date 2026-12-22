@@ -326,12 +326,12 @@ export function HypothesisCard({
       </div>
 
       <div className="-mt-1 flex flex-wrap items-end gap-x-5 gap-y-1">
-        <h3
+        <h2
           translate="no"
           className={cn('type-display min-w-0 wrap-anywhere', muted ? 'text-ink-muted' : 'text-ink')}
         >
           {answer.service}
-        </h3>
+        </h2>
         {answer.struckService ? (
           <Struck className="text-[28px] wrap-anywhere">{answer.struckService}</Struck>
         ) : null}

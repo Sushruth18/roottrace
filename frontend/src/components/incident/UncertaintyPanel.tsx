@@ -116,10 +116,10 @@ export function UncertaintyPanel({
 
   return (
     <section className="flex flex-col gap-4 border-t border-line pt-4">
-      <h4 className="flex items-center gap-1.5 text-[13px] font-bold text-warning-text">
+      <h3 className="flex items-center gap-1.5 text-[13px] font-bold text-warning-text">
         <AlertTriangleIcon className="size-3.5 shrink-0 text-warning" aria-hidden />
         What we don't know
-      </h4>
+      </h3>
 
       <div className="flex flex-col gap-1">
         <FieldLabel>Key uncertainty</FieldLabel>

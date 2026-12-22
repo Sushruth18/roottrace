@@ -119,7 +119,7 @@ export function ResultsTable({ summary, citationGrades }: ResultsTableProps) {
                       {systemLabel(s.system)}
                     </span>
                     {s.models.length > 0 ? (
-                      <span className="block text-xs font-normal wrap-anywhere text-muted-foreground">{s.models.join(', ')}</span>
+                      <span className="block text-[13px] font-normal wrap-anywhere text-muted-foreground">{s.models.join(', ')}</span>
                     ) : null}
                   </span>
                 </TableHead>

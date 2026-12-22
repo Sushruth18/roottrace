@@ -43,7 +43,7 @@ Namespaces: `shop` (app), `observability` (telemetry), `chaos-testing` (Chaos Me
 - Read `frontend/DESIGN.md` before any UI work; ask before departing from it. Preview: `docs/design/control-room-preview.html`.
 - Tokens only (`--rt-*` or the shadcn variables), never raw hex in components.
 - Green only as DESIGN.md defines it: verified by a machine check or by remediation, never for AI-written text.
-- Light is the demo default (System after the hackathon); night is opt-in via the theme switch.
+- Light and dark only, light by default; dark is opt-in via the theme switch. There is no System option.
 
 ## Commands
 ```

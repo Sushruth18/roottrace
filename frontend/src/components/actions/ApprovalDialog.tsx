@@ -60,7 +60,7 @@ export function ApprovalDialog({
       }}
     >
       <DialogContent
-        className="max-h-[90vh] grid-cols-1 overflow-y-auto sm:max-w-xl [&_*]:min-w-0"
+        className="max-h-[90vh] grid-cols-1 overflow-y-auto overscroll-contain sm:max-w-xl [&_*]:min-w-0"
         onCloseAutoFocus={(event) => {
           // Radix only refocuses a DialogTrigger, and this dialog is opened by a plain button.
           event.preventDefault()

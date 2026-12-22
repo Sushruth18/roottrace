@@ -24,7 +24,7 @@ export function ReportDetails({ report, filename }: { report: EvalResults; filen
       <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
         {items.map(([label, value]) => (
           <div key={label} className="min-w-0">
-            <dt className="text-xs text-muted-foreground">{label}</dt>
+            <dt className="text-[13px] text-muted-foreground">{label}</dt>
             <dd className="wrap-anywhere text-foreground">{value}</dd>
           </div>
         ))}

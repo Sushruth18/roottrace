@@ -178,7 +178,7 @@ export function EvidenceDrawer({
               >
                 <ChevronRightIcon aria-hidden />
               </Button>
-              <span className="ml-1 text-xs text-ink-muted max-sm:hidden">
+              <span className="ml-1 text-[13px] text-ink-muted max-sm:hidden">
                 Left and right arrows move
               </span>
             </>

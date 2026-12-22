@@ -112,9 +112,9 @@ export function InvestigatingTile({
           </span>
         ) : null}
       </div>
-      <h3 className="text-[40px] leading-none font-[780] tracking-[-0.03em] text-ink font-stretch-[118%]">
+      <h2 className="text-[40px] leading-none font-[780] tracking-[-0.03em] text-ink font-stretch-[118%]">
         Investigating
-      </h3>
+      </h2>
 
       <StepList run={run} />
 
@@ -173,10 +173,10 @@ export function RunEndedTile({
       >
         No answer
       </span>
-      <h3 className="flex items-center gap-3 text-[32px] leading-none font-[780] tracking-[-0.03em] text-ink font-stretch-[118%]">
+      <h2 className="flex items-center gap-3 text-[32px] leading-none font-[780] tracking-[-0.03em] text-ink font-stretch-[118%]">
         <Icon aria-hidden className={cn('size-7', failed ? 'text-critical' : 'text-warning')} />
         {failed ? 'Investigation failed' : 'Ended without a model answer'}
-      </h3>
+      </h2>
       <p className="max-w-prose text-[15px] wrap-anywhere text-ink">
         {reason ? (
           <>

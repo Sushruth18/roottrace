@@ -40,7 +40,7 @@ function FiringStorm({ incident, alerts }: { incident: IncidentSummary; alerts: 
               style={{ '--i': Math.min(index, 11) } as CSSProperties}
               className="rt-row-in flex min-w-0 items-baseline gap-2.5 border-t border-line py-2 text-sm"
             >
-              <time dateTime={alert.started_at} className="shrink-0 font-mono text-[12.5px] text-ink-muted">
+              <time dateTime={alert.started_at} className="shrink-0 font-mono text-[13px] text-ink-muted">
                 {clock(alert.started_at)}
               </time>
               <Icon aria-hidden className={cn('size-3.5 shrink-0 translate-y-0.5', style)} />

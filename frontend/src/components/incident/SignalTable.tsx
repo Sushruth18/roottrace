@@ -246,16 +246,16 @@ export function SignalTable({ group, roles, openId, onSelectEvidence, id, logCap
                   aria-controls={isOpen ? DRAWER_ID : undefined}
                   onClick={(event) => open(event.currentTarget)}
                   translate="no"
-                  className="rounded-chip font-mono text-[13px] font-medium text-link underline underline-offset-3 transition-[background-color] duration-[120ms] hover:bg-link-tint"
+                  className="inline-flex h-6 items-center rounded-chip font-mono text-[13px] font-medium text-link underline underline-offset-3 transition-[background-color] duration-[120ms] hover:bg-link-tint"
                 >
                   {item.id}
                 </button>
                 {/* The Service column is left out of a phone-width table; its value sits under the ID. */}
-                <span translate="no" className="block text-xs text-ink-muted sm:hidden">
+                <span translate="no" className="block text-[13px] text-ink-muted sm:hidden">
                   {item.service ?? 'no service'}
                 </span>
                 {role ? (
-                  <span className={cn('block text-xs sm:hidden', ROLES[role].className)}>Rank 1: {ROLES[role].label.toLowerCase()}</span>
+                  <span className={cn('block text-[13px] whitespace-normal sm:hidden', ROLES[role].className)}>Rank 1: {ROLES[role].label.toLowerCase()}</span>
                 ) : null}
               </TableCell>
               <TableCell translate="no" className="align-top text-ink max-sm:hidden">
@@ -301,7 +301,7 @@ function Folded({ columns, item, context }: { columns: Column[]; item: EvidenceI
           const value = column.render(item, context)
           if (value === NONE) return null
           return (
-            <span key={column.head} className="block font-sans text-xs text-ink-muted sm:hidden">
+            <span key={column.head} className="block font-sans text-[13px] text-ink-muted sm:hidden">
               {column.head}: {value}
             </span>
           )

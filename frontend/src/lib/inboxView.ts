@@ -21,5 +21,5 @@ export function alertSeverityLook(
   if (severity === 'critical' || (severity === 'warning' && incidentActive)) {
     return { badge: true, className: SEVERITY_STYLES[severity] }
   }
-  return { badge: false, className: 'text-xs text-muted-foreground' }
+  return { badge: false, className: 'text-[13px] text-muted-foreground' }
 }

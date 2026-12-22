@@ -10,7 +10,7 @@ export function ModelBadge({ model }: { model?: string | null }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span className="text-xs text-muted-foreground">Gemini: {model}</span>
+        <span className="text-[13px] text-muted-foreground">Gemini: {model}</span>
       </TooltipTrigger>
       <TooltipContent>Model used by this incident&apos;s latest investigation</TooltipContent>
     </Tooltip>

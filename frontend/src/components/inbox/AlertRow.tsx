@@ -31,14 +31,14 @@ export function AlertRow({ alert, incidentStatus, now }: AlertRowProps) {
           <span className={look.className}>{SEVERITY_LABELS[alert.severity]}</span>
         )}
         <span className="min-w-0 text-sm font-bold wrap-anywhere text-foreground">{alert.name}</span>
-        <span className="min-w-0 text-xs wrap-anywhere text-muted-foreground">
+        <span className="min-w-0 text-[13px] wrap-anywhere text-muted-foreground">
           on <span translate="no">{alert.service ?? 'unknown service'}</span>
         </span>
       </div>
 
       {alert.summary ? <p className="text-sm wrap-anywhere text-muted-foreground">{alert.summary}</p> : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
         <span className="text-muted-foreground">{formatUtcTimestamp(alert.started_at)}</span>
         {placement.kind === 'incident' ? (
           <Link to={`/incidents/${placement.incidentId}`} translate="no" className="text-primary hover:underline">

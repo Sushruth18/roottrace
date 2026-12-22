@@ -183,7 +183,7 @@ function EntryRow({
             {text(detail, 'text-ink-muted')}
           </p>
         ))}
-        {entry.writtenBy ? <p className="text-xs text-ink-muted">Written by {entry.writtenBy}</p> : null}
+        {entry.writtenBy ? <p className="text-[13px] text-ink-muted">Written by {entry.writtenBy}</p> : null}
       </div>
     </li>
   )

@@ -346,14 +346,24 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 | body (15px) | Everything else |
 | data (14px, 92% width) | Tables, the alert list, the drawer's raw tables |
 | label (13px, 700) | Small headings ("Supporting evidence (5)"), badges, tags |
-| mono (13px, chips 12.5px) | Evidence IDs, log lines, diffs, span names, attributes |
+| mono (13px, chips too) | Evidence IDs, log lines, diffs, span names, attributes |
 
 **Rules:**
 - The display size is `clamp(36px, 12vw, 64px)`: it stays 64px from 540px up and shrinks on narrow screens so service names never break mid-word.
-- The minimum text size is 13px, so nothing goes thin on a projector.
+- The minimum text size is 13px, so nothing goes thin on a projector. That covers chips, badges, tags, table meta, tooltips and the service map's labels at every width. There is no `text-xs` (12px) anywhere.
 - Body weight never drops below 400.
 - Muted text is never lighter than `ink-muted`.
 - Sentence case everywhere. No ALL CAPS, no " · " joins, no arrows in buttons or links.
+
+**Heading levels:** one `h1` per page and no skipped levels. Size follows the role above, not the level.
+
+| Level | Where |
+|---|---|
+| h1 | The page title (`PageHeader`) on plain pages; the incident title on the incident page |
+| h2 | A section on a plain page; a tile's heading on the board; the answer tile's service name (display), the Investigating and run-ended tiles' headings and the "No investigation yet" note; the heading of the Signals, Timeline and Actions tabs; the evidence drawer's ID |
+| h3 | A subsection inside an h2: "What we don't know" in the answer tile, the Signals groups, the action's dry-run and progress, the drawer's parts |
+
+Nothing goes below h3. Dialogs have their own h2 title.
 
 **Long strings:**
 - Text that comes from telemetry or people (alert names and summaries, service names, incident titles) takes `wrap-anywhere`, so an unbroken 80-character string wraps instead of widening the page.
@@ -454,7 +464,8 @@ Each state also has a text tag in the meta row, with the same border and the sta
 - Its copy says plainly that nothing in it is a finding yet.
 
 ### Evidence chips
-- Mono at 12.5px and 500 weight, 24px tall, 1.5px border, 6px radius, ink text.
+- Mono at 13px and 500 weight, 24px tall, 1.5px border, 6px radius, ink text.
+- An evidence ID that is a link in a table row (the evidence tile, Signals) is 24px tall too, so it is as easy to hit as a chip.
 - Border by state:
   - verified: `healthy` border and a check icon
   - not verified: `line-strong` border and a warning-coloured alert icon
@@ -532,6 +543,8 @@ Each state also has a text tag in the meta row, with the same border and the sta
 ### Service map
 - An SVG with viewBox `0 18 362 234`, drawn 219px tall, anchored to the top of the tile under its heading. Node labels render at 14px: in the SVG they are 15 units scaled by 219/234.
 - The tile hugs its content and never stretches.
+- It never draws smaller than that scale, so the 15-unit labels stay 14px and the 14-unit "Likely origin" label 13px at every width. Where the tile is narrower than the graph (a 390px phone), the graph scrolls sideways inside its own `ScrollBox`; the page does not.
+- Its code is a lazy chunk. Until it loads, the tile shows its heading, filter line and the same 219px skeleton as while the topology loads, so nothing moves when the graph arrives.
 - Nodes are filled with `tile` and have a 1.5px `line-strong` stroke when quiet.
 - **Alerting:** a 2.5px `warning` stroke.
 - **Likely origin, after the collapse:** a 3.5px `critical` stroke, `critical-tint` fill and a "Likely origin" label in `critical-text`. The error edges turn 2.5px `critical`.
@@ -569,6 +582,7 @@ A stepper in the incident header: Queued, Collecting, Scoring, Gemini, Verifying
 - It shows the theme a click switches to (a moon in light, a sun in dark). Its name says the same: "Switch to dark theme" or "Switch to light theme".
 - There is no System option. Light and dark only, light by default.
 - Switching adds a `switching` class to `<html>` for one frame to suppress transitions, so colours don't animate.
+- The `theme-color` meta tag (the phone's browser bar) follows the theme: ThemeProvider sets it to the `--rt-tile` value of the theme in use, read from the token.
 
 ## Theme setup (React, shadcn, Tailwind v4)
 
@@ -601,6 +615,8 @@ This follows shadcn's Vite dark-mode guide (checked with Context7).
   - Severity differs in icon shape.
   - Contradicting chips have a cross icon.
 - Focus is always visible (see Focus ring). The drawer's behaviour is described above.
+- Every control has `touch-action: manipulation` (no double-tap zoom delay), and scroll areas (scroll boxes, the drawer, dialogs, dropdowns, the tab row) contain their overscroll, so reaching an end does not scroll the page behind or swipe back.
+- Evaluation, Audit and the service map are lazy chunks, and React and the router have a chunk of their own, so the app's main chunk stays under 500 kB. A lazy page is loaded before the router shows it, and on a first visit before the first paint, so no half-drawn page shows.
 - `prefers-reduced-motion`: the storm collapse jumps to its final state, the drawer appears without sliding, and the trust line changes without animating.
 - Check on the real projector before the demo. The preview's projector simulation is an approximation, not a measurement.
 
@@ -642,7 +658,7 @@ This follows shadcn's Vite dark-mode guide (checked with Context7).
 
 ## Rule changes against UI_RULES.md
 
-`frontend/UI_RULES.md` predates this system. These rules change or are superseded:
+`frontend/UI_RULES.md` predated this system; it is now a short summary of this file (2026-12-22). For the record, these rules changed or were superseded:
 
 | UI_RULES.md says | Becomes |
 |---|---|
@@ -696,3 +712,4 @@ These rules stay as they are:
 | 2026-12-22 | The answer's explanation splits after its first sentence (Intl.Segmenter): the first is the 20px lede, the rest follows in full at 15px. Never clamped; the lede token stays 20px; the 1280×640 fold is not required for long live answers | Decided by Sushruth. Long live explanations made the whole lede 7 or more lines at 20px |
 | 2026-12-22 | After a re-run without an answer, the map's origin and the proposed action say "From the earlier run, started …", on both tabs and in the approval dialog | Decided by Sushruth. They still came from the earlier run but read as current |
 | 2026-12-15 | Display size becomes `clamp(36px, 12vw, 64px)` | Decided by Sushruth (delegated by SU), 2026-12-15. At 390px a 64px "inventory" in the wide cut broke mid-word; it stays 64px from 540px up |
+| 2026-12-22 | Consistency sweep: 13px minimum everywhere (chips 12.5px to 13px, no `text-xs`), evidence IDs in tables 24px tall, heading levels set (h1 page, h2 section or tile, h3 subsection), service map scrolls sideways instead of shrinking its labels, `theme-color` follows the theme, lazy chunks for Evaluation, Audit and the map | Requested by Sushruth. Small text went thin on a projector and on phones; headings skipped from h1 to h3 in the answer tile |

@@ -76,7 +76,7 @@ export function ScrollBox({
       role={overflows ? 'region' : undefined}
       aria-label={overflows ? `${name ?? 'Table'}, scrolls sideways` : undefined}
       onKeyDown={onKeyDown}
-      className={cn('overflow-x-auto', className)}
+      className={cn('overflow-x-auto overscroll-x-contain', className)}
     >
       {children}
     </div>

@@ -5,7 +5,7 @@ import { ConsideredChangesList } from '@/components/incident/ConsideredChangesLi
 import { EvidenceTile } from '@/components/incident/EvidenceTile'
 import { GeminiCallLog } from '@/components/incident/GeminiCallLog'
 import { HypothesisCard, HypothesisRow, WrittenBy } from '@/components/incident/HypothesisCard'
-import { ServiceMap } from '@/components/incident/ServiceMap'
+import { LazyServiceMap } from '@/components/incident/LazyServiceMap'
 import { StormTile } from '@/components/incident/StormTile'
 import { Tile } from '@/components/incident/Tile'
 import { UncertaintyPanel } from '@/components/incident/UncertaintyPanel'
@@ -240,7 +240,7 @@ export function DiagnosisTab({
             >
               {!investigation ? (
                 <>
-                  <h3 className="text-[15px] font-bold text-ink">No investigation yet</h3>
+                  <h2 className="text-[15px] font-bold text-ink">No investigation yet</h2>
                   <p className="text-sm text-ink-muted">
                     Use Re-run investigation in the header to rank hypotheses with cited evidence.
                   </p>
@@ -280,7 +280,7 @@ export function DiagnosisTab({
           alerts={firing ? alerts : undefined}
           className={slot.storm}
         />
-        <ServiceMap
+        <LazyServiceMap
           incidentId={incident.id}
           selectedService={selectedService}
           onSelectService={onSelectService}

@@ -166,7 +166,7 @@ export function EvidenceTile({
                         aria-controls={isOpen ? DRAWER_ID : undefined}
                         onClick={(event) => open(event.currentTarget)}
                         translate="no"
-                        className="rounded-chip font-mono text-[13px] font-medium text-link underline underline-offset-3 transition-[background-color] duration-[120ms] hover:bg-link-tint"
+                        className="inline-flex h-6 items-center rounded-chip font-mono text-[13px] font-medium text-link underline underline-offset-3 transition-[background-color] duration-[120ms] hover:bg-link-tint"
                       >
                         {item.id}
                       </button>

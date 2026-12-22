@@ -25,6 +25,17 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        // React and the router change only on upgrades: a chunk of their own keeps the app's chunk under
+        // 500 kB and lets the browser keep them cached across app changes.
+        codeSplitting: {
+          groups: [{ name: 'react', test: /node_modules[\\/](react|react-dom|scheduler|react-router)[\\/]/ }],
+        },
+      },
+    },
+  },
   server: {
     fs: {
       allow: [path.resolve(__dirname, '..')],

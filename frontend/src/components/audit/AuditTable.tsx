@@ -115,7 +115,7 @@ function AuditRow({ entry, defaultExpanded }: { entry: AuditLogEntry; defaultExp
               <pre
                 aria-label={`Payload of entry ${entry.id}`}
                 tabIndex={0}
-                className="max-h-96 overflow-auto rounded-control border border-line bg-diff-bg p-4 font-mono text-xs whitespace-pre-wrap break-all text-foreground"
+                className="max-h-96 overflow-auto overscroll-contain rounded-control border border-line bg-diff-bg p-4 font-mono text-[13px] whitespace-pre-wrap break-all text-foreground"
               >
                 {JSON.stringify(entry.payload, null, 2)}
               </pre>

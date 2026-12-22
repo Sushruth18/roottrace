@@ -224,6 +224,7 @@ export function IncidentWorkspacePage() {
               view={signals}
               mapService={selectedService}
               onSelectEvidence={handleSelectEvidence}
+              dataGaps={investigation?.data_gaps}
             />
           </TabsContent>
 

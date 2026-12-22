@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 
 import { cn } from '@/lib/utils'
 
@@ -14,6 +14,7 @@ export function Section({
   className,
   children,
   variant = 'section',
+  landmark = false,
 }: {
   title: ReactNode
   description?: ReactNode
@@ -21,10 +22,14 @@ export function Section({
   className?: string
   children?: ReactNode
   variant?: 'section' | 'subsection'
+  /** Name the section by its heading, so it is a landmark a screen reader can jump to. */
+  landmark?: boolean
 }) {
+  const headingId = useId()
   const Heading = variant === 'section' ? 'h2' : 'h3'
   return (
     <section
+      aria-labelledby={landmark ? headingId : undefined}
       className={cn(
         'flex flex-col',
         variant === 'section' ? 'gap-4 border-t pt-6 first:border-t-0 first:pt-0' : 'gap-3',
@@ -34,6 +39,7 @@ export function Section({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex max-w-prose flex-col gap-1">
           <Heading
+            id={headingId}
             className={cn(
               'font-bold text-foreground',
               variant === 'section' ? 'text-base' : 'text-sm',

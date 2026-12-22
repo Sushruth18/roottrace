@@ -5,6 +5,7 @@ import {
   mockRunState,
   startMockRun,
 } from '@/mocks/runPlayer'
+import { inboxMockAlerts, inboxMockIncidents } from '@/mocks/inboxMock'
 import { applyAuditScenario, auditScenario, validateAuditQuery } from '@/mocks/auditScenarios'
 import {
   computeMockAuditHash,
@@ -59,10 +60,12 @@ const SEVERITY_RANK: Record<AlertSeverity, number> = {
   critical: 2,
 }
 
+// Newest first, as the server sends them. The S7 incident is the oldest.
 let incidentsState: IncidentSummary[] = [
+  ...inboxMockIncidents.map((inc) => ({ ...inc, services: [...inc.services] })),
   { ...s7IncidentSummary, services: [...s7IncidentSummary.services] },
 ]
-let alertsState: Alert[] = s7PackAlerts.map((a) => ({ ...a }))
+let alertsState: Alert[] = [...inboxMockAlerts, ...s7PackAlerts].map((a) => ({ ...a }))
 const investigationsById = new Map<string, Investigation>([[s7Investigation.id, s7Investigation]])
 const evidenceByKey = new Map<string, EvidenceItem>(
   s7EvidenceItems.map((item) => [`${item.investigation_id}:${item.id}`, item]),
@@ -315,6 +318,8 @@ export async function mockPostAlert(payload: NewAlert): Promise<PostAlertRespons
     severity: payload.severity,
     status: 'firing',
     started_at: startedAt,
+    received_at: new Date().toISOString(),
+    ends_at: null,
     summary: payload.description,
   }
   alertsState = [newAlert, ...alertsState]
@@ -334,14 +339,16 @@ export async function mockPostAlert(payload: NewAlert): Promise<PostAlertRespons
 
 export async function mockGetStats(): Promise<InboxStats> {
   const openIncidents = incidentsState.filter((inc) => inc.status !== 'resolved').length
-  const totalIncidents = incidentsState.length
-  const totalAlerts = alertsState.length
+  // As the backend does: alerts received in the last hour, and the incidents those alerts belong to.
+  const hourAgo = Date.now() - 3_600_000
+  const recent = alertsState.filter((a) => Date.parse(a.received_at) >= hourAgo)
+  const recentIncidents = new Set(recent.map((a) => a.incident_id).filter((id) => id !== null))
 
   return {
-    alerts_last_hour: totalAlerts,
-    incidents_last_hour: totalIncidents,
+    alerts_last_hour: recent.length,
+    incidents_last_hour: recentIncidents.size,
     open_incidents: openIncidents,
-    noise_reduction: totalAlerts > 0 ? 1 - totalIncidents / totalAlerts : null,
+    noise_reduction: recent.length > 0 ? 1 - recentIncidents.size / recent.length : null,
   }
 }
 

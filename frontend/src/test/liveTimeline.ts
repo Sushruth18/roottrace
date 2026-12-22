@@ -13,6 +13,8 @@ const alert = (id: string, name: string, service: Alert['service'], severity: Al
   severity,
   status: 'resolved',
   started_at: at,
+  received_at: at,
+  ends_at: null,
   summary,
 })
 

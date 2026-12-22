@@ -189,7 +189,9 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
   return (
     <div data-review-block="" className={cn('flex flex-col gap-3', last && LAST)}>
       <p className="text-[13px] text-ink-muted">
-        Confirm, correct or reject the ranked root cause before any remediation is proposed.
+        Confirm, correct or reject the ranked root cause. Review is optional: a linked action can be approved while the
+        cause is evidence-verified, confirmed or corrected. Rejecting it blocks approval; a correction limits it to the
+        corrected service.
       </p>
       {can('confirm') ? (
         <div className="grid gap-1.5">

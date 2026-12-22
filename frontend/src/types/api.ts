@@ -70,6 +70,10 @@ export interface Alert {
   severity: AlertSeverity
   status: AlertStatus
   started_at: string
+  /** When the backend received it: what alert grouping goes by. */
+  received_at: string
+  /** Set once the alert has resolved. */
+  ends_at: string | null
   summary: string
 }
 

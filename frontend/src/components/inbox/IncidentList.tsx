@@ -2,6 +2,7 @@ import { useState } from 'react'
 
 import { IncidentRow } from '@/components/inbox/IncidentRow'
 import { Section, StateNote } from '@/components/layout/Section'
+import { Button } from '@/components/ui/button'
 import {
   Select,
   SelectContent,
@@ -10,7 +11,9 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Table, TableBody, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { sortIncidents } from '@/lib/inboxView'
 import { useIncidents } from '@/lib/queries'
+import { isActiveIncident } from '@/lib/statusStyles'
 import type { IncidentStatus } from '@/types/api'
 
 type StatusFilter = 'all' | IncidentStatus
@@ -26,13 +29,20 @@ const FILTER_OPTIONS: { value: StatusFilter; label: string }[] = [
 
 export function IncidentList({ className }: { className?: string }) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
-  const { data: incidents, isLoading, isError, error } = useIncidents(
+  const { data, isPending, isError, error, refetch } = useIncidents(
     statusFilter === 'all' ? undefined : statusFilter,
   )
+  const incidents = data ? sortIncidents(data) : undefined
+  const openCount = incidents?.filter((incident) => isActiveIncident(incident.status)).length ?? 0
 
   return (
     <Section
       title="Incidents"
+      description={
+        incidents && incidents.length > 0
+          ? `${openCount} open, ${incidents.length - openCount} resolved.`
+          : undefined
+      }
       className={className}
       actions={
         <Select
@@ -52,12 +62,17 @@ export function IncidentList({ className }: { className?: string }) {
         </Select>
       }
     >
-      {isLoading ? (
+      {isPending ? (
         <StateNote>Loading incidents…</StateNote>
       ) : isError ? (
-        <StateNote tone="critical">
-          {error instanceof Error ? error.message : 'Incidents could not be loaded.'}
-        </StateNote>
+        <div className="flex flex-col items-start gap-2">
+          <StateNote tone="critical" className="pb-0">
+            {error instanceof Error ? error.message : 'Incidents could not be loaded.'}
+          </StateNote>
+          <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>
+            Try again
+          </Button>
+        </div>
       ) : !incidents || incidents.length === 0 ? (
         <StateNote>No incidents match this filter.</StateNote>
       ) : (

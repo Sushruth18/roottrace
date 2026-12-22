@@ -1,6 +1,7 @@
 import { Link, useNavigate } from 'react-router'
 
 import { Badge } from '@/components/ui/badge'
+import { cn } from '@/lib/utils'
 import { TableCell, TableRow } from '@/components/ui/table'
 import { isPlainRowClick } from '@/lib/rowClick'
 import {
@@ -32,7 +33,14 @@ export function IncidentRow({ incident }: { incident: IncidentSummary }) {
             <span translate="no" className="text-xs text-primary">
               {incident.id}
             </span>
-            <span className="min-w-0 font-bold wrap-anywhere text-foreground">{incident.title}</span>
+            <span
+              className={cn(
+                'min-w-0 wrap-anywhere',
+                active ? 'font-bold text-foreground' : 'font-normal text-muted-foreground',
+              )}
+            >
+              {incident.title}
+            </span>
           </Link>
           {incident.services.length > 0 ? (
             <span translate="no" className="text-xs wrap-anywhere text-muted-foreground">

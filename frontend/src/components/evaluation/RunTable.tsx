@@ -17,6 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { formatInt, systemLabel } from '@/lib/evalView'
 import { cn } from '@/lib/utils'
 import type { EvalRun, EvalRunSplit, EvalRunStatus } from '@/types/api'
 
@@ -69,14 +70,14 @@ export function RunTable({ runs }: { runs: EvalRun[] }) {
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <Select value={systemFilter} onValueChange={setSystemFilter}>
-            <SelectTrigger aria-label="Filter runs by system" className="w-32">
+            <SelectTrigger aria-label="Filter runs by system" className="w-52 max-w-full">
               <SelectValue placeholder="All systems" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All systems</SelectItem>
               {systems.map((sys) => (
                 <SelectItem key={sys} value={sys}>
-                  {sys}
+                  {systemLabel(sys)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -131,8 +132,10 @@ export function RunTable({ runs }: { runs: EvalRun[] }) {
                   <TableHead>Truth</TableHead>
                   <TableHead>Answer</TableHead>
                   <TableHead>Outcome</TableHead>
-                  <TableHead>Citations</TableHead>
-                  <TableHead>Tokens (in/out)</TableHead>
+                  <TableHead>Citations cited</TableHead>
+                  <TableHead>Citations invented</TableHead>
+                  <TableHead>Input tokens</TableHead>
+                  <TableHead>Output tokens</TableHead>
                   <TableHead>Cost</TableHead>
                   <TableHead>Latency</TableHead>
                 </TableRow>
@@ -143,7 +146,9 @@ export function RunTable({ runs }: { runs: EvalRun[] }) {
                   return (
                     <TableRow key={`${run.run_id}-${run.system}-${run.repetition}`}>
                       <TableCell className="text-sm text-primary">{run.run_id}</TableCell>
-                      <TableCell className="text-sm text-foreground">{run.system}</TableCell>
+                      <TableCell translate="no" className="text-sm text-foreground">
+                        {systemLabel(run.system)}
+                      </TableCell>
                       <TableCell className="text-sm text-muted-foreground">{run.split}</TableCell>
                       <TableCell>
                         <Badge variant="outline" className={STATUS_STYLES[run.status]}>
@@ -167,11 +172,13 @@ export function RunTable({ runs }: { runs: EvalRun[] }) {
                           {outcome.label}
                         </Badge>
                       </TableCell>
+                      <TableCell className="text-sm text-muted-foreground">{run.cited}</TableCell>
+                      <TableCell className="text-sm text-muted-foreground">{run.invented}</TableCell>
                       <TableCell className="text-sm text-muted-foreground">
-                        {run.cited} cited, {run.invented} invented
+                        {run.tokens_input === null ? '—' : formatInt(run.tokens_input)}
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
-                        {run.tokens_input ?? '—'} / {run.tokens_output ?? '—'}
+                        {run.tokens_output === null ? '—' : formatInt(run.tokens_output)}
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
                         {run.cost_usd !== null ? `$${run.cost_usd.toFixed(4)}` : 'unknown'}

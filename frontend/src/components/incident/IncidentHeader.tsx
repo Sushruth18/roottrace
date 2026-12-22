@@ -12,6 +12,7 @@ import {
   SEVERITY_STYLES,
   formatUtcTimestamp,
 } from '@/lib/statusStyles'
+import { pageTitle } from '@/lib/pageTitle'
 import type { StreamConnectionState } from '@/lib/useIncidentStream'
 import { cn } from '@/lib/utils'
 import type { IncidentSummary, Investigation, InvestigationStatus } from '@/types/api'
@@ -51,7 +52,7 @@ export function IncidentHeader({
   const alertCount = `${incident.alert_count} ${incident.alert_count === 1 ? 'alert' : 'alerts'}`
   return (
     <header className="mb-4 flex flex-col gap-4">
-      <title>{`${incident.id} – RootTrace`}</title>
+      <title>{pageTitle(incident.id)}</title>
       <div className="flex flex-wrap items-start justify-between gap-4">
         {/* Takes the room up to the button; the button drops below it only when less than 20rem is left. */}
         <div className="flex min-w-0 grow basis-80 flex-col gap-2.5">

@@ -3,6 +3,7 @@ import { Link, NavLink, useMatch } from 'react-router'
 import { ModelBadge } from '@/components/layout/ModelBadge'
 import { ThemeSwitch } from '@/components/layout/ThemeSwitch'
 import { UserMenu } from '@/components/layout/UserMenu'
+import { PRODUCT_NAME } from '@/lib/brand'
 import { focusableUntilBlur } from '@/lib/focusUntilBlur'
 import { useIncident, useInvestigation } from '@/lib/queries'
 import { cn } from '@/lib/utils'
@@ -57,7 +58,7 @@ export function TopNav() {
         translate="no"
         className="text-base font-bold text-foreground underline-offset-4 hover:underline"
       >
-        RootTrace
+        {PRODUCT_NAME}
       </Link>
       <nav aria-label="Main" className="flex items-center gap-2">
         {LINKS.map(({ to, label, end }) => (

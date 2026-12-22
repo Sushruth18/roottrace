@@ -1,31 +1,34 @@
 import { Link } from 'react-router'
 
 import { Badge } from '@/components/ui/badge'
-import {
-  SEVERITY_LABELS,
-  SEVERITY_STYLES,
-  formatUtcTimestamp,
-  isActiveIncident,
-} from '@/lib/statusStyles'
+import { PLACEMENT_LABELS, alertPlacement } from '@/lib/alertGrouping'
+import { alertSeverityLook } from '@/lib/inboxView'
+import { SEVERITY_LABELS, formatUtcTimestamp, isActiveIncident } from '@/lib/statusStyles'
 import type { Alert, IncidentStatus } from '@/types/api'
 
-/** incidentStatus: status of the incident the alert joined; omitted when ungrouped or unknown. */
-export function AlertRow({
-  alert,
-  incidentStatus,
-}: {
+interface AlertRowProps {
   alert: Alert
+  /** Status of the incident the alert joined; omitted when it joined none or the status is unknown. */
   incidentStatus?: IncidentStatus
-}) {
+  /** The current time in ms: an alert with no incident says "yet" only while an incident could still take it in. */
+  now: number
+}
+
+export function AlertRow({ alert, incidentStatus, now }: AlertRowProps) {
+  const placement = alertPlacement(alert, now)
+  // An alert with no incident is live only while an incident could still take it in.
+  const active = placement.kind === 'incident' ? isActiveIncident(incidentStatus) : placement.kind === 'waiting'
+  const look = alertSeverityLook(alert.severity, active)
+
   return (
-    <li className="flex flex-col gap-1 py-4 first:pt-0">
+    <li tabIndex={-1} className="flex flex-col gap-1 py-4 first:pt-0 focus-visible:outline-2 focus-visible:outline-ring">
       <div className="flex flex-wrap items-center gap-2">
-        {isActiveIncident(incidentStatus) ? (
-          <Badge variant="outline" className={SEVERITY_STYLES[alert.severity]}>
+        {look.badge ? (
+          <Badge variant="outline" className={look.className}>
             {SEVERITY_LABELS[alert.severity]}
           </Badge>
         ) : (
-          <span className="text-xs text-muted-foreground">{SEVERITY_LABELS[alert.severity]}</span>
+          <span className={look.className}>{SEVERITY_LABELS[alert.severity]}</span>
         )}
         <span className="min-w-0 text-sm font-bold wrap-anywhere text-foreground">{alert.name}</span>
         <span className="min-w-0 text-xs wrap-anywhere text-muted-foreground">
@@ -37,16 +40,12 @@ export function AlertRow({
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="text-muted-foreground">{formatUtcTimestamp(alert.started_at)}</span>
-        {alert.incident_id ? (
-          <Link
-            to={`/incidents/${alert.incident_id}`}
-            translate="no"
-            className="text-primary hover:underline"
-          >
-            {alert.incident_id}
+        {placement.kind === 'incident' ? (
+          <Link to={`/incidents/${placement.incidentId}`} translate="no" className="text-primary hover:underline">
+            {placement.incidentId}
           </Link>
         ) : (
-          <span className="text-muted-foreground">Not grouped yet</span>
+          <span className="text-muted-foreground">{PLACEMENT_LABELS[placement.kind]}</span>
         )}
       </div>
     </li>

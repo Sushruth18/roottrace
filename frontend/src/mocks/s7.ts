@@ -52,6 +52,8 @@ export const s7PackAlerts: Alert[] = [
     severity: 'critical',
     status: 'firing',
     started_at: '2026-11-30T10:09:20Z',
+    received_at: '2026-11-30T10:09:30Z',
+    ends_at: null,
     summary: 'gateway 5xx ratio 7.9% > 2% for 1m',
   },
   {
@@ -62,6 +64,8 @@ export const s7PackAlerts: Alert[] = [
     severity: 'critical',
     status: 'firing',
     started_at: '2026-11-30T10:09:25Z',
+    received_at: '2026-11-30T10:09:35Z',
+    ends_at: null,
     summary: 'order 5xx ratio 15.8% > 2% for 1m',
   },
   {
@@ -72,6 +76,8 @@ export const s7PackAlerts: Alert[] = [
     severity: 'critical',
     status: 'firing',
     started_at: '2026-11-30T10:09:30Z',
+    received_at: '2026-11-30T10:09:40Z',
+    ends_at: null,
     summary: 'payment 5xx ratio 18.4% > 2% for 1m',
   },
   {
@@ -82,6 +88,8 @@ export const s7PackAlerts: Alert[] = [
     severity: 'warning',
     status: 'firing',
     started_at: '2026-11-30T10:10:05Z',
+    received_at: '2026-11-30T10:10:15Z',
+    ends_at: null,
     summary: 'gateway p95 latency 910ms > 800ms for 2m',
   },
 ]

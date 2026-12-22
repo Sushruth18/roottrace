@@ -5,6 +5,7 @@ import { SignalTable } from '@/components/incident/SignalTable'
 import { Section, StateNote } from '@/components/layout/Section'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { parseLogCap, type LogCap } from '@/lib/logCap'
 import { OpenEvidenceContext, type SelectEvidence } from '@/lib/openEvidence'
 import { hasFilters, SIGNAL_GROUPS, type SignalGroup } from '@/lib/signals'
 import type { SignalsView } from '@/lib/useSignalsView'
@@ -31,6 +32,8 @@ interface SignalsTabProps {
   /** The service picked on the map: the select shows it and cannot change it. */
   mapService: Service | null
   onSelectEvidence: SelectEvidence
+  /** The investigation's data gaps. One of them can say that error log lines were capped. */
+  dataGaps?: readonly string[]
 }
 
 export function SignalsTab({
@@ -40,8 +43,10 @@ export function SignalsTab({
   view,
   mapService,
   onSelectEvidence,
+  dataGaps,
 }: SignalsTabProps) {
   const openId = useContext(OpenEvidenceContext)
+  const logCap = parseLogCap(dataGaps)
   const { filters, urlFilters, groups, open, roles } = view
   const filtered = hasFilters(filters)
   const items = query.items
@@ -94,6 +99,7 @@ export function SignalsTab({
             roles={roles}
             openId={openId}
             onSelectEvidence={onSelectEvidence}
+            logCap={logCap}
           />
         ))}
       </div>
@@ -175,9 +181,10 @@ interface GroupSectionProps {
   roles: SignalsView['roles']
   openId: string | null
   onSelectEvidence: SelectEvidence
+  logCap: LogCap | null
 }
 
-function GroupSection({ group, isOpen, onToggle, roles, openId, onSelectEvidence }: GroupSectionProps) {
+function GroupSection({ group, isOpen, onToggle, roles, openId, onSelectEvidence, logCap }: GroupSectionProps) {
   const tableId = useId()
   const headingId = useId()
   const count = group.items.length === group.total ? `${group.total}` : `${group.items.length} of ${group.total}`
@@ -199,7 +206,7 @@ function GroupSection({ group, isOpen, onToggle, roles, openId, onSelectEvidence
         </button>
       </h3>
       {isOpen ? (
-        <SignalTable id={tableId} group={group} roles={roles} openId={openId} onSelectEvidence={onSelectEvidence} />
+        <SignalTable id={tableId} group={group} roles={roles} openId={openId} onSelectEvidence={onSelectEvidence} logCap={logCap} />
       ) : (
         // aria-controls needs its target to exist; the table itself is not rendered while closed.
         <div id={tableId} hidden />

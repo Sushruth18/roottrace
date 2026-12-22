@@ -8,6 +8,7 @@ import type { ReactNode } from 'react'
 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatUtcWindow } from '@/lib/evidenceFormat'
+import { formatLogCount, type LogCap } from '@/lib/logCap'
 import { DRAWER_ID, type SelectEvidence } from '@/lib/openEvidence'
 import { isPlainRowClick } from '@/lib/rowClick'
 import type { Rank1Role, SignalGroup } from '@/lib/signals'
@@ -35,7 +36,13 @@ interface Column {
   mono?: boolean
   /** Takes the spare width, and wraps. */
   grow?: boolean
-  render: (item: EvidenceItem) => ReactNode
+  render: (item: EvidenceItem, context: RenderContext) => ReactNode
+}
+
+/** What a cell may need besides its own item. */
+interface RenderContext {
+  /** Set when the investigation says its error log lines were capped. */
+  logCap: LogCap | null
 }
 
 const NONE = <span className="text-ink-muted">—</span>
@@ -111,7 +118,11 @@ const COLUMNS: Record<EvidenceType, Column[]> = {
       },
     },
     { head: 'Level', wide: true, render: (item) => orNone(logFacts(item).level) },
-    { head: 'Count', numeric: true, render: (item) => orNone(fmt(logFacts(item).count)) },
+    {
+      head: 'Count',
+      numeric: true,
+      render: (item, { logCap }) => orNone(formatLogCount(logFacts(item).count, item.service, logCap)),
+    },
     { head: 'Before', numeric: true, wide: true, render: (item) => orNone(fmt(logFacts(item).before)) },
     { head: 'First seen', wide: true, render: (item) => orNone(clock(logFacts(item).firstSeen)) },
   ],
@@ -187,10 +198,13 @@ interface SignalTableProps {
   onSelectEvidence: SelectEvidence
   /** The id of the element the group's button controls. */
   id: string
+  /** From the investigation's data gaps; a log count at the limit reads "500+" only when this is set. */
+  logCap?: LogCap | null
 }
 
-export function SignalTable({ group, roles, openId, onSelectEvidence, id }: SignalTableProps) {
+export function SignalTable({ group, roles, openId, onSelectEvidence, id, logCap = null }: SignalTableProps) {
   const columns = COLUMNS[group.type]
+  const context: RenderContext = { logCap }
   const wideOnly = (column: Column) => (column.wide ? 'max-sm:hidden' : undefined)
 
   return (
@@ -259,8 +273,8 @@ export function SignalTable({ group, roles, openId, onSelectEvidence, id }: Sign
                     wideOnly(column),
                   )}
                 >
-                  {column.render(item)}
-                  {column.grow ? <Folded columns={columns} item={item} /> : null}
+                  {column.render(item, context)}
+                  {column.grow ? <Folded columns={columns} item={item} context={context} /> : null}
                 </TableCell>
               ))}
               <TableCell className={cn('align-top whitespace-nowrap max-sm:hidden', role && ROLES[role].className)}>
@@ -278,13 +292,13 @@ export function SignalTable({ group, roles, openId, onSelectEvidence, id }: Sign
  * The columns a phone-width table leaves out, as small labelled lines under the main cell, so nothing
  * the wide table shows is lost. They are hidden from a wide table, which has the columns.
  */
-function Folded({ columns, item }: { columns: Column[]; item: EvidenceItem }) {
+function Folded({ columns, item, context }: { columns: Column[]; item: EvidenceItem; context: RenderContext }) {
   return (
     <>
       {columns
         .filter((column) => column.wide)
         .map((column) => {
-          const value = column.render(item)
+          const value = column.render(item, context)
           if (value === NONE) return null
           return (
             <span key={column.head} className="block font-sans text-xs text-ink-muted sm:hidden">

@@ -8,7 +8,7 @@
     <!-- Sets the theme class before the first paint so the wrong theme never flashes.
          Same decision as src/lib/theme.ts (key roottrace-theme, default light); themePrepaint.test.mjs checks it. -->
     <script data-theme-prepaint>(function(){var t=null;try{t=localStorage.getItem('roottrace-theme')}catch(err){}if(t!=='light'&&t!=='dark')t='light';var e=document.documentElement;e.classList.remove('light','dark');e.classList.add(t);e.style.colorScheme=t})();</script>
-    <title>RootTrace</title>
+    <title>%PRODUCT_NAME%</title>
   </head>
   <body>
     <div id="root"></div>

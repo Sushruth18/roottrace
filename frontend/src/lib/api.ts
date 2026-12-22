@@ -121,6 +121,8 @@ interface RawAlertOut {
   status: string
   description: string | null
   starts_at: string
+  received_at: string
+  ends_at: string | null
 }
 
 interface RawIncidentSummary {
@@ -217,6 +219,8 @@ function normalizeAlert(raw: RawAlertOut): Alert {
     severity,
     status,
     started_at: raw.starts_at,
+    received_at: raw.received_at,
+    ends_at: raw.ends_at ?? null,
     summary: raw.description ?? '',
   }
 }

@@ -95,7 +95,7 @@ describe('chain banner', () => {
     setup()
     const b = banner()
     expect(await within(b).findByText('Audit chain intact, 43 entries checked')).toBeTruthy()
-    expect(within(b).getByText(/Last checked/).textContent).toMatch(/^Last checked \d{4}-\d\d-\d\d \d\d:\d\d:\d\dZ$/)
+    expect(within(b).getByText(/Last checked/).textContent).toMatch(/^Last checked \d{1,2} [A-Z][a-z]{2} \d{4}, \d\d:\d\d:\d\d IST$/)
     // DESIGN.md: green is for verified citations and remediation only.
     expect(b.className).not.toMatch(/healthy|green/)
     expect(b.innerHTML).not.toMatch(/healthy|green/)
@@ -182,16 +182,16 @@ describe('chain banner', () => {
 })
 
 describe('table', () => {
-  it('lists newest first with time (UTC), actor, event, entity and entity ID', async () => {
+  it('lists newest first with time (IST), actor, event, entity and entity ID', async () => {
     server = [row(1), row(2, { actor: 'user', event: 'hypothesis.reviewed', entity: 'hypothesis' }), row(3)]
     setup()
     await screen.findAllByRole('button', { name: /^Details for entry/ })
     expect(entryIds()).toEqual([3, 2, 1])
     const table = screen.getByRole('table')
     const heads = within(table).getAllByRole('columnheader').map((h) => h.textContent)
-    expect(heads).toEqual(expect.arrayContaining(['Time (UTC)', 'Actor', 'Event', 'Entity', 'Entity ID']))
+    expect(heads).toEqual(expect.arrayContaining(['Time (IST)', 'Actor', 'Event', 'Entity', 'Entity ID']))
     const second = within(table).getAllByRole('row')[2] // header, entry 3, entry 2
-    expect(within(second).getByText('2026-12-13 13:00:02Z')).toBeTruthy()
+    expect(within(second).getByText('13 Dec 2026, 18:30:02 IST')).toBeTruthy()
     expect(within(second).getByText('user')).toBeTruthy()
     expect(within(second).getByText('hypothesis.reviewed')).toBeTruthy()
     expect(within(second).getByText('hypothesis')).toBeTruthy()
@@ -215,6 +215,7 @@ describe('table', () => {
     expect(within(panel).getByText(HASH)).toBeTruthy() // in full, not cut
     expect(within(panel).getByText(PREV)).toBeTruthy()
     expect(within(panel).getByText(USER_ID)).toBeTruthy()
+    expect(within(panel).getByText('Payload and hashes as stored, in UTC.')).toBeTruthy()
 
     await user.keyboard(' ')
     expect(button.getAttribute('aria-expanded')).toBe('false')
@@ -245,18 +246,18 @@ describe('table', () => {
 })
 
 describe('filters in the URL', () => {
-  it('reads them from the URL on load, into the fields and into the request', async () => {
+  it('reads them from the URL on load, into the fields and into the request, with Since sent as UTC', async () => {
     setup('/audit?actor=executor&entity=action&q=dry&since=2026-12-13')
     await screen.findAllByRole('button', { name: /^Details for entry/ })
     expect((screen.getByLabelText('Entity') as HTMLInputElement).value).toBe('action')
     expect((screen.getByLabelText('Search') as HTMLInputElement).value).toBe('dry')
-    expect((screen.getByLabelText('Since (UTC)') as HTMLInputElement).value).toBe('2026-12-13')
+    expect((screen.getByLabelText('Since (IST)') as HTMLInputElement).value).toBe('2026-12-13')
     expect(screen.getByRole('combobox', { name: 'Actor' }).textContent).toMatch(/executor/i)
     expect(listAuditLog).toHaveBeenCalledWith({
       actor: 'executor',
       entity: 'action',
       q: 'dry',
-      since: '2026-12-13',
+      since: '2026-12-12T18:30:00Z', // midnight IST on 13 December
       limit: AUDIT_PAGE_SIZE,
     })
   })
@@ -284,9 +285,12 @@ describe('filters in the URL', () => {
     const { router, user } = setup()
     await screen.findAllByRole('button', { name: /^Details for entry/ })
     await user.type(screen.getByLabelText('Entity'), 'action')
-    await user.type(screen.getByLabelText('Since (UTC)'), '2026-12-13')
+    await user.type(screen.getByLabelText('Since (IST)'), '2026-12-13')
     await waitFor(() => expect(search(router).get('entity')).toBe('action'))
     await waitFor(() => expect(search(router).get('since')).toBe('2026-12-13'))
+    await waitFor(() =>
+      expect(listAuditLog).toHaveBeenLastCalledWith({ entity: 'action', since: '2026-12-12T18:30:00Z', limit: AUDIT_PAGE_SIZE }),
+    )
   })
 
   it('"Clear filters" removes them from the URL and the fields, and is absent without filters', async () => {
@@ -314,7 +318,7 @@ describe('filters in the URL', () => {
       new ApiError(422, 'query.since: Input should be a valid datetime or date, input is too short', 'validation_error'),
     )
     setup('/audit?since=abc')
-    const since = screen.getByLabelText('Since (UTC)')
+    const since = screen.getByLabelText('Since (IST)')
     const message = await screen.findByText('Input should be a valid datetime or date, input is too short')
     expect(since.getAttribute('aria-invalid')).toBe('true')
     const describedBy = (since.getAttribute('aria-describedby') ?? '').split(' ')

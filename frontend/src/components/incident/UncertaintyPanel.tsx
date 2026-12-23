@@ -11,6 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { istTimesInText } from '@/lib/time'
 import { hasUnlistedChip } from '@/lib/unlistedChip'
 import type {
   CitationVerification,
@@ -163,7 +164,7 @@ export function UncertaintyPanel({
                 <span className="mr-2 text-[13px] text-ink-muted">
                   Rank {item.rank}, <span translate="no">{item.service}</span>
                 </span>
-                {item.text}
+                {istTimesInText(item.text)}
               </li>
             ))}
           </ul>

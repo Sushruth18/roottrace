@@ -11,7 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { formatSummaryPreview, formatUtcWindow } from '@/lib/evidenceFormat'
+import { formatSummaryPreview } from '@/lib/evidenceFormat'
 import {
   DRAWER_ID,
   OpenEvidenceContext,
@@ -20,6 +20,7 @@ import {
 import { useEvidenceList } from '@/lib/queries'
 import { isPlainRowClick } from '@/lib/rowClick'
 import { capitalize, humanize } from '@/lib/statusStyles'
+import { formatIstWindow } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import type { HypothesisView, Service } from '@/types/api'
 
@@ -131,7 +132,7 @@ export function EvidenceTile({
                 <TableHead>ID</TableHead>
                 <TableHead>Type</TableHead>
                 <TableHead>Service</TableHead>
-                <TableHead>At (UTC)</TableHead>
+                <TableHead>At (IST)</TableHead>
                 <TableHead>Summary</TableHead>
                 <TableHead>Role</TableHead>
               </TableRow>
@@ -176,7 +177,7 @@ export function EvidenceTile({
                       {item.service ?? '—'}
                     </TableCell>
                     <TableCell className="text-ink-muted">
-                      {formatUtcWindow(item.ts_start, item.ts_end)}
+                      {formatIstWindow(item.ts_start, item.ts_end)}
                     </TableCell>
                     <TableCell title={summary} className="w-full max-w-0 truncate text-ink">
                       {summary}

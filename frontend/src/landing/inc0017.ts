@@ -10,7 +10,8 @@
  *   GET /api/incidents/INC-0018                                   the second round's own alerts
  *
  * Every value sits beside its source: an evidence ID, an alert ID or the record it came from, with the field.
- * Write nothing on the landing page that is not here or in the evaluation report. Times are UTC.
+ * Write nothing on the landing page that is not here or in the evaluation report. Times here are UTC, as
+ * stored; the page shows them in IST.
  *
  * This incident is a fault we injected into our own test shop (ShopLite): payment 1.5.0 was built broken on
  * purpose. The landing page says so.

@@ -13,7 +13,8 @@ import {
   type ActionPhase,
 } from '@/lib/actionState'
 import { doneLine, executingLine, firstAlertToVerified, recoveredLine } from '@/lib/actionStory'
-import { PHASE_LABELS, formatUtcTimestamp } from '@/lib/statusStyles'
+import { PHASE_LABELS } from '@/lib/statusStyles'
+import { formatIstDateTime } from '@/lib/time'
 import { useNow } from '@/lib/useNow'
 import { cn } from '@/lib/utils'
 import type { ActionRecord } from '@/types/api'
@@ -107,7 +108,7 @@ function VerifyingDetails({ action }: { action: ActionRecord }) {
           </p>
         ) : silentSince ? (
           <p className="text-sm font-bold text-warning-text">
-            Nothing has reported on verification since {formatUtcTimestamp(silentSince)}, when the action was
+            Nothing has reported on verification since {formatIstDateTime(silentSince)}, when the action was
             executed. Only the backend decides the outcome; this is still waiting for it.
           </p>
         ) : (
@@ -323,7 +324,7 @@ export function FinishedPanel({ action, firstAlertAt }: { action: ActionRecord; 
       {took ? <p className="text-[15px] text-foreground">{took} from the first alert to verified.</p> : null}
       {reason ? <p className="max-w-prose text-sm wrap-anywhere text-muted-foreground">{reason}</p> : null}
       <p className="max-w-prose text-sm text-muted-foreground">
-        Verified at {formatUtcTimestamp(action.verified_at)}. The services were healthy after the action; that
+        Verified at {formatIstDateTime(action.verified_at)}. The services were healthy after the action; that
         shows recovery, not that the action is why.
       </p>
       <p className="max-w-prose text-sm text-muted-foreground">

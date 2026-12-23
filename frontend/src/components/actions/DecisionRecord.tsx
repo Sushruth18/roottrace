@@ -1,6 +1,7 @@
 import { actionPhase } from '@/lib/actionState'
 import { approverName, type PeopleById } from '@/lib/people'
-import { formatUtcTimestamp } from '@/lib/statusStyles'
+
+import { formatIstDateTime } from '@/lib/time'
 import type { ActionRecord } from '@/types/api'
 
 const DECISION_WORDS = { approve: 'Approved', block: 'Blocked', cancel: 'Cancelled' } as const
@@ -38,7 +39,7 @@ export function DecisionRecord({
         {DECISION_WORDS[approval.decision]} by {approverName(people, approval.user_id)}
         <span className="font-normal text-muted-foreground">
           {' '}
-          at {formatUtcTimestamp(approval.created_at)}
+          at {formatIstDateTime(approval.created_at)}
         </span>
       </p>
       {approval.reason ? (
@@ -51,7 +52,7 @@ export function DecisionRecord({
       ) : null}
       {phase === 'approved' && !approvalExpired && approval.expires_at ? (
         <p className="text-muted-foreground">
-          The approval token expires at {formatUtcTimestamp(approval.expires_at)}.
+          The approval token expires at {formatIstDateTime(approval.expires_at)}.
         </p>
       ) : null}
     </section>

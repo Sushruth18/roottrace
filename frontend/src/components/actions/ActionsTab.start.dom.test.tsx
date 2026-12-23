@@ -204,7 +204,7 @@ describe('an approval that has run out', () => {
 
   it('hides Execute once expires_at has passed, says when, and keeps Cancel', async () => {
     setup([makeAction({ status: 'approved', latest_approval: { ...APPROVAL, expires_at: '2026-12-13T13:49:43Z' } })])
-    expect(await screen.findByText(/the approval expired at 2026-12-13 13:49:43Z/i)).toBeTruthy()
+    expect(await screen.findByText(/the approval expired at 13 Dec 2026, 19:19:43 IST/i)).toBeTruthy()
     expect(executeButton()).toBeNull()
     expect(screen.getByRole('button', { name: 'Cancel action' })).toBeTruthy()
     expect(screen.getByText(reRun)).toBeTruthy()
@@ -297,7 +297,7 @@ describe('verification that stops reporting', () => {
     act(() => {
       vi.advanceTimersByTime(6000)
     })
-    expect(screen.getByText(/nothing has reported on verification since 2026-12-13 13:48:39Z/i)).toBeTruthy()
+    expect(screen.getByText(/nothing has reported on verification since 13 Dec 2026, 19:18:39 IST/i)).toBeTruthy()
     expect(screen.queryByText('Verification is starting.')).toBeNull()
     const progress = screen.getByRole('region', { name: 'Execution progress' })
     expect(within(progress).getByRole('status').textContent).toMatch(/verifying/i)

@@ -11,10 +11,10 @@ import {
   INCIDENT_STATUS_STYLES,
   SEVERITY_LABELS,
   SEVERITY_STYLES,
-  formatUtcTimestamp,
 } from '@/lib/statusStyles'
 import { pageTitle } from '@/lib/pageTitle'
 import type { StreamConnectionState } from '@/lib/useIncidentStream'
+import { formatIstDateTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import type { IncidentSummary, Investigation, InvestigationStatus } from '@/types/api'
 
@@ -86,7 +86,7 @@ export function IncidentHeader({
           </div>
           <h1 className="type-h1 wrap-anywhere text-ink">{incident.title}</h1>
           <p className="text-sm wrap-anywhere text-ink-muted">
-            {alertCount} since first signal {formatUtcTimestamp(incident.opened_at)}
+            {alertCount} since first signal {formatIstDateTime(incident.opened_at)}
             {incident.services.length > 0 ? (
               <>
                 , across <span translate="no">{incident.services.join(', ')}</span>

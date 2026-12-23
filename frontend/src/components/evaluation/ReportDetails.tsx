@@ -1,6 +1,7 @@
 import { Section } from '@/components/layout/Section'
 import { formatInt, systemLabel } from '@/lib/evalView'
-import { formatUtcTimestamp } from '@/lib/statusStyles'
+
+import { formatIstDateTime } from '@/lib/time'
 import type { EvalResults } from '@/types/api'
 
 /** Where the report came from: commit, prompts, token cap. After the results, because it is about the report, not the answer. */
@@ -8,7 +9,7 @@ export function ReportDetails({ report, filename }: { report: EvalResults; filen
   const items: [label: string, value: string][] = [
     ...(filename ? ([['File', filename]] as [string, string][]) : []),
     ['Evaluation', report.eval_id],
-    ['Generated', formatUtcTimestamp(report.generated_at)],
+    ['Generated', formatIstDateTime(report.generated_at)],
     ['Git commit', `${report.git_sha ?? '—'}${report.git_dirty ? ' (uncommitted changes)' : ''}`],
     ['Repetitions (k)', String(report.k ?? '—')],
     ['Raw-log baseline (B1) token cap', typeof report.b1_token_cap === 'number' ? formatInt(report.b1_token_cap) : '—'],

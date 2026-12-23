@@ -47,7 +47,7 @@ export function TopNav() {
         Skip to main content
       </a>
       <Link
-        to="/inbox"
+        to="/"
         translate="no"
         className="group flex items-center gap-2 text-base font-bold text-foreground underline-offset-4"
       >

@@ -175,7 +175,7 @@ export function AuditFilters({
         />
         <TextFilter
           name="since"
-          label="Since (UTC)"
+          label="Since (IST)"
           hint="For example 2026-12-13 or 2026-12-13T13:00"
           value={filters.since ?? ''}
           error={errors?.since}

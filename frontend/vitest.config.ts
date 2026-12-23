@@ -10,7 +10,8 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}'],
     setupFiles: ['./src/test/setup.ts'],
-    // Tests run on the S7 mocks whatever .env.local says.
-    env: { VITE_USE_MOCKS: 'true' },
+    // Tests run on the S7 mocks whatever .env.local says, on a computer clock that is neither IST nor UTC,
+    // so a time shown in the computer's own zone fails them.
+    env: { VITE_USE_MOCKS: 'true', TZ: 'America/Los_Angeles' },
   },
 })

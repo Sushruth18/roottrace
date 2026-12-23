@@ -3,6 +3,7 @@ import { AlertTriangleIcon, InfoIcon, SquareIcon } from 'lucide-react'
 
 import { Tile } from '@/components/incident/Tile'
 import { capitalize } from '@/lib/statusStyles'
+import { formatIstTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { listNames } from '@/lib/words'
 import type { Alert, AlertSeverity, IncidentSummary } from '@/types/api'
@@ -13,12 +14,6 @@ const SEVERITY: Record<AlertSeverity, { Icon: typeof SquareIcon; label: string; 
   critical: { Icon: SquareIcon, label: 'Critical', style: 'fill-critical text-critical' },
   warning: { Icon: AlertTriangleIcon, label: 'Warning', style: 'text-warning' },
   info: { Icon: InfoIcon, label: 'Info', style: 'text-ink-muted' },
-}
-
-/** HH:MM:SSZ, UTC, like the rest of the page. */
-function clock(iso: string): string {
-  const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? iso : date.toISOString().slice(11, 19) + 'Z'
 }
 
 /** The storm while the investigation runs: every alert, landing in order, under the live count. */
@@ -42,7 +37,7 @@ function FiringStorm({ incident, alerts }: { incident: IncidentSummary; alerts: 
               className="rt-row-in flex min-w-0 items-baseline gap-2.5 border-t border-line py-2 text-sm"
             >
               <time dateTime={alert.started_at} className="shrink-0 font-mono text-[13px] text-ink-muted">
-                {clock(alert.started_at)}
+                {formatIstTime(alert.started_at)}
               </time>
               <Icon aria-hidden className={cn('size-3.5 shrink-0 translate-y-0.5', style)} />
               <span className="sr-only">{label}</span>

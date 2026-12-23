@@ -56,10 +56,12 @@ describe('routes', () => {
 })
 
 describe('links into the app', () => {
-  it('the app logo goes to /inbox', async () => {
+  it('the app logo goes to the landing page, and the Inbox stays in the menu', async () => {
     await open('/inbox')
     const link = await screen.findByRole('link', { name: 'Hypocenter' })
-    expect(link.getAttribute('href')).toBe('/inbox')
+    expect(link.getAttribute('href')).toBe('/')
+    const nav = screen.getByRole('navigation', { name: 'Main' })
+    expect(within(nav).getByRole('link', { name: 'Inbox' }).getAttribute('href')).toBe('/inbox')
   })
 
   it('the Inbox nav link goes to /inbox and is the current page there', async () => {

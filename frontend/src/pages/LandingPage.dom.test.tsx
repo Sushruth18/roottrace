@@ -8,6 +8,7 @@ import rawReport from '../../../eval/reports/2026-12-10/results.json'
 import { ThemeProvider } from '@/components/layout/ThemeProvider'
 import { INC17 } from '@/landing/inc0017'
 import { createThemeController } from '@/lib/theme'
+import { formatIstDateTime } from '@/lib/time'
 import { LandingPage } from '@/pages/LandingPage'
 
 function renderLanding() {
@@ -200,12 +201,14 @@ describe('results', () => {
   })
 })
 
-/** Every digit sequence the facts file and the report hold, with ratios also as percentages. */
+/** Every digit sequence the facts file and the report hold, with ratios also as percentages and times also in IST. */
 function traceable(): string {
   const parts: string[] = [JSON.stringify(INC17), JSON.stringify(rawReport)]
   const walk = (value: unknown) => {
     if (typeof value === 'number') {
       parts.push(String(Math.round(value)), (value * 100).toFixed(2).replace(/\.?0+$/, ''), String(Math.round(value * 100)))
+    } else if (typeof value === 'string' && /^\d{4}-\d\d-\d\dT/.test(value)) {
+      parts.push(formatIstDateTime(value)) // the page shows stored UTC times in IST, with the shared formatter
     } else if (value && typeof value === 'object') {
       const { correct, total } = value as { correct?: unknown; total?: unknown }
       if (typeof correct === 'number' && typeof total === 'number' && total > 0) {
@@ -361,8 +364,8 @@ describe('the wording of the run', () => {
   it('gives the rollout and first alert times instead of a computed gap', () => {
     renderLanding()
     const cause = screen.getByRole('heading', { level: 3, name: 'The cause' }).parentElement!
-    expect(cause.textContent).toMatch(/12:21:51/)
-    expect(cause.textContent).toMatch(/12:21:58/)
+    expect(cause.textContent).toMatch(/17:51:51 IST/)
+    expect(cause.textContent).toMatch(/17:51:58 IST/)
     expect(text()).not.toMatch(/seconds before/)
   })
 
@@ -375,7 +378,7 @@ describe('the wording of the run', () => {
   it('says how long the investigation took, and that the other gaps are not its speed', () => {
     renderLanding()
     const run = screen.getByRole('region', { name: 'A real run: INC-0017' })
-    const line = within(run).getByText(/The investigation took from 13:04:23 to 13:06:15/)
+    const line = within(run).getByText(/The investigation took from 18:34:23 IST to 18:36:15 IST/)
     expect(line.textContent).toMatch(/including one model call that timed out and was retried\./)
     expect(line.textContent).toMatch(/People started each step up to the rollback by hand while testing/)
     expect(line.textContent).toMatch(/the other gaps don’t show the tool’s speed/)
@@ -389,7 +392,7 @@ describe('the wording of the run', () => {
     const line = within(run).getByText(/We ran this fault twice that day\./)
     expect(line.textContent).toMatch(/alerts and the cause below are from the first round/)
     expect(line.textContent).toMatch(/approval, rollback and recovery are from the second/)
-    expect(line.textContent).toMatch(/after an earlier rollback had already been verified at 13:33:47/)
+    expect(line.textContent).toMatch(/after an earlier rollback had already been verified at 19:03:47 IST/)
     expect(line.textContent).toMatch(/INC-0018/)
   })
 

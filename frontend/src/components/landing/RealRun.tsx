@@ -5,7 +5,8 @@ import { Band, LandingSection, Prose } from '@/components/landing/LandingSection
 import { StoryDrawing } from '@/components/landing/StoryDrawing'
 import { STORY_H, STORY_W } from '@/landing/story'
 import { INC17, type EvidenceId } from '@/landing/inc0017'
-import { formatCount, percent, utcDate, utcTime } from '@/landing/format'
+import { formatCount, percent } from '@/landing/format'
+import { formatIstDate, formatIstTime } from '@/lib/time'
 import { useStoryMode, useStoryStep } from '@/landing/useStory'
 import { cn } from '@/lib/utils'
 
@@ -125,19 +126,19 @@ export function RealRun() {
           Order had the loudest alert. The fault started in payment.
         </p>
         <Prose>
-          This is a fault we injected into our own test shop, ShopLite, on {utcDate(INC17.incident.firstAlertAt.value)}: a
+          This is a fault we injected into our own test shop, ShopLite, on {formatIstDate(INC17.incident.firstAlertAt.value)}: a
           payment build, version {change.toVersion.value}, that we broke on purpose. Every number below is read from the
-          incident’s record. Times are UTC.
+          incident’s record. Times are IST.
         </Prose>
         <Prose>
           We ran this fault twice that day. The alerts and the cause below are from the first round; the approval,
           rollback and recovery are from the second, after an earlier rollback had already been verified at{' '}
-          {utcTime(INC17.rounds.earlierRollbackVerifiedAt.value)}. The second round’s alerts opened their own incident,{' '}
+          {formatIstTime(INC17.rounds.earlierRollbackVerifiedAt.value)}. The second round’s alerts opened their own incident,{' '}
           <span className="whitespace-nowrap">{INC17.rounds.secondIncident.value}</span>.
         </Prose>
         <Prose>
-          The investigation took from {utcTime(INC17.investigation.startedAt.value)} to{' '}
-          {utcTime(INC17.investigation.finishedAt.value)}, including{' '}
+          The investigation took from {formatIstTime(INC17.investigation.startedAt.value)} to{' '}
+          {formatIstTime(INC17.investigation.finishedAt.value)}, including{' '}
           {INC17.investigation.timedOutCalls.value === 1 ? 'one model call' : `${INC17.investigation.timedOutCalls.value} model calls`}{' '}
           that timed out and was retried. People started each step up to the rollback by hand while testing, so the other
           gaps don’t show the tool’s speed; the recovery check after the rollback ran on its own.
@@ -153,7 +154,7 @@ export function RealRun() {
           lead={
             <>
               {alerts.length} alerts from {services.length} services arrived between{' '}
-              {utcTime(INC17.incident.firstAlertAt.value)} and {utcTime(INC17.incident.lastAlertAt.value)}. The loudest
+              {formatIstTime(INC17.incident.firstAlertAt.value)} and {formatIstTime(INC17.incident.lastAlertAt.value)}. The loudest
               came from {loudest.service}.
             </>
           }
@@ -165,7 +166,7 @@ export function RealRun() {
                 className="flex flex-col gap-1 border-t py-3 first:border-t-0 first:pt-0"
               >
                 <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[15px]">
-                  <span className="font-mono text-[13px] font-medium text-muted-foreground">{utcTime(a.startsAt)}</span>
+                  <span className="font-mono text-[13px] font-medium text-muted-foreground">{formatIstTime(a.startsAt)}</span>
                   <span className="font-bold text-foreground">{a.service}</span>
                   <span className="text-foreground">{a.name}</span>
                   <span className="text-muted-foreground">{a.severity}</span>
@@ -211,8 +212,8 @@ export function RealRun() {
           lead={
             <>
               Hypocenter named {INC17.cause.service.value} {change.toVersion.value} as the likely cause, with{' '}
-              {INC17.cause.confidenceLevel.value} confidence. The rollout landed at {utcTime(change.at.value)}, and the
-              first alert came at {utcTime(INC17.incident.firstAlertAt.value)}. Order’s
+              {INC17.cause.confidenceLevel.value} confidence. The rollout landed at {formatIstTime(change.at.value)}, and the
+              first alert came at {formatIstTime(INC17.incident.firstAlertAt.value)}. Order’s
               errors were payment’s, passed up the call. A checker confirmed that all {INC17.cause.citationsVerified.value}{' '}
               of its {INC17.cause.citations.value} citations exist and fit their claims; that is a check of the evidence,
               not proof of the answer.
@@ -220,10 +221,10 @@ export function RealRun() {
           }
         >
           <EvidenceNote evidenceId="E-C-001">
-            Payment rolled out from {change.fromVersion.value} to {change.toVersion.value} at {utcTime(change.at.value)}.
+            Payment rolled out from {change.fromVersion.value} to {change.toVersion.value} at {formatIstTime(change.at.value)}.
           </EvidenceNote>
           <EvidenceNote evidenceId="E-L-003">
-            A new error line in payment from {utcTime(INC17.log.firstSeen.value)}, seen{' '}
+            A new error line in payment from {formatIstTime(INC17.log.firstSeen.value)}, seen{' '}
             {INC17.log.priorWindowCount.value} times in the window before:{' '}
             <span className="font-mono text-[13px] wrap-anywhere">{INC17.log.line.value}</span>
           </EvidenceNote>
@@ -286,10 +287,10 @@ export function RealRun() {
           title="A person approves"
           lead={
             <>
-              A person confirmed the cause at {utcTime(INC17.review.at.value)}. The proposed fix, rolling payment back to{' '}
+              A person confirmed the cause at {formatIstTime(INC17.review.at.value)}. The proposed fix, rolling payment back to{' '}
               {change.fromVersion.value}, ran first as a dry run on the cluster’s API server. The approver read the change
               and typed the target’s name, <span className="font-mono text-[13px]">{INC17.approval.typedTarget.value}</span>,
-              to approve it at {utcTime(INC17.approval.at.value)}.
+              to approve it at {formatIstTime(INC17.approval.at.value)}.
             </>
           }
         >
@@ -316,7 +317,7 @@ export function RealRun() {
           title="Verified recovery"
           lead={
             <>
-              The executor rolled payment back at {utcTime(INC17.execution.at.value)}. A machine check then watched{' '}
+              The executor rolled payment back at {formatIstTime(INC17.execution.at.value)}. A machine check then watched{' '}
               {v.services.value.join(', ')} until each of them held under {percent(v.maxErrorRatio.value)} 5xx and{' '}
               {v.maxP95Seconds.value} s p95, with no alert firing, for {v.stableSeconds.value} s.
             </>
@@ -324,11 +325,11 @@ export function RealRun() {
         >
           <dl className="grid max-w-md grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[15px]">
             <dt className="text-muted-foreground">Rolled back</dt>
-            <dd className="font-mono text-[13px] font-medium text-foreground">{utcTime(INC17.execution.at.value)}</dd>
+            <dd className="font-mono text-[13px] font-medium text-foreground">{formatIstTime(INC17.execution.at.value)}</dd>
             <dt className="text-muted-foreground">Healthy from</dt>
-            <dd className="font-mono text-[13px] font-medium text-foreground">{utcTime(v.healthySince.value)}</dd>
+            <dd className="font-mono text-[13px] font-medium text-foreground">{formatIstTime(v.healthySince.value)}</dd>
             <dt className="text-muted-foreground">Verified</dt>
-            <dd className="font-mono text-[13px] font-medium text-foreground">{utcTime(v.verifiedAt.value)}</dd>
+            <dd className="font-mono text-[13px] font-medium text-foreground">{formatIstTime(v.verifiedAt.value)}</dd>
           </dl>
         </Step>
       </ol>

@@ -12,7 +12,8 @@ import { UncertaintyPanel } from '@/components/incident/UncertaintyPanel'
 import { InvestigatingTile, RunEndedTile } from '@/components/incident/InvestigatingTile'
 import { Button } from '@/components/ui/button'
 import { EMPTY_RUN, type RunState } from '@/lib/investigationRun'
-import { formatUtcTimestamp, humanize } from '@/lib/statusStyles'
+import { humanize } from '@/lib/statusStyles'
+import { formatIstDateTime, istTimesInText } from '@/lib/time'
 import { useAnswerReveal } from '@/lib/useAnswerReveal'
 import type { StreamConnectionState } from '@/lib/useIncidentStream'
 import { earlierRunLabel, keepsEarlierAnswer, type EarlierRuns } from '@/lib/earlierAnswer'
@@ -175,7 +176,7 @@ export function DiagnosisTab({
       {isReplay ? (
         <p role="status" className="text-sm text-ink-muted">
           Replay of telemetry captured at{' '}
-          {formatUtcTimestamp(
+          {formatIstDateTime(
             investigation.started_at ?? incident.window_start,
             'unknown time',
           )}
@@ -346,7 +347,7 @@ export function DiagnosisTab({
                 </p>
               ) : null}
               <p className="max-w-prose text-[15px] leading-relaxed wrap-anywhere text-ink">
-                {investigation.summary ?? 'Not reported by backend'}
+                {investigation.summary ? istTimesInText(investigation.summary) : 'Not reported by backend'}
               </p>
               <p className="mt-3 text-sm text-ink-muted">
                 {investigation.symptom_services.length === 0 ? (

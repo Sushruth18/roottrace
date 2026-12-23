@@ -25,6 +25,7 @@ import {
   reviewHypothesis,
   verifyAuditChain,
 } from '@/lib/api'
+import { istInputToUtc } from '@/lib/time'
 import type {
   ActionRecord,
   ActionReasonPayload,
@@ -324,13 +325,15 @@ export function useDecideAction(incidentId: string) {
 /**
  * The audit log as pages of AUDIT_PAGE_SIZE, newest first. Each older page asks for before_id = the oldest
  * entry loaded, so a row written meanwhile can neither repeat nor open a gap. The pages are never refetched
- * behind the reader's back (that would shift them); "Refresh" resets to the newest page.
+ * behind the reader's back (that would shift them); "Refresh" resets to the newest page. `since` is typed in
+ * IST and kept so in the URL; the API is sent the UTC instant.
  */
 export function useAuditList(filters: AuditUrlFilters) {
+  const asked = filters.since ? { ...filters, since: istInputToUtc(filters.since) } : filters
   return useInfiniteQuery({
     queryKey: queryKeys.auditList(filters),
     queryFn: ({ pageParam }) =>
-      listAuditLog({ ...filters, limit: AUDIT_PAGE_SIZE, ...(pageParam === null ? {} : { before_id: pageParam }) }),
+      listAuditLog({ ...asked, limit: AUDIT_PAGE_SIZE, ...(pageParam === null ? {} : { before_id: pageParam }) }),
     initialPageParam: null as number | null,
     getNextPageParam: (lastPage) =>
       lastPage.length >= AUDIT_PAGE_SIZE ? lastPage[lastPage.length - 1].id : undefined,

@@ -60,7 +60,7 @@ describe('a failed re-run with an earlier answer', () => {
   it('labels it as from the earlier run, with that run\'s start time', () => {
     mount({ investigation: failed, earlier })
     const label = within(earlierCard() as HTMLElement).getByText(/^From the earlier run/)
-    expect(label.textContent).toBe('From the earlier run, started 2026-12-05 14:13:00Z')
+    expect(label.textContent).toBe('From the earlier run, started 5 Dec 2026, 19:43:00 IST')
   })
 
   it('has no review or approval controls', () => {
@@ -107,7 +107,7 @@ describe('a run with its own answer', () => {
   })
 })
 
-const LABEL = 'From the earlier run, started 2026-12-05 14:13:00Z'
+const LABEL = 'From the earlier run, started 5 Dec 2026, 19:43:00 IST'
 const mapTile = () => screen.getByRole('region', { name: 'Service map' })
 const actionTile = () => screen.getByRole('region', { name: 'Proposed action' })
 
@@ -118,7 +118,7 @@ describe('what still comes from the earlier run', () => {
     expect(await within(map).findByText(LABEL)).toBeTruthy()
     // The origin drawn is the earlier answer's service, and the drawing says where it is from.
     const graph = await within(map).findByRole('group', { name: /^Service map:/ })
-    expect(graph.getAttribute('aria-label')).toMatch(/payment is the likely origin, from the earlier run, started 2026-12-05 14:13:00Z\./)
+    expect(graph.getAttribute('aria-label')).toMatch(/payment is the likely origin, from the earlier run, started 5 Dec 2026, 19:43:00 IST\./)
   })
 
   it('labels the proposed action, which the earlier run proposed', async () => {
@@ -139,7 +139,7 @@ describe('what still comes from the earlier run', () => {
       { id: s7Investigation.id, status: 'done', mode: 'live', started_at: '2026-12-04T09:00:00Z', finished_at: null },
     ]
     mount({ investigation: failed, earlier: null, runs })
-    expect(await within(actionTile()).findByText('From the earlier run, started 2026-12-04 09:00:00Z')).toBeTruthy()
+    expect(await within(actionTile()).findByText('From the earlier run, started 4 Dec 2026, 14:30:00 IST')).toBeTruthy()
   })
 
   it('labels nothing when the run has its own answer', async () => {

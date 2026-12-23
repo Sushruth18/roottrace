@@ -19,7 +19,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   executeAction: vi.fn(),
 }))
 
-const LABEL = 'From the earlier run, started 2026-12-05 14:13:00Z'
+const LABEL = 'From the earlier run, started 5 Dec 2026, 19:43:00 IST'
 // The fixture action belongs to run inv-1.
 const ctx: EarlierRuns = {
   latestId: 'inv-2',

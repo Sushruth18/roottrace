@@ -2,7 +2,8 @@
  * After a re-run ends without an answer, the page keeps the earlier run's answer below the failure,
  * read-only (DESIGN.md, "Failed re-run"). These pick when, and which run.
  */
-import { formatUtcTimestamp } from '@/lib/statusStyles'
+
+import { formatIstDateTime } from '@/lib/time'
 import type { HypothesisView, InvestigationSummary } from '@/types/api'
 
 /** The latest run ended without hypotheses of its own: failed, or degraded with nothing ranked. */
@@ -36,7 +37,7 @@ export interface EarlierRuns {
 
 /** The one wording for anything shown from an earlier run: the earlier answer's heading uses it too. */
 export function earlierRunLabel(startedAt: string | null | undefined): string {
-  return `From the earlier run, started ${formatUtcTimestamp(startedAt, 'at an unknown time')}`
+  return `From the earlier run, started ${formatIstDateTime(startedAt, 'at an unknown time')}`
 }
 
 /**

@@ -17,6 +17,7 @@
 
 import { approverName, peopleById } from '@/lib/people'
 import { actionNoun, capitalize, humanize } from '@/lib/statusStyles'
+import { formatIstDate, istDayKey } from '@/lib/time'
 import { TRUST_LINES } from '@/lib/trustLine'
 import type { ActionRecord, Alert, EvidenceItem, Investigation, Service } from '@/types/api'
 
@@ -208,8 +209,8 @@ export function buildTimeline({ alerts, investigation, actions, evidence }: Time
   }
 
   // Oldest first. Array.sort is stable, so entries of one moment keep the order they were added in:
-  // for an action that is the order of its life. A time with an offset is rewritten in UTC, so the clock
-  // and the day lines, which read the string, say UTC; one already in UTC keeps its full precision.
+  // for an action that is the order of its life. A time with an offset is rewritten in UTC, so every `at`
+  // is one kind of string; one already in UTC keeps its full precision. The page shows them in IST.
   return entries
     .map((entry) => (/Z$/i.test(entry.at) ? entry : { ...entry, at: new Date(entry.at).toISOString() }))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
@@ -218,7 +219,7 @@ export function buildTimeline({ alerts, investigation, actions, evidence }: Time
 // ---- Layout: days and gaps ----------------------------------------------------------------------
 
 export type TimelineRow =
-  | { type: 'day'; date: string }
+  | { type: 'day'; date: string } // the IST date, "13 Dec 2026"
   | { type: 'gap'; label: string }
   | { type: 'entry'; entry: TimelineEntry }
 
@@ -240,17 +241,17 @@ export function formatGap(ms: number): string | null {
   return `${parts.filter(([n]) => n !== 0).map(([n, unit]) => `${n} ${unit}`).join(' ')} later`
 }
 
-/** The entries with a date line where the day changes and a gap line where a long wait fell between two. */
+/** The entries with a date line where the IST day changes and a gap line where a long wait fell between two. */
 export function withGaps(entries: readonly TimelineEntry[]): TimelineRow[] {
   const rows: TimelineRow[] = []
   let previous: TimelineEntry | null = null
   for (const entry of entries) {
-    const day = entry.at.slice(0, 10)
+    const day = istDayKey(entry.at)
     if (previous) {
       const gap = formatGap(Date.parse(entry.at) - Date.parse(previous.at))
       if (gap) rows.push({ type: 'gap', label: gap })
     }
-    if (!previous || previous.at.slice(0, 10) !== day) rows.push({ type: 'day', date: day })
+    if (!previous || istDayKey(previous.at) !== day) rows.push({ type: 'day', date: formatIstDate(entry.at) })
     rows.push({ type: 'entry', entry })
     previous = entry
   }

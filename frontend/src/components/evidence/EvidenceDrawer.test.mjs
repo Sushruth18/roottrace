@@ -134,12 +134,14 @@ test('it shows everything the item has', () => {
     id(2),
     'Log cluster',
     'payment',
-    '2026-12-13 12:22:23Z to 2026-12-13 12:25:33Z',
+    '13 Dec 2026, 17:52:23 IST to 13 Dec 2026, 17:55:33 IST',
     'log cluster 2',
     '{service_name="payment"}',
     'ERROR',
     'line 2',
     'http://localhost:3100/explore',
+    'Raw item (UTC)',
+    'Query (UTC)',
   ]) {
     assert.ok(shown.includes(part), part)
   }

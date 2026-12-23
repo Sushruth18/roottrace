@@ -38,7 +38,7 @@ test('the first alert time is labelled "first signal"', () => {
       }),
     ),
   ).replaceAll('<!-- -->', '')
-  assert.ok(html.includes('first signal 2026-12-05 14:27:40Z'))
+  assert.ok(html.includes('first signal 5 Dec 2026, 19:57:40 IST'))
   assert.ok(!html.includes('opened '))
 })
 

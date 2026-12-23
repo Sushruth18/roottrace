@@ -53,11 +53,11 @@ describe('runLabelFor', () => {
   }
 
   it('says "From the earlier run" with the earlier answer\'s start time for anything from that run', () => {
-    expect(runLabelFor(ctx, 'b')).toBe('From the earlier run, started 2026-12-05 14:13:00Z')
+    expect(runLabelFor(ctx, 'b')).toBe('From the earlier run, started 5 Dec 2026, 19:43:00 IST')
   })
 
   it("uses an older run's own start time", () => {
-    expect(runLabelFor(ctx, 'a')).toBe('From the earlier run, started 2026-12-04 09:00:00Z')
+    expect(runLabelFor(ctx, 'a')).toBe('From the earlier run, started 4 Dec 2026, 14:30:00 IST')
   })
 
   it('labels nothing from the latest run, nothing it cannot place, and nothing without a failed re-run', () => {

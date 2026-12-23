@@ -426,12 +426,12 @@ Nothing goes below h3. Dialogs have their own h2 title.
 - **Size:** 16px minimum. 24px in the header, 40px on the 404 page.
 - **Clear space:** one dot (a quarter of the logo's size) on every side, with nothing else inside it.
 - **Where:** the app's header, the landing page's header, the 404 page, the tab icon and the share image, nowhere else. The app has no loading screen of its own today; if one is added, it may show the logo too.
-- **Header:** the logo, then the name in the wordmark style (16px, 700, `ink`, underline on hover), as one link to the Inbox (`/inbox`); on the landing page it links to `/`. Its accessible name is the name; the svg is `aria-hidden`. The logo is moved down 0.5px so it overhangs the name's cap height and baseline equally. At 390px both still fit on the header's first row. Should they ever not fit, show the logo alone and keep the name as the link's accessible name.
+- **Header:** the logo, then the name in the wordmark style (16px, 700, `ink`, underline on hover), as one link to the landing page (`/`), in the app and on the landing page alike. The Inbox is reached from the nav's Inbox link. Its accessible name is the name; the svg is `aria-hidden`. The logo is moved down 0.5px so it overhangs the name's cap height and baseline equally. At 390px both still fit on the header's first row. Should they ever not fit, show the logo alone and keep the name as the link's accessible name.
 - **Don't:** no other colours, no effects (shadow, glow, gradient, outline) and no animation. Never green. No blast imagery: no shock rings, rays, cracks or explosions.
 
 ### Tile
 - White (night: `tile-night`) with a 1px `line` border, 18px radius and 24px padding.
-- Its heading is h2 at the top left, with any meta (for example "Window 10:00 to 10:14Z") at the top right in muted label size.
+- Its heading is h2 at the top left, with any meta (for example "Window 15:30 to 15:44 IST") at the top right in muted label size.
 
 ### Answer tile and the trust ladder
 - The tile's border is an SVG rect drawn over it, so the dash pattern, width and colour can animate.
@@ -459,9 +459,9 @@ Each state also has a text tag in the meta row, with the same border and the sta
 ### Failed re-run
 - When the latest run ended without an answer (failed, or degraded with no hypotheses), the answer slot shows that run's failure tile first, then the earlier run's answer below it.
 - The earlier run is the newest other run that finished done or degraded, from `GET /api/incidents/{id}/investigations`, with its detail from `GET /api/investigations/{id}`. Nothing is fetched unless the latest run ended without an answer.
-- The earlier answer is the same answer tile, read-only: a first line "From the earlier run, started <UTC time>", its own status tag, trust line, "Written by" and "What we don't know", and **no Review button and no review or approval controls**. Its accessible name is "Earlier answer, hypothesis 1", so it is never taken for the current answer.
+- The earlier answer is the same answer tile, read-only: a first line "From the earlier run, started <IST time>", its own status tag, trust line, "Written by" and "What we don't know", and **no Review button and no review or approval controls**. Its accessible name is "Earlier answer, hypothesis 1", so it is never taken for the current answer.
 - Its chips open the drawer on the earlier run's evidence; the drawer's "Cited by" follows that run too.
-- **Everything else that still comes from an earlier run says so**, with the same words and time as the earlier answer's first line ("From the earlier run, started <UTC time>", one function, `earlierRunLabel`), in 13px bold ink:
+- **Everything else that still comes from an earlier run says so**, with the same words and time as the earlier answer's first line ("From the earlier run, started <IST time>", one function, `earlierRunLabel`), in 13px bold ink:
   - the service map: the origin drawn is the earlier answer's service (the corrected one, if a person corrected it), with "Likely origin: From the earlier run, started …" under the graph, and the same words in the graph's `aria-label`. The topology's own origin is not drawn then: the backend takes it from the latest run's rank 1, which this run does not have. With no earlier answer, no origin is drawn.
   - the proposed action, on the Diagnosis tab's tile, on the Actions tab's card and in its approval dialog. An action belongs to the run in its `investigation_id`; an action of an older run takes that run's start time, from the run list. An action whose `investigation_id` is missing, or is the latest run, has no label: nothing is guessed. Dry-run and approval work as before, as far as the backend allows them; the card's "Written by" is the earlier run's model.
 - None of these labels shows unless the latest run ended without an answer.
@@ -602,6 +602,19 @@ A stepper in the incident header: Queued, Collecting, Scoring, Gemini, Verifying
 - There is no System option. Light and dark only, light by default.
 - Switching adds a `switching` class to `<html>` for one frame to suppress transitions, so colours don't animate.
 - The `theme-color` meta tag (the phone's browser bar) follows the theme: ThemeProvider sets it to the `--rt-tile` value of the theme in use, read from the token.
+
+### Times
+- **Every time on the site is IST (Asia/Kolkata)**, whatever the computer's own zone is: app pages, the landing page and the mocks alike. Never "Z", never UTC, never the browser's local time. The API stores and sends UTC; only what is shown changes.
+- **One formatter, `src/lib/time.ts`.** Nothing else turns a timestamp into text (no `toISOString().slice`, no `toLocaleString` on a date):
+  - `formatIstDateTime`: "23 Dec 2026, 21:00:38 IST", the default for a moment.
+  - `formatIstTime`: "21:00:38 IST", where the date is clear from what is around it (a sentence about one day, the storm's alert list).
+  - `formatIstClock` and `formatIstWindow`: "21:00:38" and "17:51:51 – 17:52:50", only in a column, heading or note that says IST ("At (IST)", "Times are IST.").
+  - `formatIstDate`: "23 Dec 2026", for day lines and the landing page's date.
+  - The day is the IST day: the Timeline's day lines change at midnight IST, not midnight UTC. Month names are fixed English ("Sep", never "Sept"); the day has no leading zero; the hour runs 00 to 23.
+- **UTC times inside AI-written text** (explanations, citation claims, summaries, what we don't know, action rationale and effect) are shown in IST by `istTimesInText`, with the precision they were written with: "12:21:51Z" reads "17:51:51 IST", "2026-12-22T18:30Z" reads "23 Dec 2026, 00:00 IST". Only the display changes; the stored text never does. `MechanismText` does it for every chip-bearing text.
+- **Typed times are IST too.** The Audit page's "Since (IST)" takes a date or date and time in IST and keeps it in the URL as typed; the API is sent the UTC instant ("2026-12-13" asks for `2026-12-12T18:30:00Z`). A value that names its own zone, or is not a date, is sent as typed, so the API's 422 explains it.
+- **Raw payloads, queries and hashes are shown as stored**, never rewritten, and labelled UTC: the evidence drawer's "Raw item (UTC)" and "Query (UTC)", the audit entry's "Payload and hashes as stored, in UTC.", and the Submit alert dialog's "Start time, ISO 8601 in UTC".
+- The landing page uses the same `lib/time` (it has no imports, so it brings none of the app with it).
 
 ## Theme setup (React, shadcn, Tailwind v4)
 
@@ -772,3 +785,5 @@ These rules stay as they are:
 | 2026-12-23 | Landing result bars: Hypocenter in `link`, the raw-log baseline in `ink-muted`; names and values stay in text | Requested by Sushruth. Both fills are 3:1 or more on the floor and the tile in both themes |
 | 2026-12-23 | After the first live run (INC-0019): the storm says "so far" while alerts fire and the incident and Inbox re-read every 5 s; the action card names the approver, says what the executor is doing with the time since approval, brings its progress into view once, drops "still blocking" once healthy, caps the countdown at the window and ends with a finished message at its top | Requested by Sushruth. The storm called alerting services quiet, an approver showed as an ID, and nothing visible happened for about 50 s after the approval |
 | 2026-12-23 | The landing page's run is a scroll story: one pinned drawing from 1100px with motion allowed, a still drawing per step elsewhere; the hero trace draws itself once on first load | Requested by Sushruth. Shows the storm-to-cause idea in the hero's own style while every step stays ordinary text. Drawn only from the facts file, so a cleaner run replaces INC-0017 by editing that file. No green: the recovery is the trace going flat |
+| 2026-12-23 | Every time on the site is shown in IST with one formatter (`lib/time`), including UTC times inside AI-written text; the Audit "Since" field is typed in IST and sent as UTC; raw payloads, queries and hashes stay as stored and are labelled UTC (see Times) | Requested by Sushruth |
+| 2026-12-23 | The app header's logo and name link to the landing page (`/`); the Inbox stays in the nav | Requested by Sushruth |

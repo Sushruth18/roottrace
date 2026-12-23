@@ -1,6 +1,7 @@
 import { Link, useNavigate } from 'react-router'
 
 import { Badge } from '@/components/ui/badge'
+import { formatIstDateTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { TableCell, TableRow } from '@/components/ui/table'
 import { isPlainRowClick } from '@/lib/rowClick'
@@ -9,7 +10,6 @@ import {
   INCIDENT_STATUS_STYLES,
   SEVERITY_LABELS,
   SEVERITY_STYLES,
-  formatUtcTimestamp,
   isActiveIncident,
 } from '@/lib/statusStyles'
 import type { IncidentSummary } from '@/types/api'
@@ -74,7 +74,7 @@ export function IncidentRow({ incident }: { incident: IncidentSummary }) {
       )}
       <TableCell className="text-sm text-foreground">{incident.alert_count}</TableCell>
       <TableCell className="text-[13px] text-muted-foreground">
-        {formatUtcTimestamp(incident.opened_at)}
+        {formatIstDateTime(incident.opened_at)}
       </TableCell>
     </TableRow>
   )

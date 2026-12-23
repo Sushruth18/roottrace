@@ -52,10 +52,10 @@ function heardAndSeen(): string {
 }
 
 describe('the header', () => {
-  it('has one link to the Inbox named Hypocenter, with the logo hidden from screen readers', async () => {
+  it('has one link to the landing page named Hypocenter, with the logo hidden from screen readers', async () => {
     await open('/inbox')
     const link = await screen.findByRole('link', { name: 'Hypocenter' })
-    expect(link.getAttribute('href')).toBe('/inbox')
+    expect(link.getAttribute('href')).toBe('/')
     const svg = link.querySelector('svg')
     expect(svg).not.toBeNull()
     expect(svg!.getAttribute('aria-hidden')).toBe('true')

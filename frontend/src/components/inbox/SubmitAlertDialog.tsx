@@ -139,7 +139,7 @@ export function SubmitAlertDialog() {
           </div>
 
           <div className="grid gap-2">
-            <Label htmlFor="alert-starts-at">Start time, ISO 8601 (optional)</Label>
+            <Label htmlFor="alert-starts-at">Start time, ISO 8601 in UTC (optional)</Label>
             <Input
               id="alert-starts-at"
               placeholder="2026-12-02T15:00:00Z"

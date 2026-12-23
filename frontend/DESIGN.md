@@ -709,10 +709,11 @@ The page at `/` (`src/pages/LandingPage.tsx`), for judges and on-call engineers 
   - hover and controls 160ms
   - drawer open 200ms, close 160ms
   - fold 560ms, land 520ms
-  - alert rows staggered 60ms apart
+  - the answer's cross-fade 200ms, inside the land
+  - alert rows staggered 60ms apart, only the first time an incident's storm is drawn: coming back to the tab does not replay it, and an alert that joins later lands at once
 - **The one authored moment, storm to one answer:**
   1. Alerts land one by one in the full-width storm tile while the count climbs in `critical-text`, the investigating tile walks its steps, and map nodes pick up the warning outline.
-  2. When the investigation reaches `done` (or `degraded`), one `document.startViewTransition` runs. The storm folds into "1 incident" at its slot (the top right), the investigating tile morphs into the answer through the shared `rt-answer` name, and rank 2 lands under the map.
+  2. When the investigation reaches `done` (or `degraded`), one `document.startViewTransition` runs. The storm folds into "1 incident" at its slot (the top right), the investigating tile morphs into the answer through the shared `rt-answer` name (the two cross-fade in the first 200ms, so no text is seen twice), and rank 2 lands under the map, rising 6px as it fades in, as the alert rows do.
   3. The origin node turns critical with its label.
   4. About 900ms later the trust line's dashes close from proposed to evidence-verified.
 
@@ -721,7 +722,7 @@ The page at `/` (`src/pages/LandingPage.tsx`), for judges and on-call engineers 
   - The hero trace draws itself once, on the first load: a mask's dash runs over `--rt-dur-draw` (900ms) `ease-in-out`. Not when the reader comes back to `/` in the same visit.
   - The run's scroll story moves between steps with transitions only (so a scroll back mid-change reverses from where it is): spikes rise and settle by `scaleY` over the fold (560ms, `ease-in-out`), lines draw by a mask's dash offset over 520ms `ease-in-out`, labels, the dot and the ring fade (the dot and ring also scale from 0.6) over `--rt-dur-fade` (240ms, `ease-out`). Each step's parts are delayed in order (line, then dot, then label) and leave in reverse order. Only transform, opacity and dash offset change: nothing is laid out again.
   - A load or a jump part-way down, or a scroll past more than one step at once, shows the step at once, with no transition.
-- **After an approval:** the card brings its execution progress into view once, its top below the sticky header (the page's scroll padding): smooth, or instant under reduced motion. If the person scrolls first (wheel, touch or a scroll key), it does not scroll, and it never scrolls again for that approval.
+- **After an approval:** the card brings its execution progress into view once, its top below the sticky header (the page's scroll padding): smooth, or instant under reduced motion. If the whole progress is already on screen below the header, the page stays still. If the person scrolls first (wheel, touch or a scroll key), it does not scroll, and it never scrolls again for that approval.
 - **Step tracker:** its line fills over 300ms (`ease-out`, a transform) when a step event arrives, and the current dot's ring pulses gently. Neither runs under reduced motion.
 - With reduced motion, the final state shows at once.
 

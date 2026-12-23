@@ -146,7 +146,7 @@ export function EvidenceDrawer({
       onKeyDown={onArrows}
       className={cn(
         'vt-drawer fixed top-[var(--rt-header-height,3.5rem)] right-0 bottom-0 z-40 w-[min(480px,100vw)] flex-col border-l-[1.5px] border-line-strong bg-tile text-ink shadow-drawer',
-        'transition-[translate,display] transition-discrete ease-[cubic-bezier(0.16,1,0.3,1)]',
+        'transition-[translate,display] transition-discrete ease-(--rt-ease-out)',
         isOpen
           ? 'flex translate-x-0 duration-200 starting:translate-x-full'
           : 'hidden translate-x-full duration-[160ms]',

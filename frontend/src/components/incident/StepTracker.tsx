@@ -89,7 +89,7 @@ export function StepTracker({
               >
                 <span
                   className={cn(
-                    'absolute inset-0 origin-left rounded-full bg-link motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out',
+                    'absolute inset-0 origin-left rounded-full bg-link motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-(--rt-ease-out)',
                     line === 'filled' ? 'scale-x-100' : 'scale-x-0',
                   )}
                 />

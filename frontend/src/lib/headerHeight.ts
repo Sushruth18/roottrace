@@ -9,3 +9,9 @@ export function publishHeaderHeight(header: HTMLElement) {
   observer.observe(header)
   return () => observer.disconnect()
 }
+
+/** The sticky header's height in px, as published above (56 until it has been measured). */
+export function headerHeight(): number {
+  const value = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--rt-header-height'))
+  return Number.isFinite(value) ? value : 56
+}

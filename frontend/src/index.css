@@ -265,7 +265,13 @@ main:focus-visible,
 [data-sonner-toast]:focus-visible {
   outline: 2px solid var(--rt-link) !important;
 }
-/* Drawer and dialog open/close are the only motion left; turn even those off on request. */
+/*
+ * Reduced motion: every final state shows at once (DESIGN.md, Motion). This stops each transition and
+ * keyframe in the app: control hovers and presses, the evidence drawer, dialogs, popovers and toasts, the
+ * alert rows, the trust line and the landing page. The step tracker's fill and pulse are motion-safe only,
+ * the storm-to-answer view transition is not started at all (answerReveal.ts), and the rules at the end of
+ * this file cover its pseudo-elements. Scrolls from code jump instead of gliding.
+ */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -287,6 +293,7 @@ main:focus-visible,
   --rt-dur-fold: 560ms;
   --rt-dur-land: 520ms;
   --rt-dur-fade: 240ms;
+  --rt-dur-swap: 200ms;
   --rt-dur-draw: 900ms;
   --rt-row-stagger: 60ms;
 }
@@ -385,8 +392,19 @@ main:focus-visible,
   }
 }
 .rt-row-in {
-  animation: rt-row-in 240ms var(--rt-ease-out) backwards;
+  animation: rt-row-in var(--rt-dur-fade) var(--rt-ease-out) backwards;
   animation-delay: calc(var(--i, 0) * var(--rt-row-stagger));
+}
+
+/*
+ * The answer's trust line (TrustLine.tsx). When the status changes, as when verification turns proposed
+ * into evidence-verified, the dashes close; the width and colour change with them, over the same time.
+ */
+.rt-trust-line {
+  transition:
+    stroke-dasharray var(--rt-dur-land) var(--rt-ease-in-out),
+    stroke-width var(--rt-dur-land) var(--rt-ease-in-out),
+    stroke var(--rt-dur-land) var(--rt-ease-in-out);
 }
 
 /*
@@ -424,6 +442,15 @@ html.rt-reveal .vt-drawer {
   animation-duration: var(--rt-dur-land);
   animation-timing-function: var(--rt-ease-out);
 }
+/*
+ * The Investigating tile and the answer cross-fade in the first 200ms of the morph, together, so their text
+ * is never seen twice while the box moves (and the tile never shows the floor through it).
+ */
+::view-transition-old(rt-answer),
+::view-transition-new(rt-answer) {
+  animation-duration: var(--rt-dur-swap);
+  animation-timing-function: var(--rt-ease-out);
+}
 ::view-transition-group(rt-storm),
 ::view-transition-group(rt-map) {
   animation-duration: var(--rt-dur-fold);
@@ -432,6 +459,10 @@ html.rt-reveal .vt-drawer {
 ::view-transition-group(rt-others) {
   animation-duration: var(--rt-dur-land);
   animation-timing-function: var(--rt-ease-out);
+}
+/* Rank 2 is new on the page: it lands as the alert rows do, rising 6px as it fades in. */
+::view-transition-new(rt-others) {
+  animation: rt-row-in var(--rt-dur-land) var(--rt-ease-out) both;
 }
 ::view-transition-group(rt-drawer) {
   animation: none;

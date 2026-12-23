@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 
 import { prefersReducedMotion } from '@/lib/answerReveal'
+import { headerHeight } from '@/lib/headerHeight'
 
 /** Keys that scroll the page. Pressing one means the person is moving on their own. */
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
@@ -9,7 +10,8 @@ const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home
  * Brings `target` into view once, after `arm()`: as soon as it is on the page (it may arrive a few reads
  * later), aligned to the top below the sticky header (the page's scroll padding is the header's height),
  * gliding unless the person prefers reduced motion. If they scroll first (wheel, touch or a scroll key),
- * it does nothing: their place wins. It never scrolls a second time for one arm().
+ * it does nothing: their place wins. If the whole target is already on screen below the header, nothing
+ * needs to move, so it does not scroll either. It never scrolls a second time for one arm().
  *
  * `shown` is anything that changes when the target may have appeared.
  */
@@ -43,6 +45,8 @@ export function useBringIntoViewOnce(target: RefObject<HTMLElement | null>, show
     const element = target.current
     if (!disarm.current || !element) return
     stop()
+    const box = element.getBoundingClientRect()
+    if (box.top >= headerHeight() && box.bottom <= window.innerHeight) return
     element.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'instant' : 'smooth' })
   }, [target, shown, armedAt, stop])
 

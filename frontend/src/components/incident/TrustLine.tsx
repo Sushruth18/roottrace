@@ -40,7 +40,8 @@ export function TrustLine({ status }: { status: HypothesisStatus }) {
         fill="none"
         strokeWidth={width}
         strokeDasharray={dashed ? '9 7' : '9 0'}
-        className={STROKES[tone]}
+        // rt-trust-line: the dashes close over --rt-dur-land when the status changes (index.css).
+        className={cn('rt-trust-line', STROKES[tone])}
         style={{
           x: '1.5px',
           y: '1.5px',

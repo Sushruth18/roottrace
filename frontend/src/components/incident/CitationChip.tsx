@@ -39,7 +39,7 @@ function chipState(verification: CitationVerification | undefined, contradicts: 
 }
 
 const CHIP =
-  'inline-flex h-6 shrink-0 items-center gap-1 rounded-chip border-[1.5px] px-1.5 align-baseline font-mono text-[13px] font-medium whitespace-nowrap text-ink transition-[background-color,transform] duration-[120ms] hover:bg-link-tint active:translate-y-px aria-expanded:bg-link-tint aria-expanded:outline-2 aria-expanded:outline-offset-1 aria-expanded:outline-link aria-expanded:outline-solid'
+  'inline-flex h-6 shrink-0 items-center gap-1 rounded-chip border-[1.5px] px-1.5 align-baseline font-mono text-[13px] font-medium whitespace-nowrap text-ink transition-[background-color,translate] duration-[120ms] hover:bg-link-tint active:translate-y-px aria-expanded:bg-link-tint aria-expanded:outline-2 aria-expanded:outline-offset-1 aria-expanded:outline-link aria-expanded:outline-solid'
 
 export interface CitationChipProps {
   evidenceId: string

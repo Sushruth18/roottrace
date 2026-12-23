@@ -108,7 +108,7 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
         {decided.verdict === 'confirm'
           ? `You confirmed hypothesis ${rank}.`
           : decided.verdict === 'reject'
-            ? `You rejected hypothesis ${rank}. Its action is blocked.`
+            ? `You rejected hypothesis ${rank}. The server will not dry-run or approve an action proposed for it.`
             : `You corrected hypothesis ${rank}: the origin is ${decided.service}, ${humanize(decided.category ?? '')}.`}
       </p>
     )
@@ -215,7 +215,7 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
   return (
     <div data-review-block="" className={cn('flex flex-col gap-3', last && LAST)}>
       <p className="text-[13px] text-ink-muted">
-        Review is optional. Rejecting blocks the action; correcting limits it to the service you choose.
+        Review is optional. Rejecting stops its action from being dry-run or approved; correcting limits it to the service you choose.
       </p>
       {can('confirm') ? (
         <div className="grid gap-1.5">

@@ -32,6 +32,8 @@ export interface MockRunState {
   finishedAt: string | null
   reason: string | null
   evidenceCount: number | null
+  /** Where the run reads telemetry, as the collecting step says: the investigation's mode (live or bundle). */
+  telemetry: string
 }
 
 interface Beat {
@@ -44,7 +46,7 @@ interface Beat {
 
 // Roughly what a real run takes: Gemini is most of it.
 const HEAD: Beat[] = [
-  { wait: 1200, step: 'collecting', detail: () => ({ source: 'live' }) },
+  { wait: 1200, step: 'collecting', detail: (s) => ({ source: s.telemetry }) },
   { wait: 6000, step: 'scoring' },
   { wait: 3000, step: 'gemini', detail: (s) => ({ evidence: s.evidenceCount }) },
 ]
@@ -143,10 +145,11 @@ export function ensureFirstMockRun(
   investigationId: string,
   evidenceCount: number,
   onStep?: MockRunStepHook,
+  telemetry = 'live',
 ) {
   if (firstRunStarted || !firstMockRunPlays()) return
   firstRunStarted = true
-  startMockRun(incidentId, investigationId, evidenceCount, onStep)
+  startMockRun(incidentId, investigationId, evidenceCount, onStep, telemetry)
 }
 
 export function startMockRun(
@@ -154,6 +157,7 @@ export function startMockRun(
   investigationId: string,
   evidenceCount: number,
   onStep?: MockRunStepHook,
+  telemetry = 'live',
 ) {
   const scenario = mockRunScenario()
   if (scenario === null) return
@@ -165,6 +169,7 @@ export function startMockRun(
     finishedAt: null,
     reason: null,
     evidenceCount: null,
+    telemetry,
   }
   runs.set(investigationId, state)
   connection = 'live'

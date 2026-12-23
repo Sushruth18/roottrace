@@ -1,3 +1,4 @@
+import { hypothesisPolicyRefusal } from '@/lib/actionPolicy'
 import { ApiError } from '@/lib/apiError'
 import {
   ensureFirstMockRun,
@@ -254,6 +255,7 @@ export async function mockGetIncident(id: string): Promise<IncidentDetail> {
     s7Investigation.id,
     s7Investigation.evidence_ids.length,
     recordRunStep(id, s7Investigation.id),
+    s7Investigation.mode ?? 'live',
   )
   const alerts = alertsState.filter((a) => a.incident_id === id)
   const stored =
@@ -499,7 +501,7 @@ export async function mockRerunInvestigation(
       })
     }
     // A scripted run plays out again instead of finishing at once, and records itself as it goes.
-    startMockRun(incidentId, nextId, cloned.evidence_ids.length, recordRunStep(incidentId, nextId))
+    startMockRun(incidentId, nextId, cloned.evidence_ids.length, recordRunStep(incidentId, nextId), cloned.mode ?? 'live')
     return { investigation_id: nextId, status: 'queued' }
   }
 
@@ -743,11 +745,28 @@ export async function mockListActions(incidentId: string): Promise<ActionRecord[
     .map((a) => ({ ...a, params: { ...a.params } }))
 }
 
+/**
+ * Like evaluate_policy in queue_dry_run_action and approve_action: a hypothesis a person rejected (or corrected
+ * to another service, or one the evidence does not support) gets its action neither a dry-run nor an approval.
+ * The action's status stays as it is.
+ */
+function refuseByPolicy(action: ActionRecord) {
+  if (!action.hypothesis_id) return
+  let hypothesis: Investigation['hypotheses'][number] | undefined
+  for (const inv of investigationsById.values()) {
+    hypothesis = inv.hypotheses.find((h) => h.id === action.hypothesis_id) ?? hypothesis
+  }
+  if (!hypothesis) return
+  const reason = hypothesisPolicyRefusal(hypothesis, action.target)
+  if (reason) throw new ApiError(409, reason, 'policy_denied')
+}
+
 export async function mockDryRunAction(actionId: string): Promise<ActionRecord> {
   const current = findAction(actionId)
   if (current.status !== 'proposed') {
     throw invalidTransition(current.status, 'dry_run', ['proposed'])
   }
+  refuseByPolicy(current)
   appendAudit('user', 'action.dry_run_requested', 'action', actionId, { incident_id: current.incident_id }, MOCK_USER_ID)
   // 202: the worker answers later, and the status moves then.
   setTimeout(() => {
@@ -798,6 +817,7 @@ export async function mockApproveAction(
       'validation_error',
     )
   }
+  refuseByPolicy(current)
   if (mockScenario() === 'refuse') {
     throw new ApiError(409, "action 'rollback_deployment' on 'payment' is refused by policy", 'policy_denied')
   }

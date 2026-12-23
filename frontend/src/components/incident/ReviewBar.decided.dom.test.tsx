@@ -56,7 +56,7 @@ describe('the review block after a review', () => {
     await vi.waitFor(() => expect(reviewHypothesis).toHaveBeenCalled())
     refetched(locked('human_rejected'))
 
-    expect(await screen.findByText('You rejected hypothesis 1. Its action is blocked.')).toBeTruthy()
+    expect(await screen.findByText('You rejected hypothesis 1. The server will not dry-run or approve an action proposed for it.')).toBeTruthy()
   })
 
   it('keeps "already reviewed" when someone else got there first (409)', async () => {

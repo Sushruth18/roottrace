@@ -197,12 +197,23 @@ export function MechanismText({
       before = before.replace(/\s+$/, '')
     }
     if (before) nodes.push(before)
+    // Punctuation right after the run stays on the line of its last chip, never alone at a line start.
+    const trailing = chips.length > 0 ? (/^[.,;:!?)\]]+/.exec(text.slice(index + run.length))?.[0] ?? '') : ''
     chips.forEach((chip, i) => {
       if (i > 0) nodes.push(' ')
-      nodes.push(chip)
+      nodes.push(
+        trailing && i === chips.length - 1 ? (
+          <span key={`keep-${index}`} data-keep-with-chip="" className="whitespace-nowrap">
+            {chip}
+            {trailing}
+          </span>
+        ) : (
+          chip
+        ),
+      )
     })
 
-    lastIndex = index + run.length
+    lastIndex = index + run.length + trailing.length
   }
 
   if (lastIndex < text.length) {

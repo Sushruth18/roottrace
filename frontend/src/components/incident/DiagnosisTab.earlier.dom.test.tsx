@@ -3,7 +3,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { DiagnosisTab } from '@/components/incident/DiagnosisTab'
 import { s7IncidentSummary, s7Investigation } from '@/mocks/s7'
@@ -112,6 +112,12 @@ const mapTile = () => screen.getByRole('region', { name: 'Service map' })
 const actionTile = () => screen.getByRole('region', { name: 'Proposed action' })
 
 describe('what still comes from the earlier run', () => {
+  // The map is a lazy chunk. On a cold run its first import can take longer than findBy waits (1 s), so it
+  // is loaded before these tests: React.lazy then resolves at once and the tests wait for the map itself.
+  beforeAll(async () => {
+    await import('@/components/incident/ServiceMap')
+  })
+
   it("labels the map's likely origin with the earlier answer's wording and time", async () => {
     mount({ investigation: failed, earlier })
     const map = mapTile()

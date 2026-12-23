@@ -46,7 +46,7 @@ let alerts: Alert[]
 // The latest run, with rank 1 reviewed by SK (dev): the one place the API names a person.
 const investigation = { ...liveInvestigation, id: 'inv-1' } as unknown as Investigation
 
-function setup(initial: ActionRecord[]) {
+function setup(initial: ActionRecord[], run: Investigation = investigation) {
   server = initial
   vi.mocked(listActions).mockImplementation(async () => server)
   vi.mocked(getIncident).mockImplementation(
@@ -56,7 +56,7 @@ function setup(initial: ActionRecord[]) {
       latest_investigation: { id: 'inv-1', status: 'done' } as IncidentDetail['latest_investigation'],
     }),
   )
-  vi.mocked(getInvestigation).mockResolvedValue(investigation)
+  vi.mocked(getInvestigation).mockResolvedValue(run)
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } },
   })
@@ -246,6 +246,13 @@ describe('the end (item 7)', () => {
       }),
       ...over,
     })
+
+  it('gives no time from the first alert on a replay: its alerts are from the captured bundle', async () => {
+    setup([verified()], { ...investigation, mode: 'bundle' })
+    const finished = await screen.findByRole('region', { name: 'Finished' })
+    await screen.findByText('Approved by SK (dev)', { exact: false })
+    expect(finished.textContent).not.toMatch(/from the first alert/)
+  })
 
   it('puts a finished message at the top of the card', async () => {
     setup([verified()])

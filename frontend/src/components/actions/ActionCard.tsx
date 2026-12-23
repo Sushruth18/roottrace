@@ -32,6 +32,7 @@ export function ActionCard({
   fromRun = null,
   people,
   firstAlertAt = null,
+  heldBecause = null,
 }: {
   action: ActionRecord
   writtenBy?: string | null
@@ -41,6 +42,8 @@ export function ActionCard({
   people?: PeopleById
   /** The incident's first alert, for the time from it to verified. */
   firstAlertAt?: string | null
+  /** Why the server will neither dry-run nor approve it (its hypothesis was rejected, say): neither is offered. */
+  heldBecause?: string | null
 }) {
   const phase = actionPhase(action)
   const noun = actionNoun(action.action_id)
@@ -121,7 +124,7 @@ export function ActionCard({
   const notStarted = phase === 'approved' && !expiry.expired && startCheck.state.kind === 'checked'
 
   const params = Object.entries(action.params ?? {})
-  const canOpenApproval = phase === 'dry_run_done' && dryRunReturned(action) && !unknownStart
+  const canOpenApproval = phase === 'dry_run_done' && dryRunReturned(action) && !unknownStart && !heldBecause
   const toggleDecision = (next: 'block' | 'cancel') => setDecision((cur) => (cur === next ? null : next))
 
   // When the dry-run result arrives, Request dry-run goes away. If it had focus, focus fell to <body>:
@@ -201,7 +204,7 @@ export function ActionCard({
         )}
       </dl>
 
-      <DryRunPanel action={action} />
+      <DryRunPanel action={action} held={Boolean(heldBecause)} />
       <ProgressPanel
         action={action}
         headingRef={progressRef}
@@ -230,6 +233,8 @@ export function ActionCard({
           its own. You can start it again, or cancel it.
         </p>
       ) : null}
+
+      {heldBecause ? <p className="max-w-prose text-sm font-bold text-foreground">{heldBecause}</p> : null}
 
       {canOpenApproval || canExecute || (canBlock(action) && !unknownStart) || canCancel(action) ? (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">

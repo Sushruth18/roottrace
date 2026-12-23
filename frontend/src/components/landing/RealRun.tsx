@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
-import { LandingSection, Prose } from '@/components/landing/LandingSection'
+import { Band, LandingSection, Prose } from '@/components/landing/LandingSection'
 import { INC17, type EvidenceId } from '@/landing/inc0017'
-import { formatCount, percent, secondsBetween, utcDate, utcTime } from '@/landing/format'
+import { formatCount, percent, utcDate, utcTime } from '@/landing/format'
 
 const id = INC17.incident.id.value
 const alerts = INC17.alerts.map((a) => a.value)
@@ -27,7 +27,7 @@ function Ev({ id: evidenceId }: { id: EvidenceId }) {
 
 function Step({ n, title, lead, children }: { n: number; title: string; lead: ReactNode; children: ReactNode }) {
   return (
-    <li className="grid gap-x-12 gap-y-4 border-t py-8 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+    <li className="grid gap-x-12 gap-y-4 border-t py-6 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       <div className="flex min-w-0 flex-col gap-2">
         <p aria-hidden="true" className="font-mono text-[13px] font-medium text-muted-foreground">
           {n} of 5
@@ -54,6 +54,7 @@ function EvidenceNote({ evidenceId, children }: { evidenceId: EvidenceId; childr
 
 export function RealRun() {
   return (
+    <Band rule>
     <LandingSection id="real-run" title={`A real run: ${id}`}>
       <div className="flex max-w-prose flex-col gap-3">
         <p className="text-[20px] leading-[1.45] font-semibold text-foreground">
@@ -63,6 +64,19 @@ export function RealRun() {
           This is a fault we injected into our own test shop, ShopLite, on {utcDate(INC17.incident.firstAlertAt.value)}: a
           payment build, version {change.toVersion.value}, that we broke on purpose. Every number below is read from the
           incident’s record. Times are UTC.
+        </Prose>
+        <Prose>
+          We ran this fault twice that day. The alerts and the cause below are from the first round; the approval,
+          rollback and recovery are from the second, after an earlier rollback had already been verified at{' '}
+          {utcTime(INC17.rounds.earlierRollbackVerifiedAt.value)}. The second round’s alerts opened their own incident,{' '}
+          <span className="whitespace-nowrap">{INC17.rounds.secondIncident.value}</span>.
+        </Prose>
+        <Prose>
+          The investigation took from {utcTime(INC17.investigation.startedAt.value)} to{' '}
+          {utcTime(INC17.investigation.finishedAt.value)}, including{' '}
+          {INC17.investigation.timedOutCalls.value === 1 ? 'one model call' : `${INC17.investigation.timedOutCalls.value} model calls`}{' '}
+          that timed out and was retried. People started each step up to the rollback by hand while testing, so the other
+          gaps don’t show the tool’s speed; the recovery check after the rollback ran on its own.
         </Prose>
       </div>
 
@@ -129,8 +143,8 @@ export function RealRun() {
           lead={
             <>
               Hypocenter named {INC17.cause.service.value} {change.toVersion.value} as the likely cause, with{' '}
-              {INC17.cause.confidenceLevel.value} confidence ({INC17.cause.confidenceScore.value}). The rollout landed{' '}
-              {secondsBetween(change.at.value, INC17.incident.firstAlertAt.value)} seconds before the first alert. Order’s
+              {INC17.cause.confidenceLevel.value} confidence. The rollout landed at {utcTime(change.at.value)}, and the
+              first alert came at {utcTime(INC17.incident.firstAlertAt.value)}. Order’s
               errors were payment’s, passed up the call. A checker confirmed that all {INC17.cause.citationsVerified.value}{' '}
               of its {INC17.cause.citations.value} citations exist and fit their claims; that is a check of the evidence,
               not proof of the answer.
@@ -211,7 +225,7 @@ export function RealRun() {
           }
         >
           <figure className="flex min-w-0 flex-col gap-2">
-            <pre className="rounded-control bg-diff-bg p-4 font-mono text-[13px] leading-relaxed whitespace-pre-wrap wrap-anywhere">
+            <pre className="rounded-control border bg-diff-bg p-4 font-mono text-[13px] leading-relaxed whitespace-pre-wrap wrap-anywhere">
               {INC17.dryRun.lines.value.map((line) => (
                 <span
                   key={line}
@@ -252,9 +266,9 @@ export function RealRun() {
       <p className="text-[15px]">
         <Link to={`/incidents/${id}`} className="font-bold text-link underline-offset-4 hover:underline">
           Open {id} in the app
-        </Link>{' '}
-        <span className="text-muted-foreground">(the app needs its backend running).</span>
+        </Link>
       </p>
     </LandingSection>
+    </Band>
   )
 }

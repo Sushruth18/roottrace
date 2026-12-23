@@ -15,6 +15,8 @@ export interface SystemResult {
   percent: number
   /** Mean input tokens per run, formatted ("11,260"), or null if the report has none. */
   inputTokens: string | null
+  /** The same mean, unrounded, for drawing. */
+  inputTokensMean: number | null
 }
 
 export interface LandingResults {
@@ -37,6 +39,7 @@ function systemResult(s: EvalSystemSummary): SystemResult {
     total,
     percent: total > 0 ? Math.round((correct / total) * 100) : 0,
     inputTokens: s.tokens.input ? formatInt(s.tokens.input.mean) : null,
+    inputTokensMean: s.tokens.input ? s.tokens.input.mean : null,
   }
 }
 

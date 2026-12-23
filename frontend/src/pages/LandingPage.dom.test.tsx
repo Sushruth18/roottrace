@@ -72,7 +72,7 @@ describe('structure', () => {
   it('explains the name in two sentences', () => {
     renderLanding()
     const section = screen.getByRole('region', { name: 'The name' })
-    const prose = within(section).getByText(/epicenter/)
+    const prose = within(section).getByText((_, el) => el?.tagName === 'P' && /epicenter/.test(el.textContent ?? ''))
     expect(prose.textContent).toMatch(/epicenter is where the damage shows/)
     expect(prose.textContent).toMatch(/hypocenter is where it started/)
     expect(prose.textContent!.match(/[.!?](\s|$)/g)).toHaveLength(2)
@@ -265,5 +265,136 @@ describe('the old name', () => {
     const all = [document.title, text(), ...named].join('\n')
     expect(all).not.toMatch(/root ?trace/i)
     expect(all).not.toMatch(/\bRT\b/)
+  })
+})
+
+describe('the screenshot of the app', () => {
+  it('shows the recorded INC-0017 answer in a light and a dark version that follow the theme', () => {
+    renderLanding()
+    const figure = screen.getByRole('figure', { name: /recorded INC-0017/ })
+    const [light, dark] = within(figure).getAllByRole('img', { hidden: true }) as HTMLImageElement[]
+    expect(light.className).toMatch(/(^|\s)dark:hidden(\s|$)/)
+    expect(dark.className).toMatch(/(^|\s)hidden(\s|$)/)
+    expect(dark.className).toMatch(/dark:block/)
+    for (const img of [light, dark]) {
+      expect(img.getAttribute('alt')).toMatch(/INC-0017/)
+      expect(img.getAttribute('alt')).toMatch(/payment/)
+      expect(img.getAttribute('alt')!.length).toBeGreaterThan(120)
+      expect(img.getAttribute('srcset')).toMatch(/ 2x$/)
+    }
+    // Fixed and equal dimensions, so the space is held before the image arrives.
+    expect(light.getAttribute('width')).toBe(dark.getAttribute('width'))
+    expect(light.getAttribute('height')).toBe(dark.getAttribute('height'))
+    expect(Number(light.getAttribute('width'))).toBeGreaterThan(0)
+    expect(Number(light.getAttribute('height'))).toBeGreaterThan(0)
+  })
+
+  it('puts its caption at the top, beside the start of the screenshot', () => {
+    renderLanding()
+    const figure = screen.getByRole('figure', { name: /recorded INC-0017/ })
+    expect(figure.className).toMatch(/(^|\s)items-start(\s|$)/)
+    expect(figure.className).not.toMatch(/items-end/)
+  })
+
+  it('comes right after "The name"', () => {
+    renderLanding()
+    const name = screen.getByRole('region', { name: 'The name' })
+    const figure = screen.getByRole('figure', { name: /recorded INC-0017/ })
+    const run = screen.getByRole('region', { name: 'A real run: INC-0017' })
+    expect(name.compareDocumentPosition(figure) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(figure.compareDocumentPosition(run) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+})
+
+describe('the result bars', () => {
+  const widths = (group: HTMLElement) =>
+    [...group.querySelectorAll<HTMLElement>('[data-bar]')].map((bar) => parseFloat(bar.style.width))
+
+  it('draw 6 of 11 and 1 of 11 on the same scale, with the counts as text', () => {
+    renderLanding()
+    const rt = rawReport.summary.find((s) => s.system === 'RT')!.top1.all
+    const b1 = rawReport.summary.find((s) => s.system === 'B1')!.top1.all
+    const group = screen.getByRole('group', { name: /right cause first/i })
+    const scale = Math.max(rt.total, b1.total)
+    const [ours, theirs] = widths(group)
+    expect(ours).toBeCloseTo((rt.correct / scale) * 100, 3)
+    expect(theirs).toBeCloseTo((b1.correct / scale) * 100, 3)
+    expect(group.textContent).toContain(`${rt.correct} of ${rt.total}`)
+    expect(group.textContent).toContain(`${b1.correct} of ${b1.total}`)
+  })
+
+  it('draw the input tokens the same way', () => {
+    renderLanding()
+    const rt = rawReport.summary.find((s) => s.system === 'RT')!.tokens.input!.mean
+    const b1 = rawReport.summary.find((s) => s.system === 'B1')!.tokens.input!.mean
+    const group = screen.getByRole('group', { name: /input tokens/i })
+    const scale = Math.max(rt, b1)
+    const [ours, theirs] = widths(group)
+    expect(ours).toBeCloseTo((rt / scale) * 100, 3)
+    expect(theirs).toBeCloseTo((b1 / scale) * 100, 3)
+    expect(group.textContent).toContain(Math.round(rt).toLocaleString('en-US'))
+    expect(group.textContent).toContain(Math.round(b1).toLocaleString('en-US'))
+  })
+
+  it('colour Hypocenter in the link token and the baseline in muted ink, with names and values as text', () => {
+    renderLanding()
+    for (const name of [/right cause first/i, /input tokens/i]) {
+      const group = screen.getByRole('group', { name })
+      const bars = [...group.querySelectorAll<HTMLElement>('[data-bar]')]
+      expect(bars.map((bar) => bar.dataset.bar)).toEqual(['Hypocenter', 'Raw-log baseline (B1)'])
+      expect(bars[0].className).toMatch(/(^|\s)bg-link(\s|$)/)
+      expect(bars[1].className).toMatch(/(^|\s)bg-ink-muted(\s|$)/)
+      expect(group.textContent).toContain('Hypocenter')
+      expect(group.textContent).toContain('Raw-log baseline (B1)')
+    }
+  })
+
+  it('keep the small-sample line beside them', () => {
+    renderLanding()
+    const group = screen.getByRole('group', { name: /right cause first/i })
+    const figure = group.closest('[data-results]')!
+    expect(figure.textContent).toMatch(/small sample/i)
+  })
+})
+
+describe('the wording of the run', () => {
+  it('gives the rollout and first alert times instead of a computed gap', () => {
+    renderLanding()
+    const cause = screen.getByRole('heading', { level: 3, name: 'The cause' }).parentElement!
+    expect(cause.textContent).toMatch(/12:21:51/)
+    expect(cause.textContent).toMatch(/12:21:58/)
+    expect(text()).not.toMatch(/seconds before/)
+  })
+
+  it('keeps "high confidence" without the score', () => {
+    renderLanding()
+    expect(text()).toMatch(/high confidence/)
+    expect(text()).not.toContain('0.985')
+  })
+
+  it('says how long the investigation took, and that the other gaps are not its speed', () => {
+    renderLanding()
+    const run = screen.getByRole('region', { name: 'A real run: INC-0017' })
+    const line = within(run).getByText(/The investigation took from 13:04:23 to 13:06:15/)
+    expect(line.textContent).toMatch(/including one model call that timed out and was retried\./)
+    expect(line.textContent).toMatch(/People started each step up to the rollback by hand while testing/)
+    expect(line.textContent).toMatch(/the other gaps don’t show the tool’s speed/)
+    // The recovery check after the rollback is automatic: the line must not claim a person started it.
+    expect(line.textContent).toMatch(/recovery check .* ran on its own/)
+  })
+
+  it('says the fault ran twice, and which steps are from which round', () => {
+    renderLanding()
+    const run = screen.getByRole('region', { name: 'A real run: INC-0017' })
+    const line = within(run).getByText(/We ran this fault twice that day\./)
+    expect(line.textContent).toMatch(/alerts and the cause below are from the first round/)
+    expect(line.textContent).toMatch(/approval, rollback and recovery are from the second/)
+    expect(line.textContent).toMatch(/after an earlier rollback had already been verified at 13:33:47/)
+    expect(line.textContent).toMatch(/INC-0018/)
+  })
+
+  it('no longer says the app needs its backend', () => {
+    renderLanding()
+    expect(text()).not.toMatch(/backend running/)
   })
 })

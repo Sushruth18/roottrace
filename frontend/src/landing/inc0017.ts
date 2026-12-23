@@ -6,6 +6,8 @@
  *   GET /api/investigations/277d1cde-758a-4770-82ef-d2918505b922  the run: hypothesis, model, citations
  *   GET /api/evidence?investigation_id=277d1cde-…                 evidence items E-…
  *   GET /api/incidents/INC-0017/actions                           the rollback, its approval and verification
+ *   GET /api/audit                                                the earlier rollback, verified before this one
+ *   GET /api/incidents/INC-0018                                   the second round's own alerts
  *
  * Every value sits beside its source: an evidence ID, an alert ID or the record it came from, with the field.
  * Write nothing on the landing page that is not here or in the evaluation report. Times are UTC.
@@ -19,7 +21,8 @@ export type EvidenceId = `E-${'M' | 'L' | 'T' | 'K' | 'C' | 'V'}-${string}`
 export type Source =
   | { kind: 'evidence'; id: EvidenceId; field: string }
   | { kind: 'alert'; id: string; field: string }
-  | { kind: 'incident'; id: 'INC-0017'; field: string }
+  | { kind: 'incident'; id: `INC-${string}`; field: string }
+  | { kind: 'audit'; id: string; field: string }
   | { kind: 'investigation'; id: string; field: string }
   | { kind: 'hypothesis'; id: string; field: string }
   | { kind: 'action'; id: string; field: string }
@@ -52,13 +55,15 @@ const HYPOTHESIS = '8b6b0f60-aa38-4b5e-84b9-d2dd2778205b'
 const ACTION = '53a71415-dc4a-4990-9feb-600f4251a059'
 const APPROVAL = '1568ecd9-df3d-4aec-a380-cc59227874cb'
 
-const incident = (field: string): Source => ({ kind: 'incident', id: 'INC-0017', field })
+const incident = (field: string, id: `INC-${string}` = 'INC-0017'): Source => ({ kind: 'incident', id, field })
 const evidence = (id: EvidenceId, field: string): Source => ({ kind: 'evidence', id, field })
 const alert = (id: string): Source => ({ kind: 'alert', id, field: 'service, name, severity, description, starts_at' })
 const investigation = (field: string): Source => ({ kind: 'investigation', id: INVESTIGATION, field })
 const hypothesis = (field: string): Source => ({ kind: 'hypothesis', id: HYPOTHESIS, field })
 const action = (field: string): Source => ({ kind: 'action', id: ACTION, field })
 const approval = (field: string): Source => ({ kind: 'approval', id: APPROVAL, field })
+/** An audit log entry, by the ID of the action it records. */
+const audit = (actionId: string, field: string): Source => ({ kind: 'audit', id: actionId, field })
 
 export const INC17 = {
   incident: {
@@ -116,6 +121,31 @@ export const INC17 = {
       source: alert('37dc6af5-5ed7-4179-a258-d70ade746bf1'),
     },
   ] satisfies readonly Fact<AlertRow>[],
+
+  /**
+   * We ran the fault twice that day. The alerts, the incident and the cause on the page are the first round's;
+   * the approval, rollback and recovery are the second round's, after an earlier rollback (action 36bad4e1,
+   * no longer in the actions table, only in the audit log) had been verified. Payment 1.5.0 went out again as
+   * revision 28, and that round's alerts opened their own incident, INC-0018.
+   */
+  rounds: {
+    earlierRollbackVerifiedAt: {
+      value: '2026-12-13T13:33:47.501997Z',
+      source: audit('36bad4e1-e271-463d-8e6a-acd1642cd62b', 'entry 38: action.verified, outcome verified, at'),
+    },
+    secondRolloutRevision: { value: 28, source: action('dry_run_diff.expected.from_revision (image payment-1.5.0)') },
+    secondIncident: { value: 'INC-0018', source: incident('id', 'INC-0018') },
+    secondIncidentFirstAlertAt: { value: '2026-12-13T13:36:08Z', source: incident('first_alert_at', 'INC-0018') },
+  },
+
+  investigation: {
+    /** Started by a person (trigger "manual"), like the dry run, the approval and the rollback after it. */
+    trigger: { value: 'manual', source: investigation('trigger') },
+    startedAt: { value: '2026-12-13T13:04:23.645049Z', source: investigation('started_at') },
+    finishedAt: { value: '2026-12-13T13:06:15.056445Z', source: investigation('finished_at') },
+    /** The first model call timed out (HTTP 504) and was retried; the retry answered. */
+    timedOutCalls: { value: 1, source: investigation('llm_calls[0] (attempt 1, http_error 504)') },
+  },
 
   cause: {
     service: { value: 'payment', source: hypothesis('service') },

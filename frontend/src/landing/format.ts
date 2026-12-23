@@ -15,9 +15,4 @@ export function percent(ratio: number): string {
   return `${Number((ratio * 100).toFixed(2))}%`
 }
 
-/** Whole seconds from one time to a later one. */
-export function secondsBetween(fromIso: string, toIso: string): number {
-  return Math.round((Date.parse(toIso) - Date.parse(fromIso)) / 1000)
-}
-
 export const formatCount = (n: number) => n.toLocaleString('en-US')

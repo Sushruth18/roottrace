@@ -6,7 +6,7 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * RootTrace Control room tokens (frontend/DESIGN.md). Raw colour lives only in these two blocks:
+ * Hypocenter Control room tokens (frontend/DESIGN.md). Raw colour lives only in these two blocks:
  * light under :root/.light, night under .dark. Components use the shadcn names or the --rt-* utilities.
  */
 :root,
@@ -99,7 +99,7 @@
   --font-heading: var(--font-sans);
   --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* RootTrace colours: bg-floor, bg-tile, border-line, text-ink, text-critical-text, bg-warning-tint, ... */
+  /* Hypocenter colours: bg-floor, bg-tile, border-line, text-ink, text-critical-text, bg-warning-tint, ... */
   --color-floor: var(--rt-floor);
   --color-tile: var(--rt-tile);
   --color-tile-2: var(--rt-tile-2);

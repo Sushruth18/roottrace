@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from '@/lib/brand'
 import type {
   ActionRecord,
   Alert,
@@ -1327,6 +1328,6 @@ export const s7EvalResults: EvalResults = {
   threats: [
     'Small core set (~10-12 fault runs): a single run shifts top-1 accuracy by ~10 percentage points.',
     'WSL wall-clock drift (~7.5% during capture) makes short sub-second span durations unreliable.',
-    'B1 confidence is the raw model label whereas RT confidence reflects verification and agreement.',
+    `B1 confidence is the raw model label whereas ${PRODUCT_NAME} confidence reflects verification and agreement.`,
   ],
 }

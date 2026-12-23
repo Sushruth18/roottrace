@@ -160,7 +160,7 @@ export function failedRunsPhrase(rows: readonly FailureRow[]): string {
   return rows.length === runs ? phrase : `${phrase}, in ${rows.length} attempts`
 }
 
-/** "5 for RootTrace, 11 for Raw-log baseline (B1)": the failed runs of each system. */
+/** "5 for Hypocenter, 11 for Raw-log baseline (B1)": the failed runs of each system. */
 export function failedRunsBySystem(rows: readonly FailureRow[]): string {
   const counts = new Map<string, number>()
   for (const [system, set] of runsBySystem(rows)) counts.set(system, set.size)

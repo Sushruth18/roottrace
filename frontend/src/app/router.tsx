@@ -9,7 +9,7 @@ import { NotFoundPage } from '@/pages/NotFoundPage'
  * Evaluation and Audit load on first use, in chunks of their own. The router loads a lazy route before it
  * shows it, so the page you leave stays on screen until the next one is ready: no empty frame in between.
  */
-const routes: RouteObject[] = [
+export const routes: RouteObject[] = [
   {
     element: <AppShell />,
     children: [

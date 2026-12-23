@@ -1,8 +1,13 @@
-# RootTrace UI rules
+# Hypocenter UI rules
 
 The short version of [DESIGN.md](DESIGN.md). Where they disagree, DESIGN.md wins: fix this file.
 
 Stack: Vite + React 19 + TypeScript, Tailwind v4, shadcn/ui (radix-nova), react-router 7, TanStack Query. Node 22 (`.nvmrc` at the repo root).
+
+## Name and logo
+- The product is Hypocenter. Every visible name and page title reads `PRODUCT_NAME` from `src/lib/brand.ts`; never type the name.
+- The logo is `components/layout/Logo.tsx`: an `ink` trace with one spike and a `link` origin dot. Header, 404 page and tab icon only; 16px minimum, one dot of clear space, no other colours, effects or animation, never green.
+- `public/favicon.svg` is the one file with raw hex outside the token blocks (it cannot read tokens).
 
 ## Theme and colour
 - Light by default, dark through the theme switch. No System option; a saved `system` loads as light.
@@ -23,7 +28,7 @@ Stack: Vite + React 19 + TypeScript, Tailwind v4, shadcn/ui (radix-nova), react-
 - Tiles (18px radius, 24px padding) only on the incident board. Other pages are plain sections and ruled tables (`components/layout/Section.tsx`).
 - Controls have an 8px radius, and default buttons and inputs are 40px tall. Chips and badges have a 6px radius and are at least 24px tall.
 - Flat at rest; only hovered board tiles and the evidence drawer have shadows.
-- One focus ring, from `index.css`; components don't add their own.
+- One focus ring, from `index.css`; components don't add their own. Dialog titles take first focus without a ring; the evidence drawer title keeps it.
 - Controls have `touch-action: manipulation`; scroll areas contain their overscroll.
 
 ## Motion

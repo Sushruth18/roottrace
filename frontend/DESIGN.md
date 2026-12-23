@@ -1,6 +1,6 @@
 ---
 # gstack: design-md-format=spec
-name: RootTrace Control room
+name: Hypocenter Control room
 description: A bright incident board of white tiles on a cool grey floor, built to be read from the back of a room; one answer, sized like an answer, with trust drawn as a line that hardens.
 colors:
   floor: "#DDE2E7"
@@ -184,7 +184,7 @@ components:
     textColor: "{colors.ink}"
 ---
 
-# RootTrace Control room
+# Hypocenter Control room
 
 The approved preview is `~/.gstack/projects/Sushruth18-roottrace/designs/design-system-20261215/preview.html`. Every value in the front matter comes from that page's CSS. Its contrast table is computed live from the same tokens.
 
@@ -192,7 +192,7 @@ The approved preview is `~/.gstack/projects/Sushruth18-roottrace/designs/design-
 
 **Creative North Star:** a control-room status board: bright, large and calm. The answer is the biggest thing on screen, and trust is a line you can see harden.
 
-**Product context:** RootTrace turns a Kubernetes alert storm into one incident with a ranked, cited, verified root cause and a remediation a person approves. It is used by SREs and on-call engineers. It is a hackathon prototype for Code Red 2026 (PS-02), shown to judges, most likely on a projector. Never describe it as autonomous or production-ready.
+**Product context:** Hypocenter turns a Kubernetes alert storm into one incident with a ranked, cited, verified root cause and a remediation a person approves. It is used by SREs and on-call engineers. It is a hackathon prototype for Code Red 2026 (PS-02), shown to judges, most likely on a projector. Never describe it as autonomous or production-ready.
 
 **Mode per surface:**
 - Incident board: operate. It is dense and scannable, and the answer leads.
@@ -243,7 +243,7 @@ Expose the rest through `@theme inline` as `--color-cobalt`, `--color-link`, `--
 - The diff colours become `diff-bg`, `diff-removed` and `diff-added`.
 - Shadows become `--rt-shadow-raise` and `--rt-shadow-drawer`. Light: `0 10px 24px -14px rgba(15,19,24,.35)` and `-24px 0 48px -28px rgba(15,19,24,.45)`. Night: `0 12px 28px -14px rgba(0,0,0,.7)` and `-24px 0 48px -24px rgba(0,0,0,.75)`.
 
-The only hex left anywhere is inside the two token blocks.
+The only hex left anywhere is inside the two token blocks, and in `public/favicon.svg`, which cannot read tokens (see Name and logo).
 
 ### Roles
 
@@ -414,9 +414,20 @@ Nothing goes below h3. Dialogs have their own h2 title.
 - **Control radius 8px:** buttons and inputs, including the 32px icon buttons (user menu, theme switch).
 - **Chip and badge radius 6px.**
 - **Map nodes:** 7px in viewBox units.
-- **Circles** only for pipeline step dots.
+- **Circles** only for pipeline step dots and the logo's origin dot.
 
 ## Components
+
+### Name and logo
+- **Name:** Hypocenter. One capital letter, "-center" spelling. Every visible name and every page title reads it from `PRODUCT_NAME` in `src/lib/brand.ts`; `index.html` gets it at build time. Never type it anywhere else.
+- **Meaning:** a seismic trace with one spike, and a dot below it. The spike is what people see (the alert storm); the dot is where it started (the root cause).
+- **Shapes:** `components/layout/Logo.tsx`, a 24-unit viewBox: the trace `M1.5 12.2H7l5-8.8 5 8.8h5.5` (no fill, 3 stroke, miter limit 6, butt ends) and the dot at 12, 18.4, radius 3. Use the component; never redraw them.
+- **Colours:** the trace is `ink` (it takes the text colour around it), the dot is `link`, in both themes. The browser tab icon (`public/favicon.svg`) is the same mark in white on a cobalt `#1747E0` square with 7/32 corners, and `public/apple-touch-icon.png` (180px) is rendered from it with square corners, because iOS rounds them itself. No other colours.
+- **Size:** 16px minimum. 24px in the header, 40px on the 404 page.
+- **Clear space:** one dot (a quarter of the logo's size) on every side, with nothing else inside it.
+- **Where:** the header, the 404 page and the tab icon, nowhere else. The app has no loading screen of its own today; if one is added, it may show the logo too.
+- **Header:** the logo, then the name in the wordmark style (16px, 700, `ink`, underline on hover), as one link to the Inbox. Its accessible name is the name; the svg is `aria-hidden`. The logo is moved down 0.5px so it overhangs the name's cap height and baseline equally. At 390px both still fit on the header's first row. Should they ever not fit, show the logo alone and keep the name as the link's accessible name.
+- **Don't:** no other colours, no effects (shadow, glow, gradient, outline) and no animation. Never green. No blast imagery: no shock rings, rays, cracks or explosions.
 
 ### Tile
 - White (night: `tile-night`) with a 1px `line` border, 18px radius and 24px padding.
@@ -494,6 +505,7 @@ Each state also has a text tag in the meta row, with the same border and the sta
 - Libraries that set `outline: none` on themselves (the tab list, toasts) get the same ring back.
 - A dropdown option under the pointer shows its highlight only, no ring. Dropdowns move focus to whatever the pointer is over, so the ring would follow the mouse.
 - The drawer title that takes focus on first open (see Evidence drawer) shows this same ring whenever the browser matches it to `:focus-visible`, which is after a keyboard open. After a mouse open the browser usually does not match it, so there is usually no ring. The title has no override of its own.
+- **Dialog titles take first focus without a ring.** When a dialog opens, its title takes focus from code (`tabindex="-1"`), so reading starts there. It is not a control, so it shows no ring, after a keyboard open too: `[data-slot='dialog-title']:focus-visible { outline: none }` in `index.css`. The evidence drawer title is not a dialog title and keeps its ring (the bullet above).
 
 ### Buttons
 - **Primary:** cobalt fill and `on-cobalt` text, 40px tall, 700 weight, 8px radius. Hover goes to `cobalt-hover` over 120ms, and press moves it down 1px. Cobalt stays as the primary colour.
@@ -713,3 +725,5 @@ These rules stay as they are:
 | 2026-12-22 | After a re-run without an answer, the map's origin and the proposed action say "From the earlier run, started …", on both tabs and in the approval dialog | Decided by Sushruth. They still came from the earlier run but read as current |
 | 2026-12-15 | Display size becomes `clamp(36px, 12vw, 64px)` | Decided by Sushruth (delegated by SU), 2026-12-15. At 390px a 64px "inventory" in the wide cut broke mid-word; it stays 64px from 540px up |
 | 2026-12-22 | Consistency sweep: 13px minimum everywhere (chips 12.5px to 13px, no `text-xs`), evidence IDs in tables 24px tall, heading levels set (h1 page, h2 section or tile, h3 subsection), service map scrolls sideways instead of shrinking its labels, `theme-color` follows the theme, lazy chunks for Evaluation, Audit and the map | Requested by Sushruth. Small text went thin on a projector and on phones; headings skipped from h1 to h3 in the answer tile |
+| 2026-12-23 | The product is renamed Hypocenter, with a logo: a seismic trace with one spike and an origin dot below it (see Name and logo) | Requested by Sushruth. The name comes from `PRODUCT_NAME`; identifiers (`RT_*` settings, `--rt-*` tokens, the `roottrace-theme` storage key, API fields such as `system: "RT"`) keep the old name, and recorded reports are shown as recorded |
+| 2026-12-23 | Dialog titles take first focus without a ring; the evidence drawer title keeps its ring | Requested by Sushruth. Records the existing `index.css` rule; a dialog title is where reading starts, not a control |

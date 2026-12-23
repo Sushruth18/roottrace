@@ -3,7 +3,7 @@ import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon
 
 import { useTheme } from "@/lib/useTheme"
 
-// Follows the RootTrace theme switch (no next-themes).
+// Follows the Hypocenter theme switch (no next-themes).
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme } = useTheme()
   return (

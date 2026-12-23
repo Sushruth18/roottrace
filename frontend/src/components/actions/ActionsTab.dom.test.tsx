@@ -458,7 +458,9 @@ describe('block and cancel', () => {
     ])
     const record = await screen.findByRole('region', { name: 'Decision' })
     expect(record.textContent).toMatch(/blocked/i)
-    expect(record.textContent).toContain('d3c3b75b')
+    // No review names this user, so the record says "an approver", never the ID.
+    expect(record.textContent).toContain('Blocked by an approver')
+    expect(record.textContent).not.toContain('d3c3b75b')
     expect(record.textContent).toContain('2026-12-13 13:44:43Z')
     expect(record.textContent).toContain('This is the wrong service.')
   })
@@ -572,7 +574,7 @@ describe('outcome', () => {
         }),
       }),
     ])
-    expect(await screen.findByRole('heading', { name: 'Confirmed by remediation' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Finished: confirmed by remediation' })).toBeTruthy()
     expect(screen.getByText('payment, order, gateway healthy for 30 s')).toBeTruthy()
     expect(healthyMarks().length).toBeGreaterThan(0)
     // Green is a border and an icon stroke, never the colour of text.

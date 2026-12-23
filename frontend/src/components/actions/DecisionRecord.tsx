@@ -1,22 +1,23 @@
 import { actionPhase } from '@/lib/actionState'
+import { approverName, type PeopleById } from '@/lib/people'
 import { formatUtcTimestamp } from '@/lib/statusStyles'
 import type { ActionRecord } from '@/types/api'
 
 const DECISION_WORDS = { approve: 'Approved', block: 'Blocked', cancel: 'Cancelled' } as const
 
-/** The backend gives a user id, not a name. Long ids are cut so they can be read and compared. */
-function whoLabel(userId: string): string {
-  return userId.length > 12 ? userId.slice(0, 8) : userId
-}
+const NO_ONE: PeopleById = new Map()
 
 /** Who decided, when and why, from the latest approval row. */
 export function DecisionRecord({
   action,
   approvalExpired = false,
+  people = NO_ONE,
 }: {
   action: ActionRecord
   /** The card says when an approval ran out; this line then says nothing more. */
   approvalExpired?: boolean
+  /** Names by user id (the approval row has only the id): "an approver" when the person is not in it. */
+  people?: PeopleById
 }) {
   const approval = action.latest_approval
   const phase = actionPhase(action)
@@ -34,7 +35,7 @@ export function DecisionRecord({
   return (
     <section aria-label="Decision" className="flex flex-col gap-1 border-l-2 border-line-strong pl-4 text-sm">
       <p className="font-bold text-foreground">
-        {DECISION_WORDS[approval.decision]} by user {whoLabel(approval.user_id)}
+        {DECISION_WORDS[approval.decision]} by {approverName(people, approval.user_id)}
         <span className="font-normal text-muted-foreground">
           {' '}
           at {formatUtcTimestamp(approval.created_at)}

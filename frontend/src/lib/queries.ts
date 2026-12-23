@@ -32,6 +32,7 @@ import type {
   AuditVerifyResult,
   EvidenceFilters,
   HypothesisReviewPayload,
+  IncidentDetail,
   IncidentStatus,
   ListAlertsParams,
   NewAlert,
@@ -60,15 +61,34 @@ export const queryKeys = {
   evaluation: () => ['evaluation'] as const,
 }
 
+/**
+ * How often the Inbox reads its lists again. Nothing tells the browser that an incident was opened, so it asks.
+ * A refresh keeps the rows it has until the new ones arrive, so focus and scroll stay where they are.
+ */
+export const INBOX_REFRESH_MS = 5000
+
 export function useIncidents(status?: IncidentStatus) {
   return useQuery({
     queryKey: queryKeys.incidents(status),
     queryFn: () => listIncidents(status),
+    refetchInterval: INBOX_REFRESH_MS,
   })
 }
 
 /** How often the incident page asks for the run's state while the event stream is down. */
 export const POLL_MS = 3000
+
+/**
+ * How often an unresolved incident is read again with the stream up: the stream says nothing when an alert
+ * joins the incident, so its alerts and services would otherwise stay as the page first read them.
+ */
+export const INCIDENT_REFRESH_MS = 5000
+
+/** `pollMs` while the event stream is down; else every few seconds until the incident is resolved. */
+export function incidentPollMs(data: IncidentDetail | undefined, streamPollMs: number): number | false {
+  if (streamPollMs > 0) return streamPollMs
+  return data?.incident.status === 'resolved' ? false : INCIDENT_REFRESH_MS
+}
 
 /** `pollMs` re-fetches on that interval: the fallback when the event stream is lost. */
 export function useIncident(id: string, pollMs = 0) {
@@ -76,7 +96,7 @@ export function useIncident(id: string, pollMs = 0) {
     queryKey: queryKeys.incident(id),
     queryFn: () => getIncident(id),
     enabled: Boolean(id),
-    refetchInterval: pollMs > 0 ? pollMs : false,
+    refetchInterval: (query) => incidentPollMs(query.state.data, pollMs),
   })
 }
 
@@ -121,10 +141,12 @@ export function useLlmCalls(investigationId: string) {
   })
 }
 
+// The Inbox's feed and counts follow its incident list, so the three never disagree for long.
 export function useAlerts(params?: ListAlertsParams) {
   return useQuery({
     queryKey: queryKeys.alerts(params),
     queryFn: () => listAlerts(params),
+    refetchInterval: INBOX_REFRESH_MS,
   })
 }
 
@@ -132,6 +154,7 @@ export function useStats() {
   return useQuery({
     queryKey: queryKeys.stats(),
     queryFn: () => getStats(),
+    refetchInterval: INBOX_REFRESH_MS,
   })
 }
 

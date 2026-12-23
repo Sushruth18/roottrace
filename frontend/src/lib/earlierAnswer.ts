@@ -3,7 +3,7 @@
  * read-only (DESIGN.md, "Failed re-run"). These pick when, and which run.
  */
 import { formatUtcTimestamp } from '@/lib/statusStyles'
-import type { InvestigationSummary } from '@/types/api'
+import type { HypothesisView, InvestigationSummary } from '@/types/api'
 
 /** The latest run ended without hypotheses of its own: failed, or degraded with nothing ranked. */
 export function keepsEarlierAnswer(
@@ -29,7 +29,7 @@ export interface EarlierRuns {
   /** The latest run, the one that ended without an answer. */
   latestId: string
   /** The run whose answer is kept on the page, when there is one. */
-  earlier: { id: string; started_at: string | null; model?: string | null } | null
+  earlier: { id: string; started_at: string | null; model?: string | null; hypotheses?: readonly HypothesisView[] } | null
   /** Every run of the incident, newest first, once loaded. */
   runs: readonly InvestigationSummary[] | undefined
 }

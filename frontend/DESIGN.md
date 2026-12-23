@@ -261,7 +261,7 @@ It appears in exactly three places:
 
 1. **Verified citation chips.** The chip's border and check icon are green once the citation verifier has confirmed that the evidence ID exists and backs the claim. The ID text stays ink.
 2. **The Verified badge** in the evidence drawer. It shows when every citation of that item passed the check. The border and icon are green and the label is ink.
-3. **The confirmed-by-remediation trust line**, the 3.5px solid green line on the answer tile, plus the matching status tag. It appears only after the executor ran the approved action and the post-check showed the symptom gone.
+3. **The confirmed-by-remediation trust line**, the 3.5px solid green line on the answer tile, plus the matching status tag and the action card's finished message (its 3.5px left border and check icon; its text stays ink). It appears only after the executor ran the approved action and the post-check showed the symptom gone.
 
 Never green:
 - Any text, including a hypothesis, summary, lede or claim, whoever wrote it.
@@ -519,6 +519,12 @@ Each state also has a text tag in the meta row, with the same border and the sta
 - The dry-run result and the diff (`diff-bg`, removed in `diff-removed`, added in bold `diff-added`) sit above the input.
 - There is no business logic in the browser. The gate reflects state the API returns.
 
+### Action card
+- **Who decided:** the person's name, matched by user id to the name a hypothesis review carries (`src/lib/people.ts`, shared with the Timeline). With no name it says "an approver", never an ID.
+- **While executing:** the status line says what the executor is doing (a rollback: "Rolling payment back to revision 27 and waiting for its new pods to be ready"), with "Since approval" and the elapsed time beside it in mono. The time ticks; the status line does not.
+- **While verifying:** "Time left to verify" never shows more than the whole window (`timeout_s`, else `deadline_at - started_at`). "Still blocking" lists the last failed check's problems only while `healthy_since` is not set.
+- **When verified:** a finished message at the top of the card, under its title: what was done, that the services recovered and how long they held, the time from the incident's first alert to verified (left out if either moment is missing), the check's own words, that recovery does not prove the action is why, and that the incident closes by itself about 10 minutes after its alerts stop. Not verified, unknown and failed stay in the outcome block lower down, never green.
+
 ### Evidence drawer (non-modal)
 - A right-side overlay, `min(480px, 100vw)` wide. It is a **complementary landmark**: `<aside aria-label="Evidence detail">`.
 - **It starts below the sticky header** (`top: var(--rt-header-height)`, which TopNav publishes, 56px when unset) and runs to the bottom of the window, so the navigation and the theme switch stay visible and usable while it is open.
@@ -564,7 +570,8 @@ Each state also has a text tag in the meta row, with the same border and the sta
 
 ### Alert storm tile
 - **While firing:** the count is shown at count size in `critical-text`, with alert rows landing one by one (time, severity icon, name, service, detail). Severity is shown by icon shape (filled square for critical, triangle for warning) as well as colour.
-- **After the collapse:** "1 incident" in ink, plus one sentence saying how many alerts from which services were grouped into which incident, and which services stayed quiet.
+- **After the collapse:** "1 incident" in ink, plus one sentence saying how many alerts from which services were grouped into which incident, and which services stayed quiet. While any of the incident's alerts still fires it says "No alerts from … so far" instead: more can still join.
+- The page reads the incident again every 5 seconds until it is resolved (the event stream sends nothing when an alert joins), so the count and the services catch up. The Inbox reads its incidents, alerts and counts every 5 seconds too; rows already shown stay, so focus and scroll stay where they are.
 
 ### Degraded banner
 - `warning-tint` fill with ink text and a warning icon, across the top of the board.
@@ -698,6 +705,7 @@ The page at `/` (`src/pages/LandingPage.tsx`), for judges and on-call engineers 
   - The hero trace draws itself once, on the first load: a mask's dash runs over `--rt-dur-draw` (900ms) `ease-in-out`. Not when the reader comes back to `/` in the same visit.
   - The run's scroll story moves between steps with transitions only (so a scroll back mid-change reverses from where it is): spikes rise and settle by `scaleY` over the fold (560ms, `ease-in-out`), lines draw by a mask's dash offset over 520ms `ease-in-out`, labels, the dot and the ring fade (the dot and ring also scale from 0.6) over `--rt-dur-fade` (240ms, `ease-out`). Each step's parts are delayed in order (line, then dot, then label) and leave in reverse order. Only transform, opacity and dash offset change: nothing is laid out again.
   - A load or a jump part-way down, or a scroll past more than one step at once, shows the step at once, with no transition.
+- **After an approval:** the card brings its execution progress into view once, its top below the sticky header (the page's scroll padding): smooth, or instant under reduced motion. If the person scrolls first (wheel, touch or a scroll key), it does not scroll, and it never scrolls again for that approval.
 - **Step tracker:** its line fills over 300ms (`ease-out`, a transform) when a step event arrives, and the current dot's ring pulses gently. Neither runs under reduced motion.
 - With reduced motion, the final state shows at once.
 
@@ -762,4 +770,5 @@ These rules stay as they are:
 | 2026-12-23 | Dialog titles take first focus without a ring; the evidence drawer title keeps its ring | Requested by Sushruth. Records the existing `index.css` rule; a dialog title is where reading starts, not a control |
 | 2026-12-23 | A landing page at `/`, the Inbox moves to `/inbox` (see Landing page) | Requested by Sushruth. Judges and on-call engineers need to know what it does in 5 seconds and why to believe it in 60; the page loads none of the app and works with the backend off |
 | 2026-12-23 | Landing result bars: Hypocenter in `link`, the raw-log baseline in `ink-muted`; names and values stay in text | Requested by Sushruth. Both fills are 3:1 or more on the floor and the tile in both themes |
+| 2026-12-23 | After the first live run (INC-0019): the storm says "so far" while alerts fire and the incident and Inbox re-read every 5 s; the action card names the approver, says what the executor is doing with the time since approval, brings its progress into view once, drops "still blocking" once healthy, caps the countdown at the window and ends with a finished message at its top | Requested by Sushruth. The storm called alerting services quiet, an approver showed as an ID, and nothing visible happened for about 50 s after the approval |
 | 2026-12-23 | The landing page's run is a scroll story: one pinned drawing from 1100px with motion allowed, a still drawing per step elsewhere; the hero trace draws itself once on first load | Requested by Sushruth. Shows the storm-to-cause idea in the hero's own style while every step stays ordinary text. Drawn only from the facts file, so a cleaner run replaces INC-0017 by editing that file. No green: the recovery is the trace going flat |

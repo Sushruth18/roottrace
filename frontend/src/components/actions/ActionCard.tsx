@@ -6,15 +6,17 @@ import { ApprovalDialog } from '@/components/actions/ApprovalDialog'
 import { DecisionForm } from '@/components/actions/DecisionForm'
 import { DecisionRecord } from '@/components/actions/DecisionRecord'
 import { DryRunPanel } from '@/components/actions/DryRunPanel'
-import { OutcomePanel, ProgressPanel } from '@/components/actions/ProgressPanel'
+import { FinishedPanel, OutcomePanel, ProgressPanel } from '@/components/actions/ProgressPanel'
 import { FieldLabel } from '@/components/layout/Section'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { actionPhase, approvalExpiry, canBlock, canCancel, dryRunReturned } from '@/lib/actionState'
 import { ApiError } from '@/lib/apiError'
 import { describeError } from '@/lib/describeError'
+import type { PeopleById } from '@/lib/people'
 import { useApproveAndExecute, useExecuteAction } from '@/lib/queries'
 import { RISK_STYLES, actionNoun, capitalize, formatUtcTimestamp, humanize } from '@/lib/statusStyles'
+import { useBringIntoViewOnce } from '@/lib/useBringIntoViewOnce'
 import { useNow } from '@/lib/useNow'
 import { useSingleFlight } from '@/lib/useSingleFlight'
 import { useStartCheck } from '@/lib/useStartCheck'
@@ -27,11 +29,17 @@ export function ActionCard({
   action,
   writtenBy,
   fromRun = null,
+  people,
+  firstAlertAt = null,
 }: {
   action: ActionRecord
   writtenBy?: string | null
   /** "From the earlier run, started …" when an earlier run proposed it (after a re-run without an answer). */
   fromRun?: string | null
+  /** Names by user id, for who decided. */
+  people?: PeopleById
+  /** The incident's first alert, for the time from it to verified. */
+  firstAlertAt?: string | null
 }) {
   const phase = actionPhase(action)
   const noun = actionNoun(action.action_id)
@@ -39,6 +47,7 @@ export function ActionCard({
 
   const cardRef = useRef<HTMLElement>(null)
   const progressRef = useRef<HTMLHeadingElement>(null)
+  const progressSectionRef = useRef<HTMLElement>(null)
   const approveRef = useRef<HTMLButtonElement>(null)
   const blockRef = useRef<HTMLButtonElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
@@ -54,6 +63,8 @@ export function ActionCard({
   const [refusal, setRefusal] = useState<ApiError | null>(null)
   const startCheck = useStartCheck(action.incident_id)
   const now = useNow(phase === 'approved')
+  // After an approval the progress is often below the fold, and nothing else on screen moves for a while.
+  const bringProgressIntoView = useBringIntoViewOnce(progressSectionRef, phase)
   const expiry = approvalExpiry(action, now, refusal?.code ?? null)
 
   /** What the attempt to start ended with: started, refused (the server said why), or not known. */
@@ -85,6 +96,7 @@ export function ActionCard({
       // Approval went through: the dialog's work is done, whether or not the start was accepted.
       if (result) {
         setApprovalOpen(false)
+        bringProgressIntoView()
         settleStart(result.executeError)
       }
     })
@@ -150,6 +162,8 @@ export function ActionCard({
         </div>
       </header>
 
+      <FinishedPanel action={action} firstAlertAt={firstAlertAt} />
+
       <div className="grid gap-6 md:grid-cols-2">
         <div className="flex flex-col gap-1">
           <FieldLabel>Rationale</FieldLabel>
@@ -187,9 +201,14 @@ export function ActionCard({
       </dl>
 
       <DryRunPanel action={action} />
-      <ProgressPanel action={action} headingRef={progressRef} approvalExpired={expiry.expired} />
+      <ProgressPanel
+        action={action}
+        headingRef={progressRef}
+        sectionRef={progressSectionRef}
+        approvalExpired={expiry.expired}
+      />
       <OutcomePanel action={action} />
-      <DecisionRecord action={action} approvalExpired={expiry.expired} />
+      <DecisionRecord action={action} approvalExpired={expiry.expired} people={people} />
 
       {unknownStart ? (
         <StartUnknown failure={startCheck.state.kind === 'checking' ? startCheck.state.failure : null} onCheck={() => void startCheck.checkNow()} />

@@ -71,8 +71,10 @@ export function ApprovalDialog({
         onCloseAutoFocus={(event) => {
           // Radix only refocuses a DialogTrigger, and this dialog is opened by a plain button.
           event.preventDefault()
+          // After a success the card brings its progress into view itself (once, and not if the person
+          // scrolls first), so this focus must not scroll the page somewhere else.
           const next = (succeeded ? focusAfterSuccess() : null) ?? opener.current
-          next?.focus()
+          next?.focus({ preventScroll: succeeded })
         }}
       >
         <DialogHeader>

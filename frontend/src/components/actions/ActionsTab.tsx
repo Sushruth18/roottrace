@@ -2,7 +2,9 @@ import { ActionCard } from '@/components/actions/ActionCard'
 import { NoActionNote } from '@/components/actions/NoActionNote'
 import { RefreshFailed, StateNote } from '@/components/layout/Section'
 import { Skeleton } from '@/components/ui/skeleton'
+import { firstAlertAt } from '@/lib/actionStory'
 import { runLabelFor, type EarlierRuns } from '@/lib/earlierAnswer'
+import { peopleById } from '@/lib/people'
 import { useActions, useIncident, useInvestigation } from '@/lib/queries'
 
 export function ActionsTab({
@@ -41,6 +43,10 @@ export function ActionsTab({
     return <NoActionNote incidentId={incidentId} />
   }
 
+  // The API names a person only on a review; an approval by the same person is matched by user id.
+  const people = peopleById([investigation.data, earlierRuns?.earlier])
+  const firstAlert = firstAlertAt(incident.data?.alerts)
+
   return (
     <div className="flex flex-col gap-8">
       {isError ? <RefreshFailed what="actions" error={error} onRetry={() => void refetch()} /> : null}
@@ -55,7 +61,13 @@ export function ActionsTab({
               : (investigation.data?.model ?? null)
         return (
           <div key={action.id} className="border-t pt-6 first:border-t-0 first:pt-0">
-            <ActionCard action={action} writtenBy={writtenBy} fromRun={fromRun} />
+            <ActionCard
+              action={action}
+              writtenBy={writtenBy}
+              fromRun={fromRun}
+              people={people}
+              firstAlertAt={firstAlert}
+            />
           </div>
         )
       })}

@@ -278,6 +278,7 @@ export function DiagnosisTab({
         <StormTile
           incident={incident}
           alerts={firing ? alerts : undefined}
+          stillFiring={alerts?.some((alert) => alert.status === 'firing') ?? false}
           className={slot.storm}
         />
         <LazyServiceMap

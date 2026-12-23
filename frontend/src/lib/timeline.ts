@@ -15,6 +15,7 @@
  * If the API does not give a moment, there is no entry for it.
  */
 
+import { approverName, peopleById } from '@/lib/people'
 import { actionNoun, capitalize, humanize } from '@/lib/statusStyles'
 import { TRUST_LINES } from '@/lib/trustLine'
 import type { ActionRecord, Alert, EvidenceItem, Investigation, Service } from '@/types/api'
@@ -67,10 +68,7 @@ export function buildTimeline({ alerts, investigation, actions, evidence }: Time
     })
   }
 
-  const names = new Map<string, string>()
-  for (const hypothesis of investigation?.hypotheses ?? []) {
-    if (hypothesis.review) names.set(hypothesis.review.user.id, hypothesis.review.user.name)
-  }
+  const people = peopleById([investigation])
 
   if (investigation) {
     const { started_at: startedAt, finished_at: finishedAt } = investigation
@@ -155,7 +153,7 @@ export function buildTimeline({ alerts, investigation, actions, evidence }: Time
 
     const approval = action.latest_approval
     if (approval && isTime(approval.created_at)) {
-      const by = names.get(approval.user_id) ?? `user ${approval.user_id.slice(0, 8)}`
+      const by = approverName(people, approval.user_id)
       const verb = { approve: 'approved', block: 'blocked', cancel: 'cancelled' }[approval.decision]
       entries.push({
         ...base,

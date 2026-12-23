@@ -149,10 +149,10 @@ describe('the approval', () => {
     }
   })
 
-  it('names the person by the ID a review of theirs carries, and by a short ID when it has none', () => {
+  it('names the person by the ID a review of theirs carries, and says "an approver", never an ID, when it has none', () => {
     const stranger = { ...liveAction, latest_approval: { ...liveAction.latest_approval!, user_id: '0f0f0f0f-aaaa-bbbb-cccc-111122223333' } } as ActionRecord
     expect(entry(build({ actions: [stranger] }), /^action-approval/).headline).toBe(
-      'Rollback approved by user 0f0f0f0f',
+      'Rollback approved by an approver',
     )
     expect(SK.id).toBe(liveAction.latest_approval!.user_id)
   })

@@ -4,6 +4,7 @@ import { AlertTriangleIcon, InfoIcon, SquareIcon } from 'lucide-react'
 import { Tile } from '@/components/incident/Tile'
 import { capitalize } from '@/lib/statusStyles'
 import { cn } from '@/lib/utils'
+import { listNames } from '@/lib/words'
 import type { Alert, AlertSeverity, IncidentSummary } from '@/types/api'
 import { SERVICES } from '@/types/domain'
 
@@ -65,22 +66,19 @@ function FiringStorm({ incident, alerts }: { incident: IncidentSummary; alerts: 
   )
 }
 
-/** "gateway", "gateway and order", "gateway, order and payment". */
-function listNames(names: readonly string[]): string {
-  if (names.length < 2) return names.join('')
-  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
-}
-
 /** The alert storm after the collapse: one incident, and what went into it. */
 export function StormTile({
   incident,
   className,
   alerts,
+  stillFiring = false,
 }: {
   incident: IncidentSummary
   className?: string
   /** Given while the investigation runs: the tile lists the alerts instead of the one incident. */
   alerts?: Alert[]
+  /** Some of the incident's alerts still fire: more may join it, so a service without one is quiet only so far. */
+  stillFiring?: boolean
 }) {
   const { alert_count: count, services, id } = incident
   const quiet = SERVICES.filter((service) => !services.includes(service)).sort()
@@ -110,7 +108,14 @@ export function StormTile({
           </>
         ) : null}{' '}
         {count === 1 ? 'was' : 'were'} grouped into <b className="text-ink">{id}</b>.
-        {quiet.length > 0 ? <> {capitalize(listNames(quiet))} stayed quiet.</> : null}
+        {quiet.length === 0 ? null : stillFiring ? (
+          <>
+            {' '}
+            No alerts from <span translate="no">{listNames(quiet)}</span> so far.
+          </>
+        ) : (
+          <> {capitalize(listNames(quiet))} stayed quiet.</>
+        )}
       </p>
     </Tile>
   )

@@ -11,9 +11,10 @@ import { Tile } from '@/components/incident/Tile'
 import { UncertaintyPanel } from '@/components/incident/UncertaintyPanel'
 import { InvestigatingTile, RunEndedTile } from '@/components/incident/InvestigatingTile'
 import { Button } from '@/components/ui/button'
+import { useAiTimes } from '@/lib/aiTextTimes'
 import { EMPTY_RUN, type RunState } from '@/lib/investigationRun'
 import { humanize } from '@/lib/statusStyles'
-import { formatIstDateTime, istTimesInText } from '@/lib/time'
+import { formatIstDateTime } from '@/lib/time'
 import { useAnswerReveal } from '@/lib/useAnswerReveal'
 import type { StreamConnectionState } from '@/lib/useIncidentStream'
 import { earlierRunLabel, keepsEarlierAnswer, type EarlierRuns } from '@/lib/earlierAnswer'
@@ -105,6 +106,7 @@ export function DiagnosisTab({
   earlierOpenEvidence = null,
   runs,
 }: DiagnosisTabProps) {
+  const aiTimes = useAiTimes()
   const reveal = useAnswerReveal(investigation, run)
   const { firing } = reveal
   const isDegraded =
@@ -347,7 +349,7 @@ export function DiagnosisTab({
                 </p>
               ) : null}
               <p className="max-w-prose text-[15px] leading-relaxed wrap-anywhere text-ink">
-                {investigation.summary ? istTimesInText(investigation.summary) : 'Not reported by backend'}
+                {investigation.summary ? aiTimes(investigation.summary) : 'Not reported by backend'}
               </p>
               <p className="mt-3 text-sm text-ink-muted">
                 {investigation.symptom_services.length === 0 ? (

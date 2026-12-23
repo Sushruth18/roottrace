@@ -160,7 +160,8 @@ export function buildTimeline({ alerts, investigation, actions, evidence }: Time
         ...base,
         id: `action-approval-${action.id}`,
         at: approval.created_at,
-        headline: `${noun} ${verb} by ${by}`,
+        // With no name, no one is named: the row's own time says when.
+        headline: by ? `${noun} ${verb} by ${by}` : `${noun} ${verb}`,
         details: present(approval.reason) ? [approval.reason] : undefined,
       })
     }

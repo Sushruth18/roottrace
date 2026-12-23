@@ -22,7 +22,7 @@ describe("the S7 mock's AI-written text", () => {
     ['proposed action', s7ProposedAction],
   ])('shows every time in the %s in IST', (_, record) => {
     const unzoned = strings(record)
-      .map(istTimesInText)
+      .map((text) => istTimesInText(text))
       .filter((text) => UNZONED_CLOCK.test(text))
     expect(unzoned).toEqual([])
   })

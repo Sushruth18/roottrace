@@ -101,11 +101,12 @@ describe('who decided (item 4)', () => {
     expect(record.textContent).not.toMatch(/\buser\b/)
   })
 
-  it('says "an approver" when no name is known', async () => {
+  it('says when, not who, when no name is known', async () => {
     setup([makeAction({ status: 'approved', latest_approval: { ...approval, user_id: '0f0f0f0f-aaaa-bbbb-cccc-111122223333' } })])
     const record = await screen.findByRole('region', { name: 'Decision' })
     await waitFor(() => expect(getInvestigation).toHaveBeenCalled())
-    expect(record.textContent).toContain('Approved by an approver')
+    expect(record.textContent).toContain('Approved at 23 Dec 2026, 21:04:54 IST')
+    expect(record.textContent).not.toMatch(/ by /)
     expect(record.textContent).not.toContain('0f0f0f0f')
   })
 })

@@ -18,12 +18,13 @@ import { toast } from 'sonner'
 
 import { EvidenceRaw } from '@/components/evidence/EvidenceRaw'
 import { Button } from '@/components/ui/button'
+import { useAiTimes } from '@/lib/aiTextTimes'
 import { citationsOf, stepEvidence } from '@/lib/evidenceList'
 import { DRAWER_ID } from '@/lib/openEvidence'
 import { httpUrl } from '@/lib/safeUrl'
 import { useEvidenceList } from '@/lib/queries'
 import { capitalize, humanize } from '@/lib/statusStyles'
-import { formatIstDateTime, istTimesInText } from '@/lib/time'
+import { formatIstDateTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import type { EvidenceItem, HypothesisView } from '@/types/api'
 
@@ -327,6 +328,7 @@ function Body({
   item: EvidenceItem
   hypotheses: HypothesisView[] | undefined
 }) {
+  const aiTimes = useAiTimes()
   const citations = hypotheses && citationsOf(hypotheses, item.id)
 
   return (
@@ -363,7 +365,7 @@ function Body({
                       {citation.passed ? 'Citation verified' : 'Citation not verified'}
                     </span>
                   </div>
-                  <p className="text-[15px] wrap-anywhere">{istTimesInText(citation.claim)}</p>
+                  <p className="text-[15px] wrap-anywhere">{aiTimes(citation.claim)}</p>
                 </li>
               ))}
             </ul>

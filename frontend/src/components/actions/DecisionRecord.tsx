@@ -17,11 +17,12 @@ export function DecisionRecord({
   action: ActionRecord
   /** The card says when an approval ran out; this line then says nothing more. */
   approvalExpired?: boolean
-  /** Names by user id (the approval row has only the id): "an approver" when the person is not in it. */
+  /** Names by user id (the approval row has only the id). Without the person in it, the line says when only. */
   people?: PeopleById
 }) {
   const approval = action.latest_approval
   const phase = actionPhase(action)
+  const who = approval ? approverName(people, approval.user_id) : null
 
   if (!approval) {
     if (phase !== 'blocked') return null
@@ -36,7 +37,8 @@ export function DecisionRecord({
   return (
     <section aria-label="Decision" className="flex flex-col gap-1 border-l-2 border-line-strong pl-4 text-sm">
       <p className="font-bold text-foreground">
-        {DECISION_WORDS[approval.decision]} by {approverName(people, approval.user_id)}
+        {DECISION_WORDS[approval.decision]}
+        {who ? ` by ${who}` : null}
         <span className="font-normal text-muted-foreground">
           {' '}
           at {formatIstDateTime(approval.created_at)}

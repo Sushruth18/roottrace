@@ -134,7 +134,7 @@ describe('UTC times inside AI-written text', () => {
   })
 
   it('leaves everything else exactly as written', () => {
-    const plain = 'p95 rose to 1.2 s at 12:21 in version 1.5.0; ratio 0.18 [E-M-001]. UTC is not a time. E-C-001'
+    const plain = 'p95 rose to 1.2 s in version 1.5.0; ratio 0.18 [E-M-001]. UTC is not a time. E-C-001'
     expect(istTimesInText(plain)).toBe(plain)
     expect(istTimesInText('25:00Z and 12:61Z')).toBe('25:00Z and 12:61Z')
     expect(istTimesInText('')).toBe('')
@@ -147,5 +147,75 @@ describe('the test itself', () => {
     expect(new Date('2026-12-23T15:30:38Z').getHours()).toBe(5)
     onComputerIn('America/Los_Angeles') // UTC-8
     expect(new Date('2026-12-23T15:30:38Z').getHours()).toBe(7)
+  })
+})
+
+// The model writes clocks with no zone ("starting at 14:41."), read from an evidence pack that is all UTC.
+// In AI-written text such a clock is UTC (DESIGN.md, Times). The day comes from the text when it gives one,
+// else from the incident (the anchor): the UTC day that puts the clock nearest the incident's first signal.
+describe('clock times with no zone inside AI-written text', () => {
+  // INC-0019's first signal: 2 Dec 2026, 20:10 IST.
+  const DEC2 = '2026-12-02T14:40:00Z'
+
+  it('reads them as UTC and shows them in IST, with the precision they were written with', () => {
+    expect(istTimesInText('error ratio spiked sharply starting at 14:41.', DEC2)).toBe(
+      'error ratio spiked sharply starting at 20:11 IST.',
+    )
+    expect(istTimesInText('payment image changed 1.4.0 -> 1.5.0 at 10:07:12.', DEC2)).toBe(
+      'payment image changed 1.4.0 -> 1.5.0 at 15:37:12 IST.',
+    )
+    expect(istTimesInText('return to their pre-10:07 baseline', DEC2)).toBe('return to their pre-15:37 IST baseline')
+  })
+
+  it('converts a range with one zone label at its end', () => {
+    expect(istTimesInText('between 12:21–12:25 errors', DEC2)).toBe('between 17:51–17:55 IST errors')
+    expect(istTimesInText('from 12:21:51 to 12:22:23, then', DEC2)).toBe('from 17:51:51 to 17:52:23 IST, then')
+  })
+
+  it('reads a date and time with no zone as UTC', () => {
+    expect(istTimesInText('rolled out at 2026-12-13T12:21:51 by CI', DEC2)).toBe('rolled out at 13 Dec 2026, 17:51:51 IST by CI')
+    expect(istTimesInText('since 2026-12-22 18:30', DEC2)).toBe('since 23 Dec 2026, 00:00 IST')
+  })
+
+  it("takes the day from the incident, and prints it only when the IST day is not the incident's", () => {
+    // First signal 23 Dec 20:00 UTC = 24 Dec 01:30 IST.
+    const late = '2026-12-23T20:00:00Z'
+    expect(istTimesInText('errors began at 19:55', late)).toBe('errors began at 01:25 IST')
+    expect(istTimesInText('a deploy at 18:00 came first', late)).toBe('a deploy at 23 Dec 2026, 23:30 IST came first')
+    // Just after UTC midnight: the nearest day to the incident, not the incident's UTC date.
+    expect(istTimesInText('at 00:05 it recovered', '2026-12-23T23:50:00Z')).toBe('at 05:35 IST it recovered')
+  })
+
+  it('takes the day from the text when it gives one', () => {
+    expect(istTimesInText('On 2026-12-13 at 20:00 the rollout began.', DEC2)).toBe(
+      'On 2026-12-13 at 14 Dec 2026, 01:30 IST the rollout began.',
+    )
+    expect(istTimesInText('On 2026-12-13 at 10:00 the rollout began.', DEC2)).toBe(
+      'On 2026-12-13 at 15:30 IST the rollout began.',
+    )
+  })
+
+  it('still converts the clock with no incident to take the day from', () => {
+    expect(istTimesInText('starting at 14:41.')).toBe('starting at 20:11 IST.')
+  })
+
+  it('leaves alone what is not a 24-hour UTC clock', () => {
+    const untouched = [
+      'at 9:05 the pods restarted', // one-digit hour
+      'the check took 00:45 overall', // a duration
+      'lasted 01:30', // a duration
+      'held for 02:30 min', // a duration with its unit
+      'an aspect of 16:9 and a ratio of 3:1', // ratios
+      'gateway on localhost:8080 and postgres at 10.0.0.12:5432', // ports
+      'image postgres:16 and shoplite:payment-1.5.0', // versions
+      'cited E-M-004 and E-C-002', // evidence IDs
+      'around 12:30 pm', // not a 24-hour time
+      'at 14:41 IST and 14:41 PST', // already zoned
+      'at 14:41+05:30 and offset UTC-05:00', // offsets
+      'at 2026-12-13 12:21 PST', // a date and time with its own zone
+      'invalid 25:00 and 12:60', // not a time
+      'counter 1234:56 and 12:34:56:78', // not a clock
+    ]
+    for (const text of untouched) expect(istTimesInText(text, DEC2)).toBe(text)
   })
 })

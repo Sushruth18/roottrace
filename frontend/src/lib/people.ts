@@ -1,7 +1,7 @@
 /**
  * Who a user id is. The API names a person in one place only, a hypothesis review (`review.user`), while an
  * approval carries only `user_id`; so a person is found by the id their review carries. With no name the
- * words are "an approver": an id is never shown in its place.
+ * page says when the decision was made instead of who made it: an id is never shown in its place.
  */
 import type { HypothesisReviewInfo } from '@/types/api'
 
@@ -24,9 +24,7 @@ export function peopleById(investigations: readonly (ReviewedRun | null | undefi
   return names
 }
 
-export const UNNAMED_APPROVER = 'an approver'
-
-/** The person's name, or "an approver". */
-export function approverName(people: PeopleById, userId: string | null | undefined): string {
-  return (userId ? people.get(userId) : undefined) ?? UNNAMED_APPROVER
+/** The person's name, or null when no review gives it. */
+export function approverName(people: PeopleById, userId: string | null | undefined): string | null {
+  return (userId ? people.get(userId) : undefined) ?? null
 }

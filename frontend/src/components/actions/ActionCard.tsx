@@ -10,13 +10,14 @@ import { FinishedPanel, OutcomePanel, ProgressPanel } from '@/components/actions
 import { FieldLabel } from '@/components/layout/Section'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { useAiTimes } from '@/lib/aiTextTimes'
 import { actionPhase, approvalExpiry, canBlock, canCancel, dryRunReturned } from '@/lib/actionState'
 import { ApiError } from '@/lib/apiError'
 import { describeError } from '@/lib/describeError'
 import type { PeopleById } from '@/lib/people'
 import { useApproveAndExecute, useExecuteAction } from '@/lib/queries'
 import { RISK_STYLES, actionNoun, capitalize, humanize } from '@/lib/statusStyles'
-import { formatIstDateTime, istTimesInText } from '@/lib/time'
+import { formatIstDateTime } from '@/lib/time'
 import { useBringIntoViewOnce } from '@/lib/useBringIntoViewOnce'
 import { useNow } from '@/lib/useNow'
 import { useSingleFlight } from '@/lib/useSingleFlight'
@@ -45,6 +46,7 @@ export function ActionCard({
   /** Why the server will neither dry-run nor approve it (its hypothesis was rejected, say): neither is offered. */
   heldBecause?: string | null
 }) {
+  const aiTimes = useAiTimes()
   const phase = actionPhase(action)
   const noun = actionNoun(action.action_id)
   const titleId = `action-title-${action.id}`
@@ -171,12 +173,12 @@ export function ActionCard({
       <div className="grid gap-6 md:grid-cols-2">
         <div className="flex flex-col gap-1">
           <FieldLabel>Rationale</FieldLabel>
-          <p className="max-w-prose text-sm wrap-anywhere text-foreground">{action.rationale ? istTimesInText(action.rationale) : 'None given.'}</p>
+          <p className="max-w-prose text-sm wrap-anywhere text-foreground">{action.rationale ? aiTimes(action.rationale) : 'None given.'}</p>
         </div>
         <div className="flex flex-col gap-1">
           <FieldLabel>Expected effect</FieldLabel>
           <p className="max-w-prose text-sm wrap-anywhere text-foreground">
-            {action.expected_effect ? istTimesInText(action.expected_effect) : 'None given.'}
+            {action.expected_effect ? aiTimes(action.expected_effect) : 'None given.'}
           </p>
         </div>
         {writtenBy ? (

@@ -14,6 +14,7 @@ import { RefreshFailed } from '@/components/layout/Section'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { AiTextAnchor } from '@/lib/aiTextTimes'
 import { observeInvestigation, reduceRun, runIsActive } from '@/lib/investigationRun'
 import { earlierRunId, keepsEarlierAnswer, type EarlierRuns } from '@/lib/earlierAnswer'
 import {
@@ -196,129 +197,132 @@ export function IncidentWorkspacePage() {
   const investigation = latestInvestigationId ? (investigationQuery.data ?? null) : null
 
   return (
-    <OpenEvidenceContext value={drawerShowsEarlier ? null : selectedEvidence}>
-      <div className="mx-auto flex w-full max-w-[1432px] flex-col">
-        <IncidentHeader
-          incident={incident}
-          investigation={investigation}
-          liveStepStatus={liveStepStatus}
-          failedAt={failedAt}
-          connectionState={connectionState}
-          runInProgress={runIsActive(run)}
-        />
-        {incidentQuery.isError ? (
-          <div className="mb-4">
-            <RefreshFailed what="incident" error={incidentQuery.error} onRetry={() => void incidentQuery.refetch()} />
-          </div>
-        ) : null}
-
-        <Tabs value={tab} onValueChange={selectTab} className="min-w-0 gap-4">
-          <TabsList variant="line" className="w-full justify-start overflow-x-auto overscroll-x-contain border-b border-line pb-1 group-data-horizontal/tabs:h-10">
-            {WORKSPACE_TABS.map((t) => (
-              <TabsTrigger key={t} value={t} className="flex-none px-3">
-                {TAB_LABELS[t]}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-
-          {/* The map sets the filter. It has its own way out on Diagnosis; a bar there would push it
-              down as it is clicked. */}
-          {selectedService && (tab === 'signals' || tab === 'timeline') ? (
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="text-ink">
-                Showing <span className="font-bold">{selectedService}</span>.
-              </span>
-              <Button type="button" variant="ghost" size="xs" onClick={() => setSelectedService(null)}>
-                Show all services
-              </Button>
+    // A clock the model wrote with no date is read on the incident's day (DESIGN.md, Times).
+    <AiTextAnchor value={incident.opened_at}>
+      <OpenEvidenceContext value={drawerShowsEarlier ? null : selectedEvidence}>
+        <div className="mx-auto flex w-full max-w-[1432px] flex-col">
+          <IncidentHeader
+            incident={incident}
+            investigation={investigation}
+            liveStepStatus={liveStepStatus}
+            failedAt={failedAt}
+            connectionState={connectionState}
+            runInProgress={runIsActive(run)}
+          />
+          {incidentQuery.isError ? (
+            <div className="mb-4">
+              <RefreshFailed what="incident" error={incidentQuery.error} onRetry={() => void incidentQuery.refetch()} />
             </div>
           ) : null}
 
-          <TabsContent value="diagnosis">
-            {/* A run that is known to be in progress shows its Investigating tile at once, not a skeleton. */}
-            {latestInvestigationId && investigationQuery.isLoading && !runIsActive(run) ? (
-              <div className="grid gap-4">
-                <p className="text-sm text-muted-foreground">Loading diagnosis…</p>
-                <Skeleton className="h-32 w-full" />
-                <Skeleton className="h-64 w-full" />
+          <Tabs value={tab} onValueChange={selectTab} className="min-w-0 gap-4">
+            <TabsList variant="line" className="w-full justify-start overflow-x-auto overscroll-x-contain border-b border-line pb-1 group-data-horizontal/tabs:h-10">
+              {WORKSPACE_TABS.map((t) => (
+                <TabsTrigger key={t} value={t} className="flex-none px-3">
+                  {TAB_LABELS[t]}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+
+            {/* The map sets the filter. It has its own way out on Diagnosis; a bar there would push it
+                down as it is clicked. */}
+            {selectedService && (tab === 'signals' || tab === 'timeline') ? (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="text-ink">
+                  Showing <span className="font-bold">{selectedService}</span>.
+                </span>
+                <Button type="button" variant="ghost" size="xs" onClick={() => setSelectedService(null)}>
+                  Show all services
+                </Button>
               </div>
-            ) : (
-              <DiagnosisTab
-                incident={incident}
-                investigation={investigation}
-                selectedService={selectedService}
-                onSelectService={setSelectedService}
-                onClearServiceFilter={() => setSelectedService(null)}
-                selectedEvidenceId={selectedEvidence}
+            ) : null}
+
+            <TabsContent value="diagnosis">
+              {/* A run that is known to be in progress shows its Investigating tile at once, not a skeleton. */}
+              {latestInvestigationId && investigationQuery.isLoading && !runIsActive(run) ? (
+                <div className="grid gap-4">
+                  <p className="text-sm text-muted-foreground">Loading diagnosis…</p>
+                  <Skeleton className="h-32 w-full" />
+                  <Skeleton className="h-64 w-full" />
+                </div>
+              ) : (
+                <DiagnosisTab
+                  incident={incident}
+                  investigation={investigation}
+                  selectedService={selectedService}
+                  onSelectService={setSelectedService}
+                  onClearServiceFilter={() => setSelectedService(null)}
+                  selectedEvidenceId={selectedEvidence}
+                  onSelectEvidence={handleSelectEvidence}
+                  onOpenActions={() => selectTab('actions')}
+                  alerts={alerts}
+                  run={run}
+                  connectionState={connectionState}
+                  pollingMs={pollMs}
+                  earlier={earlier}
+                  onSelectEarlierEvidence={handleSelectEarlierEvidence}
+                  earlierOpenEvidence={drawerShowsEarlier ? selectedEvidence : null}
+                  runs={runsQuery.data}
+                />
+              )}
+            </TabsContent>
+
+            <TabsContent value="signals" className="grid grid-cols-1 gap-8">
+              <SignalsTab
+                investigationId={latestInvestigationId}
+                query={{
+                  items: evidenceQuery.data,
+                  isLoading: evidenceQuery.isLoading,
+                  isError: evidenceQuery.isError,
+                  error: evidenceQuery.error,
+                  refetch: evidenceQuery.refetch,
+                }}
+                citationsKnown={Boolean(investigationQuery.data)}
+                view={signals}
+                mapService={selectedService}
                 onSelectEvidence={handleSelectEvidence}
-                onOpenActions={() => selectTab('actions')}
-                alerts={alerts}
-                run={run}
-                connectionState={connectionState}
-                pollingMs={pollMs}
-                earlier={earlier}
-                onSelectEarlierEvidence={handleSelectEarlierEvidence}
-                earlierOpenEvidence={drawerShowsEarlier ? selectedEvidence : null}
-                runs={runsQuery.data}
+                dataGaps={investigation?.data_gaps}
               />
-            )}
-          </TabsContent>
+            </TabsContent>
 
-          <TabsContent value="signals" className="grid grid-cols-1 gap-8">
-            <SignalsTab
-              investigationId={latestInvestigationId}
-              query={{
-                items: evidenceQuery.data,
-                isLoading: evidenceQuery.isLoading,
-                isError: evidenceQuery.isError,
-                error: evidenceQuery.error,
-                refetch: evidenceQuery.refetch,
-              }}
-              citationsKnown={Boolean(investigationQuery.data)}
-              view={signals}
-              mapService={selectedService}
-              onSelectEvidence={handleSelectEvidence}
-              dataGaps={investigation?.data_gaps}
-            />
-          </TabsContent>
+            <TabsContent value="timeline" className="grid grid-cols-1 gap-8">
+              <TimelineTab
+                alerts={alerts}
+                investigation={investigation}
+                actions={actionsQuery.data}
+                evidence={evidenceQuery.data}
+                sources={[
+                  ...(latestInvestigationId
+                    ? [{ name: 'investigation', ...pick(investigationQuery) }]
+                    : []),
+                  { name: 'actions', ...pick(actionsQuery) },
+                ]}
+                selectedService={selectedService}
+                onClearService={() => setSelectedService(null)}
+                onSelectEvidence={handleSelectEvidence}
+              />
+            </TabsContent>
 
-          <TabsContent value="timeline" className="grid grid-cols-1 gap-8">
-            <TimelineTab
-              alerts={alerts}
-              investigation={investigation}
-              actions={actionsQuery.data}
-              evidence={evidenceQuery.data}
-              sources={[
-                ...(latestInvestigationId
-                  ? [{ name: 'investigation', ...pick(investigationQuery) }]
-                  : []),
-                { name: 'actions', ...pick(actionsQuery) },
-              ]}
-              selectedService={selectedService}
-              onClearService={() => setSelectedService(null)}
-              onSelectEvidence={handleSelectEvidence}
-            />
-          </TabsContent>
+            <TabsContent value="actions" className="grid grid-cols-1 gap-8">
+              <ActionsTab incidentId={incident.id} earlierRuns={earlierRuns} />
+            </TabsContent>
+          </Tabs>
 
-          <TabsContent value="actions" className="grid grid-cols-1 gap-8">
-            <ActionsTab incidentId={incident.id} earlierRuns={earlierRuns} />
-          </TabsContent>
-        </Tabs>
-
-        {/* Outside <main>, so a full-width drawer can make the page behind it inert (DESIGN.md). */}
-        {createPortal(
-          <EvidenceDrawer
-            evidenceId={selectedEvidence}
-            investigationId={drawerShowsEarlier ? earlier.id : latestInvestigationId}
-            hypotheses={drawerShowsEarlier ? earlier.hypotheses : investigation?.hypotheses}
-            order={tab === 'signals' && !drawerShowsEarlier ? signals.visibleIds : undefined}
-            focusRequest={focusRequest}
-            onStep={showEvidence}
-            onClose={closeEvidence}
-          />,
-          document.body,
-        )}
-      </div>
-    </OpenEvidenceContext>
+          {/* Outside <main>, so a full-width drawer can make the page behind it inert (DESIGN.md). */}
+          {createPortal(
+            <EvidenceDrawer
+              evidenceId={selectedEvidence}
+              investigationId={drawerShowsEarlier ? earlier.id : latestInvestigationId}
+              hypotheses={drawerShowsEarlier ? earlier.hypotheses : investigation?.hypotheses}
+              order={tab === 'signals' && !drawerShowsEarlier ? signals.visibleIds : undefined}
+              focusRequest={focusRequest}
+              onStep={showEvidence}
+              onClose={closeEvidence}
+            />,
+            document.body,
+          )}
+        </div>
+      </OpenEvidenceContext>
+    </AiTextAnchor>
   )
 }

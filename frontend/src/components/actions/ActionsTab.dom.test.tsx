@@ -458,8 +458,9 @@ describe('block and cancel', () => {
     ])
     const record = await screen.findByRole('region', { name: 'Decision' })
     expect(record.textContent).toMatch(/blocked/i)
-    // No review names this user, so the record says "an approver", never the ID.
-    expect(record.textContent).toContain('Blocked by an approver')
+    // No review names this user, so the record says when, never the ID.
+    expect(record.textContent).toContain('Blocked at 13 Dec 2026, 19:14:43 IST')
+    expect(record.textContent).not.toMatch(/ by /)
     expect(record.textContent).not.toContain('d3c3b75b')
     expect(record.textContent).toContain('13 Dec 2026, 19:14:43 IST')
     expect(record.textContent).toContain('This is the wrong service.')

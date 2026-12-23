@@ -17,9 +17,9 @@ describe('approverName', () => {
     expect(approverName(people, SK.id)).toBe('SK (dev)')
   })
 
-  it('says "an approver", never an ID, when there is no name', () => {
-    expect(approverName(peopleById([reviewed]), '0f0f0f0f-aaaa-bbbb-cccc-111122223333')).toBe('an approver')
-    expect(approverName(peopleById([]), SK.id)).toBe('an approver')
-    expect(approverName(peopleById([]), null)).toBe('an approver')
+  it('gives null, never an ID, when there is no name: the page then says when, not who', () => {
+    expect(approverName(peopleById([reviewed]), '0f0f0f0f-aaaa-bbbb-cccc-111122223333')).toBeNull()
+    expect(approverName(peopleById([]), SK.id)).toBeNull()
+    expect(approverName(peopleById([]), null)).toBeNull()
   })
 })

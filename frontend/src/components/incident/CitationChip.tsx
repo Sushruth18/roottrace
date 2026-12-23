@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from 'react'
 import { AlertTriangleIcon, CheckIcon, GitCommitHorizontalIcon, XIcon } from 'lucide-react'
 
 import { useEvidenceTrigger, type SelectEvidence } from '@/lib/openEvidence'
-import { istTimesInText } from '@/lib/time'
+import { useAiTimes } from '@/lib/aiTextTimes'
 import { cn } from '@/lib/utils'
 import type { CitationVerification } from '@/types/api'
 
@@ -141,7 +141,7 @@ interface MechanismTextProps {
  * Model text with evidence IDs as chips. IDs not in the evidence list (or
  * hallucinated) render as nothing; a bracket group with no chips left vanishes.
  * With `keepUnknown`, an ID that is not in the list stays as plain text instead.
- * UTC times in the text are shown in IST (`istTimesInText`); the text itself is not changed.
+ * UTC times in the text are shown in IST (`useAiTimes`, on the incident's day); the text itself is not changed.
  */
 export function MechanismText({
   text,
@@ -153,7 +153,8 @@ export function MechanismText({
   reference = false,
   keepUnknown = false,
 }: MechanismTextProps) {
-  text = istTimesInText(text)
+  const aiTimes = useAiTimes()
+  text = aiTimes(text)
   const nodes: ReactNode[] = []
   let lastIndex = 0
 

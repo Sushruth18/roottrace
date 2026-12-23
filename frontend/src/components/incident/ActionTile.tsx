@@ -5,10 +5,10 @@ import { StateNote } from '@/components/layout/Section'
 import { ActionStatusBadge } from '@/components/actions/ActionStatusBadge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { useAiTimes } from '@/lib/aiTextTimes'
 import { runLabelFor, type EarlierRuns } from '@/lib/earlierAnswer'
 import { useActions } from '@/lib/queries'
 import { RISK_STYLES, capitalize, humanize } from '@/lib/statusStyles'
-import { istTimesInText } from '@/lib/time'
 
 /** A summary of the proposed actions. Dry-run and approval stay on the Actions tab. */
 export function ActionTile({
@@ -23,6 +23,7 @@ export function ActionTile({
   earlierRuns?: EarlierRuns | null
   className?: string
 }) {
+  const aiTimes = useAiTimes()
   const { data: actions, isLoading, isError, error } = useActions(incidentId)
 
   // A real link, so it can open in a new tab; a plain click switches tabs in place.
@@ -67,7 +68,7 @@ export function ActionTile({
               {action.expected_effect ? (
                 <p className="text-sm wrap-anywhere text-ink">
                   <span className="text-ink-muted">Expected effect: </span>
-                  {istTimesInText(action.expected_effect)}
+                  {aiTimes(action.expected_effect)}
                 </p>
               ) : null}
             </li>

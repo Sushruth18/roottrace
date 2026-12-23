@@ -1,0 +1,82 @@
+// Where each page lives: the landing page at /, the Inbox at /inbox, and the links and redirects that lead
+// there. Runs the real routes on the S7 mocks: no request is sent anywhere.
+import { render, screen, waitFor, within } from '@testing-library/react'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { beforeAll, describe, expect, it } from 'vitest'
+
+import { Providers } from '@/app/providers'
+import { routes } from '@/app/router'
+import { s7IncidentId } from '@/mocks/s7'
+
+// The app is a lazy chunk; its first import in jsdom can outlast a findBy timeout. Load it once up front.
+beforeAll(async () => {
+  await import('@/app/appPages')
+})
+
+function open(url: string) {
+  const router = createMemoryRouter(routes, { initialEntries: [url] })
+  render(
+    <Providers>
+      <RouterProvider router={router} />
+    </Providers>,
+  )
+  return router
+}
+
+describe('routes', () => {
+  it('/ is the landing page', async () => {
+    open('/')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Find where it started.' })).toBeTruthy()
+  })
+
+  it('/inbox is the Inbox', async () => {
+    open('/inbox')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Inbox' })).toBeTruthy()
+  })
+
+  it.each(['/incidents', '/incidents/'])('%s redirects to /inbox', async (url) => {
+    const router = open(url)
+    await waitFor(() => expect(router.state.location.pathname).toBe('/inbox'))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Inbox' })).toBeTruthy()
+  })
+
+  it('an unknown address is the 404 page, inside the app', async () => {
+    open('/no-such-page')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeTruthy()
+  })
+})
+
+describe('links into the app', () => {
+  it('the app logo goes to /inbox', async () => {
+    open('/inbox')
+    const link = await screen.findByRole('link', { name: 'Hypocenter' })
+    expect(link.getAttribute('href')).toBe('/inbox')
+  })
+
+  it('the Inbox nav link goes to /inbox and is the current page there', async () => {
+    open('/inbox')
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    const inbox = within(nav).getByRole('link', { name: 'Inbox' })
+    expect(inbox.getAttribute('href')).toBe('/inbox')
+    expect(inbox.getAttribute('aria-current')).toBe('page')
+  })
+
+  it('the Inbox nav link is not current on an incident', async () => {
+    open(`/incidents/${s7IncidentId}`)
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    expect(within(nav).getByRole('link', { name: 'Inbox' }).getAttribute('aria-current')).toBeNull()
+  })
+
+  it('"Back to Inbox" on the 404 page goes to /inbox', async () => {
+    open('/no-such-page')
+    expect((await screen.findByRole('link', { name: 'Back to Inbox' })).getAttribute('href')).toBe('/inbox')
+  })
+
+  it('every "Open the app" on the landing page goes to /inbox, and its logo to /', async () => {
+    open('/')
+    const opens = await screen.findAllByRole('link', { name: 'Open the app' })
+    expect(opens.length).toBeGreaterThanOrEqual(3)
+    for (const link of opens) expect(link.getAttribute('href')).toBe('/inbox')
+    expect(screen.getByRole('link', { name: 'Hypocenter' }).getAttribute('href')).toBe('/')
+  })
+})

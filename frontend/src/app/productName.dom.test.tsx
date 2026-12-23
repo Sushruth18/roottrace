@@ -2,7 +2,7 @@
 // the rendered pages and index.html. Runs the real routes on the S7 mocks: no request is sent anywhere.
 import { render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 
 import { Providers } from '@/app/providers'
 import { routes } from '@/app/router'
@@ -10,7 +10,8 @@ import { s7IncidentId } from '@/mocks/s7'
 import indexHtml from '../../index.html?raw'
 
 const PAGES: { path: string; title: string }[] = [
-  { path: '/', title: 'Inbox' },
+  { path: '/', title: 'Find where it started' },
+  { path: '/inbox', title: 'Inbox' },
   { path: `/incidents/${s7IncidentId}`, title: s7IncidentId },
   { path: '/evaluation', title: 'Evaluation' },
   { path: '/audit', title: 'Audit' },
@@ -18,6 +19,11 @@ const PAGES: { path: string; title: string }[] = [
 ]
 
 const OLD_NAME = /root ?trace/i
+
+// The app is a lazy chunk; its first import in jsdom can outlast a findBy timeout. Load it once up front.
+beforeAll(async () => {
+  await import('@/app/appPages')
+})
 
 function open(url: string) {
   const router = createMemoryRouter(routes, { initialEntries: [url] })
@@ -38,9 +44,9 @@ function heardAndSeen(): string {
 
 describe('the header', () => {
   it('has one link to the Inbox named Hypocenter, with the logo hidden from screen readers', async () => {
-    open('/')
+    open('/inbox')
     const link = await screen.findByRole('link', { name: 'Hypocenter' })
-    expect(link.getAttribute('href')).toBe('/')
+    expect(link.getAttribute('href')).toBe('/inbox')
     const svg = link.querySelector('svg')
     expect(svg).not.toBeNull()
     expect(svg!.getAttribute('aria-hidden')).toBe('true')

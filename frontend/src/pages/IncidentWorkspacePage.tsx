@@ -185,7 +185,7 @@ export function IncidentWorkspacePage() {
         />
         <div>
           <Button asChild>
-            <Link to="/">Back to inbox</Link>
+            <Link to="/inbox">Back to inbox</Link>
           </Button>
         </div>
       </>

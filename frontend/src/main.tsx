@@ -10,7 +10,20 @@ import './index.css'
 import { Providers } from '@/app/providers'
 import { createAppRouter } from '@/app/router'
 
-void createAppRouter().then((router) =>
+/**
+ * The first render waits for the two bundled faces (at most 600 ms), so no text reflows when a font swaps in:
+ * no layout jump on first load. Both are local files, so this is usually a few milliseconds.
+ */
+function fontsReady(): Promise<unknown> {
+  if (!document.fonts?.load) return Promise.resolve()
+  const faces = ['400 15px "Archivo Variable"', '500 13px "JetBrains Mono Variable"']
+  return Promise.race([
+    Promise.all(faces.map((face) => document.fonts.load(face))).catch(() => undefined),
+    new Promise((resolve) => setTimeout(resolve, 600)),
+  ])
+}
+
+void Promise.all([createAppRouter(), fontsReady()]).then(([router]) =>
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <Providers>

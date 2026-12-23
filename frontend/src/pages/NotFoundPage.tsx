@@ -11,7 +11,7 @@ export function NotFoundPage() {
       <PageHeader title="Page not found" subtitle="There is nothing at this address." />
       <div>
         <Button asChild>
-          <Link to="/">Back to Inbox</Link>
+          <Link to="/inbox">Back to Inbox</Link>
         </Button>
       </div>
     </>

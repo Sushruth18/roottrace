@@ -425,8 +425,8 @@ Nothing goes below h3. Dialogs have their own h2 title.
 - **Colours:** the trace is `ink` (it takes the text colour around it), the dot is `link`, in both themes. The browser tab icon (`public/favicon.svg`) is the same mark in white on a cobalt `#1747E0` square with 7/32 corners, and `public/apple-touch-icon.png` (180px) is rendered from it with square corners, because iOS rounds them itself. No other colours.
 - **Size:** 16px minimum. 24px in the header, 40px on the 404 page.
 - **Clear space:** one dot (a quarter of the logo's size) on every side, with nothing else inside it.
-- **Where:** the header, the 404 page and the tab icon, nowhere else. The app has no loading screen of its own today; if one is added, it may show the logo too.
-- **Header:** the logo, then the name in the wordmark style (16px, 700, `ink`, underline on hover), as one link to the Inbox. Its accessible name is the name; the svg is `aria-hidden`. The logo is moved down 0.5px so it overhangs the name's cap height and baseline equally. At 390px both still fit on the header's first row. Should they ever not fit, show the logo alone and keep the name as the link's accessible name.
+- **Where:** the app's header, the landing page's header, the 404 page, the tab icon and the share image, nowhere else. The app has no loading screen of its own today; if one is added, it may show the logo too.
+- **Header:** the logo, then the name in the wordmark style (16px, 700, `ink`, underline on hover), as one link to the Inbox (`/inbox`); on the landing page it links to `/`. Its accessible name is the name; the svg is `aria-hidden`. The logo is moved down 0.5px so it overhangs the name's cap height and baseline equally. At 390px both still fit on the header's first row. Should they ever not fit, show the logo alone and keep the name as the link's accessible name.
 - **Don't:** no other colours, no effects (shadow, glow, gradient, outline) and no animation. Never green. No blast imagery: no shock rings, rays, cracks or explosions.
 
 ### Tile
@@ -628,9 +628,24 @@ This follows shadcn's Vite dark-mode guide (checked with Context7).
   - Contradicting chips have a cross icon.
 - Focus is always visible (see Focus ring). The drawer's behaviour is described above.
 - Every control has `touch-action: manipulation` (no double-tap zoom delay), and scroll areas (scroll boxes, the drawer, dialogs, dropdowns, the tab row) contain their overscroll, so reaching an end does not scroll the page behind or swipe back.
-- Evaluation, Audit and the service map are lazy chunks, and React and the router have a chunk of their own, so the app's main chunk stays under 500 kB. A lazy page is loaded before the router shows it, and on a first visit before the first paint, so no half-drawn page shows.
+- Every route is a lazy chunk: the landing page, the app (its layout, Inbox, incident and 404 pages), Evaluation and Audit; the service map is one too, and React and the router have a chunk of their own, so the app's main chunk stays under 500 kB and the landing page loads none of the app. A lazy page is loaded before the router shows it, and on a first visit before the first paint, so no half-drawn page shows.
 - `prefers-reduced-motion`: the storm collapse jumps to its final state, the drawer appears without sliding, and the trust line changes without animating.
 - Check on the real projector before the demo. The preview's projector simulation is an approximation, not a measurement.
+
+## Landing page
+
+The page at `/` (`src/pages/LandingPage.tsx`), for judges and on-call engineers seeing the product for the first time. The Inbox is at `/inbox`. Everything above applies; these are its only exceptions.
+
+- **It stands alone.** It is outside the app's shell and loads none of the app's code: no data layer, no mocks, no API call, so it works with the backend off. Its numbers come from two places only: `src/landing/inc0017.ts` (INC-0017 as read from the API, each value beside its evidence, alert or record ID) and the bundled evaluation report, through `src/landing/results.ts` and the Evaluation page's own helpers. Write no number that is in neither. `LandingPage.noApp.dom.test.tsx` and `LandingPage.dom.test.tsx` check both.
+- **Width:** a 1180px column with 24px sides (16px below 640px); running text stays at `max-w-prose`.
+- **Type:** the h1 ("Find where it started.") and the two result rates use the display role, which elsewhere is only for the answer tile's service name. Section h2s use the h1 role (28px); step and point headings are 20px, 700.
+- **Header:** the app's sticky tile bar, with the logo linking to `/`, an "On this page" nav (How it works, Results), the theme switch and "Open the app". Below 640px the two section links take a second row; nothing is hidden.
+- **The hero drawing** is the page's one illustration, and it is data, not decoration: one flat `ink` trace (3px, non-scaling) whose spikes are the logo's spike (same angle) at the heights of INC-0017's 5xx alert ratios (gateway, order, payment, so order's is the tallest), and a `link` dot below the surface under payment, labelled `payment 1.5.0`, joined to the trace by a 1.5px dashed `line-strong` line. Its labels are HTML over the drawing, so they stay 13px or more at every width; a caption gives the ratios. It is `role="img"` with a full description. It is not the logo and does not replace it. No effects, no animation, never green.
+- **No tiles:** sections are divided by rules, and steps and points are ruled lists, never a card grid.
+- **Evidence IDs are links**, not chips: mono, `link` colour, to `/incidents/INC-0017?ev=<id>`, which opens that item in the app's drawer. There is no drawer on this page.
+- **No green** on this page: it reports a run that has finished, it does not show a check passing. The AI-written cause carries "Written by <model>"; trust lines and status tags are not drawn.
+- **Share image:** `public/share.png`, 1200×630, drawn from `scripts/share-image.html`. Like `favicon.svg` it cannot read tokens, so it copies the light tokens' hex values, and it spells the name. The description and share tags are in `index.html`, so previews work without JavaScript.
+- **Motion:** none yet. Scroll animation may come later; the page must stay complete and readable without it.
 
 ## Do's and Don'ts
 
@@ -727,3 +742,4 @@ These rules stay as they are:
 | 2026-12-22 | Consistency sweep: 13px minimum everywhere (chips 12.5px to 13px, no `text-xs`), evidence IDs in tables 24px tall, heading levels set (h1 page, h2 section or tile, h3 subsection), service map scrolls sideways instead of shrinking its labels, `theme-color` follows the theme, lazy chunks for Evaluation, Audit and the map | Requested by Sushruth. Small text went thin on a projector and on phones; headings skipped from h1 to h3 in the answer tile |
 | 2026-12-23 | The product is renamed Hypocenter, with a logo: a seismic trace with one spike and an origin dot below it (see Name and logo) | Requested by Sushruth. The name comes from `PRODUCT_NAME`; identifiers (`RT_*` settings, `--rt-*` tokens, the `roottrace-theme` storage key, API fields such as `system: "RT"`) keep the old name, and recorded reports are shown as recorded |
 | 2026-12-23 | Dialog titles take first focus without a ring; the evidence drawer title keeps its ring | Requested by Sushruth. Records the existing `index.css` rule; a dialog title is where reading starts, not a control |
+| 2026-12-23 | A landing page at `/`, the Inbox moves to `/inbox` (see Landing page) | Requested by Sushruth. Judges and on-call engineers need to know what it does in 5 seconds and why to believe it in 60; the page loads none of the app and works with the backend off |

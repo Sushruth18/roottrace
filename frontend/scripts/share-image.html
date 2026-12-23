@@ -1,0 +1,86 @@
+<!doctype html>
+<!--
+  Source of public/share.png, the 1200×630 link-preview image (og:image). Not served by the app.
+  It draws the landing page's hero (src/components/landing/HeroTrace.tsx) with the same geometry and the
+  same INC-0017 numbers (src/landing/inc0017.ts), in the light theme's token values. Like public/favicon.svg
+  it cannot read the tokens, so the hex values here are copies of --rt-tile, --rt-ink, --rt-ink-muted,
+  --rt-line-strong and --rt-link from src/index.css: change them there first, then here.
+
+  To redraw: open this file in a browser at 1200×630 (device scale 1) and screenshot the viewport to
+  public/share.png. shareMeta.test.ts checks the size.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Share image</title>
+    <style>
+      @font-face {
+        font-family: 'Archivo Variable';
+        src: url('../node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2') format('woff2-variations');
+        font-weight: 100 900;
+        font-stretch: 62% 125%;
+      }
+      @font-face {
+        font-family: 'JetBrains Mono Variable';
+        src: url('../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2') format('woff2-variations');
+        font-weight: 100 800;
+      }
+      html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
+      body {
+        background: #FFFFFF; color: #0F1318;
+        font-family: 'Archivo Variable', sans-serif;
+        box-sizing: border-box; padding: 64px 72px; position: relative;
+      }
+      .brand { display: flex; align-items: center; gap: 14px; font-size: 30px; font-weight: 700; }
+      .brand svg { width: 40px; height: 40px; }
+      h1 {
+        margin: 56px 0 0; font-size: 92px; line-height: 0.95; font-weight: 780;
+        letter-spacing: -0.03em; font-stretch: 118%; width: 560px;
+      }
+      p { margin: 28px 0 0; width: 470px; font-size: 24px; line-height: 1.4; color: #48505A; }
+      .art { position: absolute; right: 56px; bottom: 64px; width: 560px; height: 298.67px; }
+      .art svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+      .label { position: absolute; font-size: 20px; font-weight: 700; line-height: 1; transform: translate(-50%, -100%); padding-bottom: 10px; }
+      .origin {
+        position: absolute; font-family: 'JetBrains Mono Variable', monospace; font-weight: 500; font-size: 20px;
+        line-height: 1; white-space: nowrap; transform: translate(-100%, -50%); padding-right: 18px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M1.5 12.2H7l5-8.8 5 8.8h5.5" fill="none" stroke="#0F1318" stroke-width="3" stroke-miterlimit="6" />
+        <circle cx="12" cy="18.4" r="3" fill="#1747E0" />
+      </svg>
+      Hypocenter
+    </div>
+    <h1>Find where it started.</h1>
+    <p>One incident from an alert storm, the likely cause with its evidence, and a person approves the fix.</p>
+    <div class="art" id="art"></div>
+    <script>
+      // HeroTrace.tsx's geometry: a 600×320 drawing, spikes the logo's shape, heights the alerts' 5xx ratios.
+      const W = 600, H = 320, SURFACE = 172, TALLEST = 124, HALF = 5 / 8.8, ORIGIN_Y = 272, ORIGIN_R = 8
+      const SPIKES = [
+        { service: 'gateway', x: 150, ratio: 14.84 },
+        { service: 'order', x: 300, ratio: 46.84 },
+        { service: 'payment', x: 450, ratio: 31.28 },
+      ]
+      const loudest = Math.max(...SPIKES.map((s) => s.ratio))
+      const spikes = SPIKES.map((s) => {
+        const h = (s.ratio / loudest) * TALLEST
+        return { ...s, apex: SURFACE - h, half: h * HALF }
+      })
+      const d = `M0 ${SURFACE}` + spikes.map((s) => ` H${s.x - s.half} L${s.x} ${s.apex} L${s.x + s.half} ${SURFACE}`).join('') + ` H${W}`
+      const art = document.getElementById('art')
+      const p = spikes[2]
+      art.innerHTML =
+        `<svg viewBox="0 0 ${W} ${H}">` +
+        `<line x1="${p.x}" y1="${SURFACE + 6}" x2="${p.x}" y2="${ORIGIN_Y - ORIGIN_R - 6}" stroke="#5B6470" stroke-width="2" stroke-dasharray="5 6" vector-effect="non-scaling-stroke" />` +
+        `<path d="${d}" fill="none" stroke="#0F1318" stroke-width="4" stroke-miterlimit="6" vector-effect="non-scaling-stroke" />` +
+        `<circle cx="${p.x}" cy="${ORIGIN_Y}" r="${ORIGIN_R}" fill="#1747E0" /></svg>` +
+        spikes.map((s) => `<span class="label" style="left:${(s.x / W) * 100}%;top:${(s.apex / H) * 100}%">${s.service}</span>`).join('') +
+        `<span class="origin" style="left:${(p.x / W) * 100}%;top:${(ORIGIN_Y / H) * 100}%">payment 1.5.0</span>`
+    </script>
+  </body>
+</html>

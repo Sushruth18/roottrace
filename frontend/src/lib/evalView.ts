@@ -33,7 +33,7 @@ export function formatCount(c: EvalCount): string | null {
 }
 
 /** Runs per system, counted from the run list; one run id is one run. */
-function runsPerSystem(report: EvalResults): Map<string, number> {
+export function runsPerSystem(report: EvalResults): Map<string, number> {
   const ids = new Map<string, Set<string>>()
   for (const run of report.runs) {
     if (!ids.has(run.system)) ids.set(run.system, new Set())

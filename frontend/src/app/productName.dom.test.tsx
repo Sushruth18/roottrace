@@ -5,7 +5,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 import { Providers } from '@/app/providers'
-import { routes } from '@/app/router'
+import { loadRoutesFor, routes } from '@/app/router'
 import { s7IncidentId } from '@/mocks/s7'
 import indexHtml from '../../index.html?raw'
 
@@ -20,12 +20,21 @@ const PAGES: { path: string; title: string }[] = [
 
 const OLD_NAME = /root ?trace/i
 
-// The app is a lazy chunk; its first import in jsdom can outlast a findBy timeout. Load it once up front.
+
+const URLS = PAGES.map((p) => p.path)
+
+// Load every page's lazy route before the tests, as the app does for the first URL: a cold import then runs
+// in this hook, not inside a test or a findBy's one-second window.
 beforeAll(async () => {
-  await import('@/app/appPages')
+  for (const url of URLS) await loadRoutesFor(url)
 })
 
-function open(url: string) {
+/**
+ * Opens `url` the way the app does on a first visit: its lazy routes loaded first, so the page renders inside
+ * render() instead of later, inside a findBy's one-second window.
+ */
+async function open(url: string) {
+  await loadRoutesFor(url)
   const router = createMemoryRouter(routes, { initialEntries: [url] })
   render(
     <Providers>
@@ -44,7 +53,7 @@ function heardAndSeen(): string {
 
 describe('the header', () => {
   it('has one link to the Inbox named Hypocenter, with the logo hidden from screen readers', async () => {
-    open('/inbox')
+    await open('/inbox')
     const link = await screen.findByRole('link', { name: 'Hypocenter' })
     expect(link.getAttribute('href')).toBe('/inbox')
     const svg = link.querySelector('svg')
@@ -55,14 +64,14 @@ describe('the header', () => {
 
 describe('page titles', () => {
   it.each(PAGES)('$path is titled "$title – Hypocenter"', async ({ path: url, title }) => {
-    open(url)
+    await open(url)
     await waitFor(() => expect(document.title).toBe(`${title} – Hypocenter`))
   })
 })
 
 describe('the old name', () => {
   it.each(PAGES)('appears nowhere on $path, and neither does a bare "RT"', async ({ path: url, title }) => {
-    open(url)
+    await open(url)
     await waitFor(() => expect(document.title).toBe(`${title} – Hypocenter`))
     await screen.findByRole('heading', { level: 1 })
     const text = heardAndSeen()

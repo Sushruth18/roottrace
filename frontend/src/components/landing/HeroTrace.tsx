@@ -1,18 +1,22 @@
+import { useEffect, useId, useState } from 'react'
+
 import { INC17 } from '@/landing/inc0017'
+import { SPIKE_HALF_WIDTH_PER_HEIGHT } from '@/landing/story'
 
 /**
  * The hero drawing, after the logo: one flat trace that spikes at gateway, order and payment, and a point
  * below the surface, under payment, where it started. Each spike is the logo's spike (same angle), its height
  * the 5xx ratio of that service's HighErrorRate alert in INC-0017, so order's is the tallest. Labels are
  * HTML over the drawing so they stay 13px or more at every width. Rules: DESIGN.md, Landing page.
+ *
+ * The trace draws itself once, on the first load of the page (not when the reader comes back to it), through
+ * a mask; with reduced motion it is simply there.
  */
 
 const W = 600
 const H = 320
 const SURFACE = 172
 const TALLEST = 124
-/** The logo's spike: 5 wide on each side for 8.8 high. */
-const HALF_WIDTH_PER_HEIGHT = 5 / 8.8
 const ORIGIN = { y: 272, r: 8 }
 const SPIKES = [
   { service: 'gateway', x: 150 },
@@ -30,7 +34,7 @@ const loudest = Math.max(...SPIKES.map((s) => ratioOf(s.service)))
 const spikes = SPIKES.map((s) => {
   const ratio = ratioOf(s.service)
   const height = (ratio / loudest) * TALLEST
-  return { ...s, ratio, apex: SURFACE - height, half: height * HALF_WIDTH_PER_HEIGHT }
+  return { ...s, ratio, apex: SURFACE - height, half: height * SPIKE_HALF_WIDTH_PER_HEIGHT }
 })
 
 const trace =
@@ -44,7 +48,15 @@ const origin = `${INC17.cause.service.value} ${INC17.change.toVersion.value}`
 const pct = (n: number) => `${(n / W) * 100}%`
 const pctY = (n: number) => `${(n / H) * 100}%`
 
+/** Set once the hero has been shown, so it draws itself on the first load only. */
+let drawnOnce = false
+
 export function HeroTrace() {
+  const [drawIn] = useState(() => !drawnOnce)
+  useEffect(() => {
+    drawnOnce = true
+  }, [])
+  const mask = `${useId().replace(/[^\w-]/g, '')}-draw`
   return (
     <figure className="flex min-w-0 flex-col gap-3">
       <div
@@ -54,6 +66,13 @@ export function HeroTrace() {
         style={{ aspectRatio: `${W} / ${H}` }}
       >
         <svg viewBox={`0 0 ${W} ${H}`} aria-hidden="true" focusable="false" className="absolute inset-0 size-full text-foreground">
+          {drawIn ? (
+            <defs>
+              <mask id={mask} maskUnits="userSpaceOnUse" x={0} y={0} width={W} height={H}>
+                <path d={trace} className="rt-hero-draw" pathLength={1} fill="none" stroke="white" strokeWidth={16} />
+              </mask>
+            </defs>
+          ) : null}
           <line
             x1={payment.x}
             y1={SURFACE + 6}
@@ -66,6 +85,7 @@ export function HeroTrace() {
           />
           <path
             d={trace}
+            mask={drawIn ? `url(#${mask})` : undefined}
             fill="none"
             stroke="currentColor"
             strokeWidth={3}

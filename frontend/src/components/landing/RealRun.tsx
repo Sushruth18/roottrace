@@ -1,9 +1,13 @@
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode, type RefObject } from 'react'
 import { Link } from 'react-router'
 
 import { Band, LandingSection, Prose } from '@/components/landing/LandingSection'
+import { StoryDrawing } from '@/components/landing/StoryDrawing'
+import { STORY_H, STORY_W } from '@/landing/story'
 import { INC17, type EvidenceId } from '@/landing/inc0017'
 import { formatCount, percent, utcDate, utcTime } from '@/landing/format'
+import { useStoryMode, useStoryStep } from '@/landing/useStory'
+import { cn } from '@/lib/utils'
 
 const id = INC17.incident.id.value
 const alerts = INC17.alerts.map((a) => a.value)
@@ -25,15 +29,41 @@ function Ev({ id: evidenceId }: { id: EvidenceId }) {
   )
 }
 
-function Step({ n, title, lead, children }: { n: number; title: string; lead: ReactNode; children: ReactNode }) {
+/**
+ * One step of the run. Beside the pinned drawing (`pinned`) its text and evidence stack in one column;
+ * otherwise the step shows its own still drawing under its lead.
+ */
+function Step({
+  n,
+  title,
+  lead,
+  pinned,
+  children,
+}: {
+  n: number
+  title: string
+  lead: ReactNode
+  pinned: boolean
+  children: ReactNode
+}) {
   return (
-    <li className="grid gap-x-12 gap-y-4 border-t py-6 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+    <li
+      className={cn(
+        'grid gap-x-12 gap-y-4 border-t py-6',
+        pinned ? 'content-start last:min-h-[calc(50svh+96px)]' : 'md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]',
+      )}
+    >
       <div className="flex min-w-0 flex-col gap-2">
         <p aria-hidden="true" className="font-mono text-[13px] font-medium text-muted-foreground">
           {n} of 5
         </p>
         <h3 className="text-[20px] leading-tight font-bold text-foreground">{title}</h3>
         <p className="max-w-prose text-[15px] leading-normal text-foreground">{lead}</p>
+        {pinned ? null : (
+          <div className="mt-4 w-full max-w-[440px]">
+            <StoryDrawing step={n} />
+          </div>
+        )}
       </div>
       <div className="flex min-w-0 flex-col gap-4">{children}</div>
     </li>
@@ -52,7 +82,41 @@ function EvidenceNote({ evidenceId, children }: { evidenceId: EvidenceId; childr
   )
 }
 
+/**
+ * The pinned drawing, beside the steps. It holds the step the reader is on, so a new step re-renders only
+ * the drawing, never the steps and their evidence.
+ */
+function PinnedStory({ steps }: { steps: RefObject<HTMLOListElement | null> }) {
+  const { step, instant } = useStoryStep(steps, true)
+  return (
+    <div className="min-w-0">
+      {/*
+        As tall as the screen below the header, with the drawing centred in it. It starts half a screen above
+        the steps (beside the intro, which leaves this column empty), so it is already pinned and centred when
+        step 1 reaches the middle of the screen; the last step is at least half a screen (and 96px) tall, so
+        it stays pinned and centred while step 5 is read.
+      */}
+      <div className="pointer-events-none sticky top-[var(--rt-header-height,3.5rem)] mt-[calc(var(--rt-header-height,3.5rem)-50svh)] flex h-[calc(100svh-var(--rt-header-height,3.5rem))] items-center py-6">
+        {/* The column's full width, unless the screen is too short for that: then as tall as fits. */}
+        <div
+          className="w-full"
+          style={{ maxWidth: `calc((100svh - var(--rt-header-height, 3.5rem) - 48px) * ${STORY_W} / ${STORY_H})` }}
+        >
+          <StoryDrawing step={step} instant={instant} live />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The run as a scroll story (DESIGN.md, Landing page). From 1100px, with motion allowed, one drawing is pinned
+ * beside the steps and shows the step the reader is on; scrolling back up reverses it. Elsewhere each step has
+ * its own still drawing. The steps are ordinary content either way.
+ */
 export function RealRun() {
+  const pinned = useStoryMode()
+  const steps = useRef<HTMLOListElement>(null)
   return (
     <Band rule>
     <LandingSection id="real-run" title={`A real run: ${id}`}>
@@ -80,9 +144,11 @@ export function RealRun() {
         </Prose>
       </div>
 
-      <ol className="flex flex-col border-b">
+      <div className={cn(pinned && 'grid grid-cols-[minmax(0,1fr)_minmax(0,460px)] gap-x-16 border-b')}>
+      <ol ref={steps} data-story-steps="" className={cn('flex flex-col', !pinned && 'border-b')}>
         <Step
           n={1}
+          pinned={pinned}
           title="The alerts"
           lead={
             <>
@@ -117,6 +183,7 @@ export function RealRun() {
 
         <Step
           n={2}
+          pinned={pinned}
           title="One incident"
           lead={
             <>
@@ -139,6 +206,7 @@ export function RealRun() {
 
         <Step
           n={3}
+          pinned={pinned}
           title="The cause"
           lead={
             <>
@@ -214,6 +282,7 @@ export function RealRun() {
 
         <Step
           n={4}
+          pinned={pinned}
           title="A person approves"
           lead={
             <>
@@ -243,6 +312,7 @@ export function RealRun() {
 
         <Step
           n={5}
+          pinned={pinned}
           title="Verified recovery"
           lead={
             <>
@@ -262,6 +332,8 @@ export function RealRun() {
           </dl>
         </Step>
       </ol>
+      {pinned ? <PinnedStory steps={steps} /> : null}
+      </div>
 
       <p className="text-[15px]">
         <Link to={`/incidents/${id}`} className="font-bold text-link underline-offset-4 hover:underline">

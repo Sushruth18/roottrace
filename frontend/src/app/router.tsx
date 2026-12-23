@@ -33,16 +33,21 @@ export const routes: RouteObject[] = [
 ]
 
 /**
- * The router, with any lazy route the first URL needs already loaded (React Router's documented pattern),
- * so the first paint has the shell and its page together.
+ * Loads the lazy routes `location` matches and puts what they load in their place (React Router's documented
+ * pattern), so a router created after it shows that page on its first render, with no empty frame.
  */
-export async function createAppRouter() {
-  const lazyMatches = matchRoutes(routes, window.location)?.filter((m) => typeof m.route.lazy === 'function') ?? []
+export async function loadRoutesFor(location: Parameters<typeof matchRoutes>[1]) {
+  const lazyMatches = matchRoutes(routes, location)?.filter((m) => typeof m.route.lazy === 'function') ?? []
   await Promise.all(
     lazyMatches.map(async ({ route }) => {
       const load = route.lazy as () => Promise<Partial<RouteObject>>
       Object.assign(route, { ...(await load()), lazy: undefined })
     }),
   )
+}
+
+/** The router, with the routes the first URL needs already loaded, so the first paint has the shell and its page together. */
+export async function createAppRouter() {
+  await loadRoutesFor(window.location)
   return createBrowserRouter(routes)
 }

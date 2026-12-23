@@ -5,7 +5,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { Providers } from '@/app/providers'
-import { routes } from '@/app/router'
+import { loadRoutesFor, routes } from '@/app/router'
 
 vi.mock('@/lib/api', () => {
   throw new Error('the landing page loaded the API client')
@@ -26,14 +26,13 @@ vi.mock('@tanstack/react-query', () => {
   throw new Error('the landing page loaded React Query')
 })
 
+// As the app does on a first visit: the page's lazy route is loaded first (the mocks above still throw for
+// anything it imports), here rather than in the test, so the page renders inside render(), not later
+// inside findBy's one-second window.
+beforeAll(() => loadRoutesFor('/'))
+
 const fetchSpy = vi.fn(() => Promise.reject(new TypeError('Failed to fetch: the backend is off')))
 const eventSourceSpy = vi.fn()
-
-// The landing page is a lazy chunk: load it once up front (the mocks above still throw for anything it
-// imports), so a cold import in jsdom cannot outlast the findBy timeout.
-beforeAll(async () => {
-  await import('@/pages/LandingPage')
-})
 
 beforeEach(() => {
   vi.stubGlobal('fetch', fetchSpy)

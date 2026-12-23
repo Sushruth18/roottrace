@@ -250,6 +250,11 @@ main:focus-visible,
   outline: none;
 }
 
+/* A dialog title takes first focus from code (tabindex -1) so reading starts there; it is not a control, so no ring. */
+[data-slot='dialog-title']:focus-visible {
+  outline: none;
+}
+
 /*
  * Libraries that style their own outline, so these need !important: Radix sets outline: none inline on
  * a tab list, which can hold focus itself after a mouse click; Sonner's stylesheet removes it from

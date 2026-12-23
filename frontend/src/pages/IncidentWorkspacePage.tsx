@@ -204,6 +204,7 @@ export function IncidentWorkspacePage() {
           liveStepStatus={liveStepStatus}
           failedAt={failedAt}
           connectionState={connectionState}
+          runInProgress={runIsActive(run)}
         />
         {incidentQuery.isError ? (
           <div className="mb-4">

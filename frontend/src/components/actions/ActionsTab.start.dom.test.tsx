@@ -215,15 +215,16 @@ describe('an approval that has run out', () => {
   })
 
   it.each([
-    ['approval_token_expired', 'stored approval token has expired'],
-    ['approval_token_invalid', 'token signature mismatch'],
-  ])('believes the server (%s) even while the clock says there is time left', async (code, message) => {
+    ['approval_token_expired', 'stored approval token has expired', /the server reports this approval as expired/i],
+    ['approval_token_invalid', 'token signature mismatch', /the server no longer accepts this approval/i],
+  ])('believes the server (%s) even while the clock says there is time left', async (code, message, says) => {
     const { user } = setup([approved])
     vi.mocked(executeAction).mockRejectedValue(new ApiError(409, message, code))
     await user.click(await screen.findByRole('button', { name: 'Execute approved action' }))
 
-    expect(await screen.findByText(/the server no longer accepts this approval/i)).toBeTruthy()
-    expect(screen.getByText(/2099-01-01 00:00:00Z/)).toBeTruthy()
+    expect(await screen.findByText(says)).toBeTruthy()
+    // The stored expiry is still ahead: printing it would contradict the server (D5).
+    expect(screen.queryByText(/2099-01-01/)).toBeNull()
     expect(screen.getByText(reRun)).toBeTruthy()
     expect(executeButton()).toBeNull()
     expect(screen.getByRole('button', { name: 'Cancel action' })).toBeTruthy()
@@ -247,7 +248,7 @@ describe('an approval that has run out', () => {
     await user.type(within(dialog).getByLabelText(/reason/i), 'Confirmed.')
     await user.click(within(dialog).getByRole('button', { name: 'Approve rollback' }))
 
-    expect(await screen.findByText(/the server no longer accepts this approval/i)).toBeTruthy()
+    expect(await screen.findByText(/the server reports this approval as expired/i)).toBeTruthy()
     expect(executeButton()).toBeNull()
     expect(screen.getByRole('button', { name: 'Cancel action' })).toBeTruthy()
   })

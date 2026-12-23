@@ -372,7 +372,7 @@ describe('approval dialog', () => {
     await user.type(reasonField(dialog), 'Confirmed.')
     await user.click(submitButton(dialog))
 
-    expect(await screen.findByText(/stored approval token has expired/i)).toBeTruthy()
+    expect(await screen.findByText(/the server reports this approval as expired/i)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Execute approved action' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Cancel action' })).toBeTruthy()
     await new Promise((r) => setTimeout(r, 600))

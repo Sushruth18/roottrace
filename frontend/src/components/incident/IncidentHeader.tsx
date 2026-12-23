@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { toast } from 'sonner'
 
 import { StepTracker } from '@/components/incident/StepTracker'
@@ -24,6 +25,8 @@ interface IncidentHeaderProps {
   /** The step a failed run stopped at, when the stream reported one. */
   failedAt?: InvestigationStatus | null
   connectionState: StreamConnectionState
+  /** A run is queued or running: the backend refuses a re-run until it ends (409 investigation_running). */
+  runInProgress?: boolean
 }
 
 export function IncidentHeader({
@@ -32,8 +35,10 @@ export function IncidentHeader({
   liveStepStatus,
   failedAt = null,
   connectionState,
+  runInProgress = false,
 }: IncidentHeaderProps) {
   const rerunMutation = useRerunInvestigation(incident.id)
+  const rerunReasonId = useId()
   const effectiveStatus = liveStepStatus ?? investigation?.status
 
   const handleRerun = async () => {
@@ -91,9 +96,21 @@ export function IncidentHeader({
           </p>
         </div>
 
-        <Button variant="outline" onClick={handleRerun} disabled={rerunMutation.isPending}>
-          {rerunMutation.isPending ? 'Starting investigation…' : 'Re-run investigation'}
-        </Button>
+        <div className="flex max-w-64 flex-col items-end gap-1.5">
+          <Button
+            variant="outline"
+            onClick={handleRerun}
+            disabled={rerunMutation.isPending || runInProgress}
+            aria-describedby={runInProgress ? rerunReasonId : undefined}
+          >
+            {rerunMutation.isPending ? 'Starting investigation…' : 'Re-run investigation'}
+          </Button>
+          {runInProgress ? (
+            <p id={rerunReasonId} className="text-right text-[13px] text-ink-muted">
+              A run is in progress. Re-run is available when it ends.
+            </p>
+          ) : null}
+        </div>
       </div>
 
       <StepTracker status={effectiveStatus} failedAt={failedAt} />

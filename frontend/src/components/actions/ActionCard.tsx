@@ -195,7 +195,7 @@ export function ActionCard({
         <StartUnknown failure={startCheck.state.kind === 'checking' ? startCheck.state.failure : null} onCheck={() => void startCheck.checkNow()} />
       ) : null}
 
-      {expiry.expired ? <ApprovalExpired at={expiry.at} byServer={expiry.by === 'server'} refusal={refusal} /> : null}
+      {expiry.expired ? <ApprovalExpired at={expiry.at} byServer={expiry.by === 'server'} refusal={refusal} nowMs={now} /> : null}
 
       {notStarted ? (
         <p className="text-sm text-foreground">
@@ -306,16 +306,32 @@ function StartUnknown({ failure, onCheck }: { failure: string | null; onCheck: (
  * The approval ran out (the server said so, or expires_at has passed). The backend approves only a fresh
  * dry-run, so this action cannot be approved again: a new one comes only from a new investigation run.
  */
-function ApprovalExpired({ at, byServer, refusal }: { at: string | null; byServer: boolean; refusal: ApiError | null }) {
+function ApprovalExpired({
+  at,
+  byServer,
+  refusal,
+  nowMs,
+}: {
+  at: string | null
+  byServer: boolean
+  refusal: ApiError | null
+  nowMs: number
+}) {
   const when = at ? formatUtcTimestamp(at) : null
+  // The server can refuse a token whose stored expiry is still ahead: that time is not printed, as it would
+  // contradict the refusal.
+  const atMs = at ? Date.parse(at) : NaN
+  const stillAhead = !Number.isNaN(atMs) && atMs > nowMs
   return (
     <section aria-label="Approval expired" className="flex flex-col gap-1 border-l-2 border-warning pl-4 text-sm">
       <p className="font-bold text-foreground">
-        {byServer ? (
+        {byServer && stillAhead && refusal?.code === 'approval_token_expired' ? (
+          'The server reports this approval as expired.'
+        ) : byServer ? (
           <>
             The server no longer accepts this approval
-            {refusal ? <span className="font-normal wrap-anywhere"> ({refusal.message})</span> : null}.{' '}
-            {when ? `It was valid until ${when}.` : 'No expiry time was recorded.'}
+            {refusal ? <span className="font-normal wrap-anywhere"> ({refusal.message})</span> : null}.
+            {stillAhead ? null : when ? ` It was valid until ${when}.` : ' No expiry time was recorded.'}
           </>
         ) : (
           `The approval expired at ${when}. It can no longer start this action.`

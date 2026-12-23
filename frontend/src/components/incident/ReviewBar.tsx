@@ -37,6 +37,13 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
   const [correctedService, setCorrectedService] = useState<Service | ''>('')
   const [correctedCategory, setCorrectedCategory] = useState<FaultCategory | ''>('')
   const [note, setNote] = useState('')
+  // A review this person just saved here: the block says what they decided, not that it was already reviewed.
+  const [decided, setDecided] = useState<{
+    hypothesisId: string
+    verdict: ReviewVerdict
+    service: Service | null
+    category: FaultCategory | null
+  } | null>(null)
   const id = useId()
 
   const reviewMutation = useReviewHypothesis(incidentId)
@@ -67,6 +74,12 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
             : {}),
         },
       })
+      setDecided({
+        hypothesisId: hypothesis.id,
+        verdict,
+        service: verdict === 'correct' ? (correctedService as Service) : null,
+        category: verdict === 'correct' ? (correctedCategory as FaultCategory) : null,
+      })
       toast.success(
         `Hypothesis ${response.hypothesis.rank} is now ${humanize(response.hypothesis.status)}`,
       )
@@ -86,6 +99,19 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
   const handleFormSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     if (openForm && formComplete) void submit(openForm)
+  }
+
+  if (locked && decided?.hypothesisId === hypothesis.id) {
+    const rank = hypothesis.rank
+    return (
+      <p className={cn('text-sm text-ink', last && LAST)}>
+        {decided.verdict === 'confirm'
+          ? `You confirmed hypothesis ${rank}.`
+          : decided.verdict === 'reject'
+            ? `You rejected hypothesis ${rank}. Its action is blocked.`
+            : `You corrected hypothesis ${rank}: the origin is ${decided.service}, ${humanize(decided.category ?? '')}.`}
+      </p>
+    )
   }
 
   if (locked) {

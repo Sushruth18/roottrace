@@ -1,9 +1,12 @@
 import { ApiError } from '@/lib/apiError'
 import {
   ensureFirstMockRun,
+  firstMockRunPlays,
   mockRunIsActive,
+  mockRunScenario,
   mockRunState,
   startMockRun,
+  type MockRunStepHook,
 } from '@/mocks/runPlayer'
 import { inboxMockAlerts, inboxMockIncidents } from '@/mocks/inboxMock'
 import { applyAuditScenario, auditScenario, validateAuditQuery } from '@/mocks/auditScenarios'
@@ -72,7 +75,19 @@ const evidenceByKey = new Map<string, EvidenceItem>(
   s7EvidenceItems.map((item) => [`${item.investigation_id}:${item.id}`, item]),
 )
 let actionsState: ActionRecord[] = [{ ...s7ProposedAction, params: { ...s7ProposedAction.params } }]
-let auditState: AuditLogEntry[] = applyAuditScenario(s7AuditLog, auditScenario())
+/**
+ * The seed log ends with the first investigation's own record (investigation.started to action.proposed).
+ * When that run plays out now, the log holds it at the moments it plays instead (recordRunStep): the seed
+ * stops before it. The entries before it are untouched, so the chain still checks out.
+ */
+function seedAudit(): AuditLogEntry[] {
+  if (!firstMockRunPlays()) return s7AuditLog
+  const runStarts = s7AuditLog.findIndex(
+    (e) => e.event === 'investigation.started' && e.entity_id === s7Investigation.id,
+  )
+  return runStarts === -1 ? s7AuditLog : s7AuditLog.slice(0, runStarts)
+}
+let auditState: AuditLogEntry[] = applyAuditScenario(seedAudit(), auditScenario())
 
 function appendAudit(
   actor: AuditActor,
@@ -81,11 +96,12 @@ function appendAudit(
   entityId: string,
   payload: Record<string, unknown>,
   actorUserId: string | null = null,
+  at: string = new Date().toISOString(),
 ) {
   const last = auditState[auditState.length - 1]
   const prevHash = last ? last.hash : GENESIS_AUDIT_HASH
   const base = {
-    at: new Date().toISOString(),
+    at,
     actor,
     event,
     entity,
@@ -168,23 +184,87 @@ function scriptedAnswerExists(incidentId: string = s7IncidentSummary.id): boolea
 const RUN_FETCH_MS = 400
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
+/**
+ * What a scripted run writes, at the run's own moments: investigation.started when it starts, the Gemini
+ * call when Gemini answers (or gives up), and at done the hypotheses and the action it proposes. The
+ * proposal's time is the action's created_at, so the Timeline and the audit log tell one story.
+ */
+function recordRunStep(incidentId: string, investigationId: string): MockRunStepHook {
+  let started = false
+  return (step, state) => {
+    const at = (step === 'done' || step === 'degraded' || step === 'failed' ? state.finishedAt : null) ?? new Date().toISOString()
+    if (!started) {
+      started = true
+      const mode = investigationsById.get(investigationId)?.mode ?? 'bundle'
+      appendAudit('system', 'investigation.started', 'investigation', investigationId, { incident_id: incidentId, mode }, null, state.startedAt ?? at)
+    }
+    if (step === 'verifying' || step === 'degraded') {
+      const answered = step === 'verifying'
+      appendAudit('gemini', 'llm.called', 'investigation', investigationId, {
+        model: 'gemini-2.5-flash',
+        purpose: 'investigate',
+        status: answered ? 'ok' : 'timeout',
+        attempt: answered ? 1 : 3,
+      }, null, at)
+    }
+    if (step !== 'done') return
+    const inv = investigationsById.get(investigationId)
+    for (const h of inv?.hypotheses ?? []) {
+      appendAudit('gemini', 'hypothesis.proposed', 'hypothesis', h.id, {
+        incident_id: incidentId,
+        service: h.suspected_service,
+        category: h.fault_category,
+        rank: h.rank,
+      }, null, at)
+    }
+    for (const action of actionsState.filter((a) => a.investigation_id === investigationId)) {
+      patchAction(action.id, { created_at: at })
+      appendAudit('system', 'action.proposed', 'action', action.id, {
+        incident_id: incidentId,
+        action_id: action.action_id,
+        target: action.target,
+      }, null, at)
+    }
+  }
+}
+
+/**
+ * The incident's status as the backend sets it from its latest run (investigations/service.py): investigating
+ * while it runs, diagnosed after done or degraded, and after a failure diagnosed only if an earlier run of the
+ * incident had an answer, else open. Mitigating and resolved are not moved by a run.
+ */
+function incidentStatus(incident: IncidentSummary, latest: Investigation | null): IncidentStatus {
+  const run = latest ? mockRunState(latest.id) : null
+  if (!latest || !run || incident.status === 'mitigating' || incident.status === 'resolved') return incident.status
+  if (mockRunIsActive(run)) return 'investigating'
+  if (run.status !== 'failed') return 'diagnosed'
+  const earlierAnswer = Array.from(investigationsById.values()).some(
+    (inv) => inv.incident_id === incident.id && inv.id !== latest.id && ['done', 'degraded'].includes(shown(inv).status),
+  )
+  return earlierAnswer ? 'diagnosed' : 'open'
+}
+
 export async function mockGetIncident(id: string): Promise<IncidentDetail> {
   const incident = incidentsState.find((inc) => inc.id === id)
   if (!incident) {
     throw new Error(`Incident ${id} not found`)
   }
-  ensureFirstMockRun(id, s7Investigation.id, s7Investigation.evidence_ids.length)
+  ensureFirstMockRun(
+    id,
+    s7Investigation.id,
+    s7Investigation.evidence_ids.length,
+    recordRunStep(id, s7Investigation.id),
+  )
   const alerts = alertsState.filter((a) => a.incident_id === id)
   const stored =
     Array.from(investigationsById.values())
       .filter((inv) => inv.incident_id === id)
       .at(-1) ?? null
   const latest = stored ? shown(stored) : null
-  const run = stored ? mockRunState(stored.id) : null
   return {
     incident: {
       ...incident,
-      status: run && mockRunIsActive(run) ? 'investigating' : incident.status,
+      status: incidentStatus(incident, stored),
       services: [...incident.services],
     },
     alerts: alerts.map((a) => ({ ...a })),
@@ -388,6 +468,11 @@ export async function mockRerunInvestigation(
   const existing = Array.from(investigationsById.values())
     .filter((inv) => inv.incident_id === incidentId)
     .at(-1)
+  // Like POST /incidents/{id}/investigations: one run at a time (backend/app/api/investigations.py).
+  const running = existing ? mockRunState(existing.id) : null
+  if (existing && running && mockRunIsActive(running)) {
+    throw new ApiError(409, `investigation ${existing.id} is already ${running.status}`, 'investigation_running')
+  }
   const nowIso = new Date().toISOString()
 
   if (existing) {
@@ -407,12 +492,14 @@ export async function mockRerunInvestigation(
       }
     }
     incident.status = 'diagnosed'
-    appendAudit('system', 'investigation.started', 'investigation', nextId, {
-      incident_id: incidentId,
-      mode: cloned.mode,
-    })
-    // A scripted run plays out again instead of finishing at once.
-    startMockRun(incidentId, nextId, cloned.evidence_ids.length)
+    if (mockRunScenario() === null) {
+      appendAudit('system', 'investigation.started', 'investigation', nextId, {
+        incident_id: incidentId,
+        mode: cloned.mode,
+      })
+    }
+    // A scripted run plays out again instead of finishing at once, and records itself as it goes.
+    startMockRun(incidentId, nextId, cloned.evidence_ids.length, recordRunStep(incidentId, nextId))
     return { investigation_id: nextId, status: 'queued' }
   }
 

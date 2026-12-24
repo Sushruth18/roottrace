@@ -13,3 +13,6 @@ globalThis.ResizeObserver ??= class {
 
 // jsdom does not lay out, so it has no scrollIntoView; tests that care replace it with a spy.
 Element.prototype.scrollIntoView ??= function scrollIntoView() {}
+
+// jsdom has no window.scrollTo and logs an error on each call; RootLayout calls it when a link opens a page.
+window.scrollTo = () => {}

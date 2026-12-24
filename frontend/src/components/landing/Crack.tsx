@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 
 import { END_CRACK, END_STAR, NARROW_CRACK, WIDE_BRANCHES, WIDE_CRACK } from '@/components/landing/crackPaths'
 
@@ -28,7 +28,8 @@ export function Crack() {
   const box = useRef<HTMLDivElement>(null)
   const lit = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
+  // Before the first paint, or the crack would flash fully lit for a frame.
+  useLayoutEffect(() => {
     const follow = () => {
       if (!box.current || !lit.current) return
       const { top, height } = box.current.getBoundingClientRect()

@@ -1,13 +1,14 @@
 <!doctype html>
 <!--
   Source of public/share.png, the 1200×630 link-preview image (og:image). Not served by the app.
-  It still draws the landing page's earlier hero, replaced on Dec 24 2026 by "Follow the crack" (to redraw),
-  with the INC-0017 numbers (src/landing/inc0017.ts), in the light theme's token values. Like public/favicon.svg
-  it cannot read the tokens, so the hex values here are copies of --rt-tile, --rt-ink, --rt-ink-muted,
-  --rt-line-strong and --rt-link from src/index.css: change them there first, then here.
+  It draws the landing page's story in one picture: the split shop, its alarms (one per alert in INC-0017, as
+  Shop.tsx draws them) and the crack down to Payments. It cannot read the app's files, so everything here is a
+  copy: the hex values of the --rt-land-* tokens in src/index.css, the shop from src/components/landing/Shop.tsx,
+  END_CRACK and END_STAR from crackPaths.ts. Change them there first, then here; shareImage.test.mjs checks the
+  colours and the crack.
 
   To redraw: open this file in a browser at 1200×630 (device scale 1) and screenshot the viewport to
-  public/share.png. shareMeta.test.ts checks the size.
+  public/share.png. Its alt text is og:image:alt in index.html: keep the two in step.
 -->
 <html lang="en">
   <head>
@@ -20,67 +21,90 @@
         font-weight: 100 900;
         font-stretch: 62% 125%;
       }
-      @font-face {
-        font-family: 'JetBrains Mono Variable';
-        src: url('../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2') format('woff2-variations');
-        font-weight: 100 800;
-      }
       html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
       body {
-        background: #FFFFFF; color: #0F1318;
+        --ink: #0c0f13; --paper: #ffffff; --cobalt: #1747e0; --glow: #ffd79a; --alarm: #f16f70; --glass: #c9d3f2; --door: #142a6e;
+        /* Where the shop splits and the crack starts, and the ground line. */
+        --x: 868px; --ground: 414px;
+        position: relative; background: #dde2e7; color: var(--ink);
         font-family: 'Archivo Variable', sans-serif;
-        box-sizing: border-box; padding: 64px 72px; position: relative;
       }
-      .brand { display: flex; align-items: center; gap: 14px; font-size: 30px; font-weight: 700; }
+      .brand { position: absolute; left: 64px; top: 44px; display: flex; align-items: center; gap: 12px; font-size: 30px; font-weight: 700; line-height: 1; }
       .brand svg { width: 40px; height: 40px; }
       h1 {
-        margin: 56px 0 0; font-size: 92px; line-height: 0.95; font-weight: 780;
-        letter-spacing: -0.03em; font-stretch: 118%; width: 560px;
+        position: absolute; left: 64px; top: 112px; margin: 0;
+        font-size: 74px; line-height: 0.95; font-weight: 800; font-stretch: 112%; letter-spacing: -0.03em;
       }
-      p { margin: 28px 0 0; width: 470px; font-size: 24px; line-height: 1.4; color: #48505A; }
-      .art { position: absolute; right: 56px; bottom: 64px; width: 560px; height: 298.67px; }
-      .art svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-      .label { position: absolute; font-size: 20px; font-weight: 700; line-height: 1; transform: translate(-50%, -100%); padding-bottom: 10px; }
-      .origin {
-        position: absolute; font-family: 'JetBrains Mono Variable', monospace; font-weight: 500; font-size: 20px;
-        line-height: 1; white-space: nowrap; transform: translate(-100%, -50%); padding-right: 18px;
-      }
+      h1 span { display: block; }
+
+      .shop { position: absolute; left: calc(var(--x) - 210px); top: calc(var(--ground) - 327px); width: 500px; height: 327px; }
+      .half { position: absolute; inset: 0; }
+      .half svg { width: 100%; height: 100%; overflow: visible; }
+      .left { transform: rotate(-2.5deg); transform-origin: 12% 100%; }
+      .right { transform: rotate(3deg); transform-origin: 88% 100%; }
+      .left svg { clip-path: polygon(-20% -20%, 42% -20%, 42% 10%, 45% 22%, 39% 38%, 44% 55%, 40% 72%, 43% 88%, 42% 106%, -20% 106%); }
+      .right svg { clip-path: polygon(42% -20%, 42% 10%, 45% 22%, 39% 38%, 44% 55%, 40% 72%, 43% 88%, 42% 106%, 120% 106%, 120% -20%); }
+
+      .layers { position: absolute; left: 0; right: 0; top: var(--ground); bottom: 0; border-top: 6px solid var(--ink); }
+      .layers div { height: 70px; color: var(--paper); font-size: 26px; font-weight: 800; line-height: 70px; padding-left: calc(var(--x) + 66px); }
+      .crack { position: absolute; top: 0; left: calc(var(--x) - 60px); width: 120px; height: 210px; }
     </style>
   </head>
   <body>
     <div class="brand">
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M1.5 12.2H7l5-8.8 5 8.8h5.5" fill="none" stroke="#0F1318" stroke-width="3" stroke-miterlimit="6" />
-        <circle cx="12" cy="18.4" r="3" fill="#1747E0" />
+        <path d="M1.5 12.2H7l5-8.8 5 8.8h5.5" fill="none" stroke="var(--ink)" stroke-width="3" stroke-miterlimit="6" />
+        <circle cx="12" cy="18.4" r="3" fill="var(--cobalt)" />
       </svg>
       Hypocenter
     </div>
-    <h1>Find where it started.</h1>
-    <p>One incident from an alert storm, the likely cause with its evidence, and a person approves the fix.</p>
-    <div class="art" id="art"></div>
-    <script>
-      // The earlier hero's geometry: a 600×320 drawing, spikes the logo's shape, heights the alerts' 5xx ratios.
-      const W = 600, H = 320, SURFACE = 172, TALLEST = 124, HALF = 5 / 8.8, ORIGIN_Y = 272, ORIGIN_R = 8
-      const SPIKES = [
-        { service: 'gateway', x: 150, ratio: 14.84 },
-        { service: 'order', x: 300, ratio: 46.84 },
-        { service: 'payment', x: 450, ratio: 31.28 },
-      ]
-      const loudest = Math.max(...SPIKES.map((s) => s.ratio))
-      const spikes = SPIKES.map((s) => {
-        const h = (s.ratio / loudest) * TALLEST
-        return { ...s, apex: SURFACE - h, half: h * HALF }
-      })
-      const d = `M0 ${SURFACE}` + spikes.map((s) => ` H${s.x - s.half} L${s.x} ${s.apex} L${s.x + s.half} ${SURFACE}`).join('') + ` H${W}`
-      const art = document.getElementById('art')
-      const p = spikes[2]
-      art.innerHTML =
-        `<svg viewBox="0 0 ${W} ${H}">` +
-        `<line x1="${p.x}" y1="${SURFACE + 6}" x2="${p.x}" y2="${ORIGIN_Y - ORIGIN_R - 6}" stroke="#5B6470" stroke-width="2" stroke-dasharray="5 6" vector-effect="non-scaling-stroke" />` +
-        `<path d="${d}" fill="none" stroke="#0F1318" stroke-width="4" stroke-miterlimit="6" vector-effect="non-scaling-stroke" />` +
-        `<circle cx="${p.x}" cy="${ORIGIN_Y}" r="${ORIGIN_R}" fill="#1747E0" /></svg>` +
-        spikes.map((s) => `<span class="label" style="left:${(s.x / W) * 100}%;top:${(s.apex / H) * 100}%">${s.service}</span>`).join('') +
-        `<span class="origin" style="left:${(p.x / W) * 100}%;top:${(ORIGIN_Y / H) * 100}%">payment 1.5.0</span>`
-    </script>
+    <h1><span>Everything’s</span><span>shaking.</span><span>Follow</span><span>the crack.</span></h1>
+
+    <div class="layers">
+      <div style="background: #2857cc">Front door</div>
+      <div style="background: #1c46a8">Orders</div>
+      <div style="background: #0d1a45">Payments</div>
+      <svg class="crack" viewBox="0 0 120 252" preserveAspectRatio="none" fill="var(--glow)">
+        <path d="M53 0L57 18L45 45L58 67L44 99L56 124L38 156L47 174L43 205L77 205L83 172L68 153L79 121L63 107L73 68L61 51L74 23L67 0Z" />
+        <path d="M31 0L35 13L23 19L17 30L5 30L-6 36L-15 26L-27 23L-28 10L-34 -0L-30 -11L-27 -23L-15 -26L-6 -34L5 -30L19 -33L22 -19L36 -13Z" transform="translate(60 210)" />
+      </svg>
+    </div>
+
+    <!-- The closed shop of Shop.tsx, drawn twice and cut along the crack. -->
+    <svg width="0" height="0" style="position: absolute">
+      <symbol id="shop" viewBox="0 0 520 340" overflow="visible">
+        <g stroke="var(--ink)" stroke-width="5">
+          <rect x="62" y="96" width="396" height="244" fill="var(--paper)" />
+          <rect x="104" y="44" width="312" height="52" fill="var(--glow)" />
+          <rect x="236" y="176" width="190" height="116" fill="var(--glass)" />
+          <rect x="96" y="176" width="108" height="164" fill="var(--door)" />
+        </g>
+        <text x="260" y="79" text-anchor="middle" font-size="25" font-weight="800" fill="var(--ink)">Your online shop</text>
+        <rect x="108" y="212" width="84" height="44" fill="var(--paper)" stroke="var(--ink)" stroke-width="4" />
+        <text x="150" y="241" text-anchor="middle" font-size="19" font-weight="800" fill="var(--ink)">Closed</text>
+        <circle cx="190" cy="276" r="5" fill="var(--glow)" />
+        <path d="M296 176l26 34-16 14 30 40" fill="none" stroke="var(--alarm)" stroke-width="6" />
+        <g stroke="var(--ink)" stroke-width="5">
+          <path d="M52 96h52v44a26 26 0 0 1-52 0z" fill="var(--cobalt)" />
+          <path d="M104 96h52v44a26 26 0 0 1-52 0z" fill="var(--paper)" />
+          <path d="M156 96h52v44a26 26 0 0 1-52 0z" fill="var(--cobalt)" />
+          <path d="M208 96h52v44a26 26 0 0 1-52 0z" fill="var(--paper)" />
+          <path d="M260 96h52v44a26 26 0 0 1-52 0z" fill="var(--cobalt)" />
+          <path d="M312 96h52v44a26 26 0 0 1-52 0z" fill="var(--paper)" />
+          <path d="M364 96h52v44a26 26 0 0 1-52 0z" fill="var(--cobalt)" />
+          <path d="M416 96h52v44a26 26 0 0 1-52 0z" fill="var(--paper)" />
+        </g>
+        <g stroke="var(--ink)">
+          <circle cx="38" cy="92" r="25" fill="var(--alarm)" stroke-width="5" /><path d="M38 79V95M38 101V105" stroke-width="6" />
+          <circle cx="470" cy="70" r="25" fill="var(--alarm)" stroke-width="5" /><path d="M470 57V73M470 79V83" stroke-width="6" />
+          <circle cx="486" cy="214" r="25" fill="var(--alarm)" stroke-width="5" /><path d="M486 201V217M486 223V227" stroke-width="6" />
+          <circle cx="250" cy="22" r="25" fill="var(--alarm)" stroke-width="5" /><path d="M250 9V25M250 31V35" stroke-width="6" />
+        </g>
+      </symbol>
+    </svg>
+    <div class="shop">
+      <div class="half left"><svg><use href="#shop" /></svg></div>
+      <div class="half right"><svg><use href="#shop" /></svg></div>
+    </div>
   </body>
 </html>

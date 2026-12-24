@@ -2,11 +2,12 @@
 // rests on a fact matches the record of INC-0017 or the evaluation report, and the words it must never use.
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { Profiler } from 'react'
+import { Profiler, useLayoutEffect, type ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import rawReport from '../../../eval/reports/2026-12-10/results.json'
+import { Crack } from '@/components/landing/Crack'
 import { INC17 } from '@/landing/inc0017'
 import { LandingPage } from '@/pages/LandingPage'
 
@@ -205,6 +206,18 @@ describe('the crack', () => {
     renderLanding()
     scrolledTo(5000, window.innerHeight)
     expect(unlit()).toBe(0)
+  })
+
+  it('is clipped before the first paint, so it never flashes fully lit', () => {
+    let atFirstPaint = ''
+    function BeforePaint({ children }: { children: ReactNode }) {
+      useLayoutEffect(() => {
+        atFirstPaint = lit().style.clipPath
+      }, [])
+      return children
+    }
+    render(<BeforePaint><Crack /></BeforePaint>)
+    expect(atFirstPaint).toMatch(/^inset\(/)
   })
 
   it('stops listening when the page closes', () => {

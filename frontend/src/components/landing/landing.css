@@ -514,6 +514,13 @@ html:has(.rt-land) body {
   .land-shop-svg text {
     font-size: 26px;
   }
+  .land-title-xl {
+    font-size: 42px; /* "Solid ground" on one line from 320px, so both titles take two */
+  }
+  .land-strip span {
+    left: calc(var(--x) + 46px); /* clear of the window's edge */
+    white-space: nowrap;
+  }
 }
 /* Where the alarms are close to the window's edge, a gentler shake keeps them inside it. */
 @media (width < 380px) or (900px < width < 980px) {

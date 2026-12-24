@@ -1,5 +1,7 @@
 import { createBrowserRouter, matchRoutes, redirect, type RouteObject } from 'react-router'
 
+import { RootLayout } from '@/app/RootLayout'
+
 /** The app chunk (layout and its main pages): loaded only for an app route, never for the landing page. */
 const app = () => import('@/app/appPages')
 
@@ -10,24 +12,29 @@ const app = () => import('@/app/appPages')
  */
 export const routes: RouteObject[] = [
   {
-    index: true,
-    lazy: async () => ({ Component: (await import('@/pages/LandingPage')).LandingPage }),
-  },
-  // A list of incidents is the Inbox: an address someone might type.
-  // HydrateFallback: nothing shows while the redirect runs on a first visit.
-  { path: 'incidents', loader: () => redirect('/inbox'), HydrateFallback: () => null },
-  {
-    lazy: async () => ({ Component: (await app()).AppLayout }),
+    Component: RootLayout,
     children: [
-      { path: 'inbox', lazy: async () => ({ Component: (await app()).InboxPage }) },
-      // Tab lives in the URL: /incidents/:id?tab=diagnosis|signals|timeline|actions
-      { path: 'incidents/:id', lazy: async () => ({ Component: (await app()).IncidentWorkspacePage }) },
       {
-        path: 'evaluation',
-        lazy: async () => ({ Component: (await import('@/pages/EvaluationPage')).EvaluationPage }),
+        index: true,
+        lazy: async () => ({ Component: (await import('@/pages/LandingPage')).LandingPage }),
       },
-      { path: 'audit', lazy: async () => ({ Component: (await import('@/pages/AuditPage')).AuditPage }) },
-      { path: '*', lazy: async () => ({ Component: (await app()).NotFoundPage }) },
+      // A list of incidents is the Inbox: an address someone might type.
+      // HydrateFallback: nothing shows while the redirect runs on a first visit.
+      { path: 'incidents', loader: () => redirect('/inbox'), HydrateFallback: () => null },
+      {
+        lazy: async () => ({ Component: (await app()).AppLayout }),
+        children: [
+          { path: 'inbox', lazy: async () => ({ Component: (await app()).InboxPage }) },
+          // Tab lives in the URL: /incidents/:id?tab=diagnosis|signals|timeline|actions
+          { path: 'incidents/:id', lazy: async () => ({ Component: (await app()).IncidentWorkspacePage }) },
+          {
+            path: 'evaluation',
+            lazy: async () => ({ Component: (await import('@/pages/EvaluationPage')).EvaluationPage }),
+          },
+          { path: 'audit', lazy: async () => ({ Component: (await import('@/pages/AuditPage')).AuditPage }) },
+          { path: '*', lazy: async () => ({ Component: (await app()).NotFoundPage }) },
+        ],
+      },
     ],
   },
 ]

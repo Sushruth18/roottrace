@@ -337,6 +337,31 @@ function dur(s) {
 }
 const since = (iso) => iso ? (Date.now() - new Date(iso).getTime()) / 1000 : null;
 
+/* ---------------------------------------------------------------- timers */
+// The server says how long a fault has lasted (whole seconds) only when it is polled; the page
+// counts on from there with its own monotonic clock. `start` is when the count was 0 on that
+// clock. A reply was computed some time between sending the request and receiving it, so it
+// only bounds `start`: a late reply moves nothing, a real difference is followed.
+const timers = {};
+function syncTimer(name, item, sent, got) {
+  if (!item || item.elapsed_s == null) { delete timers[name]; return; }
+  const key = `${item.id} ${item.started_at}`, ms = item.elapsed_s * 1000;
+  let t = timers[name];
+  if (!t || t.key !== key) t = timers[name] = { key, start: got - ms, shown: 0 };
+  else t.start = Math.min(Math.max(t.start, sent - ms - 500), got - ms + 500);
+}
+function timerText(name) {
+  const t = timers[name]; if (!t) return dur(null);
+  t.shown = Math.max(t.shown, Math.floor((performance.now() - t.start) / 1000));  // never back
+  return dur(t.shown);
+}
+function tickTimers() {
+  for (const el of document.querySelectorAll("[data-timer]")) {
+    const text = timerText(el.dataset.timer);
+    if (el.textContent !== text) el.textContent = text;
+  }
+}
+
 /* ---------------------------------------------------------------- header */
 function renderHeader() {
   const s = S.status; if (!s) return;
@@ -419,14 +444,14 @@ function renderFaults() {
           fault.expires_in_s != null && !fault.expired ? ` · ends by itself in ${dur(fault.expires_in_s)}` : "",
           fault.baseline_quiet === false ? " · baseline was not quiet (dev run: warning only)" : ""),
         fault.error ? h("div", { class: "err" }, fault.error) : null),
-      h("div", { class: "timer", title: "since injected" }, dur(fault.elapsed_s)),
+      h("div", { class: "timer", title: "since injected", "data-timer": "fault" }, timerText("fault")),
       !cli && fault.phase === "active" ? h("button", { class: "btn primary", onclick: () => ask({ kind: "clear" }) }, "Clear") : null));
   }
   if (cat) {
     banners.push(h("div", { class: "banner rollout" },
       h("div", { class: "what" }, h("div", { class: "title" }, `catalog rollout ${cat.phase === "active" ? "active" : cat.phase + "…"}`),
         h("div", { class: "small muted" }, "catalog on 2.3.1 (harmless)"), cat.error ? h("div", { class: "err" }, cat.error) : null),
-      h("div", { class: "timer" }, dur(cat.elapsed_s)),
+      h("div", { class: "timer", "data-timer": "catalog" }, timerText("catalog")),
       cat.phase === "active" ? h("button", { class: "btn", onclick: () => ask({ kind: "clear", id: "catalog-rollout" }) }, "Undo") : null));
   }
   if (!fault && last) {
@@ -480,7 +505,7 @@ async function confirmGo(c) {
     S.confirm = null;
   } catch (e) { toast(e.message); }
   S.pending = false;
-  await pollStatus(); pollEvents();
+  pollEvents(); await pollStatus();
 }
 
 function renderBaseline() {
@@ -516,14 +541,14 @@ function renderTimeline() {
   const sec = t.seconds || {};
   const step = (label, at, sub, cls) => h("div", { class: "step " + (cls || "") + (at ? " done" : "") },
     h("div", { class: "l" }, label), h("div", { class: "v" }, at ? clock(at) : t.cleared_at ? "not seen" : "waiting…"), h("div", { class: "s", title: sub || "" }, sub || ""));
-  const gap = (s, fromAt) => h("div", { class: "gap" }, s != null ? h("b", {}, "+" + dur(s)) : fromAt && !t.cleared_at ? h("i", {}, dur(since(fromAt)) + "…") : null, h("i", {}, "→"));
+  const gap = (s, fromAt) => h("div", { class: "gap" }, s != null && s >= 0 ? h("b", {}, "+" + dur(s)) : fromAt && !t.cleared_at ? h("i", {}, dur(since(fromAt)) + "…") : null, h("i", {}, "→"));
   const parts = [];
   if (t.catalog_at) parts.push(step("catalog 2.3.1", t.catalog_at, "harmless rollout"), gap(sec.catalog_to_inject));
   parts.push(step("Injected", t.injected_at, `${t.fault}${t.run_id ? " · " + t.run_id : ""}`));
   parts.push(gap(sec.inject_to_alert, !t.first_alert_at && t.injected_at));
   parts.push(step("First alert firing", t.first_alert_at, t.first_alert, "alert"));
   parts.push(gap(sec.alert_to_incident, !t.incident_opened_at && t.first_alert_at));
-  parts.push(step("Hypocenter incident", t.incident_opened_at, t.incident_id ? `${t.incident_id} · ${dur(sec.inject_to_incident)} after injection` : ""));
+  parts.push(step("Hypocenter incident", t.incident_opened_at, t.incident_id ? `${t.incident_id} · ${t.incident_first_seen ? "first seen by the console, " : ""}${dur(sec.inject_to_incident)} after injection` : ""));
   if (t.cleared_at) parts.push(gap(sec.incident_to_clear), step("Cleared", t.cleared_at, t.cleared_how));
   fill("timeline", h("div", { class: "steps" }, parts));
 }
@@ -542,12 +567,22 @@ function renderSources() {
 }
 
 /* ---------------------------------------------------------------- polling */
+// Polls do not wait for each other: a late reply must not replace a newer one.
+const polls = { status: { sent: 0, shown: 0 }, events: { sent: 0, shown: 0 } };
+async function poll(name) {
+  const p = polls[name], n = ++p.sent, sent = performance.now();
+  const data = await getJSON("/api/" + name), got = performance.now();
+  if (n < p.shown) return false;
+  p.shown = n; S[name] = data;
+  if (name === "status") { syncTimer("fault", data.fault, sent, got); syncTimer("catalog", data.catalog_rollout, sent, got); }
+  return true;
+}
 async function pollStatus() {
-  try { S.status = await getJSON("/api/status"); renderHeader(); renderGrid(); renderFaults(); renderSources(); }
+  try { if (await poll("status")) { renderHeader(); renderGrid(); renderFaults(); renderSources(); } }
   catch (e) { toast("status: " + e.message); }
 }
 async function pollEvents() {
-  try { S.events = await getJSON("/api/events"); renderTimeline(); renderEvents(); renderSources(); }
+  try { if (await poll("events")) { renderTimeline(); renderEvents(); renderSources(); } }
   catch (e) { toast("events: " + e.message); }
 }
 async function pollSeries() {
@@ -556,7 +591,7 @@ async function pollSeries() {
 function tick() { $("clock").textContent = new Date().toLocaleTimeString([], { hour12: false }); if (S.events) renderTimeline(); }
 
 (async function start() {
-  tick(); setInterval(tick, 1000);
+  tick(); setInterval(tick, 1000); setInterval(tickTimers, 200);
   try { S.faults = (await getJSON("/api/faults")).faults; } catch (e) { toast("faults: " + e.message); }
   await pollStatus(); pollEvents(); pollSeries();
   setInterval(pollStatus, 5000); setInterval(pollEvents, 5000); setInterval(pollSeries, 15000);

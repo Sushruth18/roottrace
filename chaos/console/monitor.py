@@ -43,10 +43,12 @@ RPS_EXPR = ('sum by (service_name) (rate(http_server_request_duration_seconds_co
             '{k8s_namespace_name="shop"}[1m]))')
 BAD_WAITING = {"CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull"}
 RESTART_WINDOW_S = 15 * 60
+WATCH_GAP_S = 90  # polls further apart than this (page closed): what happened between is unknown
 SERIES_WINDOW_S = 10 * 60
 SERIES_STEP_S = 15
 ALERT_LOOKBACK_S = 30 * 60
 ALERT_STEP_S = 5
+HELD_ALERT = ("k8s", "warning")  # (source, severity) that never opens an incident
 VERSION_LOOKBACK_S = 2 * 3600  # a rollout older than this is not an event at start-up
 INCIDENT_LOOKBACK_S = 2 * 3600
 PROFILE_TTL_S = 30
@@ -122,6 +124,34 @@ def _pod_ready(pod: dict) -> bool:
     return bool(statuses) and all(s.get("ready") for s in statuses)
 
 
+def _starts(status: dict) -> list[float]:
+    """When the container's latest restarts happened, newest first (at most two are known):
+    the running instance's start, then the one before it. The very first start is left out."""
+    state, last = status.get("state") or {}, status.get("lastState") or {}
+    times = [parse_iso((instance or {}).get("startedAt")) for instance in (
+        state.get("running") or state.get("terminated"), last.get("terminated"))]
+    return [t for t in times if t][:int(status.get("restartCount") or 0)]
+
+
+def recent_restarts(samples: list[tuple[float, int]], starts: list[float],
+                    now: float) -> tuple[int | None, bool]:
+    """(restarts in the last 15 min or None if it cannot be told, whether there was one).
+    `samples`: (time, restart count) as watched, oldest first, the last one taken now."""
+    since = now - RESTART_WINDOW_S
+    count = samples[-1][1]
+    recent = sum(t > since for t in starts)
+    if recent < len(starts):  # the pod names a restart before the window: exact
+        return recent, recent > 0
+    before = [s for s in samples if s[0] <= since]
+    inside = [s for s in samples if s[0] > since]
+    at_least = max(0, count - inside[0][1], recent)
+    at_most = max(0, count - (before[-1][1] if before else 0))
+    watched = bool(before) and inside[0][0] - before[-1][0] <= WATCH_GAP_S
+    if watched or at_least >= at_most:
+        return at_least, at_least > 0
+    return None, at_least > 0
+
+
 def health(svc: dict, thresholds: dict, http: bool, metrics_ok: bool) -> tuple[str, list[str]]:
     bad: list[str] = []
     warn: list[str] = []
@@ -149,6 +179,8 @@ def health(svc: dict, thresholds: dict, http: bool, metrics_ok: bool) -> tuple[s
                 warn.append(f"{label} {shown} over half the alert threshold")
     if svc.get("restarts_15m"):
         warn.append(f"{svc['restarts_15m']} restart(s) in 15 min")
+    elif svc.get("restarted_15m"):  # there was one, how many is not known
+        warn.append("restarted in the last 15 min")
     if bad:
         return "bad", bad + warn
     if warn:
@@ -166,9 +198,11 @@ class Monitor:
         self.rules = rules or load_rules()
         self.baseline = baseline or load_baseline()
         self.clock = clock
-        self._restarts: dict[str, list[tuple[float, int]]] = {}
+        self._restarts: dict[tuple[str, str], list[tuple[float, int]]] = {}
         self._profile: tuple[float, dict | None] = (-1e18, None)
-        self._incident_opened: dict[str, float | None] = {}
+        self._incident_opened: dict[str, float] = {}
+        self._incident_seen: dict[str, float | None] = {}  # None: there before we looked
+        self._incidents_read_at = -1e18
 
     @property
     def thresholds(self) -> dict:
@@ -213,31 +247,26 @@ class Monitor:
         self._profile = (self.clock(), value)
         return value
 
-    def _restarts_15m(self, pods: list[dict], now: float) -> int:
-        total = 0
+    def _restarts_15m(self, pods: list[dict], now: float) -> tuple[int | None, bool]:
+        """Restarts of these pods in the last 15 min: (number, or None if a pod's cannot be
+        told; whether there was one)."""
+        counts, any_recent = [], False
         for pod in pods:
-            name = pod["metadata"]["name"]
-            statuses = (pod.get("status") or {}).get("containerStatuses") or []
-            count = sum(int(s.get("restartCount") or 0) for s in statuses)
-            samples = self._restarts.setdefault(name, [])
-            samples.append((now, count))
-            while len(samples) > 1 and samples[1][0] <= now - RESTART_WINDOW_S:
-                samples.pop(0)
-            delta = max(0, count - samples[0][1])
-            covers_window = samples[0][0] <= now - RESTART_WINDOW_S
-            if delta == 0 and not covers_window:
-                # Fewer than 15 min watched: a termination the pod reports still counts.
-                for status in statuses:
-                    finished = parse_iso(((status.get("lastState") or {}).get("terminated")
-                                          or {}).get("finishedAt"))
-                    if finished and now - finished <= RESTART_WINDOW_S:
-                        delta = 1
-            total += delta
-        return total
+            created = parse_iso(pod["metadata"].get("creationTimestamp"))
+            for status in (pod.get("status") or {}).get("containerStatuses") or []:
+                samples = self._restarts.setdefault((pod["metadata"]["name"], status["name"]),
+                                                    [(created, 0)] if created else [])
+                samples.append((now, int(status.get("restartCount") or 0)))
+                while len(samples) > 1 and samples[1][0] <= now - RESTART_WINDOW_S:
+                    samples.pop(0)
+                count, recent = recent_restarts(samples, _starts(status), now)
+                counts.append(count)
+                any_recent = any_recent or recent
+        return (None if None in counts else sum(counts)), any_recent
 
     def _forget_pods(self, names: set[str]) -> None:
-        for name in set(self._restarts) - names:
-            del self._restarts[name]
+        for key in [k for k in self._restarts if k[0] not in names]:
+            del self._restarts[key]
 
     def status(self) -> dict:
         now = self.clock()
@@ -272,8 +301,9 @@ class Monitor:
             waiting = sorted({((s.get("state") or {}).get("waiting") or {}).get("reason")
                               for p in mine for s in (p.get("status") or {}).get(
                                   "containerStatuses") or []} - {None})
+            restarts, restarted = self._restarts_15m(mine, now)
             svc.update(pods_ready=sum(_pod_ready(p) for p in mine), pods_total=len(mine),
-                       waiting=waiting, restarts_15m=self._restarts_15m(mine, now),
+                       waiting=waiting, restarts_15m=restarts, restarted_15m=restarted,
                        alerts=[{"name": a["name"], "state": a["state"]}
                                for a in alerts if a["service"] == name])
             if http:
@@ -421,9 +451,24 @@ class Monitor:
                     first = previous = t
         return events, True
 
+    def _opened_at(self, ident: str) -> float | None:
+        """When Hypocenter created the incident. The API has no such field (and the audit log
+        no such entry), but an incident is created on receiving its first alert that can open
+        one. A k8s warning cannot: it is held, and joins an incident that opens later, so it
+        may have been received long before."""
+        if ident not in self._incident_opened:
+            try:
+                alerts = self.sources.roottrace(f"/api/incidents/{ident}", ttl=60)["alerts"]
+                received = [parse_iso(a.get("received_at")) for a in alerts
+                            if (a.get("source"), a.get("severity")) != HELD_ALERT]
+                self._incident_opened[ident] = min(r for r in received if r)
+            except (SourceDown, AttributeError, KeyError, TypeError, ValueError):
+                return None  # try again next time
+        return self._incident_opened[ident]
+
     def incident_events(self) -> tuple[list[dict], bool]:
-        """RootTrace's incidents (GET /api/incidents; read only). Opened at = when RootTrace
-        received the incident's first alert (GET /api/incidents/{id}, once per incident)."""
+        """Hypocenter's incidents (GET /api/incidents; read only). `time` says what `at` is:
+        opened, first_seen (by this console, when the API does not tell) or first_alert."""
         now = self.clock()
         try:
             items = self.sources.roottrace("/api/incidents", {"limit": 20}, ttl=4)
@@ -431,37 +476,39 @@ class Monitor:
             return [], False
         if not isinstance(items, list):
             return [], False
+        watching = now - self._incidents_read_at <= WATCH_GAP_S
+        self._incidents_read_at = now
+        # Look up recent incidents, and any that may belong to the run on the timeline.
+        injections = [parse_iso(e["at"]) for e in self.store.get("events") or []
+                      if e["kind"] == "inject"]
+        oldest = max(injections, default=now) - INCIDENT_LOOKBACK_S
         events = []
         for incident in items:
             if not isinstance(incident, dict) or not INCIDENT_ID.fullmatch(
                     str(incident.get("id"))):
                 continue
             ident = incident["id"]
-            if ident not in self._incident_opened:
-                first = parse_iso(incident.get("first_alert_at"))
-                opened = first
-                if first is None or now - first <= INCIDENT_LOOKBACK_S:
-                    try:
-                        detail = self.sources.roottrace(f"/api/incidents/{ident}", ttl=60)
-                        received = [parse_iso(a.get("received_at"))
-                                    for a in detail.get("alerts") or []]
-                        opened = min((r for r in received if r), default=first)
-                    except (SourceDown, AttributeError):
-                        pass  # try again next time
-                    else:
-                        self._incident_opened[ident] = opened
-                else:
-                    self._incident_opened[ident] = opened
+            seen = self._incident_seen.setdefault(ident, now if watching else None)
+            first_alert = parse_iso(incident.get("first_alert_at"))
+            opened = (self._opened_at(ident) if first_alert is None or first_alert >= oldest
+                      else None)
+            what = (f"{incident.get('title') or ''} "
+                    f"({incident.get('alert_count', 0)} alert(s))")
+            if opened:
+                at, time_is, text = opened, "opened", f"Hypocenter opened {ident}: {what}"
+            elif seen:
+                at, time_is = seen, "first_seen"
+                text = f"{ident} first seen by the console: {what}"
+            elif first_alert:
+                at, time_is = first_alert, "first_alert"
+                text = f"first alert of Hypocenter's {ident}: {what}"
             else:
-                opened = self._incident_opened[ident]
-            if opened is None:
                 continue
             services = incident.get("services") or []
             events.append({
-                "at": iso(opened), "kind": "incident", "service": services[0] if services else None,
-                "incident_id": ident, "status": incident.get("status"),
-                "text": f"Hypocenter opened {ident}: {incident.get('title') or ''} "
-                        f"({incident.get('alert_count', 0)} alert(s))"})
+                "at": iso(at), "time": time_is, "kind": "incident", "text": text,
+                "service": services[0] if services else None,
+                "incident_id": ident, "status": incident.get("status")})
         return events, True
 
     def events(self) -> dict:
@@ -473,37 +520,49 @@ class Monitor:
         alerts, prometheus_ok = self.alert_events()
         incidents, roottrace_ok = self.incident_events()
         everything = sorted([*own, *alerts, *incidents], key=lambda e: e["at"], reverse=True)
-        return {"events": everything[:MAX_EVENTS], "timeline": timeline(everything),
+        return {"events": everything[:MAX_EVENTS],
+                "timeline": timeline(everything, self.store.get("fault")),
                 "sources": {"prometheus": "ok" if prometheus_ok else "down",
                             "roottrace": "ok" if roottrace_ok else "unreachable"}}
 
 
-def timeline(events: list[dict]) -> dict | None:
+def timeline(events: list[dict], fault: dict | None = None) -> dict | None:
     """The demo strip: (catalog rollout ->) injected -> first alert firing -> RootTrace
-    incident opened (-> cleared), from the latest injection of a fault."""
+    incident opened (-> cleared), from the active `fault`, else the latest injection. An
+    injection becomes an event only once its rollout is complete; `fault` is there from the
+    click, with injected_at None until the change is made."""
     def at(event: dict | None) -> float | None:
         return parse_iso(event["at"]) if event else None
 
     injections = [e for e in events if e["kind"] == "inject" and e.get("fault") != CATALOG_ROLLOUT]
-    if not injections:
+    start = max(injections, key=lambda e: e["at"], default=None)
+    if fault and (start is None or start.get("run_id") != fault.get("run_id")):
+        start = {"at": fault.get("injected_at"), "fault": fault["id"],
+                 "run_id": fault.get("run_id")}
+    if start is None:
         return None
-    start = max(injections, key=lambda e: e["at"])
     t0 = at(start)
+    catalog_by = t0 or parse_iso((fault or {}).get("started_at"))
 
     def first(kind: str, **match: Any) -> dict | None:
-        found = [e for e in events if e["kind"] == kind and at(e) >= t0
+        found = [e for e in events if e["kind"] == kind and t0 and at(e) >= t0
                  and all(e.get(k) == v for k, v in match.items())]
         return min(found, key=lambda e: e["at"]) if found else None
 
     alert = first("alert_firing")
-    incident = first("incident")
+    incidents = [e for e in (first("incident", time="opened"),
+                             first("incident", time="first_seen")) if e]
+    incident = min(incidents, key=lambda e: e["at"], default=None)
     cleared = first("clear", fault=start.get("fault"))
     catalogs = [e for e in events if e["kind"] == "inject" and e.get("fault") == CATALOG_ROLLOUT
-                and t0 - 1800 <= at(e) <= t0]
+                and catalog_by and catalog_by - 1800 <= at(e) <= catalog_by]
     catalog = max(catalogs, key=lambda e: e["at"]) if catalogs else None
 
     def gap(a: dict | None, b: dict | None) -> int | None:
-        return round(at(b) - at(a)) if a and b else None
+        """Seconds from a to b; None if either is missing or b came first."""
+        start_at, end_at = at(a), at(b)
+        return (round(end_at - start_at) if start_at and end_at and end_at >= start_at
+                else None)
 
     return {
         "fault": start.get("fault"), "run_id": start.get("run_id"),
@@ -513,6 +572,7 @@ def timeline(events: list[dict]) -> dict | None:
         "first_alert": alert["text"] if alert else None,
         "incident_opened_at": incident["at"] if incident else None,
         "incident_id": incident.get("incident_id") if incident else None,
+        "incident_first_seen": bool(incident) and incident["time"] == "first_seen",
         "cleared_at": cleared["at"] if cleared else None,
         "cleared_how": cleared.get("how") if cleared else None,
         "seconds": {"catalog_to_inject": gap(catalog, start),

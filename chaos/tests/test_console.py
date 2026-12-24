@@ -95,11 +95,15 @@ class FakeKube:
                                            "lastUpdateTime": "2026-12-02T14:31:03Z"}]}})
             for i, p in enumerate(self.pods[name]):
                 state = {"waiting": {"reason": p["waiting"]}} if p["waiting"] else {"running": {}}
-                items.append({"kind": "Pod", "metadata": {"name": f"{name}-{i}",
-                                                          "labels": {"app": name}},
+                if p.get("started") and not p["waiting"]:
+                    state = {"running": {"startedAt": p["started"]}}
+                last = {"terminated": p["last"]} if p.get("last") else {}
+                items.append({"kind": "Pod", "metadata": {
+                    "name": f"{name}-{i}", "labels": {"app": name},
+                    "creationTimestamp": p.get("created", "2026-12-02T14:31:03Z")},
                               "status": {"containerStatuses": [{
                                   "name": name, "ready": p["ready"], "restartCount": p["restarts"],
-                                  "state": state, "lastState": {}}]}})
+                                  "state": state, "lastState": last}]}})
         return {"items": items + self.replicasets}
 
     def __call__(self, *args: str) -> str:
@@ -145,6 +149,7 @@ class FakeHttp:
         self.alert_ranges: list[dict] = []  # Prometheus matrix series of ALERTS
         self.incidents: list[dict] = []
         self.details: dict[str, dict] = {}
+        self.details_down = False
         self.urls: list[str] = []
 
     @staticmethod
@@ -187,6 +192,8 @@ class FakeHttp:
             if path == "/api/incidents":
                 return 200, self.incidents
             if path.startswith("/api/incidents/"):
+                if self.details_down:
+                    return 500, None
                 return 200, self.details[path.rsplit("/", 1)[1]]
         raise AssertionError(f"unexpected GET {url}")
 
@@ -277,13 +284,13 @@ class Env:
                                prometheus_url=FakeHttp.PROM, api_url=FakeHttp.API, ttl_s=0,
                                clock=lambda: self.now)
 
-    def app(self):
+    def app(self, runner=None):
         return create_app(sources=self.sources, backend=self.backend, state_dir=self.state_dir,
-                          runner=lambda job: job(), allowed_hosts=("testserver",),
+                          runner=runner or (lambda job: job()), allowed_hosts=("testserver",),
                           clock=lambda: self.now)
 
-    def client(self) -> TestClient:
-        return TestClient(self.app())
+    def client(self, runner=None) -> TestClient:
+        return TestClient(self.app(runner))
 
 
 HEADERS = {"X-Console": "1"}
@@ -382,6 +389,62 @@ def test_restarts_in_last_15_min(client, env):
     client.get("/api/status")
     env.now += 5
     assert service(client.get("/api/status").json(), "order")["restarts_15m"] == 0
+
+
+def order_restarts(client) -> tuple:
+    order = service(client.get("/api/status").json(), "order")
+    return order["restarts_15m"], order["health"], order["reasons"]
+
+
+def test_old_restarts_are_not_recent_after_the_page_was_closed(client, env):
+    pod = env.kube.pods["order"][0]
+    pod.update(restarts=1, started="2026-12-08T09:00:00Z")
+    assert order_restarts(client)[0] == 0
+    env.now += 3 * 3600  # page closed; three restarts, the last one two hours ago
+    pod.update(restarts=4, started="2026-12-08T11:05:00Z")
+    assert order_restarts(client) == (0, "ok", [])
+
+
+def test_restarts_that_cannot_be_dated_show_no_number(client, env):
+    pod = env.kube.pods["order"][0]
+    pod.update(restarts=1, started="2026-12-08T09:00:00Z")
+    client.get("/api/status")
+    env.now += 3 * 3600  # 13:05; the two newest starts are recent, the other two could be any time
+    pod.update(restarts=5, started="2026-12-08T13:04:00Z",
+               last={"startedAt": "2026-12-08T13:00:00Z", "finishedAt": "2026-12-08T13:03:00Z"})
+    count, health, reasons = order_restarts(client)
+    assert count is None
+    assert health == "warn" and reasons == ["restarted in the last 15 min"]
+
+
+def test_restart_dated_by_the_pod_itself(client, env):
+    """First sight of a pod with 59 restarts: its own start times say one was recent."""
+    pod = env.kube.pods["order"][0]
+    pod.update(restarts=59, started="2026-12-08T10:03:00Z",
+               last={"startedAt": "2026-12-08T04:00:00Z", "finishedAt": "2026-12-08T10:02:50Z"})
+    assert order_restarts(client)[0] == 1
+    # The container that ended recently had started long ago, and nothing restarted it yet.
+    pod.update(waiting="CrashLoopBackOff", ready=False)
+    assert order_restarts(client)[0] == 0
+
+
+def test_restarts_of_a_new_pod_all_count(client, env):
+    env.kube.pods["order"][0].update(restarts=3, created="2026-12-08T09:55:00Z",
+                                     started="2026-12-08T10:04:00Z")
+    assert order_restarts(client)[0] == 3
+
+
+def test_restarts_watched_all_along_leave_the_window_one_by_one(client, env):
+    pod = env.kube.pods["order"][0]
+    seen = []
+    for second in range(0, 25 * 60, 5):
+        env.now = NOW + second
+        if second in (60, 300, 540):
+            pod["restarts"] += 1
+        seen.append(service(client.get("/api/status").json(), "order")["restarts_15m"])
+    at = lambda second: seen[second // 5]
+    assert [at(55), at(60), at(300), at(540)] == [0, 1, 2, 3]
+    assert [at(950), at(965), at(1205), at(1445)] == [3, 2, 1, 0]
 
 
 # ----------------------------------------------------------------------------- header guard
@@ -584,6 +647,150 @@ def test_events_and_timeline(client, env):
     assert body["events"] == sorted(body["events"], key=lambda e: e["at"], reverse=True)
     # The old incident has no detail fetched (only incidents of the last 2 h are looked up).
     assert not any(u.endswith("/INC-0001") for u in env.http.urls)
+
+
+# ------------------------------------------------------- the timeline while a new run starts
+def previous_run(client, env) -> None:
+    """An S7 run with its alert and incident, cleared."""
+    client.post("/api/faults/S7/inject", headers=HEADERS)
+    t0 = epoch(INJECTED)
+    env.http.alert_ranges = [alert_series(t0 + 60)]
+    env.http.incidents = [incident("INC-0007", "2026-12-08T10:01:00Z")]
+    env.http.details["INC-0007"] = {"alerts": [{"received_at": "2026-12-08T10:01:10Z"}]}
+    client.post("/api/faults/clear", headers=HEADERS)
+
+
+def alert_series(start: float) -> dict:
+    return {"metric": {"alertname": "HighErrorRate", "service_name": "order",
+                       "alertstate": "firing"},
+            "values": [[start + 5 * i, "1"] for i in range(10)]}
+
+
+def incident(ident: str, first_alert_at: str) -> dict:
+    return {"id": ident, "title": "HighErrorRate on order", "status": "open", "alert_count": 1,
+            "services": ["order"], "first_alert_at": first_alert_at}
+
+
+def test_timeline_shows_the_new_run_while_it_is_injecting(env):
+    jobs = []
+    with env.client(runner=jobs.append) as client:
+        client.post("/api/faults/S7/inject", headers=HEADERS)
+        jobs.pop()()
+        previous_run_id = client.get("/api/events").json()["timeline"]["run_id"]
+        assert previous_run_id == "r-20261208-901"
+        env.http.alert_ranges = [alert_series(epoch(INJECTED) + 60)]
+        client.post("/api/faults/clear", headers=HEADERS)
+        jobs.pop()()
+
+        client.post("/api/faults/S6/inject", headers=HEADERS)  # the job has not started
+        timeline = client.get("/api/events").json()["timeline"]
+        assert timeline["fault"] == "S6"
+        assert {timeline[k] for k in ("run_id", "injected_at", "first_alert_at", "first_alert",
+                                      "incident_opened_at", "incident_id", "cleared_at")} == {None}
+        assert set(timeline["seconds"].values()) == {None}
+        # Nothing is injected yet, so there is no time since the injection either.
+        assert client.get("/api/status").json()["fault"]["elapsed_s"] is None
+
+        # inject.py made the change and now waits for the rollout: still "injecting".
+        env.now += 10
+        injected = "2026-12-08T10:05:04.000Z"
+        env.backend.open = {"run_id": "r-20261208-902", "scenario_id": "S6", "target": "order",
+                            "injected_at": injected, "gt_path": f"{CONSOLE_GT}/x.json"}
+        fault = client.get("/api/status").json()["fault"]
+        assert (fault["phase"], fault["injected_at"], fault["elapsed_s"]) == (
+            "injecting", injected, 6)
+        timeline = client.get("/api/events").json()["timeline"]
+        assert (timeline["fault"], timeline["run_id"], timeline["injected_at"]) == (
+            "S6", "r-20261208-902", injected)
+        assert timeline["first_alert_at"] is None and timeline["cleared_at"] is None
+
+
+def test_timeline_shows_a_command_line_run_instead_of_the_previous_one(client, env):
+    previous_run(client, env)
+    assert client.get("/api/events").json()["timeline"]["incident_id"] == "INC-0007"
+    env.backend.open = {"run_id": "r-20261208-004", "scenario_id": "S4", "target": "payment",
+                        "injected_at": "2026-12-08T10:04:30Z", "befores": [],
+                        "gt_path": "/repo/eval/ground_truth/x.json"}
+    client.get("/api/status")
+    timeline = client.get("/api/events").json()["timeline"]
+    assert (timeline["fault"], timeline["run_id"]) == ("S4", "r-20261208-004")
+    assert timeline["first_alert_at"] is None and timeline["incident_id"] is None
+
+
+# ------------------------------------------------------- when the incident was created
+PROBE = {"name": "ProbeFailing", "source": "k8s", "severity": "warning",
+         "received_at": "2026-12-08T10:00:17Z"}
+
+
+def test_incident_time_ignores_a_warning_held_before_it_existed(client, env):
+    """The recorded run: a probe warning 17 s after the injection was held; the first error
+    alert opened the incident 106 s after it."""
+    client.post("/api/faults/S7/inject", headers=HEADERS)
+    env.http.alert_ranges = [alert_series(epoch(INJECTED) + 90)]
+    env.http.incidents = [incident("INC-0030", "2026-12-08T10:00:07Z")]
+    env.http.details["INC-0030"] = {"alerts": [
+        PROBE, {"name": "HighErrorRate", "source": "prometheus", "severity": "critical",
+                "received_at": "2026-12-08T10:01:46Z"}]}
+    timeline = client.get("/api/events").json()["timeline"]
+    assert timeline["incident_opened_at"] == "2026-12-08T10:01:46.000Z"
+    assert timeline["incident_first_seen"] is False
+    assert timeline["seconds"]["alert_to_incident"] == 16
+    assert timeline["seconds"]["inject_to_incident"] == 106
+
+
+def test_incident_time_falls_back_to_first_seen_and_says_so(client, env):
+    client.post("/api/faults/S7/inject", headers=HEADERS)
+    env.http.details_down = True
+    env.now = NOW
+    client.get("/api/events")  # watching, no incident yet
+    env.now += 5
+    env.http.incidents = [incident("INC-0030", "2026-12-08T10:00:07Z")]
+    client.get("/api/events")
+    env.now += 5  # it stays at the first time it was seen
+    body = client.get("/api/events").json()
+    assert body["timeline"]["incident_opened_at"] == "2026-12-08T10:05:05.000Z"
+    assert body["timeline"]["incident_first_seen"] is True
+    event = next(e for e in body["events"] if e["kind"] == "incident")
+    assert "first seen" in event["text"] and "opened" not in event["text"]
+    # The real time replaces it as soon as the API gives it.
+    env.http.details_down = False
+    env.http.details["INC-0030"] = {"alerts": [{"received_at": "2026-12-08T10:05:03Z"}]}
+    timeline = client.get("/api/events").json()["timeline"]
+    assert timeline["incident_opened_at"] == "2026-12-08T10:05:03.000Z"
+    assert timeline["incident_first_seen"] is False
+
+
+def test_incident_that_was_there_before_the_console_looked_gets_no_made_up_time(client, env):
+    client.post("/api/faults/S7/inject", headers=HEADERS)
+    env.http.details_down = True
+    env.http.incidents = [incident("INC-0030", "2026-12-08T10:00:07Z")]
+    body = client.get("/api/events").json()
+    assert body["timeline"]["incident_opened_at"] is None
+    event = next(e for e in body["events"] if e["kind"] == "incident")
+    assert "opened" not in event["text"] and "first alert" in event["text"]
+
+
+def test_no_gap_when_the_incident_came_before_the_alert(client, env):
+    client.post("/api/faults/S1/inject", headers=HEADERS)  # a pod event opens it at once
+    env.http.alert_ranges = [alert_series(epoch(INJECTED) + 60)]
+    env.http.incidents = [incident("INC-0029", "2026-12-08T10:00:07Z")]
+    env.http.details["INC-0029"] = {"alerts": [{"name": "CrashLoopBackOff", "source": "k8s",
+                                                "severity": "critical",
+                                                "received_at": "2026-12-08T10:00:20Z"}]}
+    seconds = client.get("/api/events").json()["timeline"]["seconds"]
+    assert seconds["alert_to_incident"] is None
+    assert (seconds["inject_to_alert"], seconds["inject_to_incident"]) == (60, 20)
+
+
+def test_incident_of_the_shown_run_keeps_its_time_hours_later(env):
+    with env.client() as client:
+        client.post("/api/faults/S7/inject", headers=HEADERS)
+    env.now += 5 * 3600
+    env.http.incidents = [incident("INC-0030", "2026-12-08T10:00:07Z")]
+    env.http.details["INC-0030"] = {"alerts": [PROBE, {"received_at": "2026-12-08T10:01:46Z"}]}
+    with env.client() as client:  # the console was restarted
+        timeline = client.get("/api/events").json()["timeline"]
+    assert timeline["incident_opened_at"] == "2026-12-08T10:01:46.000Z"
 
 
 def test_rollback_shows_as_version_event(client, env):

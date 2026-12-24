@@ -1,14 +1,14 @@
 ---
 # gstack: design-md-format=spec
 name: Hypocenter Control room
-description: A bright incident board of white tiles on a cool grey floor, built to be read from the back of a room; one answer, sized like an answer, with trust drawn as a line that hardens.
+description: The landing page's street, used as a working tool. Flat colour bands, a black ground line and simple outlined drawings say what is shaking; one answer, sized like an answer, says why, with trust drawn as a line that hardens.
 colors:
   floor: "#DDE2E7"
   tile: "#FFFFFF"
   tile-2: "#F1F3F5"
   line: "#B9C1CA"
   line-strong: "#5B6470"
-  ink: "#0F1318"
+  ink: "#0C0F13"
   ink-muted: "#48505A"
   cobalt: "#1747E0"
   cobalt-hover: "#0F38BD"
@@ -24,7 +24,7 @@ colors:
   healthy: "#17703D"
   diff-bg: "#F1F3F5"
   diff-removed: "#48505A"
-  diff-added: "#0F1318"
+  diff-added: "#0C0F13"
   floor-night: "#0C0F13"
   tile-night: "#151A20"
   tile-2-night: "#1D232B"
@@ -32,8 +32,8 @@ colors:
   line-strong-night: "#808C99"
   ink-night: "#EEF2F6"
   ink-muted-night: "#A7B1BE"
-  cobalt-night: "#7096FF"
-  cobalt-hover-night: "#93B0FF"
+  cobalt-night: "#86A6FF"
+  cobalt-hover-night: "#A3BCFF"
   on-cobalt-night: "#0C0F13"
   link-night: "#86A6FF"
   link-tint-night: "rgba(134, 166, 255, 0.12)"
@@ -47,6 +47,51 @@ colors:
   diff-bg-night: "#0C0F13"
   diff-removed-night: "#A7B1BE"
   diff-added-night: "#EEF2F6"
+  sky: "#B9C9FB"
+  sun: "#FFD79A"
+  on-sun: "#0C0F13"
+  coral: "#F16F70"
+  on-coral: "#0C0F13"
+  paper: "#FFFFFF"
+  fog: "#DDE2E7"
+  rule: "#B9C1CA"
+  edge: "#0C0F13"
+  layer-1: "#2857CC"
+  layer-2: "#1C46A8"
+  layer-3: "#0D1A45"
+  layer-3b: "#12265C"
+  on-layer: "#FFFFFF"
+  link-on-layer: "#86A6FF"
+  solid: "#0C0F13"
+  on-solid: "#FFFFFF"
+  wall: "#FFFFFF"
+  glass: "#C9D3F2"
+  track: "#DDE2E7"
+  drawn: "#0C0F13"
+  glow: "#FFD79A"
+  alarm: "#F16F70"
+  awning: "#1747E0"
+  door: "#142A6E"
+  moon: "#FFE9C4"
+  star: "#DFE6FF"
+  sky-night: "#17234F"
+  sun-night: "#3A2B12"
+  on-sun-night: "#FFE2B3"
+  coral-night: "#45191C"
+  on-coral-night: "#FFC9C5"
+  paper-night: "#0F1319"
+  fog-night: "#1A2029"
+  rule-night: "#3A4552"
+  edge-night: "#04060A"
+  layer-1-night: "#1F459F"
+  layer-2-night: "#163682"
+  layer-3-night: "#0B1638"
+  layer-3b-night: "#122352"
+  solid-night: "#FFD79A"
+  on-solid-night: "#0C0F13"
+  wall-night: "#CDD5EA"
+  glass-night: "#31406F"
+  track-night: "#2A3340"
 typography:
   display:
     fontFamily: Archivo
@@ -62,6 +107,27 @@ typography:
     lineHeight: 0.95
     letterSpacing: -0.03em
     fontStretch: 118%
+  street-title:
+    fontFamily: Archivo
+    fontWeight: 800
+    fontSize: 58px
+    lineHeight: 0.98
+    letterSpacing: -0.03em
+    fontStretch: 112%
+  street-heading:
+    fontFamily: Archivo
+    fontWeight: 800
+    fontSize: 34px
+    lineHeight: 0.98
+    letterSpacing: -0.02em
+    fontStretch: 112%
+  street-card-title:
+    fontFamily: Archivo
+    fontWeight: 800
+    fontSize: 28px
+    lineHeight: 1.1
+    letterSpacing: -0.02em
+    fontStretch: 112%
   h1:
     fontFamily: Archivo
     fontWeight: 780
@@ -190,7 +256,15 @@ The approved preview is `~/.gstack/projects/Sushruth18-roottrace/designs/design-
 
 ## Overview
 
-**Creative North Star:** a control-room status board: bright, large and calm. The answer is the biggest thing on screen, and trust is a line you can see harden.
+**Creative North Star:** the landing page's street, used as a working tool. The shop's seven services are seven buildings on one street. What is shaking leans, and a crack leads down from it to the incident. The answer is the biggest thing on its page, and trust is a line you can see harden.
+
+**One look for the landing page and the app** (decided by SK, 2026-12-24): big Archivo headings, flat colour bands, a black ground line, 5px outlines and simple drawings. Dark is the same street at night. The approved pages are in `docs/design/app-street/`. They are being built one at a time:
+
+| Page | Reference | State |
+|---|---|---|
+| Header and shared parts | all five files | built |
+| Inbox | `inbox.html` | built (see The street) |
+| Incident, Evaluation, Audit | `incident.html`, `evaluation.html`, `audit.html` | not yet: they have the new header, and keep the control-room layout described below until they are rebuilt |
 
 **Product context:** Hypocenter turns a Kubernetes alert storm into one incident with a ranked, cited, verified root cause and a remediation a person approves. It is used by SREs and on-call engineers. It is a hackathon prototype for Code Red 2026 (PS-02), shown to judges, most likely on a projector. Never describe it as autonomous or production-ready.
 
@@ -198,24 +272,26 @@ The approved preview is `~/.gstack/projects/Sushruth18-roottrace/designs/design-
 - Incident board: operate. It is dense and scannable, and the answer leads.
 - Evidence drawer and tables: read. They show raw values, mono and full sentences.
 - The opening storm collapse: experience. This is the one authored moment.
-- Inbox, evaluation and audit: operate, as plain pages without tiles.
+- Inbox: operate. The street says at a glance what is shaking; the cards, the table and the alerts say it in words.
+- Evaluation and audit: operate, as plain pages without tiles, until they are rebuilt.
 
 **What the user wants remembered, in this order:**
 1. **Storm to one answer.** A flood of alerts collapses into one ranked root cause. This is the visual and motion centrepiece.
 2. **Trust you can see.** Once the answer appears, its citations and its dashed-to-solid trust line make it believable at a glance.
 
 **Key characteristics:**
-- Light by default. White tiles on a cool grey floor hold up under a projector, where dark greys wash into one surface.
-- A bento board sized by importance. The answer tile spans the left seven columns, and the service name is set at 64px.
+- Light by default. Flat, light bands hold up under a projector, where dark greys wash into one surface.
+- Full-width bands of one flat colour, stacked. A band is never a gradient, and the band with the drawing ends on the ground line.
+- On the incident page, a bento board sized by importance. The answer tile spans the left seven columns, and the service name is set at 64px.
 - Archivo in a wide cut for display and in a narrow cut for tables. It is one family whose width carries the hierarchy, not its weight alone.
 - There is no "AI colour". An AI-written answer is ink on a tile with a dashed line. It earns solid, heavier and finally green lines through checks and people.
 - Cobalt is the only colour for action. Red and amber appear only when something is wrong.
 
 ## Colors
 
-**Strategy:** restrained. Neutrals carry about 95% of the screen. Cobalt marks what you can act on. Critical and warning mark faults. Green marks only what has been verified.
+**Strategy:** the bands carry the colour, and the text on them is ink or white. Cobalt marks what you can act on. Critical and warning mark faults. Green marks only what has been verified.
 
-**Light or dark:** light by default, because the demo runs on a projector in a lit room. A projector lifts blacks and crushes dark greys, so a dark board loses its tile structure (checked with the preview's projector filter: contrast 60%, brightness 110%). Control room night is the same system with a second set of values, offered through the theme switch. The `-night` keys in the front matter are the `.dark` values of the same tokens. They are not separate colours to use directly.
+**Light or dark:** light by default, because the demo runs on a projector in a lit room. A projector lifts blacks and crushes dark greys, so a dark board loses its tile structure (checked with the preview's projector filter: contrast 60%, brightness 110%). Control room night is the same system with a second set of values, offered through the theme switch. Night is the same street after dark: the same drawings and bands, with a moon over the Inbox on wide windows. The `-night` keys in the front matter are the `.dark` values of the same tokens. They are not separate colours to use directly.
 
 ### Tokens and how they map to shadcn
 
@@ -235,6 +311,22 @@ CSS variables are named `--rt-<token>` and defined twice: under `:root, .light` 
 
 Expose the rest through `@theme inline` as `--color-cobalt`, `--color-link`, `--color-link-tint`, `--color-critical`, `--color-critical-text`, `--color-critical-tint`, `--color-warning`, `--color-warning-text`, `--color-warning-tint`, `--color-healthy`, `--color-floor`, `--color-tile`, `--color-tile-2`, `--color-line`, `--color-line-strong`, `--color-ink`, `--color-ink-muted`, `--color-diff-bg`, `--color-diff-removed` and `--color-diff-added`. You then get utilities such as `bg-critical-tint` and `text-warning-text`.
 
+**The street's colours** (from `docs/design/app-street/`, defined as `--rt-*` beside the others and exposed the same way: `bg-sky`, `text-on-sun`, `bg-layer-3`, …)
+
+| Token | Where |
+|---|---|
+| `sky` | The band of the Inbox and the incident pages, header included. Its text is `ink` |
+| `sun` / `on-sun` | The Evaluation band |
+| `coral` / `on-coral` | A band or card for what went wrong |
+| `paper`, `fog` | Plain bands under the drawing. Text `ink`, rules `rule` |
+| `layer-1`, `layer-2`, `layer-3`, `layer-3b` / `on-layer` | Under the ground: the band with the cracks, and the cards on it. `layer-3` is the Audit band too. Links and focus rings there are `link-on-layer` |
+| `edge` | The ground line |
+| `solid` / `on-solid` | The strongest button on a coloured band |
+| `drawn`, `glow`, `alarm`, `awning`, `door`, `moon`, `star` | Drawings and the labels on dark cards. One value for both themes: a sign, an alarm and an outline look the same at night |
+| `wall`, `glass`, `track` | Drawings too, dimmed at night |
+
+A `Band` sets its own text colour, link colour and focus ring, so what is inside takes them with `currentColor` and never needs to know which band it is on. The landing page keeps its own `--rt-land-*` palette and does not change with the theme. Page background, tiles and their text keep the values above, so the pages not rebuilt yet read as before.
+
 **Values that were hard-coded and are now tokens:**
 - `#9A1E17` becomes `critical-text`.
 - `#7A4C00` becomes `warning-text`.
@@ -247,7 +339,7 @@ The only hex left anywhere is inside the token blocks (light, night, and the lan
 
 ### Roles
 
-- **Cobalt** (`cobalt`, `link`): primary buttons, links, incident IDs, the focus ring and the step tracker's finished and current steps and filled line. In night it is lightened to `#7096FF` and its button text turns dark (`on-cobalt-night`) so the button keeps 6.9:1.
+- **Cobalt** (`cobalt`, `link`): primary buttons, links, incident IDs, the focus ring and the step tracker's finished and current steps and filled line. In night it is lightened to `#86A6FF`, the same as `link`, and its button text turns dark (`on-cobalt-night`): 8.15:1.
 - **Critical** (`critical`, `critical-text`, `critical-tint`): firing alert counts, the likely-origin node and its label, error edges on the map, and contradicting evidence (chip border, Contradicts badge, error span rows). `critical` is for strokes and icons. `critical-text` is for text, because it is darker in light and lighter in night so small text stays at 4.5:1 or better.
 - **Warning** (`warning`, `warning-text`, `warning-tint`): alerting nodes, unsupported and inconclusive trust lines, the "What we don't know" heading, the degraded banner, and citations that are not verified.
 - **Green** (`healthy`): see below.
@@ -283,38 +375,56 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 
 | Pair | Target | Light | Night |
 |---|---|---|---|
-| Ink on tile | 12 | 18.64 | 15.55 |
-| Ink on tile 2 | 12 | 16.76 | 14.06 |
-| Ink on floor | 12 | 14.30 | 17.07 |
+| Ink on tile | 12 | 19.21 | 15.55 |
+| Ink on tile 2 | 12 | 17.27 | 14.06 |
+| Ink on floor | 12 | 14.73 | 17.07 |
 | Muted on tile | 6 | 8.17 | 8.06 |
 | Muted on tile 2 | 6 | 7.34 | 7.29 |
 | Muted on floor (incident header meta) | 4.5 | 6.27 | 8.85 |
-| Ink on warning tint (degraded banner) | 12 | 16.51 | 12.35 |
+| Ink on warning tint (degraded banner) | 12 | 17.01 | 12.35 |
 | Link and incident ID on tile | 4.5 | 6.97 | 7.42 |
 | Incident ID on floor | 4.5 | 5.34 | 8.15 |
-| Button text on cobalt | 4.5 | 6.97 | 6.86 |
-| Button text on cobalt hover | 4.5 | 9.05 | 9.05 |
+| Button text on cobalt | 4.5 | 6.97 | 8.15 |
+| Button text on cobalt hover | 4.5 | 9.05 | 10.24 |
 | Critical text on tile | 4.5 | 8.16 | 8.22 |
 | Critical text on critical tint (badge) | 4.5 | 6.98 | 6.37 |
 | Warning text on tile | 4.5 | 7.34 | 10.65 |
 | Warning text on warning tint (badge) | 4.5 | 6.50 | 8.46 |
-| Ink on link tint (current row) | 12 | 15.52 | 12.61 |
-| Diff added on diff background | 12 | 16.76 | 17.07 |
+| Ink on link tint (current row) | 12 | 15.99 | 12.61 |
+| Diff added on diff background | 12 | 17.27 | 17.07 |
 | Diff removed on diff background | 6 | 7.34 | 8.85 |
 | Trust line, proposed and verified (muted) | 3 | 8.17 | 8.06 |
-| Trust line, human-confirmed (ink) | 3 | 18.64 | 15.55 |
+| Trust line, human-confirmed (ink) | 3 | 19.21 | 15.55 |
 | Trust line, confirmed-by-remediation (healthy) | 3 | 6.14 | 9.36 |
 | Trust line, unsupported (warning) | 3 | 6.37 | 9.48 |
 | Origin outline and error edges (critical) | 3 | 6.54 | 6.94 |
 | Origin outline on its tint | 3 | 5.59 | 5.38 |
 | Line strong (inputs, disabled, quiet nodes) | 3 | 6.00 | 5.11 |
 | Focus ring | 3 | 6.97 | 7.42 |
-| Cobalt fill against tile | 3 | 6.97 | 6.24 |
+| Cobalt fill against tile | 3 | 6.97 | 7.42 |
 | Tile edge against floor | none light, 2.5 night | 1.40 | 2.70 |
 | Tile edge against floor, projector filter | none light, 2 night | 1.26 | 2.10 |
 | Tile against floor | none | 1.30 | 1.10 |
 | Tile against floor, projector filter | none | 1.21 | 1.12 |
 | Line against tile (table rules) | none | 1.82 | 2.46 |
+
+**On the street.** Text needs 4.5:1 or better on every band; focus rings need 3:1.
+
+| Pair | Light | Night |
+|---|---|---|
+| Ink on sky | 11.72 | 13.43 |
+| On-sun on sun | 14.12 | 10.94 |
+| On-coral on coral | 6.63 | 10.23 |
+| Ink on paper | 19.21 | 16.56 |
+| Ink on fog | 14.73 | 14.55 |
+| Muted on paper / fog / sky | 8.17 / 6.27 / 4.98 | 8.58 / 7.54 / 6.96 |
+| Link on paper / fog | 6.97 / 5.34 | 7.90 / 6.95 |
+| Critical text on paper / fog / sky | 8.16 / 6.26 / 4.98 | 8.75 / 7.69 / 7.10 |
+| White on layer 1 / layer 3 | 6.31 / 16.79 | 8.71 / 17.71 |
+| Drawn on glow / alarm (signs, labels) | 14.12 / 6.63 | the same |
+| Focus ring on sky / sun / layer 3 | 4.25 / 5.12 / 7.13 | 6.41 / 5.81 / 7.51 |
+
+The `alarm` crack on `layer-1` is 2.18:1 in light, and an `alarm` block on `paper` 2.90:1. Both are drawings beside text that says the same thing, so neither is the only sign.
 
 **How the tiles stay separate:**
 - **Light:** the white fill carries the separation, helped by the raise shadow.
@@ -338,9 +448,12 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 
 | Role | Where |
 |---|---|
+| street-title (`clamp(36px, 4.6vw, 58px)`, 800, 112% width) | A rebuilt page's h1, in its band. Utility `type-street-title` |
+| street-heading (`clamp(26px, 2.7vw, 34px)`) | The h2 of a plain band |
+| street-card-title (`clamp(22px, 9cqi, 28px)`, by the card's width) | The h2 of an incident's card |
 | display (64px, 780 weight, 118% width) | The service name on the answer tile, and only there |
 | count (104px) | The alert storm count while firing, then "1 incident" |
-| h1 (28px, 108% width) | Incident title |
+| h1 (28px, 108% width) | Incident title, until that page is rebuilt |
 | h2 (15px, 700) | Tile headings |
 | lede (20px, 450) | The hypothesis sentence under the service name |
 | body (15px) | Everything else |
@@ -351,6 +464,7 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 **Rules:**
 - The display size is `clamp(36px, 12vw, 64px)`: it stays 64px from 540px up and shrinks on narrow screens so service names never break mid-word.
 - The minimum text size is 13px, so nothing goes thin on a projector. That covers chips, badges, tags, table meta, tooltips and the service map's labels at every width. There is no `text-xs` (12px) anywhere.
+- On the street, body text is 16 to 20px, table text 16px, labels and table headings 14px.
 - Body weight never drops below 400.
 - Muted text is never lighter than `ink-muted`.
 - Sentence case everywhere. No ALL CAPS, no " · " joins, no arrows in buttons or links.
@@ -398,10 +512,13 @@ Nothing goes below h3. Dialogs have their own h2 title.
 
 **Density:** table rows are 36px, and tile padding 24px, the answer tile included (it was 32px). Below 1100px the board becomes one column in the order answer, storm, map, rank 2, evidence, action. While firing it is storm, investigating, map.
 
-**Everywhere else** (inbox, evaluation, audit, settings): plain sections on the floor colour, ruled tables, no tiles.
+**Rebuilt pages** (the Inbox today) are full-width bands stacked without gaps: the page's own colour with the header, the h1 and the drawing, ending on the ground line; then `layer-1` with its `layer-3` cards; then `paper` and `fog` bands with ruled tables and lists. Content sits in one column (`StreetColumn`): 1280px at most, `clamp(20px, 4vw, 50px)` at the sides. `BANDS` in `src/lib/pageBand.ts` says which colour each page has and whether it is rebuilt.
+
+**Pages not rebuilt yet** (evaluation, audit, 404): plain sections on the floor colour, ruled tables, no tiles, under a header in the page's colour that ends on the ground line.
 
 ## Elevation & Depth
 
+- **Bands and cards are flat:** no shadow, no border. The colour change is the edge.
 - **Flat by default.** Tiles have a 1px `line` border and no shadow at rest.
 - **Hover:** a tile that is not the answer lifts with `--rt-shadow-raise` over 160ms.
 - **Evidence drawer:** `--rt-shadow-drawer` (an offset shadow to the left) and a 1.5px `line-strong` left border. Nothing behind it is dimmed.
@@ -410,24 +527,57 @@ Nothing goes below h3. Dialogs have their own h2 title.
 
 ## Shapes
 
+- **Outlines in drawings are 5 units** in `drawn`, mitred, on flat fills.
+- **Ground line:** 6px of `edge`, the full width of the window.
+- **Cards on the street, street buttons:** 6px radius. Labels 4px.
 - **Tile radius 18px.** The answer's trust line is inset 1.5px with radius 17px, so it follows the tile.
-- **Control radius 8px:** buttons and inputs, including the 32px icon buttons (user menu, theme switch).
+- **Control radius 8px:** buttons and inputs, including the header's 44px icon buttons (user menu, theme switch).
 - **Chip and badge radius 6px.**
 - **Map nodes:** 7px in viewBox units.
 - **Circles** only for pipeline step dots and the logo's origin dot.
 
 ## Components
 
+### The street
+
+The Inbox's drawing (`src/components/street/`, rules in `src/lib/street.ts`).
+
+- **One building per service**, always the same drawing, with its name on its sign: gateway an arch, order a shop with an awning, payment a bank, inventory a warehouse, catalog a tall house, auth a tower with a keyhole, postgres a tank.
+- **A building shakes** when an unresolved incident names its service **and that service still has a firing alert in that incident**. Then it leans, has an alarm on it, and a crack runs from it down to that incident's card. Every other building stands straight. An incident stays open for 10 quiet minutes after its alerts end, so status alone would keep the street shaking after the trouble has stopped.
+- **When the alerts have stopped** the building straightens, the crack closes from the bottom up, and the card stays with "The alerts have stopped. It closes by itself after 10 quiet minutes." (`AUTO_CLOSE_GRACE_MIN` mirrors `DEFAULT_AUTO_CLOSE_GRACE` in `backend/app/investigations/service.py`; a test compares the two.) Never "fixed" or "verified" here: the list API does not say so.
+- **The words come from the same rule as the drawing.** The h1 is "5 of 7 parts are shaking.", "All 7 parts are shaking." or "Everything is standing still.", which can be true while an incident is open. The sentence under it counts the open incidents. "An answer ready" is said only of `diagnosed` incidents. No cause is named: the list API has none.
+- **When it can't be known** (the alerts did not load, or a list is cut off) it says less instead of guessing: "At least 2 of 7 parts are shaking." or "1 open incident." When a refresh of either list fails, the street stays and a line says it is old. The alert list holds the newest 100, so from 80 rows up the Inbox also asks for the firing ones on their own.
+- **Order:** incidents with an answer first, then the newest. A building stands over the newest incident its service has a firing alert in, else the newest open incident that names it. Two incidents that share a service both keep their card; each card names its services in words.
+- **More than three open incidents:** the cards become a plain grid, without cracks. The buildings still lean and stand by the same rule.
+- **Crack colour:** `glow` under an incident with an answer, `alarm` under one without. The card's label says the same.
+- **Up to 900px** (1180px when the groups need more room) all seven buildings stand in one row and the cards stack below. Each crack keeps its building's place and passes behind the cards above its own.
+- **Names are never under 13px.** Where a building is too small for its sign, the sign is left blank and the name stands under the ground line below it. On phones under about 385px wide every other name stands one line lower, so they never touch.
+- **Screen readers** get a list of the seven services, each "gateway, shaking" or "auth, standing still". Cracks, moon and small blocks are hidden from them; the text says the same.
+- **Small blocks** (`ServiceBlocks`): one per service, always in street order. Those that shook are `alarm` and full height, the others `track` and half height, with the names in text below.
+
+### Bands, labels, buttons and tables on the street
+
+- **`Band`**: a flat colour (`sky`, `sun`, `coral`, `paper`, `fog`, `layer-1`, `layer-3`), its text, link and ring colours, and with `ground` the ground line.
+- **`Label`**: 14px, 700, 4px radius. `alarm` for Critical, `glow` for Diagnosed, `white` for Open, a `glow` outline for Warning, a white outline for the rest, dashed while investigating. For dark cards.
+- **Buttons**: `size="street"` is 46px tall with 16px text. `variant="line"` is a 2px outline in the band's text colour, `variant="chalk"` white on a dark card, `variant="solid"` the strongest one on a coloured band. `variant="band"` is the header's quiet icon button.
+- **`StreetTable`**: 16px text, a 3px rule under 14px headings, 1px `rule` between rows. Up to 700px each row stacks into a block, so nothing scrolls sideways; it keeps its table roles.
+
+### Header
+
+- It is part of the page's band: the same colour, no line of its own. On a page not rebuilt yet it ends on the ground line. It stays at the top while the page scrolls.
+- The logo and name (20px), Inbox, Evaluation and Audit (17px; the current page is 800 weight with a 4px bar under it, and `aria-current`), then the model on incident pages, the theme switch and the account, 44px each.
+- Below 768px the menu takes its own row; below 640px so does the model.
+
 ### Name and logo
 - **Name:** Hypocenter. One capital letter, "-center" spelling. Every visible name and every page title reads it from `PRODUCT_NAME` in `src/lib/brand.ts`; `index.html` gets it at build time. Never type it anywhere else.
 - **Meaning:** a seismic trace with one spike, and a dot below it. The spike is what people see (the alert storm); the dot is where it started (the root cause).
 - **Shapes:** `components/layout/Logo.tsx`, a 24-unit viewBox: the trace `M1.5 12.2H7l5-8.8 5 8.8h5.5` (no fill, 3 stroke, miter limit 6, butt ends) and the dot at 12, 18.4, radius 3. Use the component; never redraw them.
-- **Colours:** the trace is `ink` (it takes the text colour around it), the dot is `link`, in both themes. The browser tab icon (`public/favicon.svg`) is the same mark in white on a cobalt `#1747E0` square with 7/32 corners, and `public/apple-touch-icon.png` (180px) is rendered from it with square corners, because iOS rounds them itself. No other colours.
-- **Size:** 16px minimum. 24px in the app's header, 28px on the landing page (with the name at 20px), 40px on the 404 page.
+- **Colours:** the trace is `ink` (it takes the text colour around it), the dot is `link` (`link-on-layer` on a dark band), in both themes. The browser tab icon (`public/favicon.svg`) is the same mark in white on a cobalt `#1747E0` square with 7/32 corners, and `public/apple-touch-icon.png` (180px) is rendered from it with square corners, because iOS rounds them itself. No other colours.
+- **Size:** 16px minimum. 28px in the headers of the app and the landing page (with the name at 20px), 40px on the 404 page.
 - **Clear space:** one dot (a quarter of the logo's size) on every side, with nothing else inside it.
 - **Where:** the app's header, the landing page's header, the 404 page, the tab icon and the share image, nowhere else. The app has no loading screen of its own today; if one is added, it may show the logo too.
-- **Header:** the logo, then the name in the wordmark style (16px, 700, `ink`, underline on hover), as one link to the landing page (`/`), in the app and on the landing page alike. The Inbox is reached from the nav's Inbox link. Its accessible name is the name; the svg is `aria-hidden`. The logo is moved down 0.5px so it overhangs the name's cap height and baseline equally. At 390px both still fit on the header's first row. Should they ever not fit, show the logo alone and keep the name as the link's accessible name.
-- **Don't:** no other colours, no effects (shadow, glow, gradient, outline) and no animation. Never green. No blast imagery: no shock rings, rays, cracks or explosions.
+- **Header:** the logo, then the name in the wordmark style (20px, 700, the band's text colour, underline on hover), as one link to the landing page (`/`), in the app and on the landing page alike. The Inbox is reached from the nav's Inbox link. Its accessible name is the name; the svg is `aria-hidden`. The logo is moved down 0.5px so it overhangs the name's cap height and baseline equally. At 390px both still fit on the header's first row. Should they ever not fit, show the logo alone and keep the name as the link's accessible name.
+- **Don't:** no other colours, no effects (shadow, glow, gradient, outline) and no animation. Never green. No blast imagery: no shock rings, rays, cracks or explosions. The street and the landing page may show cracks; the logo never does.
 
 ### Tile
 - White (night: `tile-night`) with a 1px `line` border, 18px radius and 24px padding.
@@ -597,16 +747,17 @@ A stepper in the incident header: Queued, Collecting, Scoring, Gemini, Verifying
 - Dots and the filled line are `link` on the floor: at least 3:1 in both themes.
 
 ### Theme switch
-- One 32px icon button in the nav, the same quiet ghost button as the user menu beside it: no fill at rest, `ink-muted` icon, the usual hover fill and focus ring.
+- One 44px icon button in the header, the same quiet button as the user menu beside it: no fill at rest, an icon in the band's text colour, a faint hover fill and the focus ring.
 - It shows the theme a click switches to (a moon in light, a sun in dark). Its name says the same: "Switch to dark theme" or "Switch to light theme".
 - There is no System option. Light and dark only, light by default.
 - Switching adds a `switching` class to `<html>` for one frame to suppress transitions, so colours don't animate.
-- The `theme-color` meta tag (the phone's browser bar) follows the theme, except on the landing page, which has its own: ThemeProvider sets it to the `--rt-tile` value of the theme in use, read from the token.
+- The `theme-color` meta tag (the phone's browser bar) follows the theme, except on the landing page, which has its own: it is the colour of the page's band (TopNav), read from the token.
 
 ### Times
 - **Every time on the site is IST (Asia/Kolkata)**, whatever the computer's own zone is: app pages and the mocks alike. Never "Z", never UTC, never the browser's local time. The API stores and sends UTC; only what is shown changes.
 - **One formatter, `src/lib/time.ts`.** Nothing else turns a timestamp into text (no `toISOString().slice`, no `toLocaleString` on a date):
   - `formatIstDateTime`: "23 Dec 2026, 21:00:38 IST", the default for a moment.
+  - `formatIstMinute`: "23 Dec 2026, 21:00", on the Inbox street, where the second does not matter. IST is written after it or in the column's heading.
   - `formatIstTime`: "21:00:38 IST", where the date is clear from what is around it (a sentence about one day, the storm's alert list).
   - `formatIstClock` and `formatIstWindow`: "21:00:38" and "17:51:51 – 17:52:50", only in a column, heading or note that says IST ("At (IST)", "Times are IST.").
   - `formatIstDate`: "23 Dec 2026", for day lines.
@@ -659,7 +810,7 @@ This follows shadcn's Vite dark-mode guide (checked with Context7).
 
 The page at `/` (`src/pages/LandingPage.tsx`), for judges and anyone seeing the product for the first time, on-call or not. The Inbox is at `/inbox`. The approved design is `docs/design/landing-follow-the-crack.html`, except the header and hero, which follow the rules below (see the Decisions Log, 2026-12-24).
 
-**It has its own fixed look.** It tells one story with drawings, so it uses its own palette, type sizes and motion, and it looks the same whether the app is set to light or night. Only this section, Name and logo, the fonts, the 13px minimum, the contrast targets and the banned words apply to it. Nothing here applies to the rest of the app, which does not change.
+**It has its own fixed look.** It tells one story with drawings, so it uses its own palette, type sizes and motion, and it looks the same whether the app is set to light or night. Only this section, Name and logo, the fonts, the 13px minimum, the contrast targets and the banned words apply to it. The app shares the look (see Overview) but not these tokens, sizes or motion: it has its own, which follow the theme.
 
 - **It stands alone.** It is outside the app's shell and loads none of the app's code: no data layer, no mocks, no API call, so it works with the backend off. "Approve the fix" only plays an animation and never sends a request.
 - **Facts.** Every number comes from `src/landing/inc0017.ts` (INC-0017 as read from the API, each value beside its source) or the bundled evaluation report through `src/landing/results.ts`, rounded to a whole number for display (14.84% shows as 15%). No number is typed into a component. `LandingPage.dom.test.tsx` and `LandingPage.noApp.dom.test.tsx` check both, and check each sentence that rests on a fact.
@@ -706,9 +857,11 @@ The page at `/` (`src/pages/LandingPage.tsx`), for judges and anyone seeing the 
 - **Do** keep "What we don't know" visible inside the answer tile.
 - **Do** use `-text` tokens for coloured text and the base tokens for strokes and icons.
 - **Don't** use green for anything outside its three places, or for any text.
-- **Don't** use tiles outside the incident board.
+- **Don't** use white bordered tiles outside the incident board. On the street, cards are flat `layer-3` blocks on `layer-1`, and only for incidents.
 - **Don't** add a hue for "AI". Trust is line style, and it is earned.
-- **Don't** add gradients, glows, glass, decorative illustration or a dark-mode-only treatment. (The landing page's drawings are the one exception; see Landing page.)
+- **Do** draw what the data says: a building, an alarm or a crack stands for something the text says too.
+- **Don't** draw for decoration, or show a state only in a drawing. The night moon is the one thing on the street that means nothing.
+- **Don't** add gradients, glows, glass or a dark-mode-only treatment.
 - **Don't** dim the page behind the drawer, or close the drawer on an outside click. Making the page inert behind a full-width drawer is not dimming: nothing changes on screen.
 
 ## Motion
@@ -740,6 +893,10 @@ The page at `/` (`src/pages/LandingPage.tsx`), for judges and anyone seeing the 
   - With reduced motion: no shake, no swelling, the crack is fully lit from the start, and the button shows its end state at once.
 - **After an approval:** the card brings its execution progress into view once, its top below the sticky header (the page's scroll padding): smooth, or instant under reduced motion. If the whole progress is already on screen below the header, the page stays still. If the person scrolls first (wheel, touch or a scroll key), it does not scroll, and it never scrolls again for that approval.
 - **Step tracker:** its line fills over 300ms (`ease-out`, a transform) when a step event arrives, and the current dot's ring pulses gently. Neither runs under reduced motion.
+- **The street** (`street.css`; only `transform` and `clip-path` change):
+  - A building shakes once, three 550ms turns, when its incident first appears in this visit, then only leans. Coming back to the Inbox does not replay it.
+  - When its alerts stop it straightens once over 700ms (`ease-out`), and its crack closes from the bottom up over the same time.
+  - Nothing repeats. With reduced motion nothing moves: a building leans or stands at once.
 - With reduced motion, the final state shows at once.
 
 ## Rule changes against UI_RULES.md
@@ -748,12 +905,12 @@ The page at `/` (`src/pages/LandingPage.tsx`), for judges and anyone seeing the 
 
 | UI_RULES.md says | Becomes |
 |---|---|
-| No cards | **Tiles only on the incident board.** Every other page stays plain sections and ruled tables. **Decided by Sushruth (delegated by SU), 2026-12-15.** |
+| No cards | Tiles only on the incident board (2026-12-15). **Since 2026-12-24: tiles on the incident board until it is rebuilt, and flat incident cards on the street. Decided by SK.** |
 | Dark only | Light is the default, night through the theme switch. There is no System option |
 | Nine colours | A token set with light and night values: neutrals, cobalt, link, critical, warning, healthy, each with `-text` and `-tint` roles where needed |
 | Atkinson Hyperlegible | Archivo (width axis) for UI and display, JetBrains Mono for mono |
 | 3px radius, no large radius | 18px tiles, 8px controls, 6px chips |
-| No hover transitions | Short hover and press transitions (120 to 160ms). The storm collapse is the only authored animation in the app; the landing page has its own (see Motion) |
+| No hover transitions | Short hover and press transitions (120 to 160ms). The storm collapse and the street are the app's authored motion; the landing page has its own (see Motion) |
 
 These rules stay as they are:
 - Trust is shown by line style.
@@ -813,3 +970,6 @@ These rules stay as they are:
 | 2026-12-24 | On the landing page the baseline is "The same AI, given only the error logs and the alerts", and the front door is where visitors "feel it", not where they "notice first" | Decided by Sushruth. The report says the baseline also got the alert list, and in INC-0017 the first alarm was on Payments, not the front door. Both differ from the reference file |
 | 2026-12-24 | The landing page may show a crack; the logo still may not | The ban on cracks and shock rings is about the logo. The drawing is a separate illustration |
 | 2026-12-24 | Landing page: a smaller two-line h1, a hero about 510px tall, and a menu (Inbox, Evaluation, Audit) after the logo | Requested by Sushruth. At 1280×620 the shop and the crack were below the fold. Built from the written request: the design file still showed the earlier header and hero |
+| 2026-12-24 | The app shares the landing page's look: big Archivo headings, flat colour bands, a black ground line, 5px outlines and simple drawings; dark is the same street at night. Starts with the shared parts and the Inbox (`docs/design/app-street/`) | Decided by SK. One product, one look. Replaces "Tiles only on the incident board" and "no decorative illustration". Kept: green only for verified things, 13px minimum text, 4.5:1 contrast, no gradients or glows, times in IST, and the logo never shows a crack |
+| 2026-12-24 | On the street a service shakes only while it has a firing alert in an unresolved incident, not for as long as the incident is open | Decided by SK. An incident stays open for 10 minutes after its alerts end, so the street kept shaking after the trouble had stopped |
+| 2026-12-24 | Night cobalt becomes `#86A6FF`, the same as night `link`; light ink becomes `#0C0F13`, the landing page's | From the approved designs. Both raise contrast |

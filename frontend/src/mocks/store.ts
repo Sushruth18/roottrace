@@ -10,6 +10,7 @@ import {
   type MockRunStepHook,
 } from '@/mocks/runPlayer'
 import { inboxMockAlerts, inboxMockIncidents } from '@/mocks/inboxMock'
+import { inboxStart, playInbox } from '@/mocks/inboxScenarios'
 import { applyAuditScenario, auditScenario, validateAuditQuery } from '@/mocks/auditScenarios'
 import {
   computeMockAuditHash,
@@ -66,11 +67,19 @@ const SEVERITY_RANK: Record<AlertSeverity, number> = {
 }
 
 // Newest first, as the server sends them. The S7 incident is the oldest.
-let incidentsState: IncidentSummary[] = [
-  ...inboxMockIncidents.map((inc) => ({ ...inc, services: [...inc.services] })),
-  { ...s7IncidentSummary, services: [...s7IncidentSummary.services] },
-]
-let alertsState: Alert[] = [...inboxMockAlerts, ...s7PackAlerts].map((a) => ({ ...a }))
+const start = inboxStart({
+  incidents: [...inboxMockIncidents, s7IncidentSummary].map((inc) => ({ ...inc, services: [...inc.services] })),
+  alerts: [...inboxMockAlerts, ...s7PackAlerts].map((a) => ({ ...a })),
+})
+let incidentsState: IncidentSummary[] = start.incidents
+let alertsState: Alert[] = start.alerts
+
+/** Moves the lists on to now, when the scenario in the URL changes them over time (inboxScenarios.ts). */
+function catchUp() {
+  const now = playInbox({ incidents: incidentsState, alerts: alertsState })
+  incidentsState = now.incidents
+  alertsState = now.alerts
+}
 const investigationsById = new Map<string, Investigation>([[s7Investigation.id, s7Investigation]])
 const evidenceByKey = new Map<string, EvidenceItem>(
   s7EvidenceItems.map((item) => [`${item.investigation_id}:${item.id}`, item]),
@@ -127,6 +136,7 @@ function maxSeverity(a: AlertSeverity, b: AlertSeverity): AlertSeverity {
 }
 
 export async function mockListIncidents(status?: IncidentStatus): Promise<IncidentSummary[]> {
+  catchUp()
   const rows = status
     ? incidentsState.filter((inc) => inc.status === status)
     : incidentsState
@@ -246,6 +256,7 @@ function incidentStatus(incident: IncidentSummary, latest: Investigation | null)
 }
 
 export async function mockGetIncident(id: string): Promise<IncidentDetail> {
+  catchUp()
   const incident = incidentsState.find((inc) => inc.id === id)
   if (!incident) {
     throw new Error(`Incident ${id} not found`)
@@ -370,6 +381,7 @@ export async function mockListLlmCalls(investigationId: string): Promise<LlmCall
 }
 
 export async function mockListAlerts(params?: ListAlertsParams): Promise<Alert[]> {
+  catchUp()
   let rows = alertsState
   if (params?.status) {
     rows = rows.filter((a) => a.status === params.status)
@@ -382,6 +394,7 @@ export async function mockListAlerts(params?: ListAlertsParams): Promise<Alert[]
   }
   return [...rows]
     .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))
+    .slice(0, params?.limit ?? 100)
     .map((a) => ({ ...a }))
 }
 
@@ -445,6 +458,7 @@ export async function mockPostAlert(payload: NewAlert): Promise<PostAlertRespons
 }
 
 export async function mockGetStats(): Promise<InboxStats> {
+  catchUp()
   const openIncidents = incidentsState.filter((inc) => inc.status !== 'resolved').length
   // As the backend does: alerts received in the last hour, and the incidents those alerts belong to.
   const hourAgo = Date.now() - 3_600_000

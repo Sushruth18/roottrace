@@ -7,6 +7,12 @@ import type { Alert } from '@/types/api'
  */
 export const ALERT_GROUP_WINDOW_S = 300
 
+/**
+ * How long, in minutes, all of an incident's alerts must have been over before it closes by itself. This mirrors
+ * DEFAULT_AUTO_CLOSE_GRACE (backend/app/investigations/service.py); autoCloseGrace.test.mjs compares the two.
+ */
+export const AUTO_CLOSE_GRACE_MIN = 10
+
 export type AlertPlacement =
   | { kind: 'incident'; incidentId: string }
   /** No incident yet, and one could still take it in. */

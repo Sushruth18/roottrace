@@ -1,0 +1,33 @@
+// The street look's rules that live in CSS, checked on the source.
+import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+import { test } from 'node:test'
+
+const here = new URL('.', import.meta.url)
+const css = readFileSync(new URL('street.css', here), 'utf8')
+const files = readdirSync(here).filter((name) => /\.(css|tsx?)$/.test(name))
+
+test('colours come from the tokens: no hex in the street components', () => {
+  for (const name of files) {
+    assert.doesNotMatch(readFileSync(new URL(name, here), 'utf8'), /#[0-9a-f]{3,8}\b/i, name)
+  }
+})
+
+test('no gradients, glows or endless motion', () => {
+  assert.doesNotMatch(css, /gradient|box-shadow|text-shadow|blur\(|infinite/)
+})
+
+test('with reduced motion nothing shakes and nothing slides', () => {
+  const start = css.indexOf('@media (prefers-reduced-motion: reduce)')
+  assert.ok(start > 0)
+  const block = css.slice(start, css.indexOf('\n}\n', start))
+  assert.match(block, /\.street-shake \{\s*animation: none;/)
+  assert.match(block, /\.street-building,\s*\.street-crack \{\s*transition: none;/)
+  // Every moving part is one of those three.
+  const moving = [...css.slice(0, start).matchAll(/^(\.[\w-]+) \{[^}]*\b(?:transition|animation):/gm)].map((m) => m[1])
+  assert.deepEqual(moving.sort(), ['.street-building', '.street-crack', '.street-shake'])
+})
+
+test('no text under 13px', () => {
+  for (const [, px] of css.matchAll(/font-size: (\d+)px/g)) assert.ok(Number(px) >= 13, `${px}px`)
+})

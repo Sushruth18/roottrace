@@ -17,6 +17,12 @@ Stack: Vite + React 19 + TypeScript, Tailwind v4, shadcn/ui (radix-nova), react-
 - Green only for what a machine check or a remediation verified: verified chips, the Verified badge, the confirmed-by-remediation trust line. Never for AI-written text.
 - Every text pair meets WCAG AA in both themes (DESIGN.md has the table).
 
+## The street (Inbox so far; the other pages follow)
+- Pages are flat colour bands (`components/street/Band.tsx`) on a black ground line. The header is part of the page's band; `src/lib/pageBand.ts` holds each page's colour.
+- One drawing per service. A building shakes only while an unresolved incident names it and it has a firing alert in that incident (`src/lib/street.ts`). When the alerts end it straightens and the card stays; never "fixed" or "verified" there.
+- Drawings add to the text, never replace it. No gradients, no glows. The logo never shows a crack.
+- Reuse `Band`, `Label`, `StreetTable`, `ServiceBlocks` and the `street` button size.
+
 ## Type
 - Archivo for UI (wide cut for display, narrow for tables); JetBrains Mono only for evidence IDs, logs, queries, raw values and trace IDs.
 - Nothing under 13px, chips and badges included. No `text-xs`.
@@ -25,7 +31,7 @@ Stack: Vite + React 19 + TypeScript, Tailwind v4, shadcn/ui (radix-nova), react-
 - Text from telemetry or people takes `wrap-anywhere` (plus `min-w-0` in flex). Wide tables and the service map scroll inside their own `ScrollBox`; the page never scrolls sideways.
 
 ## Shape and layout
-- Tiles (18px radius, 24px padding) only on the incident board. Other pages are plain sections and ruled tables (`components/layout/Section.tsx`).
+- Tiles (18px radius, 24px padding) on the incident board, dark 6px cards on the street. Pages not rebuilt yet are plain sections and ruled tables (`components/layout/Section.tsx`).
 - Controls have an 8px radius, and default buttons and inputs are 40px tall. Chips and badges have a 6px radius and are at least 24px tall.
 - Flat at rest; only hovered board tiles and the evidence drawer have shadows.
 - One focus ring, from `index.css`; components don't add their own. Dialog titles take first focus without a ring; the evidence drawer title keeps it.
@@ -33,7 +39,7 @@ Stack: Vite + React 19 + TypeScript, Tailwind v4, shadcn/ui (radix-nova), react-
 
 ## Motion
 - Short hover and press transitions (120 to 160ms); drawer 200ms in, 160ms out.
-- The storm-to-answer collapse is the one authored animation, driven by real SSE events.
+- Two authored animations: the storm-to-answer collapse, driven by real SSE events, and the street (a building shakes once when its incident appears, then leans; it straightens once when its alerts end). Nothing moves forever.
 - `prefers-reduced-motion` turns it all off.
 
 ## Product rules
@@ -54,7 +60,7 @@ Stack: Vite + React 19 + TypeScript, Tailwind v4, shadcn/ui (radix-nova), react-
 
 ## Components
 - `components/ui` is shadcn (`npx shadcn@latest add <name>`). After an `add` that overwrites a file, re-apply our class changes (token colours, 13px minimum, radii).
-- Folders: `layout`, `inbox`, `incident`, `evidence`, `actions`, `evaluation`, `audit`.
+- Folders: `layout`, `street`, `inbox`, `incident`, `evidence`, `actions`, `evaluation`, `audit`.
 
 ## Checks
 `npm run typecheck && npm run lint && npm test && npm run build` before every merge.

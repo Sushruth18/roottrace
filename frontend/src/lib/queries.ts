@@ -49,7 +49,7 @@ export const queryKeys = {
     ['evidence', investigationId, 'list', filters?.type ?? 'all', filters?.service ?? 'all'] as const,
   llmCalls: (investigationId: string) => ['llm-calls', investigationId] as const,
   alerts: (params?: ListAlertsParams) =>
-    ['alerts', params?.since ?? '', params?.status ?? 'all'] as const,
+    ['alerts', params?.since ?? '', params?.status ?? 'all', params?.limit ?? 0] as const,
   stats: () => ['stats'] as const,
   topology: (incidentId: string) => ['topology', incidentId] as const,
   actions: (incidentId: string) => ['actions', incidentId] as const,
@@ -143,10 +143,11 @@ export function useLlmCalls(investigationId: string) {
 }
 
 // The Inbox's feed and counts follow its incident list, so the three never disagree for long.
-export function useAlerts(params?: ListAlertsParams) {
+export function useAlerts(params?: ListAlertsParams, enabled = true) {
   return useQuery({
     queryKey: queryKeys.alerts(params),
     queryFn: () => listAlerts(params),
+    enabled,
     refetchInterval: INBOX_REFRESH_MS,
   })
 }

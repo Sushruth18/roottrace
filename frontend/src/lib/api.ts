@@ -370,6 +370,7 @@ export async function listAlerts(params?: ListAlertsParams): Promise<Alert[]> {
   const search = new URLSearchParams()
   if (params?.since) search.set('since', params.since)
   if (params?.status) search.set('status', params.status)
+  if (params?.limit) search.set('limit', String(params.limit))
   const qs = search.toString()
   const rows = await apiGet<RawAlertOut[]>(`/alerts${qs ? `?${qs}` : ''}`)
   return rows.map(normalizeAlert)

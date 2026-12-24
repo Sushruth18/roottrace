@@ -25,7 +25,7 @@ async function settle() {
 }
 
 describe('IncidentList refresh', () => {
-  it('shows a new incident within 5 seconds, keeps focus where it was and never blanks the table', async () => {
+  it('shows a newly resolved incident within 5 seconds, keeps focus where it was and never blanks the table', async () => {
     const first = [incidentOf('INC-0018', 'resolved', '2026-12-23T14:00:00Z')]
     vi.mocked(listIncidents).mockResolvedValue(first)
     render(
@@ -39,7 +39,7 @@ describe('IncidentList refresh', () => {
     const link = screen.getByRole('link', { name: /INC-0018/ })
     link.focus()
 
-    vi.mocked(listIncidents).mockResolvedValue([incidentOf('INC-0019', 'open', '2026-12-23T15:30:38Z'), ...first])
+    vi.mocked(listIncidents).mockResolvedValue([incidentOf('INC-0019', 'resolved', '2026-12-23T15:30:38Z'), ...first])
     await act(() => vi.advanceTimersByTimeAsync(5000))
     await settle()
 

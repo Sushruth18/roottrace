@@ -256,6 +256,8 @@ export interface PostAlertResponse {
 export interface ListAlertsParams {
   since?: string
   status?: AlertStatus
+  /** Newest first, 100 unless asked, 500 at most. */
+  limit?: number
 }
 
 export interface InboxStats {

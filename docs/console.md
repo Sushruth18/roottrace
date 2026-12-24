@@ -1,8 +1,8 @@
 # ShopLite console
 
 A local page for the live demo: the shop's health per service, the fault buttons, and a
-timeline that times the demo (injected -> first alert -> RootTrace incident). It sits in the
-left half of the screen, RootTrace in the right half.
+timeline that times the demo (injected -> first alert -> Hypocenter incident). It sits in the
+left half of the screen, Hypocenter in the right half.
 
 ```
 make console        # http://127.0.0.1:8090 (Ctrl+C stops); process log .local/logs/console.log
@@ -10,16 +10,18 @@ make console-test   # tests with fakes: no cluster, no network
 ```
 
 Code: `chaos/console/` (FastAPI + uvicorn, run with `uv run --no-project --with ...`, so it uses
-neither the backend's environment nor its code). Page: `chaos/console/static/index.html`, one
-file, vanilla JS, inline CSS, no CDN and no build step, so it works offline.
+neither the backend's environment nor its code). Page: `chaos/console/static/index.html`
+(vanilla JS, inline CSS) and its two fonts in `chaos/console/static/fonts/` (Archivo and
+JetBrains Mono, OFL licences beside them), served by the console at `/fonts/`. No CDN and no
+build step, so it works offline.
 
 ## Boundary rules
 
-- **RootTrace never reads the console.** Nothing scrapes it, it exports no telemetry (no
+- **Hypocenter never reads the console.** Nothing scrapes it, it exports no telemetry (no
   OpenTelemetry; `make console` sets `OTEL_SDK_DISABLED=true`), and its words (fault, S7,
-  chaos) stay in this page, its log and `.local/console/`. The console reads RootTrace's
+  chaos) stay in this page, its log and `.local/console/`. The console reads Hypocenter's
   `GET /api/incidents` (and `GET /api/incidents/{id}` once per new incident); it never writes
-  to RootTrace's API or database. If the API is down, the incident events are skipped.
+  to Hypocenter's API or database. If the API is down, the incident events are skipped.
 - **Localhost only.** It binds 127.0.0.1 (other hosts are refused at start-up) and answers only
   `Host: 127.0.0.1` or `localhost`. Every POST needs the header `X-Console: 1` (403 without
   it): another site cannot send that header without a CORS preflight, which the console does
@@ -27,14 +29,14 @@ file, vanilla JS, inline CSS, no CDN and no build step, so it works offline.
 - **Cluster writes go through `chaos/inject.py` only.** A fault is `inject.inject()` as a dev
   run without `--capture`. Its ground truth goes to `.local/console/runs/` with run IDs
   `r-YYYYMMDD-9NN`, never to `eval/`. The console never reads or writes eval ground truth.
-  Its own reads are `kubectl get`, Prometheus GET and RootTrace GET.
+  Its own reads are `kubectl get`, Prometheus GET and Hypocenter GET.
 - It does not import `backend/app`.
 
 ## Buttons
 
 | Button | What inject.py changes | Expected | Ends |
 |---|---|---|---|
-| S7 | payment 1.4.0 -> 1.5.0 + release note | 5xx on order and gateway, HighErrorRate | Clear, or RootTrace's rollback |
+| S7 | payment 1.4.0 -> 1.5.0 + release note | 5xx on order and gateway, HighErrorRate | Clear, or Hypocenter's rollback |
 | S4 | NetworkChaos payment -> order 600 ms +-100 ms (chaos-testing) | p95 > 800 ms on order and gateway, LatencyP95High | by itself after 5 min; Clear deletes the object |
 | S1 | inventory admin call: exits, start-up fails for 300 s | inventory CrashLoopBackOff, 500/502 on orders | by itself after 300 s |
 | S3 | order admin call: 340 KiB per paid order kept | order OOMKilled about every 2 min | by itself after 600 s; Clear calls DELETE /state |
@@ -55,7 +57,7 @@ shown on the banner). It never refuses. No `allow_quiet_skip` was needed.
 At start-up and on every status poll the console compares its state
 (`.local/console/state.json`) with inject.py's open run and the cluster:
 
-- Its own S7 run is open but payment is back on 1.4.0 (RootTrace's executor rolled it back):
+- Its own S7 run is open but payment is back on 1.4.0 (Hypocenter's executor rolled it back):
   "cleared by rollback". The console closes the run (notes `cleared_at` in the dev run's
   ground truth, frees inject.py's slot) **without touching the cluster**, and never rolls back
   again. The same applies to S6 if `PAYMENT_TIMEOUT_MS` is back.
@@ -97,7 +99,7 @@ termination the pod reports, while it has watched for less than 15 min).
 |---|---|---|
 | GET | `/api/status` | services, loadgen (rps = gateway's), alerts, active fault, alert profile, sources |
 | GET | `/api/series?service=x` | 10 min of rps / 5xx ratio / p95 ms, 15 s step (all services without `service`) |
-| GET | `/api/events` | last 30 events (console actions, version changes, alerts firing/resolved, RootTrace incidents) and the timeline |
+| GET | `/api/events` | last 30 events (console actions, version changes, alerts firing/resolved, Hypocenter incidents) and the timeline |
 | GET | `/api/faults` | the buttons |
 | POST | `/api/faults/{id}/inject` | `{"params": {...}}` optional, e.g. S6 `payment_timeout_ms` |
 | POST | `/api/faults/clear` | the fault; `{"id": "catalog-rollout"}` undoes the rollout |
@@ -106,14 +108,14 @@ termination the pod reports, while it has watched for less than 15 min).
 
 Version changes come from each deployment's revision as the console sees it change (a rollback
 reuses an old ReplicaSet, so creation times cannot tell); "rollback" is added when the
-ReplicaSet is older than the revision it replaced. "Incident opened" is when RootTrace received
+ReplicaSet is older than the revision it replaced. "Incident opened" is when Hypocenter received
 the incident's first alert.
 
 ## Demo layout
 
 ```
 +---------------------------+---------------------------+
-| ShopLite console (:8090)  | RootTrace UI (:5173)      |
+| ShopLite console (:8090)  | Hypocenter UI (:5173)     |
 | tiles, timeline, buttons  | Inbox -> incident -> Act  |
 +---------------------------+---------------------------+
 ```
@@ -122,8 +124,8 @@ the incident's first alert.
    the UI, then `make console`. Both windows half width (~900 px).
 2. **Check baseline**: clean (or **Restore baseline**).
 3. **catalog-rollout**, wait 2 min, **S7**. Watch payment's tile, then the timeline fill:
-   first alert, then RootTrace's incident.
-4. Approve the rollback in RootTrace. payment returns to 1.4.0, the console shows "cleared by
+   first alert, then Hypocenter's incident.
+4. Approve the rollback in Hypocenter. payment returns to 1.4.0, the console shows "cleared by
    rollback" and the event "payment 1.5.0 -> 1.4.0 ... (rollback)".
 5. Undo the catalog rollout (or Restore baseline).
 

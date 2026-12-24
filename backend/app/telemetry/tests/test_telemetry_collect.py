@@ -13,11 +13,13 @@ import yaml
 
 from app.ai import investigator, pack_collect, rca_adapter
 from app.ai.canaries import FAKE_GOOGLE_API_KEY
-from app.ai.pack_inputs import AlertInfo
+from app.ai.evidence_pack import build_pack
+from app.ai.pack_inputs import AlertInfo, IncidentInfo
 from app.ai.rca_adapter import choose_baseline
 from app.config import REPO_ROOT
 from app.ingest.alerts import INVESTIGATION_WINDOW
 from app.rca import config as rca_config
+from app.rca.scoring import score_candidates
 from app.telemetry import collect, leakscan
 from app.telemetry.bundle import (
     Bundle,
@@ -357,22 +359,22 @@ def _record(tmp_path: Path, src: FakeSource) -> tuple[RawTelemetry, Path]:
 # ------------------------------------------------------------------ window
 
 
-def test_window_is_45_minutes_before_the_first_alert_in_whole_minutes() -> None:
+def test_window_is_from_45_minutes_before_the_first_alert_to_the_second_asked() -> None:
     assert collect.INCIDENT_LOOKBACK == INVESTIGATION_WINDOW  # the intake's window
     assert collect.BASELINE_LOOKBACK == rca_config.BASELINE  # what the scorer wants
     assert collect.WINDOW_LOOKBACK == timedelta(minutes=45)
     assert WINDOW.start == datetime(2026, 12, 4, 15, 38, tzinfo=UTC)
-    assert WINDOW.end == datetime(2026, 12, 4, 16, 30, tzinfo=UTC)
+    assert WINDOW.end == datetime(2026, 12, 4, 16, 30, 42, tzinfo=UTC)
     with pytest.raises(ValueError, match="naive"):
         window_for_incident(FIRST_ACTIVE.replace(tzinfo=None), NOW)
     with pytest.raises(ValueError, match="at least one minute"):
         window_for_incident(NOW + timedelta(minutes=50), NOW)
 
 
-def test_collect_cuts_any_window_to_whole_minutes() -> None:
+def test_collect_cuts_the_start_to_the_minute_and_the_end_to_the_second() -> None:
     ragged = BundleWindow(
         start=WINDOW.start + timedelta(seconds=59, microseconds=999),
-        end=WINDOW.end + timedelta(seconds=31),
+        end=WINDOW.end + timedelta(microseconds=987654),
     )
     a, b = FakeSource(), FakeSource()
     assert collect_raw(a, ragged).window == collect_raw(b, WINDOW).window == WINDOW
@@ -417,7 +419,7 @@ def test_collect_content() -> None:
     assert len(searches) - len(baseline) == len(SERVICES) + len(collect.SLOW_TIERS_MS)
     assert len(baseline) == collect.BASELINE_SLICES * len(SERVICES)
     others = set(searches) - set(baseline)
-    assert all('"end":"2026-12-04T16:29:45Z"' in c for c in others)  # 15 s settle
+    assert all('"end":"2026-12-04T16:30:27Z"' in c for c in others)  # 15 s settle
     asked = [
         json.loads(c.split(" ", 1)[1]) for c in baseline if '"service":"gateway"' in c
     ]
@@ -661,6 +663,142 @@ def test_collected_baseline_traces_reach_the_scorer() -> None:
     )
 
 
+# ------------------------------------------------------------------ the window's end
+
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+WHOLE_MINUTE = BundleWindow(
+    start=datetime(2026, 12, 4, 15, 38, tzinfo=UTC),
+    end=datetime(2026, 12, 4, 16, 30, tzinfo=UTC),
+)
+# What a live investigation asks at 16:30:42.
+AT_42 = BundleWindow(start=WHOLE_MINUTE.start, end=NOW)
+
+
+def _calls(window: BundleWindow) -> list[tuple[str, dict]]:
+    src = FakeSource()
+    collect_raw(src, window)
+    split = (call.partition(" ") for call in src.calls)
+    return [(method, json.loads(params)) for method, _, params in split]
+
+
+def test_a_whole_minute_window_asks_exactly_the_saved_calls() -> None:
+    """fixtures/whole_minute_calls.txt was written by the collector that cut both ends to
+    the minute. Recordings made with it hold these keys: never regenerate the file
+    without raising COLLECTOR_VERSION."""
+    saved = (FIXTURES / "whole_minute_calls.txt").read_text(encoding="utf-8")
+    src = FakeSource()
+    raw = collect_raw(src, WHOLE_MINUTE)
+    assert src.calls == saved.splitlines()
+    assert raw.window == WHOLE_MINUTE
+
+
+def test_the_window_is_still_at_least_one_minute() -> None:
+    minute = WHOLE_MINUTE.end
+    within = BundleWindow(start=minute, end=minute + timedelta(seconds=59))
+    with pytest.raises(ValueError, match="at least one minute"):
+        collect_raw(FakeSource(), within)
+    shortest = BundleWindow(start=minute, end=minute + timedelta(seconds=60))
+    assert collect_raw(FakeSource(), shortest).window == shortest
+
+
+def test_which_calls_end_at_the_minute_and_which_at_the_second() -> None:
+    minute, second = "2026-12-04T16:30:00Z", "2026-12-04T16:30:42Z"
+    calls = _calls(AT_42)
+
+    def ends(method: str, param: str = "end") -> set[str]:
+        return {params[param] for name, params in calls if name == method}
+
+    assert ends("prom_query_range") == {minute}  # alerts and metrics
+    assert ends("loki_metric_range") == {minute}
+    assert ends("jaeger_dependencies") == {minute}
+    assert ends("jaeger_dependencies", "lookback") == {52 * 60}
+    assert ends("loki_query_range") == {second}
+    assert ends("changes") == {second}
+    assert ends("prom_query", "at") == {second}
+    split = [params["promql"] for name, params in calls if name == "prom_query"]
+    assert split and all("[3162s]" in promql for promql in split)  # 52 min 42 s
+    searches = [p for name, p in calls if name == "jaeger_find_traces"]
+    filtered = [p for p in searches if "attributes" in p or "min_duration_ms" in p]
+    assert {p["end"] for p in filtered} == {"2026-12-04T16:30:27Z"}  # 15 s settle
+    # Nothing else moved: the same calls in the same order, the baseline searches too.
+    whole = _calls(WHOLE_MINUTE)
+    assert [name for name, _ in calls] == [name for name, _ in whole]
+    assert [p for p in searches if p not in filtered] == [
+        p
+        for name, p in whole
+        if name == "jaeger_find_traces"
+        and "attributes" not in p
+        and "min_duration_ms" not in p
+    ]
+
+
+class _LastSeconds(FakeSource):
+    """Payment's first error line and a change to it, both after the last whole minute.
+    Like the stores, it answers only with what is in the range asked: Loki's end is
+    exclusive, the change table's is not."""
+
+    LINE_AT = WHOLE_MINUTE.end + timedelta(seconds=16)
+    CHANGE_AT = WHOLE_MINUTE.end + timedelta(seconds=9)
+
+    def loki_query_range(self, logql, start, end, limit=1000, direction="backward"):
+        found = super().loki_query_range(logql, start, end, limit, direction)
+        late = [e.model_copy(update={"ts": self.LINE_AT}) for e in found]
+        return [e for e in late if start <= e.ts < end]
+
+    def changes(self, start, end):
+        found = super().changes(start, end)
+        late = [c.model_copy(update={"at": self.CHANGE_AT}) for c in found]
+        return [c for c in late if start <= c.at <= end]
+
+
+def _pack(raw: RawTelemetry):
+    baseline = choose_baseline(raw, FIRST_ACTIVE)
+    edges = pack_collect.edges_of(raw)
+    rca = score_candidates(rca_adapter.to_rca_inputs(raw, baseline, edges))
+    incident = IncidentInfo(
+        incident_id="INC-0001",
+        window_start=raw.window.start,
+        window_end=raw.window.end,
+        alerts=[_alert(FIRST_ACTIVE)],
+    )
+    return build_pack(
+        pack_collect.build_pack_inputs(raw, rca, baseline, incident, edges)
+    )
+
+
+def test_the_last_seconds_reach_the_evidence_pack() -> None:
+    raw = collect_raw(_LastSeconds(), window_for_incident(FIRST_ACTIVE, NOW))
+    items = list(_pack(raw).index.values())
+    (log,) = [e for e in items if e["type"] == "log_cluster"]
+    assert log["service"] == "payment" and "payment refused" in str(log)
+    (change,) = [e for e in items if e["type"] == "change"]
+    assert change["service"] == "payment" and "1.5.0" in str(change)
+
+
+def test_metrics_that_stop_at_the_minute_do_not_lower_the_coverage() -> None:
+    whole, at_42 = (collect_raw(FakeSource(), w) for w in (WHOLE_MINUTE, AT_42))
+    last = at_42.metrics["error_ratio_5xx"]["payment"][0].points[-1].at
+    assert at_42.window.end - last == timedelta(seconds=42)
+    coverage = pack_collect.coverage_of(at_42)
+    assert {row["metrics"] for row in coverage.values()} == {"available"}
+    assert coverage == pack_collect.coverage_of(whole)
+    baseline = choose_baseline(at_42, FIRST_ACTIVE)
+    assert baseline == choose_baseline(whole, FIRST_ACTIVE)
+    assert pack_collect.gaps_of(at_42, baseline) == pack_collect.gaps_of(
+        whole, baseline
+    )
+
+
+def test_a_window_that_ends_between_minutes_replays_identically(tmp_path) -> None:
+    result = capture(RUN_ID, tmp_path / "b.json.gz", source=_LastSeconds())
+    replay = BundleTelemetrySource.from_file(result.path)
+    assert replay.window() == AT_42 and replay.now() == NOW
+    replayed = collect_raw(replay, replay.window())
+    assert replayed == result.raw and replayed.gaps == []
+    assert replayed.error_logs["payment"] and replayed.changes
+
+
 # ------------------------------------------------------------------ first alert
 
 
@@ -721,7 +859,9 @@ def test_capture_without_an_alert_takes_the_last_45_minutes(tmp_path) -> None:
     src.fired = {}
     result = capture(RUN_ID, tmp_path / "b.json.gz", source=src)
     assert result.first_alert_at is None
-    assert result.window.end - result.window.start == timedelta(minutes=45)
+    # 45 minutes before 16:30:42, cut to the minute
+    assert result.window.start == datetime(2026, 12, 4, 15, 45, tzinfo=UTC)
+    assert result.window.end == NOW
     assert "the window is the last 45 minutes" in "\n".join(summary(result))
 
 

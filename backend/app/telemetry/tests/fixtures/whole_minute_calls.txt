@@ -1,0 +1,80 @@
+prom_alerts {}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"ALERTS","start":"2026-12-04T15:38:00Z","step":15}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"ALERTS_FOR_STATE","start":"2026-12-04T15:38:00Z","step":15}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"gateway\"}[1m]))","start":"2026-12-04T15:38:00Z","step":60}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"auth\"}[1m]))","start":"2026-12-04T15:38:00Z","step":60}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"catalog\"}[1m]))","start":"2026-12-04T15:38:00Z","step":60}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"order\"}[1m]))","start":"2026-12-04T15:38:00Z","step":60}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"payment\"}[1m]))","start":"2026-12-04T15:38:00Z","step":60}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"inventory\"}[1m]))","start":"2026-12-04T15:38:00Z","step":60}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"postgres\"}[1m]))","start":"2026-12-04T15:38:00Z","step":60}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"(sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"gateway\", http_response_status_code=~\"5..\"}[1m])) or sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"gateway\"}[1m])) * 0) / sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"gateway\"}[1m]))","start":"2026-12-04T15:38:00Z","step":60}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"(sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"auth\", http_response_status_code=~\"5..\"}[1m])) or sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"auth\"}[1m])) * 0) / sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"auth\"}[1m]))","start":"2026-12-04T15:38:00Z","step":60}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"(sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"catalog\", http_response_status_code=~\"5..\"}[1m])) or sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"catalog\"}[1m])) * 0) / sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"catalog\"}[1m]))","start":"2026-12-04T15:38:00Z","step":60}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"(sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"order\", http_response_status_code=~\"5..\"}[1m])) or sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"order\"}[1m])) * 0) / sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"order\"}[1m]))","start":"2026-12-04T15:38:00Z","step":60}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"(sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"payment\", http_response_status_code=~\"5..\"}[1m])) or sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"payment\"}[1m])) * 0) / sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"payment\"}[1m]))","start":"2026-12-04T15:38:00Z","step":60}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"(sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"inventory\", http_response_status_code=~\"5..\"}[1m])) or sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"inventory\"}[1m])) * 0) / sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"inventory\"}[1m]))","start":"2026-12-04T15:38:00Z","step":60}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"(sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"postgres\", http_response_status_code=~\"5..\"}[1m])) or sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"postgres\"}[1m])) * 0) / sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=\"postgres\"}[1m]))","start":"2026-12-04T15:38:00Z","step":60}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket{service_name=\"gateway\"}[1m])))","start":"2026-12-04T15:38:00Z","step":60}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket{service_name=\"auth\"}[1m])))","start":"2026-12-04T15:38:00Z","step":60}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket{service_name=\"catalog\"}[1m])))","start":"2026-12-04T15:38:00Z","step":60}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket{service_name=\"order\"}[1m])))","start":"2026-12-04T15:38:00Z","step":60}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket{service_name=\"payment\"}[1m])))","start":"2026-12-04T15:38:00Z","step":60}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket{service_name=\"inventory\"}[1m])))","start":"2026-12-04T15:38:00Z","step":60}
+prom_query_range {"end":"2026-12-04T16:30:00Z","promql":"histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket{service_name=\"postgres\"}[1m])))","start":"2026-12-04T15:38:00Z","step":60}
+prom_query {"at":"2026-12-04T16:30:00Z","promql":"sum by (service_name, service_version) (increase(http_server_request_duration_seconds_count{service_name=\"gateway\"}[3120s]))"}
+prom_query {"at":"2026-12-04T16:30:00Z","promql":"sum by (service_name, service_version) (increase(http_server_request_duration_seconds_count{service_name=\"auth\"}[3120s]))"}
+prom_query {"at":"2026-12-04T16:30:00Z","promql":"sum by (service_name, service_version) (increase(http_server_request_duration_seconds_count{service_name=\"catalog\"}[3120s]))"}
+prom_query {"at":"2026-12-04T16:30:00Z","promql":"sum by (service_name, service_version) (increase(http_server_request_duration_seconds_count{service_name=\"order\"}[3120s]))"}
+prom_query {"at":"2026-12-04T16:30:00Z","promql":"sum by (service_name, service_version) (increase(http_server_request_duration_seconds_count{service_name=\"payment\"}[3120s]))"}
+prom_query {"at":"2026-12-04T16:30:00Z","promql":"(sum by (service_name, service_version) (increase(http_server_request_duration_seconds_count{service_name=\"payment\", http_response_status_code=~\"5..\"}[3120s])) or sum by (service_name, service_version) (increase(http_server_request_duration_seconds_count{service_name=\"payment\"}[3120s])) * 0) / sum by (service_name, service_version) (increase(http_server_request_duration_seconds_count{service_name=\"payment\"}[3120s]))"}
+prom_query {"at":"2026-12-04T16:30:00Z","promql":"sum by (service_name, service_version) (increase(http_server_request_duration_seconds_count{service_name=\"inventory\"}[3120s]))"}
+prom_query {"at":"2026-12-04T16:30:00Z","promql":"sum by (service_name, service_version) (increase(http_server_request_duration_seconds_count{service_name=\"postgres\"}[3120s]))"}
+loki_query_range {"direction":"forward","end":"2026-12-04T16:30:00Z","limit":500,"logql":"{service_name=\"gateway\"} | level=~\"ERROR|CRITICAL\"","start":"2026-12-04T15:38:00Z"}
+loki_query_range {"direction":"forward","end":"2026-12-04T16:30:00Z","limit":500,"logql":"{service_name=\"auth\"} | level=~\"ERROR|CRITICAL\"","start":"2026-12-04T15:38:00Z"}
+loki_query_range {"direction":"forward","end":"2026-12-04T16:30:00Z","limit":500,"logql":"{service_name=\"catalog\"} | level=~\"ERROR|CRITICAL\"","start":"2026-12-04T15:38:00Z"}
+loki_query_range {"direction":"forward","end":"2026-12-04T16:30:00Z","limit":500,"logql":"{service_name=\"order\"} | level=~\"ERROR|CRITICAL\"","start":"2026-12-04T15:38:00Z"}
+loki_query_range {"direction":"forward","end":"2026-12-04T16:30:00Z","limit":500,"logql":"{service_name=\"payment\"} | level=~\"ERROR|CRITICAL\"","start":"2026-12-04T15:38:00Z"}
+loki_query_range {"direction":"forward","end":"2026-12-04T16:30:00Z","limit":500,"logql":"{service_name=\"inventory\"} | level=~\"ERROR|CRITICAL\"","start":"2026-12-04T15:38:00Z"}
+loki_query_range {"direction":"forward","end":"2026-12-04T16:30:00Z","limit":500,"logql":"{service_name=\"postgres\"} | level=~\"ERROR|CRITICAL\"","start":"2026-12-04T15:38:00Z"}
+loki_metric_range {"end":"2026-12-04T16:30:00Z","logql":"sum by (service_name) (count_over_time({k8s_namespace_name=\"shop\"} | level=~\"ERROR|CRITICAL\" [1m]))","start":"2026-12-04T15:38:00Z","step":60}
+jaeger_services {}
+jaeger_find_traces {"attributes":{"error":"true"},"end":"2026-12-04T16:29:45Z","limit":20,"service":"gateway","start":"2026-12-04T15:38:00Z"}
+jaeger_find_traces {"attributes":{"error":"true"},"end":"2026-12-04T16:29:45Z","limit":10,"service":"auth","start":"2026-12-04T15:38:00Z"}
+jaeger_find_traces {"attributes":{"error":"true"},"end":"2026-12-04T16:29:45Z","limit":10,"service":"catalog","start":"2026-12-04T15:38:00Z"}
+jaeger_find_traces {"attributes":{"error":"true"},"end":"2026-12-04T16:29:45Z","limit":10,"service":"order","start":"2026-12-04T15:38:00Z"}
+jaeger_find_traces {"attributes":{"error":"true"},"end":"2026-12-04T16:29:45Z","limit":10,"service":"payment","start":"2026-12-04T15:38:00Z"}
+jaeger_find_traces {"attributes":{"error":"true"},"end":"2026-12-04T16:29:45Z","limit":10,"service":"inventory","start":"2026-12-04T15:38:00Z"}
+jaeger_find_traces {"attributes":{"error":"true"},"end":"2026-12-04T16:29:45Z","limit":10,"service":"postgres","start":"2026-12-04T15:38:00Z"}
+jaeger_find_traces {"end":"2026-12-04T16:29:45Z","limit":20,"min_duration_ms":2000,"service":"gateway","start":"2026-12-04T15:38:00Z"}
+jaeger_find_traces {"end":"2026-12-04T16:29:45Z","limit":20,"min_duration_ms":800,"service":"gateway","start":"2026-12-04T15:38:00Z"}
+jaeger_find_traces {"end":"2026-12-04T16:29:45Z","limit":20,"min_duration_ms":250,"service":"gateway","start":"2026-12-04T15:38:00Z"}
+jaeger_find_traces {"end":"2026-12-04T16:29:45Z","limit":20,"min_duration_ms":100,"service":"gateway","start":"2026-12-04T15:38:00Z"}
+jaeger_find_traces {"end":"2026-12-04T15:47:45Z","limit":7,"service":"gateway","start":"2026-12-04T15:38:00Z"}
+jaeger_find_traces {"end":"2026-12-04T15:57:45Z","limit":7,"service":"gateway","start":"2026-12-04T15:48:00Z"}
+jaeger_find_traces {"end":"2026-12-04T16:07:45Z","limit":6,"service":"gateway","start":"2026-12-04T15:58:00Z"}
+jaeger_find_traces {"end":"2026-12-04T15:47:45Z","limit":7,"service":"auth","start":"2026-12-04T15:38:00Z"}
+jaeger_find_traces {"end":"2026-12-04T15:57:45Z","limit":7,"service":"auth","start":"2026-12-04T15:48:00Z"}
+jaeger_find_traces {"end":"2026-12-04T16:07:45Z","limit":6,"service":"auth","start":"2026-12-04T15:58:00Z"}
+jaeger_find_traces {"end":"2026-12-04T15:47:45Z","limit":7,"service":"catalog","start":"2026-12-04T15:38:00Z"}
+jaeger_find_traces {"end":"2026-12-04T15:57:45Z","limit":7,"service":"catalog","start":"2026-12-04T15:48:00Z"}
+jaeger_find_traces {"end":"2026-12-04T16:07:45Z","limit":6,"service":"catalog","start":"2026-12-04T15:58:00Z"}
+jaeger_find_traces {"end":"2026-12-04T15:47:45Z","limit":7,"service":"order","start":"2026-12-04T15:38:00Z"}
+jaeger_find_traces {"end":"2026-12-04T15:57:45Z","limit":7,"service":"order","start":"2026-12-04T15:48:00Z"}
+jaeger_find_traces {"end":"2026-12-04T16:07:45Z","limit":6,"service":"order","start":"2026-12-04T15:58:00Z"}
+jaeger_find_traces {"end":"2026-12-04T15:47:45Z","limit":7,"service":"payment","start":"2026-12-04T15:38:00Z"}
+jaeger_find_traces {"end":"2026-12-04T15:57:45Z","limit":7,"service":"payment","start":"2026-12-04T15:48:00Z"}
+jaeger_find_traces {"end":"2026-12-04T16:07:45Z","limit":6,"service":"payment","start":"2026-12-04T15:58:00Z"}
+jaeger_find_traces {"end":"2026-12-04T15:47:45Z","limit":7,"service":"inventory","start":"2026-12-04T15:38:00Z"}
+jaeger_find_traces {"end":"2026-12-04T15:57:45Z","limit":7,"service":"inventory","start":"2026-12-04T15:48:00Z"}
+jaeger_find_traces {"end":"2026-12-04T16:07:45Z","limit":6,"service":"inventory","start":"2026-12-04T15:58:00Z"}
+jaeger_find_traces {"end":"2026-12-04T15:47:45Z","limit":7,"service":"postgres","start":"2026-12-04T15:38:00Z"}
+jaeger_find_traces {"end":"2026-12-04T15:57:45Z","limit":7,"service":"postgres","start":"2026-12-04T15:48:00Z"}
+jaeger_find_traces {"end":"2026-12-04T16:07:45Z","limit":6,"service":"postgres","start":"2026-12-04T15:58:00Z"}
+jaeger_dependencies {"end":"2026-12-04T16:30:00Z","lookback":3120}
+k8s_pods {"namespace":"shop"}
+k8s_events {"namespace":"shop","since":"2026-12-04T15:38:00Z"}
+k8s_deployments {"namespace":"shop"}
+k8s_replicasets {"namespace":"shop"}
+k8s_configmaps {"namespace":"shop"}
+changes {"end":"2026-12-04T16:30:00Z","namespace":"shop","start":"2026-12-04T15:08:00Z"}

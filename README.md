@@ -173,8 +173,9 @@ and recovery was verified after 30 s of stable checks. Source:
   `/api/health` always reports the Gemini circuit breaker as "closed", because the breaker
   lives in the worker process. The UI banner and green citation chips failed checks that
   day. TODO: confirm whether the later frontend work fixed the banner and the chips.
-- **The last seconds of a live window can be missed.** Collection cuts the window's end
-  down to a whole minute (`backend/app/telemetry/collect.py`).
+- **Metrics can miss the last seconds of a live window.** Metric series and error counts
+  stop at the window's last whole minute. Error log lines and changes are read to the exact
+  second, and trace searches end 15 seconds earlier (`backend/app/telemetry/collect.py`).
 - **Redaction has gaps:** a password logged without a recognisable key or URL around it
   is not removed ([docs/security.md](docs/security.md)).
 

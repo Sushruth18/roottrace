@@ -57,7 +57,8 @@ that were recorded exactly, so a replay takes the same code path.
 
 `collect_raw()` (`backend/app/telemetry/collect.py`) reads a window that starts 45 minutes
 before the first alert (30 minutes of baseline plus 15 minutes of incident lookback) and ends
-now. Both ends are cut down to a whole minute. It gets metric series, error logs and error
+now. The start is cut down to a whole minute and the end to a whole second; metric series,
+error counts and the dependency graph stop at the last whole minute. It gets metric series, error logs and error
 counts, error and slow traces, baseline traces, the service dependency graph, Kubernetes
 events and objects, release-version splits, and changes from 30 minutes before the window.
 A store that does not answer becomes a recorded gap, not an error.
@@ -150,8 +151,9 @@ raw-log baseline on frozen bundles. `eval/score.py`, the only code that reads
 - **One attempt per test.** The evaluation answered each bundle once (k = 1).
 - **Audit chain has no key.** The hash chain is not signed with a secret. Someone with full
   database access can change rows and rebuild every hash, and verification will pass.
-- **Whole-minute window.** Collection cuts the end of the window down to a whole minute, so a
-  live investigation can miss the last seconds of errors.
+- **Whole-minute metrics.** Metric series and error counts stop at the window's last whole
+  minute, so in a live investigation errors from the last seconds can show in the logs but not
+  yet in the metrics.
 - **Single machine.** One API, one worker, one database. The Gemini circuit breaker lives in
   the worker, so on 2026-12-10 `/api/health` in the API process always reported it as closed
   ([eval/r3-2026-12-10.md](eval/r3-2026-12-10.md)).

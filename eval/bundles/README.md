@@ -15,7 +15,7 @@ Gzip-compressed JSON, bundle `version` 1 (`backend/app/telemetry/bundle.py`, ext
 
 | Key | Content |
 |---|---|
-| `version`, `run_id`, `window{start,end}` | the window, in whole minutes, UTC |
+| `version`, `run_id`, `window{start,end}` | the window, UTC: the start in whole minutes, the end in whole seconds (older bundles: a whole minute) |
 | `alerts[]` | `/api/v1/alerts` as it answered at capture time |
 | `prometheus{key: series[]}` | range and instant queries |
 | `loki{key: lines[]}`, `loki_metrics{key: series[]}` | ERROR and CRITICAL lines, error counts per minute |

@@ -13,7 +13,10 @@ depends on which versions the data shows, which replay gives back unchanged).
 Changing any query, limit or step makes bundles captured before the change answer
 "missing" for it: bump COLLECTOR_VERSION and capture again. How long a window is
 (`window_for_incident`) is not such a change: a bundle carries its own window, and
-`collect_raw` asks about exactly the window it is given. Nor are the baseline-trace
+`collect_raw` asks about exactly the window it is given. A window's end is kept to the
+second for log lines, trace searches, the version split and changes; metric series, error
+counts and the dependencies stop at its last whole minute. For a window that ends on a
+whole minute, as all older bundles do, the two are the same. Nor are the baseline-trace
 searches: they are asked only of windows of at least WINDOW_LOOKBACK, so shorter bundles
 replay as before and COLLECTOR_VERSION (part of the digest) stays.
 
@@ -158,16 +161,18 @@ def _floor_minute(value: datetime) -> datetime:
 
 
 def _rounded(start: datetime, end: datetime) -> BundleWindow:
-    start, end = _floor_minute(start), _floor_minute(end)
-    if end <= start:
+    """The start cut to the minute, the end only to the second: cut to the minute too,
+    it would lose up to a minute of the newest errors."""
+    start = _floor_minute(start)
+    if _floor_minute(end) <= start:
         raise ValueError("the window must end at least one minute after it starts")
-    return BundleWindow(start=start, end=end)
+    return BundleWindow(start=start, end=utc(end).replace(microsecond=0))
 
 
 def window_for_incident(first_alert_at: datetime, end: datetime) -> BundleWindow:
     """Live investigations and capture: from WINDOW_LOOKBACK (45 minutes) before the
-    first alert (its `starts_at`, when it went pending) to `end`, both cut to whole
-    minutes. In bundle mode use `src.window()` instead."""
+    first alert (its `starts_at`, when it went pending), cut to the minute, to `end`,
+    cut to the second. In bundle mode use `src.window()` instead."""
     return _rounded(utc(first_alert_at) - WINDOW_LOOKBACK, end)
 
 
@@ -207,6 +212,7 @@ class RawTelemetry(_Model):
     window: BundleWindow
     health: dict[SourceName, Health]
     alerts: list[Alert]  # /api/v1/alerts now
+    # Series and error counts stop at the window's last whole minute.
     alert_series: list[Series]  # ALERTS over the window, 15 s steps
     alert_for_state: list[Series]  # ALERTS_FOR_STATE; the value is activeAt
     # signal (request_rate, error_ratio_5xx, latency_p95 in s) -> service -> series,
@@ -253,6 +259,8 @@ class _Collector:
     def __init__(self, src: TelemetrySource, window: BundleWindow) -> None:
         self.src = src
         self.start, self.end = window.start, window.end
+        # For what is counted per minute: a step or lookback of whole minutes.
+        self.minute_end = _floor_minute(window.end)
         self.window = window
         self.namespace = getattr(src, "namespace", "shop")
         self.gaps: list[Gap] = []
@@ -272,7 +280,7 @@ class _Collector:
         return answer
 
     def series(self, field: str, promql: str, step_s: int) -> list[Series]:
-        answer = self.src.prom_query_range(promql, self.start, self.end, step_s)
+        answer = self.src.prom_query_range(promql, self.start, self.minute_end, step_s)
         return self.take(field, answer, [])
 
     def metrics(self) -> dict[str, dict[str, list[Series]]]:
@@ -326,7 +334,7 @@ class _Collector:
             self.src.loki_metric_range(
                 fill(ERROR_COUNTS_Q, namespace=self.namespace),
                 self.start,
-                self.end,
+                self.minute_end,
                 METRIC_STEP_S,
             ),
             [],
@@ -368,7 +376,7 @@ class _Collector:
         `window_for_incident`, everything before first alert - INCIDENT_LOOKBACK. Each
         of its BASELINE_SLICES gives up to its share (BASELINE_SLICE_DEPTHS). Nothing
         is asked of a window shorter than WINDOW_LOOKBACK."""
-        if self.end - self.start < WINDOW_LOOKBACK:
+        if self.minute_end - self.start < WINDOW_LOOKBACK:
             return
         kept: set[str] = set()
         answered = True
@@ -449,7 +457,9 @@ class _Collector:
         slow_ids = slow_ids[:SLOW_KEEP]
         self.baseline_traces()
 
-        dependencies = src.jaeger_dependencies(self.end, self.end - self.start)
+        dependencies = src.jaeger_dependencies(
+            self.minute_end, self.minute_end - self.start
+        )
         self.take("topology", dependencies, [])
 
         pods = self.take("k8s.pods", src.k8s_pods(), [])
@@ -500,6 +510,7 @@ class _Collector:
 
 
 def collect_raw(src: TelemetrySource, window: BundleWindow) -> RawTelemetry:
-    """Ask `src` the full, fixed set of questions about `window` (cut to whole
-    minutes). Never raises for an unavailable store: see `RawTelemetry.gaps`."""
+    """Ask `src` the full, fixed set of questions about `window` (its start cut to the
+    minute, its end to the second). Never raises for an unavailable store: see
+    `RawTelemetry.gaps`."""
     return _Collector(src, _rounded(window.start, window.end)).run()

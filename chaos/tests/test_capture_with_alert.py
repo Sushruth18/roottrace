@@ -78,9 +78,9 @@ def test_the_filed_alert_is_in_the_bundle_and_anchors_the_window(tmp_path):
     )
     assert warnings == []
     assert result.first_alert_at == datetime(2026, 12, 7, 10, 0, 0, 250000, tzinfo=UTC)
-    # 45 minutes before the alert, both ends cut to the minute.
+    # From 45 minutes before the alert, cut to the minute, to the exact second asked.
     assert result.window.start == datetime(2026, 12, 7, 9, 15, tzinfo=UTC)
-    assert result.window.end == datetime(2026, 12, 7, 10, 5, tzinfo=UTC)
+    assert result.window.end == datetime(2026, 12, 7, 10, 5, 40, tzinfo=UTC)
     assert raw_alerts(out) == [
         {
             "name": FILED["name"],

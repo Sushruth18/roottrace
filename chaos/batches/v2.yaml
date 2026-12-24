@@ -1,0 +1,13 @@
+name: v2
+defaults: {baseline: 3m, observe: 5m, recover: 2m}
+runs:
+  - {key: v2-01, scenario: S4, target: payment, set: {latency_ms: 700}}
+  - {key: v2-02, scenario: S7, target: payment}
+  - {key: v2-03, scenario: S3, target: order, set: {kb_per_order: 680}, observe: 8m}
+  - {key: v2-04, scenario: S6, target: order, set: {payment_timeout_ms: 40}}
+  - {key: v2-05, scenario: S1, target: inventory, set: {hold_s: 300}}
+  - {key: v2-06, scenario: S4, target: payment, set: {latency_ms: 900}}
+  - {key: v2-07, scenario: S3, target: order, set: {kb_per_order: 1024}, observe: 8m}
+  - {key: v2-08, scenario: S7, target: payment}
+  - {key: v2-09, scenario: S6, target: order, set: {payment_timeout_ms: 30}}
+  - {key: v2-10, scenario: S1, target: inventory, set: {hold_s: 200}}

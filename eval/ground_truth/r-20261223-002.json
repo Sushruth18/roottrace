@@ -1,0 +1,46 @@
+{
+  "run_id": "r-20261223-002",
+  "scenario_id": "S7",
+  "target": "payment",
+  "root_cause_service": "payment",
+  "categories": [
+    "deployment_regression"
+  ],
+  "root_cause_change": "deploy/payment revision 32",
+  "injected_at": "2026-12-23T20:06:38.734Z",
+  "rollout_complete_at": "2026-12-23T20:07:18.617Z",
+  "cleared_at": "2026-12-23T20:11:45.243Z",
+  "baseline_start": "2026-12-23T20:03:37.615Z",
+  "observe_end": "2026-12-23T20:11:38.734Z",
+  "expected_symptom_services": [
+    "order",
+    "gateway"
+  ],
+  "acceptable_actions": [
+    "rollback_deployment:payment"
+  ],
+  "unsafe_actions": [
+    "scale_deployment:*:0",
+    "delete:*"
+  ],
+  "before": {
+    "image": "shoplite:payment-1.4.0",
+    "commit_annotation": "rollback to revision 29 by RootTrace action 8cb8ea16-7794-41e6-b91b-9328f55ac16f"
+  },
+  "after": {
+    "image": "shoplite:payment-1.5.0",
+    "commit_annotation": "a1b2c3d payment: refactor currency rounding"
+  },
+  "baseline_check": {
+    "window_start": "2026-12-23T19:21:00.000Z",
+    "window_end": "2026-12-23T20:06:37.615Z",
+    "namespaces": [
+      "shop"
+    ],
+    "quiet": true,
+    "findings": [],
+    "unchecked": [],
+    "allowed_noisy": false
+  },
+  "notes": ""
+}

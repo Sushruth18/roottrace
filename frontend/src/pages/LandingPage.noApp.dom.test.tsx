@@ -1,6 +1,6 @@
 // The landing page stands on its own: it renders with the backend switched off, sends no request, and loads
 // none of the app's code. Every app module it must not touch throws on import here, so a stray import fails.
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -45,26 +45,23 @@ afterEach(() => {
 })
 
 describe('the landing page without the backend', () => {
-  it('renders every section and sends no request', async () => {
+  it('renders the whole story and sends no request, "Approve the fix" included', async () => {
+    const beaconSpy = vi.fn()
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { sendBeacon: beaconSpy }))
+    const xhrSpy = vi.spyOn(XMLHttpRequest.prototype, 'send')
     const router = createMemoryRouter(routes, { initialEntries: ['/'] })
     render(
       <Providers>
         <RouterProvider router={router} />
       </Providers>,
     )
-    expect(await screen.findByRole('heading', { level: 1, name: 'Find where it started.' })).toBeTruthy()
-    for (const name of [
-      'The name',
-      'A real run: INC-0017',
-      'How it works',
-      'Results',
-      'What it won’t do',
-      'Honest limits',
-    ]) {
+    expect(await screen.findByRole('heading', { level: 1, name: 'Everything’s shaking. Follow the crack.' })).toBeTruthy()
+    for (const name of ['It started at Payments.', 'How do we know?', 'You close the crack.', 'Does it work?']) {
       expect(screen.getByRole('heading', { level: 2, name })).toBeTruthy()
     }
-    expect(screen.getByText('60.87%')).toBeTruthy()
-    expect(fetchSpy).not.toHaveBeenCalled()
-    expect(eventSourceSpy).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Approve the fix' }))
+    expect(screen.getByRole('heading', { level: 2, name: 'Solid ground again.' })).toBeTruthy()
+    expect(router.state.location.pathname).toBe('/')
+    for (const spy of [fetchSpy, eventSourceSpy, beaconSpy, xhrSpy]) expect(spy).not.toHaveBeenCalled()
   })
 })

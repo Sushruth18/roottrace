@@ -243,11 +243,11 @@ Expose the rest through `@theme inline` as `--color-cobalt`, `--color-link`, `--
 - The diff colours become `diff-bg`, `diff-removed` and `diff-added`.
 - Shadows become `--rt-shadow-raise` and `--rt-shadow-drawer`. Light: `0 10px 24px -14px rgba(15,19,24,.35)` and `-24px 0 48px -28px rgba(15,19,24,.45)`. Night: `0 12px 28px -14px rgba(0,0,0,.7)` and `-24px 0 48px -24px rgba(0,0,0,.75)`.
 
-The only hex left anywhere is inside the two token blocks, and in `public/favicon.svg`, which cannot read tokens (see Name and logo).
+The only hex left anywhere is inside the token blocks (light, night, and the landing page's fixed palette), and in `public/favicon.svg`, which cannot read tokens (see Name and logo).
 
 ### Roles
 
-- **Cobalt** (`cobalt`, `link`): primary buttons, links, incident IDs, the focus ring and the step tracker's finished and current steps and filled line. On the landing page only, `link` also fills Hypocenter's result bars (see Landing page). In night it is lightened to `#7096FF` and its button text turns dark (`on-cobalt-night`) so the button keeps 6.9:1.
+- **Cobalt** (`cobalt`, `link`): primary buttons, links, incident IDs, the focus ring and the step tracker's finished and current steps and filled line. In night it is lightened to `#7096FF` and its button text turns dark (`on-cobalt-night`) so the button keeps 6.9:1.
 - **Critical** (`critical`, `critical-text`, `critical-tint`): firing alert counts, the likely-origin node and its label, error edges on the map, and contradicting evidence (chip border, Contradicts badge, error span rows). `critical` is for strokes and icons. `critical-text` is for text, because it is darker in light and lighter in night so small text stays at 4.5:1 or better.
 - **Warning** (`warning`, `warning-text`, `warning-tint`): alerting nodes, unsupported and inconclusive trust lines, the "What we don't know" heading, the degraded banner, and citations that are not verified.
 - **Green** (`healthy`): see below.
@@ -423,7 +423,7 @@ Nothing goes below h3. Dialogs have their own h2 title.
 - **Meaning:** a seismic trace with one spike, and a dot below it. The spike is what people see (the alert storm); the dot is where it started (the root cause).
 - **Shapes:** `components/layout/Logo.tsx`, a 24-unit viewBox: the trace `M1.5 12.2H7l5-8.8 5 8.8h5.5` (no fill, 3 stroke, miter limit 6, butt ends) and the dot at 12, 18.4, radius 3. Use the component; never redraw them.
 - **Colours:** the trace is `ink` (it takes the text colour around it), the dot is `link`, in both themes. The browser tab icon (`public/favicon.svg`) is the same mark in white on a cobalt `#1747E0` square with 7/32 corners, and `public/apple-touch-icon.png` (180px) is rendered from it with square corners, because iOS rounds them itself. No other colours.
-- **Size:** 16px minimum. 24px in the header, 40px on the 404 page.
+- **Size:** 16px minimum. 24px in the app's header, 28px on the landing page (with the name at 20px), 40px on the 404 page.
 - **Clear space:** one dot (a quarter of the logo's size) on every side, with nothing else inside it.
 - **Where:** the app's header, the landing page's header, the 404 page, the tab icon and the share image, nowhere else. The app has no loading screen of its own today; if one is added, it may show the logo too.
 - **Header:** the logo, then the name in the wordmark style (16px, 700, `ink`, underline on hover), as one link to the landing page (`/`), in the app and on the landing page alike. The Inbox is reached from the nav's Inbox link. Its accessible name is the name; the svg is `aria-hidden`. The logo is moved down 0.5px so it overhangs the name's cap height and baseline equally. At 390px both still fit on the header's first row. Should they ever not fit, show the logo alone and keep the name as the link's accessible name.
@@ -601,15 +601,15 @@ A stepper in the incident header: Queued, Collecting, Scoring, Gemini, Verifying
 - It shows the theme a click switches to (a moon in light, a sun in dark). Its name says the same: "Switch to dark theme" or "Switch to light theme".
 - There is no System option. Light and dark only, light by default.
 - Switching adds a `switching` class to `<html>` for one frame to suppress transitions, so colours don't animate.
-- The `theme-color` meta tag (the phone's browser bar) follows the theme: ThemeProvider sets it to the `--rt-tile` value of the theme in use, read from the token.
+- The `theme-color` meta tag (the phone's browser bar) follows the theme, except on the landing page, which has its own: ThemeProvider sets it to the `--rt-tile` value of the theme in use, read from the token.
 
 ### Times
-- **Every time on the site is IST (Asia/Kolkata)**, whatever the computer's own zone is: app pages, the landing page and the mocks alike. Never "Z", never UTC, never the browser's local time. The API stores and sends UTC; only what is shown changes.
+- **Every time on the site is IST (Asia/Kolkata)**, whatever the computer's own zone is: app pages and the mocks alike. Never "Z", never UTC, never the browser's local time. The API stores and sends UTC; only what is shown changes.
 - **One formatter, `src/lib/time.ts`.** Nothing else turns a timestamp into text (no `toISOString().slice`, no `toLocaleString` on a date):
   - `formatIstDateTime`: "23 Dec 2026, 21:00:38 IST", the default for a moment.
   - `formatIstTime`: "21:00:38 IST", where the date is clear from what is around it (a sentence about one day, the storm's alert list).
   - `formatIstClock` and `formatIstWindow`: "21:00:38" and "17:51:51 – 17:52:50", only in a column, heading or note that says IST ("At (IST)", "Times are IST.").
-  - `formatIstDate`: "23 Dec 2026", for day lines and the landing page's date.
+  - `formatIstDate`: "23 Dec 2026", for day lines.
   - The day is the IST day: the Timeline's day lines change at midnight IST, not midnight UTC. Month names are fixed English ("Sep", never "Sept"); the day has no leading zero; the hour runs 00 to 23.
 - **UTC times inside AI-written text** (explanations, citation claims, summaries, what we don't know, action rationale and effect) are shown in IST by `istTimesInText`, with the precision they were written with: "12:21:51Z" reads "17:51:51 IST", "2026-12-22T18:30Z" reads "23 Dec 2026, 00:00 IST". Only the display changes; the stored text never does. `MechanismText` does it for every chip-bearing text; every other place reads it through `useAiTimes` (`src/lib/aiTextTimes.ts`).
   - **A time with no zone is UTC too**, in AI-written text only: the evidence the model reads is all UTC, and it writes clocks bare ("starting at 14:41."). "14:41" reads "20:11 IST", "10:07:12" reads "15:37:12 IST", "12:21–12:25" reads "17:51–17:55 IST", "2026-12-13T12:21:51" reads "13 Dec 2026, 17:51:51 IST".
@@ -617,7 +617,7 @@ A stepper in the incident header: Queued, Collecting, Scoring, Gemini, Verifying
   - **Only a valid 24-hour clock with a two-digit hour.** Left as written: one-digit hours ("9:05"), durations ("took 00:45", "for 02:30 min"), ratios ("16:9", "3:1"), ports and addresses ("localhost:8080", "10.0.0.12:5432"), versions and image tags, evidence IDs, 12-hour times ("12:30 pm"), times that name another zone or an offset ("14:41 PST", "14:41+05:30", "UTC-05:00"), and anything out of range.
 - **Typed times are IST too.** The Audit page's "Since (IST)" takes a date or date and time in IST and keeps it in the URL as typed; the API is sent the UTC instant ("2026-12-13" asks for `2026-12-12T18:30:00Z`). A value that names its own zone, or is not a date, is sent as typed, so the API's 422 explains it.
 - **Raw payloads, queries and hashes are shown as stored**, never rewritten, and labelled UTC: the evidence drawer's "Raw item (UTC)" and "Query (UTC)", the audit entry's "Payload and hashes as stored, in UTC.", and the Submit alert dialog's "Start time, ISO 8601 in UTC".
-- The landing page uses the same `lib/time` (it has no imports, so it brings none of the app with it).
+- The landing page shows no times.
 
 ## Theme setup (React, shadcn, Tailwind v4)
 
@@ -657,32 +657,46 @@ This follows shadcn's Vite dark-mode guide (checked with Context7).
 
 ## Landing page
 
-The page at `/` (`src/pages/LandingPage.tsx`), for judges and on-call engineers seeing the product for the first time. The Inbox is at `/inbox`. Everything above applies; these are its only exceptions.
+The page at `/` (`src/pages/LandingPage.tsx`), for judges and anyone seeing the product for the first time, on-call or not. The Inbox is at `/inbox`. The approved design is `docs/design/landing-follow-the-crack.html`, except the header and hero, which follow the rules below (see the Decisions Log, 2026-12-24).
 
-- **It stands alone.** It is outside the app's shell and loads none of the app's code: no data layer, no mocks, no API call, so it works with the backend off. Its numbers come from two places only: `src/landing/inc0017.ts` (INC-0017 as read from the API, each value beside its evidence, alert or record ID) and the bundled evaluation report, through `src/landing/results.ts` and the Evaluation page's own helpers. Write no number that is in neither. `LandingPage.noApp.dom.test.tsx` and `LandingPage.dom.test.tsx` check both.
-- **Width:** a 1180px column with 24px sides (16px below 640px); running text stays at `max-w-prose`.
-- **Rhythm:** full-width bands alternate between the floor and the white `tile` surface (with a 1px `line` rule above and below): hero floor, the name on tile, the app screenshot and the run on the floor, How it works on tile, Results on the floor, What it won't do and Honest limits on tile, the closing on the floor. Two floor strips in a row are split by a rule at the top of the column. Bands are 48px top and bottom (40px below 640px). A band is a surface, not a tile: no radius, no padding box, edge to edge, so "Don't use tiles outside the incident board" still holds.
-- **Type:** the h1 ("Find where it started.") uses the display role, which elsewhere is only for the answer tile's service name. Section h2s use the h1 role (28px); step, point and chart headings are 20px, 700. **The name** is one statement across the column, `clamp(28px, 4.4vw, 52px)`, 700, 108% width, line height 1.08: the epicenter sentence in `ink-muted`, the hypocenter sentence in `ink`. Its h2 is a quiet 15px `ink-muted` label above it.
-- **Header:** the app's sticky tile bar, with the logo linking to `/`, an "On this page" nav (How it works, Results), the theme switch and "Open the app". Below 640px the two section links take a second row; nothing is hidden.
-- **The hero drawing** is the page's one illustration, and it is data, not decoration: one flat `ink` trace (3px, non-scaling) whose spikes are the logo's spike (same angle) at the heights of INC-0017's 5xx alert ratios (gateway, order, payment, so order's is the tallest), and a `link` dot below the surface under payment, labelled `payment 1.5.0`, joined to the trace by a 1.5px dashed `line-strong` line. Its labels are HTML over the drawing, so they stay 13px or more at every width; a caption gives the ratios. It is `role="img"` with a full description. It is not the logo and does not replace it. No effects, never green. Its one motion: the trace draws itself once, on the first load of the page (see Motion below).
-- **No tiles:** sections are divided by rules, and steps and points are ruled lists, never a card grid. What it won't do and Honest limits sit side by side from 1024px, one band, two columns.
-- **The app screenshot**, right after the name: the live INC-0017 Diagnosis tab captured from the running app at 1480px and 2x, cropped to the top of the answer tile, through the confidence breakdown (`src/landing/assets/answer-{light,dark}{,@2x}.webp`, 829×620 at 1x, each under 120 kB). One `<img>` per theme, `dark:hidden` and `hidden dark:block`, both lazy, so only the one on screen is fetched; `width` and `height` hold the space. The alt text reads the answer in words. It stands on the floor, which is the colour captured around the tile, so its corners need no mask. The caption says it is the recorded INC-0017. Retake it when the answer tile changes (`screenshots.test.mjs` checks the sizes).
-- **Result bars:** plain horizontal bars, one scale per chart (the full width is the larger value, said in a note under the chart heading), 12px tall, Hypocenter's fill `link` and the baseline's `ink-muted`, a 4px rounded end, anchored to a 1.5px `line-strong` baseline. Contrast against the surface, both 3:1 or more in both themes: `link` 5.34 on the floor and 6.97 on a tile in light, 8.15 and 7.42 in night; `ink-muted` 6.27 and 8.17 in light, 8.85 and 8.06 in night. The two fills are close in lightness (1.17:1 light, 1.09:1 night) and differ in hue, so colour is never the only cue: the system's name and its value are text above each bar, on its own row; there is no tooltip because every value is already written. The small-sample line sits beside the bars, not under them.
-- **Evidence IDs are links**, not chips: mono, `link` colour, to `/incidents/INC-0017?ev=<id>`, which opens that item in the app's drawer. There is no drawer on this page.
-- **No green** on this page: it reports a run that has finished, it does not show a check passing. The AI-written cause carries "Written by <model>"; trust lines and status tags are not drawn. The one exception is inside the app screenshot, which shows the app as it is, its green trust line and verified chips included.
-- **Diff box:** `diff-bg` with a 1px `line` border, because in dark `diff-bg` is the floor colour.
-- **Share image:** `public/share.png`, 1200×630, drawn from `scripts/share-image.html`. Like `favicon.svg` it cannot read tokens, so it copies the light tokens' hex values, and it spells the name. The description and share tags are in `index.html`, so previews work without JavaScript.
-- **The run as a scroll story** (`RealRun.tsx`, `StoryDrawing.tsx`, `src/landing/story.ts`): from 1100px, with motion allowed, the five steps scroll on the left and one drawing stays in view on the right (sticky, never scroll hijacking), in the hero drawing's style:
-  0. Before step 1: the flat trace, the service names on it.
-  1. The alerts: the trace spikes at each service with a 5xx alert, as tall as its ratio (order's is the tallest).
-  2. One incident: one 1.5px `ink` bracket joins the spikes, labelled with the incident ID.
-  3. The cause: a 2px dashed `link` line (dashed: AI-proposed) runs from under the loudest spike to the cause, then down below the surface to a `link` dot, labelled `payment 1.5.0`.
-  4. A person approves: the label's version changes to the one rolled back to (`1.4.0`), and a solid `ink` ring (a person's mark, as on a human-confirmed answer) and "approved by a person" appear.
-  5. Verified recovery: the spikes settle back to the flat trace, the bracket goes and the line to the cause fades (the fault no longer travels; it fades rather than undraws, so step 4 brings it straight back). The dot keeps `payment 1.4.0`, approved by a person. Above the flat trace, one `ink-muted` label: "Healthy for 30 s, then verified", its number the verification's stable time in the facts file, shown only when the check passed.
+**It has its own fixed look.** It tells one story with drawings, so it uses its own palette, type sizes and motion, and it looks the same whether the app is set to light or night. Only this section, Name and logo, the fonts, the 13px minimum, the contrast targets and the banned words apply to it. Nothing here applies to the rest of the app, which does not change.
 
-  The pinned drawing fills its 460px column (narrower only if the screen is too short for its height) and is centred in the space below the header from step 1 to step 5: its sticky box is the height of that space and starts half a screen above the steps, and the last step is at least half a screen and 96px tall. Its labels are 15px, the body text's size, and stay inside it.
+- **It stands alone.** It is outside the app's shell and loads none of the app's code: no data layer, no mocks, no API call, so it works with the backend off. "Approve the fix" only plays an animation and never sends a request.
+- **Facts.** Every number comes from `src/landing/inc0017.ts` (INC-0017 as read from the API, each value beside its source) or the bundled evaluation report through `src/landing/results.ts`, rounded to a whole number for display (14.84% shows as 15%). No number is typed into a component. `LandingPage.dom.test.tsx` and `LandingPage.noApp.dom.test.tsx` check both, and check each sentence that rests on a fact.
+- **No theme switch.** The page keeps `color-scheme: light`, its own page background and its own `theme-color` while it is open, in either theme.
 
-  A step is reached when its top passes the middle of the screen; scrolling back up reverses it. Every label, height and version comes from the facts file, so a new run there redraws it. The earlier rollback is never drawn, and nothing in the drawing says which round a step came from, so it never contradicts the run's intro. The drawing is `aria-hidden`: each step's text and evidence are ordinary content and say everything it shows. Below 1100px, and with reduced motion, there is no pinned drawing: each step shows its own still drawing of that step under its lead. Never green: the recovery is shown by the trace going flat and a neutral label, and green is not used on this page.
+**The story, top to bottom**
+1. **Hero** on the floor: the shop is split in two, shakes once, and one crack starts under it.
+2. **Three layers**, front door, Orders and Payments, each a deeper blue. One crack runs down behind them, wider as it goes, from the shop to the Payments star. It is ink until the reader reaches it, then yellow.
+3. **How do we know?** on ink: three records, each a white card and a link to that evidence in the app (`/incidents/INC-0017?ev=<id>`).
+4. **You close the crack.** The button heals the crack from the bottom up, then the shop straightens, opens and the sky turns blue. The same button puts it back ("See that again").
+5. **Does it work?** on white: two bars and the limits, with a link to `/evaluation`. Then the closing band on cobalt.
+
+**Palette** (`--rt-land-*` in `src/index.css`, one value each, no night values; components use the tokens, never hex)
+
+| Token | Value | Where |
+|---|---|---|
+| `floor` | `#DDE2E7` | Hero and closing-scene ground, the bars' track |
+| `ink` | `#0C0F13` | Text on light, every outline, the unlit crack, the records band |
+| `paper` | `#FFFFFF` | Text on dark, cards, the results band |
+| `cobalt` | `#1747E0` | Buttons, the logo's dot, awnings, Hypocenter's bar, the closing band |
+| `layer-1`, `layer-2`, `layer-3` | `#2857CC`, `#1C46A8`, `#0D1A45` | Front door, Orders, Payments |
+| `glow` | `#FFD79A` | The lit crack, the star, the shop's sign, a lit window |
+| `alarm` | `#F16F70` | The alarms and the cracked window. Drawings only, never text |
+| `sky` | `#B9C9FB` | The scene once the crack is closed |
+| `glass`, `door` | `#C9D3F2`, `#142A6E` | The closed shop's window and door |
+| `bar-muted` | `#5B6470` | The baseline's bar |
+| `ring` | `#86A6FF` | Focus ring on the dark bands |
+
+- **No green:** the page reports a run that has finished; it does not show a check passing.
+- **Contrast:** all text is 4.5:1 or better. The focus ring is 4px, offset 3px, and 3:1 or better on its band: `cobalt` on light bands, `ring` on dark ones, `paper` on the closing band.
+- **Width:** a 1280px column with `clamp(20px, 4vw, 50px)` sides. Text is 18px, leads 20 to 21px.
+- **Type:** headings are Archivo at 800, 112% width, line height 0.98, -0.03em: the h1 `clamp(43px, 5vw, 64px)`, the closing scene `clamp(43px, 6.1vw, 78px)`, layers and records `clamp(38px, 5.4vw, 69px)`, results `clamp(34px, 4.2vw, 54px)`. Record names are JetBrains Mono, 14px.
+- **Drawings** (`Shop.tsx`, `Crack.tsx`, `Layers.tsx`) are inline SVG with 5px ink outlines and flat fills. They are `aria-hidden`; the text says everything they show, with a visually hidden sentence for what only the shop shows. The number of alarms drawn is the incident's alert count. Words inside a drawing are 13px or more at every width too.
+- **The crack never runs behind text.** Up to 900px it runs down the right side and the text keeps clear of it (`max(76px, 19.5vw)`). From 901px it crosses between the text and the drawing of each layer. Above 1280px it, the shop and the star stay with the 1280px column instead of spreading with the window. Its top meets the split under the shop and its end is under the star, at every width.
+- **Hero:** from 901px the h1 is exactly two lines, "Everything’s shaking." and "Follow the crack.", never wrapped; the first may run over the empty sky above the shop. The hero ends about 510px down, so the whole shop, its alarms and the start of the crack show without scrolling at 1280×620 and up. Keep it that short.
+- **Header:** on the page's own ground, not a bar. The logo and name (linking to `/`), then a menu of the app's pages (Inbox, Evaluation, Audit; 16px, 600, underline on hover), and "Does it work?" on the right. Below 640px the menu takes its own row under the logo. The menu's links are router links: no app code loads until one is followed. Nothing on the page is sticky or pinned.
+- **Share image:** `public/share.png`, 1200×630, drawn from `scripts/share-image.html`. It still shows the earlier hero and has to be redrawn. The title, description and share tags are in `index.html`, so previews work without JavaScript.
 
 ## Do's and Don'ts
 
@@ -694,7 +708,7 @@ The page at `/` (`src/pages/LandingPage.tsx`), for judges and on-call engineers 
 - **Don't** use green for anything outside its three places, or for any text.
 - **Don't** use tiles outside the incident board.
 - **Don't** add a hue for "AI". Trust is line style, and it is earned.
-- **Don't** add gradients, glows, glass, decorative illustration or a dark-mode-only treatment.
+- **Don't** add gradients, glows, glass, decorative illustration or a dark-mode-only treatment. (The landing page's drawings are the one exception; see Landing page.)
 - **Don't** dim the page behind the drawer, or close the drawer on an outside click. Making the page inert behind a full-width drawer is not dimming: nothing changes on screen.
 
 ## Motion
@@ -718,10 +732,12 @@ The page at `/` (`src/pages/LandingPage.tsx`), for judges and on-call engineers 
   4. About 900ms later the trust line's dashes close from proposed to evidence-verified.
 
   It is driven by the real SSE events (`investigation.step`, then `hypothesis.updated`), never by a timer in production.
-- **Landing page** (the page's only motion):
-  - The hero trace draws itself once, on the first load: a mask's dash runs over `--rt-dur-draw` (900ms) `ease-in-out`. Not when the reader comes back to `/` in the same visit.
-  - The run's scroll story moves between steps with transitions only (so a scroll back mid-change reverses from where it is): spikes rise and settle by `scaleY` over the fold (560ms, `ease-in-out`), lines draw by a mask's dash offset over 520ms `ease-in-out`, labels, the dot and the ring fade (the dot and ring also scale from 0.6) over `--rt-dur-fade` (240ms, `ease-out`). Each step's parts are delayed in order (line, then dot, then label) and leave in reverse order. Only transform, opacity and dash offset change: nothing is laid out again.
-  - A load or a jump part-way down, or a scroll past more than one step at once, shows the step at once, with no transition.
+- **Landing page** (its own motion, in `src/components/landing/landing.css`; only `transform`, `opacity` and `clip-path` change, apart from the sky's colour):
+  - **The shake:** the hero shop shakes in one burst, three 550ms turns, 500ms after the page loads. Never again.
+  - **The crack lights as the reader scrolls:** the yellow copy of the crack is clipped to 62% of the way down the window. The scroll handler writes `clip-path` through a ref: no React render per scroll event, no scroll hijacking, and scrolling back up takes the light back. If the whole page fits in the window, the crack is fully lit.
+  - **The star** swells by 5% and back every 1.1s.
+  - **The button:** the crack heals from the bottom up over 1.3s (`ease-in-out`); at 1.2s the two halves of the shop straighten over 700ms (`ease-out`) and the sky changes over 1s; at 1.6s the open shop fades in over 350ms. Transitions, so pressing again part-way reverses from where it is. The words change at once and are announced.
+  - With reduced motion: no shake, no swelling, the crack is fully lit from the start, and the button shows its end state at once.
 - **After an approval:** the card brings its execution progress into view once, its top below the sticky header (the page's scroll padding): smooth, or instant under reduced motion. If the whole progress is already on screen below the header, the page stays still. If the person scrolls first (wheel, touch or a scroll key), it does not scroll, and it never scrolls again for that approval.
 - **Step tracker:** its line fills over 300ms (`ease-out`, a transform) when a step event arrives, and the current dot's ring pulses gently. Neither runs under reduced motion.
 - With reduced motion, the final state shows at once.
@@ -737,7 +753,7 @@ The page at `/` (`src/pages/LandingPage.tsx`), for judges and on-call engineers 
 | Nine colours | A token set with light and night values: neutrals, cobalt, link, critical, warning, healthy, each with `-text` and `-tint` roles where needed |
 | Atkinson Hyperlegible | Archivo (width axis) for UI and display, JetBrains Mono for mono |
 | 3px radius, no large radius | 18px tiles, 8px controls, 6px chips |
-| No hover transitions | Short hover and press transitions (120 to 160ms). The storm collapse is the only authored animation in the app; the landing page has the hero's draw and the run's scroll story |
+| No hover transitions | Short hover and press transitions (120 to 160ms). The storm collapse is the only authored animation in the app; the landing page has its own (see Motion) |
 
 These rules stay as they are:
 - Trust is shown by line style.
@@ -793,3 +809,7 @@ These rules stay as they are:
 | 2026-12-23 | The app header's logo and name link to the landing page (`/`); the Inbox stays in the nav | Requested by Sushruth |
 | 2026-12-23 | In AI-written text a clock with no zone ("14:41", "10:07:12") is UTC and shown in IST, on the day the text gives, else the incident's; only valid 24-hour clocks with a two-digit hour; durations, ratios, ports, versions, IDs and zoned times stay as written | Approved by Sushruth. The model writes bare clocks from an all-UTC evidence pack (the live INC-0019 answer did), so they showed as UTC beside IST tables. Supersedes "anything not clearly a UTC time is left as written" |
 | 2026-12-23 | With no name for the person who decided, the action card says "Approved at <time>" (Blocked, Cancelled likewise) and the Timeline "Rollback approved"; never "an approver", never an ID | Requested by Sushruth. "Approved by an approver" said nothing |
+| 2026-12-24 | The landing page is rebuilt as "Follow the crack" (`docs/design/landing-follow-the-crack.html`), with its own fixed palette (`--rt-land-*`), the same in light and night, and no theme switch | Chosen by Sushruth. Told as one picture a non-engineer can follow. Supersedes the 2026-12-23 landing page rows: the hero trace, the app screenshot, the pinned scroll story and the token bars are gone |
+| 2026-12-24 | On the landing page the baseline is "The same AI, given only the error logs and the alerts", and the front door is where visitors "feel it", not where they "notice first" | Decided by Sushruth. The report says the baseline also got the alert list, and in INC-0017 the first alarm was on Payments, not the front door. Both differ from the reference file |
+| 2026-12-24 | The landing page may show a crack; the logo still may not | The ban on cracks and shock rings is about the logo. The drawing is a separate illustration |
+| 2026-12-24 | Landing page: a smaller two-line h1, a hero about 510px tall, and a menu (Inbox, Evaluation, Audit) after the logo | Requested by Sushruth. At 1280×620 the shop and the crack were below the fold. Built from the written request: the design file still showed the earlier header and hero |

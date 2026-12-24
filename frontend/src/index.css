@@ -6,8 +6,8 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Hypocenter Control room tokens (frontend/DESIGN.md). Raw colour lives only in these two blocks:
- * light under :root/.light, night under .dark. Components use the shadcn names or the --rt-* utilities.
+ * Hypocenter Control room tokens (frontend/DESIGN.md). Raw colour lives only in these blocks:
+ * light under :root/.light, night under .dark, and the landing page's fixed palette. Components use the shadcn names or the --rt-* utilities.
  */
 :root,
 .light {
@@ -66,6 +66,27 @@
   --rt-diff-added: #eef2f6;
   --rt-shadow-raise: 0 12px 28px -14px rgba(0, 0, 0, 0.7);
   --rt-shadow-drawer: -24px 0 48px -24px rgba(0, 0, 0, 0.75);
+}
+
+/*
+ * The landing page's own palette (DESIGN.md, Landing page): the same in light and night, so no value under
+ * .dark. Only src/components/landing/ uses these.
+ */
+:root {
+  --rt-land-floor: #dde2e7;
+  --rt-land-ink: #0c0f13;
+  --rt-land-paper: #ffffff;
+  --rt-land-cobalt: #1747e0;
+  --rt-land-layer-1: #2857cc;
+  --rt-land-layer-2: #1c46a8;
+  --rt-land-layer-3: #0d1a45;
+  --rt-land-glow: #ffd79a;
+  --rt-land-alarm: #f16f70;
+  --rt-land-sky: #b9c9fb;
+  --rt-land-glass: #c9d3f2;
+  --rt-land-door: #142a6e;
+  --rt-land-bar-muted: #5b6470;
+  --rt-land-ring: #86a6ff;
 }
 
 :root {
@@ -268,7 +289,7 @@ main:focus-visible,
 /*
  * Reduced motion: every final state shows at once (DESIGN.md, Motion). This stops each transition and
  * keyframe in the app: control hovers and presses, the evidence drawer, dialogs, popovers and toasts, the
- * alert rows, the trust line and the landing page. The step tracker's fill and pulse are motion-safe only,
+ * alert rows and the trust line. The landing page has its own rules (landing.css). The step tracker's fill and pulse are motion-safe only,
  * the storm-to-answer view transition is not started at all (answerReveal.ts), and the rules at the end of
  * this file cover its pseudo-elements. Scrolls from code jump instead of gliding.
  */
@@ -294,94 +315,7 @@ main:focus-visible,
   --rt-dur-land: 520ms;
   --rt-dur-fade: 240ms;
   --rt-dur-swap: 200ms;
-  --rt-dur-draw: 900ms;
   --rt-row-stagger: 60ms;
-}
-
-/*
- * The landing page (DESIGN.md, Landing page, Motion). The hero trace draws itself once, on the first load:
- * a mask path's dash runs from 1 (hidden) to 0 (whole). Fill backwards, so it starts hidden during the delay;
- * without the animation (reduced motion) the dash offset is 0 and the line is whole.
- */
-@keyframes rt-draw {
-  from {
-    stroke-dashoffset: 1;
-  }
-}
-.rt-hero-draw {
-  stroke-dasharray: 1 1;
-  stroke-dashoffset: 0;
-  animation: rt-draw var(--rt-dur-draw) var(--rt-ease-in-out) 150ms backwards;
-}
-
-/*
- * The run's scroll story. Every drawing sets its parts by data attributes (StoryDrawing.tsx); only the
- * pinned drawing ([data-story-live]) moves between them, and not on a jump ([data-instant]). Only transform,
- * opacity and a mask's dash offset change, so nothing is laid out again. Transitions, not keyframes, so
- * scrolling back mid-change reverses from where it is. --in delays a part that appears, --out one that goes,
- * which keeps each step's changes in order both ways.
- */
-.rt-story-spike {
-  transform-box: view-box;
-}
-.rt-story-spike[data-on='false'] {
-  /* Flat on the baseline; hidden too, since a flattened stroke anti-aliases a shade off the baseline's. */
-  opacity: 0;
-  transform: scaleY(0.001);
-}
-.rt-story-rise[data-up='false'] {
-  transform: translateY(var(--drop));
-}
-.rt-story-draw {
-  stroke-dasharray: 1 1;
-  stroke-dashoffset: 0;
-}
-.rt-story-draw[data-on='false'] {
-  stroke-dashoffset: 1;
-}
-.rt-story-pop {
-  transform-box: view-box;
-}
-.rt-story-pop[data-on='false'] {
-  opacity: 0;
-  transform: scale(0.6);
-}
-.rt-story-fade[data-on='false'],
-.rt-story-dim[data-faded='true'] {
-  opacity: 0;
-}
-
-.rt-story[data-story-live] .rt-story-rise {
-  transition: transform var(--rt-dur-fold) var(--rt-ease-in-out);
-}
-.rt-story[data-story-live] .rt-story-draw {
-  transition: stroke-dashoffset var(--rt-dur-land) var(--rt-ease-in-out);
-}
-.rt-story[data-story-live] .rt-story-dim {
-  transition: opacity var(--rt-dur-fade) var(--rt-ease-out);
-}
-.rt-story[data-story-live] :is(.rt-story-pop, .rt-story-fade) {
-  transition:
-    opacity var(--rt-dur-fade) var(--rt-ease-out),
-    transform var(--rt-dur-fade) var(--rt-ease-out);
-}
-.rt-story[data-story-live] [data-on='true'] {
-  transition-delay: var(--in, 0ms);
-}
-.rt-story[data-story-live] [data-on='false'] {
-  transition-delay: var(--out, 0ms);
-}
-/* A spike shows at once before it rises, and hides only once it has settled. */
-.rt-story[data-story-live] .rt-story-spike[data-on='true'] {
-  transition: transform var(--rt-dur-fold) var(--rt-ease-in-out);
-}
-.rt-story[data-story-live] .rt-story-spike[data-on='false'] {
-  transition:
-    transform var(--rt-dur-fold) var(--rt-ease-in-out),
-    opacity 0s linear var(--rt-dur-fold);
-}
-.rt-story[data-instant] * {
-  transition: none !important;
 }
 
 /* Alert rows land one by one when the storm tile is first drawn. */
@@ -491,8 +425,7 @@ html.rt-reveal .vt-drawer {
   ::view-transition-new(*) {
     animation: none !important;
   }
-  .rt-row-in,
-  .rt-hero-draw {
+  .rt-row-in {
     animation: none;
   }
 }

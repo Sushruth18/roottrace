@@ -10,7 +10,7 @@ import { s7IncidentId } from '@/mocks/s7'
 import indexHtml from '../../index.html?raw'
 
 const PAGES: { path: string; title: string }[] = [
-  { path: '/', title: 'Find where it started' },
+  { path: '/', title: 'Everything’s shaking. Follow the crack' },
   { path: '/inbox', title: 'Inbox' },
   { path: `/incidents/${s7IncidentId}`, title: s7IncidentId },
   { path: '/evaluation', title: 'Evaluation' },
@@ -83,7 +83,7 @@ describe('the old name', () => {
     const html = indexHtml
     // The theme storage key (roottrace-theme) is an identifier, not a name anyone sees: leave it out.
     expect(html.replaceAll('roottrace-theme', '')).not.toMatch(OLD_NAME)
-    expect(html).toContain('<title>%PRODUCT_NAME%</title>')
+    expect(html).toContain('<title>Everything’s shaking. Follow the crack – %PRODUCT_NAME%</title>')
     expect(html).toContain('<meta name="apple-mobile-web-app-title" content="%PRODUCT_NAME%" />')
     expect(html).toContain('<link rel="icon" type="image/svg+xml" href="/favicon.svg" />')
     expect(html).toContain('<link rel="apple-touch-icon" href="/apple-touch-icon.png" />')

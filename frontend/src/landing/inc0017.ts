@@ -11,7 +11,7 @@
  *
  * Every value sits beside its source: an evidence ID, an alert ID or the record it came from, with the field.
  * Write nothing on the landing page that is not here or in the evaluation report. Times here are UTC, as
- * stored; the page shows them in IST.
+ * stored; the page shows none of them.
  *
  * This incident is a fault we injected into our own test shop (ShopLite): payment 1.5.0 was built broken on
  * purpose. The landing page says so.

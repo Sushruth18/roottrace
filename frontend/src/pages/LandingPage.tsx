@@ -1,306 +1,232 @@
-import { useId, type ReactNode } from 'react'
+import { useEffect } from 'react'
 import { Link } from 'react-router'
 
-import { AppScreenshot } from '@/components/landing/AppScreenshot'
-import { HeroTrace } from '@/components/landing/HeroTrace'
-import { LandingHeader } from '@/components/landing/LandingHeader'
-import { Band, LandingSection, Prose } from '@/components/landing/LandingSection'
-import { RealRun } from '@/components/landing/RealRun'
-import { Button } from '@/components/ui/button'
+import { CloseTheCrack } from '@/components/landing/CloseTheCrack'
+import { Layers } from '@/components/landing/Layers'
+import { BrokenShop } from '@/components/landing/Shop'
+import { Logo } from '@/components/layout/Logo'
+import { evidenceLink, newError, newVersionPercent } from '@/landing/facts'
 import { INC17 } from '@/landing/inc0017'
 import { landingResults } from '@/landing/results'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { pageTitle } from '@/lib/pageTitle'
+import '@/components/landing/landing.css'
 
 /**
- * The landing page at /: what Hypocenter does, the real app, one real run, how it works, the evaluation
- * result, what it won't do and its limits. It stands alone: no API call, none of the app's code, works with
- * the backend off. Every number comes from src/landing/inc0017.ts or the bundled evaluation report.
- * Rhythm: floor and white tile bands alternate (DESIGN.md, Landing page).
+ * The landing page at /: "Follow the crack" (DESIGN.md, Landing page). It stands alone: no API call, none of
+ * the app's code, works with the backend off, and looks the same in light and night. Every number comes from
+ * src/landing/inc0017.ts or the bundled evaluation report.
  */
 
-const results = landingResults()
+const { ours, baseline, attempts } = landingResults()
 
-function OpenTheApp() {
+/** The phone's browser bar takes the page's own colour while it is open; the theme's comes back after. */
+function usePageColour() {
+  useEffect(() => {
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+    const floor = getComputedStyle(document.documentElement).getPropertyValue('--rt-land-floor').trim()
+    if (!meta || !floor) return
+    const before = meta.content
+    meta.content = floor
+    return () => {
+      meta.content = before
+    }
+  }, [])
+}
+
+const MENU = [
+  { to: '/inbox', label: 'Inbox' },
+  { to: '/evaluation', label: 'Evaluation' },
+  { to: '/audit', label: 'Audit' },
+]
+
+/** On a phone the menu takes its own row under the logo. */
+function Header() {
   return (
-    <Button asChild>
-      <Link to="/inbox">Open the app</Link>
-    </Button>
+    <header className="land-col flex flex-wrap items-center gap-x-9 py-6 max-sm:pb-2">
+      <Link to="/" translate="no" className="flex items-center gap-2.5 text-[20px] font-bold">
+        <Logo className="size-7" />
+        {PRODUCT_NAME}
+      </Link>
+      <nav aria-label="Main" className="flex gap-6 text-[16px] font-semibold max-sm:order-last max-sm:w-full">
+        {MENU.map(({ to, label }) => (
+          <Link key={to} to={to} className="py-3 underline-offset-4 hover:underline">
+            {label}
+          </Link>
+        ))}
+      </nav>
+      <a href="#results" className="land-link ml-auto py-3 text-[16px] font-semibold">
+        Does it work?
+      </a>
+    </header>
   )
 }
 
 function Hero() {
   return (
-    <div className="mx-auto max-w-[1180px] px-6 max-sm:px-4">
-      <div className="grid items-center gap-x-16 gap-y-10 pt-16 pb-20 max-sm:pt-10 max-sm:pb-14 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-        <div className="flex min-w-0 flex-col gap-6">
-          <h1 className="type-display text-foreground">Find where it started.</h1>
-          <p className="max-w-[34rem] text-[20px] leading-[1.45] font-[450] text-foreground">
-            {PRODUCT_NAME} turns an alert storm into one incident, names the likely cause with evidence you can open, and
-            waits for a person to approve the fix.
+    <section className="land-scene land-hero z-2">
+      <div className="land-col pt-6">
+        <div className="land-scene-text land-stack">
+          <h1 className="land-title land-title-hero">
+            <span className="block">Everything’s shaking.</span> <span className="block">Follow the crack.</span>
+          </h1>
+          <p className="land-lead">
+            When a website breaks, every part of it shakes at once. {PRODUCT_NAME} is an AI assistant that follows the
+            damage down to where it started, shows you the proof, and suggests a fix.
+          </p>
+          <p className="sr-only">
+            Picture an online shop, split in two and closed, with {INC17.incident.alertCount.value} alarms going off
+            around it. A crack runs down from it, through three layers.
           </p>
           <div className="flex flex-wrap gap-3">
-            <OpenTheApp />
-            <Button asChild variant="outline">
-              <a href="#real-run">See a real run</a>
-            </Button>
+            <a href="#down" className="land-btn">
+              Follow it down
+            </a>
+            <Link to="/inbox" className="land-btn land-btn-outline">
+              Open the app
+            </Link>
           </div>
         </div>
-        <HeroTrace />
       </div>
-    </div>
+      <div className="land-ground land-ground-left" />
+      <div className="land-ground land-ground-right land-ground-dropped" />
+      <div className="land-shop" aria-hidden="true">
+        <div className="land-shake">
+          <BrokenShop />
+        </div>
+      </div>
+    </section>
   )
 }
 
-function TheName() {
-  return (
-    <Band tile>
-      <LandingSection title="The name" quietTitle className="gap-4">
-        <p className="text-[clamp(28px,4.4vw,52px)] leading-[1.08] font-bold tracking-[-0.02em] [font-stretch:108%] text-balance">
-          <span className="text-muted-foreground">The epicenter is where the damage shows. </span>
-          <span className="text-foreground">The hypocenter is where it started.</span>
-        </p>
-      </LandingSection>
-    </Band>
-  )
-}
-
-const HOW: { title: string; body: string }[] = [
+const RECORDS = [
   {
-    title: 'Group',
-    body: 'Alerts that arrive close together, on services that call one another, become one incident instead of many pages.',
+    name: 'Update history',
+    source: INC17.change.at.source,
+    text: 'A new version of Payments went live seconds before the first alarm.',
   },
+  { name: 'Error log', source: INC17.log.line.source, text: `A new error appeared: “${newError}”.` },
   {
-    title: 'Gather',
-    body: 'It reads the metrics, logs, traces, Kubernetes events and recent changes around the incident, scores every service, and gives each item an ID such as E-V-001.',
-  },
-  {
-    title: 'Explain',
-    body: 'A model ranks the likely causes from that evidence alone, citing an ID for each claim. A checker drops any ID the model made up and marks which citations fit.',
-  },
-  {
-    title: 'Approve and verify',
-    body: 'The fix runs first as a dry run. A person reads the change and approves it; then the executor runs it and watches errors, latency and alerts until the service is healthy.',
+    name: 'Side-by-side check',
+    source: INC17.versionSplit.newer.ratio5xx.source,
+    text: `The new version failed ${newVersionPercent}% of the time. The old one never did.`,
   },
 ]
 
-function HowItWorks() {
+function Records() {
   return (
-    <Band tile>
-      <LandingSection id="how-it-works" title="How it works">
-        <ol className="grid gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
-          {HOW.map((step, i) => (
-            <li key={step.title} className="flex min-w-0 flex-col gap-2 border-t-[1.5px] border-line-strong pt-4">
-              <p aria-hidden="true" className="font-mono text-[13px] font-medium text-muted-foreground">
-                {i + 1}
-              </p>
-              <h3 className="text-[20px] leading-tight font-bold text-foreground">{step.title}</h3>
-              <p className="text-[15px] leading-normal text-foreground">{step.body}</p>
+    <section className="land-on-dark bg-(--rt-land-ink)">
+      <div className="land-col pt-[88px] pb-24">
+        <div className="land-records-head">
+          <h2 className="land-title">How do we know?</h2>
+          <p className="text-[20px]">
+            AI can make things up. So every point has to link to a real record that you can open. No record, and it
+            doesn’t count.
+          </p>
+        </div>
+        <ul className="land-records">
+          {RECORDS.map((record) => (
+            <li key={record.name}>
+              <Link to={evidenceLink(record.source)} className="land-record">
+                <span className="block font-mono text-[14px] font-medium">{record.name}</span>{' '}
+                <span className="land-record-text block pt-1.5 text-[19px] leading-[1.35] font-bold">{record.text}</span>
+              </Link>
             </li>
           ))}
-        </ol>
-      </LandingSection>
-    </Band>
+        </ul>
+      </div>
+    </section>
   )
 }
 
-interface BarRow {
-  label: string
-  value: number
-  text: string
-  /** The bar's fill: a colour token class. The name and value stay in text, so colour is never the only cue. */
-  fill: string
-}
-
-/**
- * Plain bars on one scale: the full width is `scale`. A 4px rounded end, anchored to a line-strong baseline;
- * Hypocenter's fill is `link`, the baseline's `ink-muted`, both 3:1 or more on the floor and the tile in both
- * themes. The name and the value are text above each bar, so nothing rests on colour or the bar alone.
- */
-function Bars({ title, scaleNote, scale, rows }: { title: string; scaleNote: string; scale: number; rows: BarRow[] }) {
-  const titleId = useId()
+function Bar({ label, correct, total, fill }: { label: string; correct: number; total: number; fill: string }) {
   return (
-    <div role="group" aria-labelledby={titleId} className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h3 id={titleId} className="text-[20px] leading-tight font-bold text-foreground">
-          {title}
-        </h3>
-        <p className="text-[13px] text-muted-foreground">{scaleNote}</p>
+    <div>
+      <p className="flex items-baseline justify-between gap-4 font-bold">
+        <span>{label}</span>{' '}
+        <span className="text-[44px] leading-[1.1]">
+          {correct}
+          <span className="sr-only"> of {total}</span>
+        </span>
+      </p>
+      <div className="land-bar" aria-hidden="true">
+        <div data-bar={label} className={fill} style={{ width: `${(correct / total) * 100}%` }} />
       </div>
-      <ul className="flex flex-col gap-4">
-        {rows.map((row) => (
-          <li key={row.label} className="flex flex-col gap-1.5">
-            <p className="flex flex-wrap items-baseline justify-between gap-x-4 text-[15px]">
-              <span className="font-bold text-foreground">{row.label}</span>
-              <span className="text-foreground">{row.text}</span>
-            </p>
-            <div aria-hidden="true" className="h-3 border-l-[1.5px] border-line-strong">
-              <div
-                data-bar={row.label}
-                className={`h-full rounded-r-[4px] ${row.fill}`}
-                style={{ width: `${(row.value / scale) * 100}%` }}
-              />
-            </div>
-          </li>
-        ))}
-      </ul>
     </div>
   )
 }
 
 function Results() {
-  const { ours, baseline } = results
-  const attempts = results.attempts === 1 ? 'one attempt each' : `${results.attempts} attempts each`
-  const runScale = Math.max(ours.total, baseline.total)
-  const tokenScale = Math.max(ours.inputTokensMean ?? 0, baseline.inputTokensMean ?? 0)
-  const fill = (s: typeof ours) => (s === ours ? 'bg-link' : 'bg-ink-muted')
   return (
-    <Band>
-      <LandingSection id="results" title="Results">
-        <Prose>
-          We ran {PRODUCT_NAME} and a raw-log baseline on the same recorded incidents from our test shop. The baseline
-          gives the same model only the error log lines and the alert list; {PRODUCT_NAME} gives it the evidence it
-          gathered.
-        </Prose>
-        <div data-results className="grid gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-          <div className="flex min-w-0 flex-col gap-8">
-            <Bars
-              title="Right cause first"
-              scaleNote={`Runs with a known cause. Same scale: the full width is ${runScale} runs.`}
-              scale={runScale}
-              rows={[ours, baseline].map((s) => ({
-                label: s.label,
-                value: s.correct,
-                text: `${s.correct} of ${s.total} (${s.percent}%)`,
-                fill: fill(s),
-              }))}
-            />
-            <Bars
-              title="Input tokens per run, on average"
-              scaleNote="Same scale: the full width is the larger of the two. Fewer tokens cost less."
-              scale={tokenScale}
-              rows={[ours, baseline].map((s) => ({
-                label: s.label,
-                value: s.inputTokensMean ?? 0,
-                text: s.inputTokens ?? 'not reported',
-                fill: fill(s),
-              }))}
+    <section id="results" className="bg-(--rt-land-paper)">
+      <div className="land-col land-results">
+        <div className="min-w-0 flex-[1_1_520px]">
+          <h2 className="land-title land-title-md">Does it work?</h2>
+          <p className="mt-[18px] mb-[30px] max-w-[32em] text-[20px]">
+            We broke our own test shop on purpose, then asked for the cause of {ours.total} recorded failures. Here’s how
+            many each got right on its first answer.
+          </p>
+          <div className="grid gap-[22px]">
+            <Bar label={ours.label} correct={ours.correct} total={ours.total} fill="bg-(--rt-land-cobalt)" />
+            <Bar
+              label="The same AI, given only the error logs and the alerts"
+              correct={baseline.correct}
+              total={baseline.total}
+              fill="bg-(--rt-land-bar-muted)"
             />
           </div>
-          <div className="flex min-w-0 flex-col gap-4 lg:border-l lg:pl-8">
-            <Prose className="font-bold">
-              That is a small sample: one run moves a rate by about {results.pointsPerRun} points, so read it as a
-              direction, not a proven difference.
-            </Prose>
-            <Prose>
-              {results.runs} runs per system, {attempts}, on {results.models.join(' and ')}. The run above used{' '}
-              {INC17.cause.model.value}.
-            </Prose>
-            <p className="text-[15px]">
-              <Link to="/evaluation" className="font-bold text-link underline-offset-4 hover:underline">
-                See the full evaluation, misses included
-              </Link>
-            </p>
-          </div>
+          <p className="mt-[22px]">
+            <Link to="/evaluation" className="land-link font-bold">
+              See the full evaluation, misses included
+            </Link>
+          </p>
         </div>
-      </LandingSection>
-    </Band>
-  )
-}
-
-function Points({ items }: { items: { lead: string; body: ReactNode }[] }) {
-  return (
-    <ul className="flex flex-col">
-      {items.map((item) => (
-        <li key={item.lead} className="flex flex-col gap-1 border-t py-4 first:border-t-0 first:pt-0">
-          <p className="text-[17px] font-bold text-foreground">{item.lead}</p>
-          <p className="max-w-prose text-[15px] leading-normal text-foreground">{item.body}</p>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-function WontDoAndLimits() {
-  return (
-    <Band tile>
-      <div className="grid gap-x-16 gap-y-12 lg:grid-cols-2">
-        <LandingSection title="What it won’t do">
-          <Points
-            items={[
-              {
-                lead: 'Change your cluster without a person’s approval.',
-                body: 'Only its executor can write to Kubernetes, and the executor refuses any action that lacks a signed approval for that exact action.',
-              },
-              {
-                lead: 'Ask you to approve blind.',
-                body: 'The approver sees the dry run of the exact change first, and the approval is bound to it: if the deployment has changed since, the executor refuses and asks for a new dry run.',
-              },
-              {
-                lead: 'Keep a decision off the record.',
-                body: 'Every review, approval, rejection and executor step goes into an audit log in which each entry carries the hash of the one before, so an entry that was altered shows when the log is checked.',
-              },
-            ]}
-          />
-        </LandingSection>
-        <LandingSection title="Honest limits">
-          <Points
-            items={[
-              {
-                lead: 'It is a hackathon prototype.',
-                body: 'Built for Code Red 2026. It is not production-ready.',
-              },
-              {
-                lead: 'It has been tested only on our own shop.',
-                body: 'Every run, the evaluation included, is on ShopLite, a small test shop we built, with faults we injected and the right answers written down by us.',
-              },
-              {
-                lead: 'Rollback is the only fix it can run.',
-                body: 'Restart, scale and config revert are in its catalog but switched off. Anything else is for a person to do.',
-              },
-            ]}
-          />
-        </LandingSection>
+        <div className="min-w-0 flex-[1_1_300px]">
+          <h3 className="mt-1.5 mb-3.5 text-[26px] leading-[1.2] font-bold">What it can’t do yet</h3>
+          <p className="mb-3">
+            It’s an early version, tested only on a small shop we made ourselves, with{' '}
+            {attempts === 1 ? 'one try' : `${attempts} tries`} at each failure.
+          </p>
+          <p>The only fix it can carry out today is going back to an earlier version.</p>
+        </div>
       </div>
-    </Band>
+    </section>
   )
 }
 
-function Closing() {
+function Footer() {
   return (
-    <Band>
-      <LandingSection title="See it for yourself">
-        <div className="flex flex-col items-start gap-6">
-          <Prose>Open the app for the Inbox, the incidents with their evidence, the evaluation and the audit log.</Prose>
-          <OpenTheApp />
-        </div>
-      </LandingSection>
-    </Band>
+    <footer className="land-footer">
+      <div className="land-col flex flex-wrap items-center justify-between gap-6 pt-[60px] pb-[50px]">
+        <p className="flex-[1_1_460px] text-[clamp(28px,3.6vw,44px)] leading-[1.1] font-extrabold tracking-[-0.02em] text-balance">
+          Find what broke. See the proof. Approve the fix.
+        </p>
+        <Link to="/inbox" className="land-btn land-btn-paper">
+          Open the app
+        </Link>
+        <p className="flex-[1_1_100%] text-[15px]">
+          The numbers come from a real test on our own shop. The drawings are illustrations. Uses Google’s Gemini. Built
+          for Code Red 2026.
+        </p>
+      </div>
+    </footer>
   )
 }
 
 export function LandingPage() {
+  usePageColour()
   return (
-    <div className="flex min-h-svh flex-col">
-      <title>{pageTitle('Find where it started')}</title>
-      <LandingHeader />
-      <main id="main-content" className="w-full flex-1">
+    <div className="rt-land">
+      <title>{pageTitle('Everything’s shaking. Follow the crack')}</title>
+      <Header />
+      <main>
         <Hero />
-        <TheName />
-        <Band>
-          <AppScreenshot />
-        </Band>
-        <RealRun />
-        <HowItWorks />
+        <Layers />
+        <Records />
+        <CloseTheCrack />
         <Results />
-        <WontDoAndLimits />
-        <Closing />
       </main>
-      <footer className="border-t bg-tile px-6 py-6 max-sm:px-4">
-        <p className="mx-auto max-w-[1180px] text-[13px] text-muted-foreground">
-          {PRODUCT_NAME}, a hackathon prototype. Built for Code Red 2026.
-        </p>
-      </footer>
+      <Footer />
     </div>
   )
 }

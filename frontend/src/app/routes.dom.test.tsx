@@ -1,6 +1,6 @@
 // Where each page lives: the landing page at /, the Inbox at /inbox, and the links and redirects that lead
 // there. Runs the real routes on the S7 mocks: no request is sent anywhere.
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeAll, describe, expect, it } from 'vitest'
 
@@ -9,7 +9,7 @@ import { loadRoutesFor, routes } from '@/app/router'
 import { s7IncidentId } from '@/mocks/s7'
 
 
-const URLS = ['/', '/inbox', '/no-such-page', `/incidents/${s7IncidentId}`]
+const URLS = ['/', '/inbox', '/evaluation', '/audit', '/no-such-page', `/incidents/${s7IncidentId}`]
 
 // Load every page's lazy route before the tests, as the app does for the first URL: a cold import then runs
 // in this hook, not inside a test or a findBy's one-second window.
@@ -35,7 +35,7 @@ async function open(url: string) {
 describe('routes', () => {
   it('/ is the landing page', async () => {
     await open('/')
-    expect(await screen.findByRole('heading', { level: 1, name: 'Find where it started.' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Everything’s shaking. Follow the crack.' })).toBeTruthy()
   })
 
   it('/inbox is the Inbox', async () => {
@@ -83,10 +83,21 @@ describe('links into the app', () => {
     expect((await screen.findByRole('link', { name: 'Back to Inbox' })).getAttribute('href')).toBe('/inbox')
   })
 
+  it.each([
+    ['Inbox', '/inbox', 'Inbox'],
+    ['Evaluation', '/evaluation', 'Evaluation'],
+    ['Audit', '/audit', 'Audit'],
+  ])('the landing page’s menu opens %s without reloading the page', async (name, url, heading) => {
+    const router = await open('/')
+    fireEvent.click(within(await screen.findByRole('navigation', { name: 'Main' })).getByRole('link', { name }))
+    await waitFor(() => expect(router.state.location.pathname).toBe(url))
+    expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeTruthy()
+  })
+
   it('every "Open the app" on the landing page goes to /inbox, and its logo to /', async () => {
     await open('/')
     const opens = await screen.findAllByRole('link', { name: 'Open the app' })
-    expect(opens.length).toBeGreaterThanOrEqual(3)
+    expect(opens.length).toBe(2)
     for (const link of opens) expect(link.getAttribute('href')).toBe('/inbox')
     expect(screen.getByRole('link', { name: 'Hypocenter' }).getAttribute('href')).toBe('/')
   })

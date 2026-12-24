@@ -19,9 +19,15 @@ export function CloseTheCrack() {
             <div role="status" className="land-stack">
               <h2 className="land-title land-title-xl">{closed ? 'Solid ground again.' : 'You close the crack.'}</h2>
               <p className="land-lead land-hold">
-                {closed
-                  ? 'The crack closed from the bottom up. The old version is back, the shop passed its health checks, and a person made the decision.'
-                  : `Fix the bottom, and the rest holds. ${PRODUCT_NAME} suggests going back to the last version of Payments that worked, and does a trial run that changes nothing. The real fix waits for a person to say yes.`}
+                {closed ? (
+                  'The crack closed from the bottom up. The old version is back, the shop passed its health checks, and a person made the decision.'
+                ) : (
+                  <>
+                    Fix the bottom, and the rest holds. <span translate="no">{PRODUCT_NAME}</span> suggests going back
+                    to the last version of Payments that worked, and does a trial run that changes nothing. The real fix
+                    waits for a person to say yes.
+                  </>
+                )}
               </p>
               <p className="sr-only">
                 {closed ? 'The shop stands straight again and is open.' : 'The shop is still split in two and closed.'}

@@ -29,9 +29,11 @@ describe('index.html', () => {
     expect(meta('property', 'og:image')).toBe('/share.png')
     expect(meta('property', 'og:image:width')).toBe('1200')
     expect(meta('property', 'og:image:height')).toBe('630')
-    expect(meta('property', 'og:image:alt')).toMatch(/payment 1\.5\.0/)
+    expect(meta('property', 'og:image:alt')).toBe(
+      'An online shop split in two with four alarms going off, and a yellow crack running down from it, through Front door and Orders, to Payments, beside the words Everything’s shaking. Follow the crack.',
+    )
     expect(meta('name', 'twitter:card')).toBe('summary_large_image')
-    // The picture still shows the earlier hero, and the alt text describes the picture: change them together.
+    // The alt text describes the picture (scripts/share-image.html): change them together.
     // The image itself (that it exists and is 1200×630) is checked by shareImage.test.mjs, under node.
   })
 })

@@ -9,6 +9,7 @@ import { evidenceLink, newError, newVersionPercent } from '@/landing/facts'
 import { INC17 } from '@/landing/inc0017'
 import { landingResults } from '@/landing/results'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { focusableUntilBlur } from '@/lib/focusUntilBlur'
 import { pageTitle } from '@/lib/pageTitle'
 import '@/components/landing/landing.css'
 
@@ -34,11 +35,41 @@ function usePageColour() {
   }, [])
 }
 
+let opened = false
+
+/**
+ * Opens at the part the address names (/#results): this page is drawn after the browser has looked for it.
+ * Once per page load, so coming Back from the app keeps the place the browser restores.
+ */
+function useOpenAtHash() {
+  useEffect(() => {
+    if (opened) return
+    opened = true
+    if (window.location.hash) document.getElementById(window.location.hash.slice(1))?.scrollIntoView()
+  }, [])
+}
+
 const MENU = [
   { to: '/inbox', label: 'Inbox' },
   { to: '/evaluation', label: 'Evaluation' },
   { to: '/audit', label: 'Audit' },
 ]
+
+function SkipLink() {
+  return (
+    <a
+      href="#main-content"
+      // Runs before the browser follows the hash, so the target is focusable by then.
+      onClick={() => {
+        const main = document.getElementById('main-content')
+        if (main) focusableUntilBlur(main)
+      }}
+      className="land-skip sr-only focus:not-sr-only"
+    >
+      Skip to main content
+    </a>
+  )
+}
 
 /** On a phone the menu takes its own row under the logo. */
 function Header() {
@@ -71,8 +102,8 @@ function Hero() {
             <span className="block">Everything’s shaking.</span> <span className="block">Follow the crack.</span>
           </h1>
           <p className="land-lead">
-            When a website breaks, every part of it shakes at once. {PRODUCT_NAME} is an AI assistant that follows the
-            damage down to where it started, shows you the proof, and suggests a fix.
+            When a website breaks, every part of it shakes at once. <span translate="no">{PRODUCT_NAME}</span> is an AI
+            assistant that follows the damage down to where it started, shows you the proof, and suggests a fix.
           </p>
           <p className="sr-only">
             Picture an online shop, split in two and closed, with {INC17.incident.alertCount.value} alarms going off
@@ -139,11 +170,20 @@ function Records() {
   )
 }
 
-function Bar({ label, correct, total, fill }: { label: string; correct: number; total: number; fill: string }) {
+interface BarProps {
+  label: string
+  /** The label is the product's name, which is never translated. */
+  isName?: boolean
+  correct: number
+  total: number
+  fill: string
+}
+
+function Bar({ label, isName = false, correct, total, fill }: BarProps) {
   return (
     <div>
       <p className="flex items-baseline justify-between gap-4 font-bold">
-        <span>{label}</span>{' '}
+        <span translate={isName ? 'no' : undefined}>{label}</span>{' '}
         <span className="text-[44px] leading-[1.1]">
           {correct}
           <span className="sr-only"> of {total}</span>
@@ -167,7 +207,7 @@ function Results() {
             many each got right on its first answer.
           </p>
           <div className="grid gap-[22px]">
-            <Bar label={ours.label} correct={ours.correct} total={ours.total} fill="bg-(--rt-land-cobalt)" />
+            <Bar label={ours.label} isName correct={ours.correct} total={ours.total} fill="bg-(--rt-land-cobalt)" />
             <Bar
               label="The same AI, given only the error logs and the alerts"
               correct={baseline.correct}
@@ -215,11 +255,13 @@ function Footer() {
 
 export function LandingPage() {
   usePageColour()
+  useOpenAtHash()
   return (
     <div className="rt-land">
       <title>{pageTitle('Everything’s shaking. Follow the crack')}</title>
+      <SkipLink />
       <Header />
-      <main>
+      <main id="main-content">
         <Hero />
         <Layers />
         <Records />

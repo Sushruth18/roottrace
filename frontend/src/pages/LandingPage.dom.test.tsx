@@ -109,6 +109,35 @@ describe('links', () => {
   })
 })
 
+describe('the skip link', () => {
+  it('comes first and moves the keyboard to the page body, past the menu', async () => {
+    renderLanding()
+    await userEvent.tab()
+    const skip = screen.getByRole('link', { name: 'Skip to main content' })
+    expect(document.activeElement).toBe(skip)
+    expect(skip.getAttribute('href')).toBe('#main-content')
+    await userEvent.click(skip)
+    const main = screen.getByRole('main')
+    expect(main.id).toBe('main-content')
+    expect(main.getAttribute('tabindex')).toBe('-1') // focusable by the time the browser follows the link
+  })
+})
+
+describe('the name', () => {
+  it('is never machine-translated: "hypocenter" is also a word', () => {
+    renderLanding()
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    let seen = 0
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent!.includes('Hypocenter')) continue
+      seen++
+      expect(node.parentElement!.closest('[translate="no"]'), node.textContent!).toBeTruthy()
+      expect(node.textContent).toBe('Hypocenter')
+    }
+    expect(seen).toBe(4)
+  })
+})
+
 describe('"Approve the fix"', () => {
   const scene = () => document.querySelector<HTMLElement>('.land-end')!
 

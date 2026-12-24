@@ -18,6 +18,9 @@ html:has(.rt-land) body {
   /* Where the shop splits and the crack starts, across the window. */
   --x: calc(50% + min(20%, 256px));
   --side: clamp(20px, 4vw, 50px);
+  /* 480px, or as wide as the room right of the split allows with every alarm inside the window: the
+     alarms reach 58.5% of the shop's width past the split. */
+  --shop: min(480px, calc((100% - var(--x) - 6px) / 0.585));
   --ring: var(--rt-land-cobalt);
   background: var(--rt-land-floor);
   color: var(--rt-land-ink);
@@ -29,6 +32,19 @@ html:has(.rt-land) body {
 .rt-land :focus-visible {
   outline: 4px solid var(--ring);
   outline-offset: 3px;
+}
+.rt-land main:focus-visible {
+  outline-offset: -4px; /* the whole page body, after the skip link: drawn inside the window */
+}
+.land-skip:focus {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--rt-land-paper);
+  font-weight: 700;
 }
 .land-on-dark {
   --ring: var(--rt-land-ring);
@@ -99,8 +115,14 @@ html:has(.rt-land) body {
   background: var(--rt-land-paper);
   color: var(--rt-land-cobalt);
 }
-.rt-land :is(a, button):hover {
-  opacity: 0.85;
+/* Only where a pointer can hover: on a touch screen the state would stick after a tap. */
+@media (hover: hover) {
+  .rt-land :is(a, button):hover {
+    opacity: 0.85;
+  }
+  .land-record:hover .land-record-text {
+    text-decoration: underline;
+  }
 }
 
 /* The two scenes with the shop: the hero and "You close the crack". */
@@ -121,9 +143,9 @@ html:has(.rt-land) body {
 .land-shop {
   position: absolute;
   bottom: 4px;
-  left: calc(var(--x) - 202px);
+  left: calc(var(--x) - var(--shop) * 202 / 480);
   z-index: 1;
-  width: 480px;
+  width: var(--shop);
 }
 .land-ground {
   position: absolute;
@@ -183,18 +205,18 @@ html:has(.rt-land) body {
   }
   12%,
   62% {
-    transform: translate(-9px, 3px) rotate(-1.2deg);
+    transform: translate(calc(-9px * var(--shake, 1)), calc(3px * var(--shake, 1))) rotate(-1.2deg);
   }
   25%,
   75% {
-    transform: translate(8px, -3px) rotate(1deg);
+    transform: translate(calc(8px * var(--shake, 1)), calc(-3px * var(--shake, 1))) rotate(1deg);
   }
   37% {
-    transform: translate(-6px, -2px) rotate(0.8deg);
+    transform: translate(calc(-6px * var(--shake, 1)), calc(-2px * var(--shake, 1))) rotate(0.8deg);
   }
   50%,
   88% {
-    transform: translate(6px, 2px) rotate(-0.6deg);
+    transform: translate(calc(6px * var(--shake, 1)), calc(2px * var(--shake, 1))) rotate(-0.6deg);
   }
 }
 .land-shake {
@@ -313,9 +335,6 @@ html:has(.rt-land) body {
   background: var(--rt-land-paper);
   color: var(--rt-land-ink);
 }
-.land-record:hover .land-record-text {
-  text-decoration: underline;
-}
 
 /* "You close the crack": data-closed on the wrapper moves everything, by transitions, so it can reverse. */
 .land-end .land-scene {
@@ -387,21 +406,22 @@ html:has(.rt-land) body {
   height: 100%;
 }
 
-@media (min-width: 901px) {
+@media (width > 900px) {
   .land-title-hero {
     white-space: nowrap;
   }
 }
 
-@media (min-width: 901px) and (max-width: 1279px) {
+@media (900px < width < 1280px) {
   .land-hold {
     min-height: 10.5em;
   }
 }
 
-@media (max-width: 900px) {
+@media (width <= 900px) {
   .rt-land {
     --x: 50%;
+    --shop: min(300px, calc((100% - var(--x) - 6px) / 0.585));
     --clear: max(76px, 19.5vw); /* the crack's side of the page: no text there */
   }
   .land-scene-text,
@@ -415,8 +435,7 @@ html:has(.rt-land) body {
   .land-shop {
     position: relative;
     bottom: 0;
-    left: calc(var(--x) - 126px);
-    width: 300px;
+    left: calc(var(--x) - var(--shop) * 0.42);
   }
   /* The door sign's word stays 13px on the smaller shop, on a sign wide enough for it. */
   .land-sign text {
@@ -472,6 +491,34 @@ html:has(.rt-land) body {
   }
   .land-records-head {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Phones: a smaller headline, so more of the shop shows on the first screen. */
+@media (width < 640px) {
+  .land-title-hero {
+    font-size: 34px;
+  }
+}
+/* One of the closing scene's two titles fits on one line here: keep room for two, so the button stays put. */
+@media (width < 500px) {
+  .land-end .land-title {
+    min-height: 1.96em;
+  }
+}
+/* The smallest phones: the shop is under 300px wide, so its words are drawn larger to stay 13px. */
+@media (width < 364px) {
+  .land-hold {
+    min-height: 10.5em;
+  }
+  .land-shop-svg text {
+    font-size: 26px;
+  }
+}
+/* Where the alarms are close to the window's edge, a gentler shake keeps them inside it. */
+@media (width < 380px) or (900px < width < 980px) {
+  .land-shake {
+    --shake: 0.4;
   }
 }
 

@@ -18,11 +18,13 @@ import { toast } from 'sonner'
 
 import { EvidenceRaw } from '@/components/evidence/EvidenceRaw'
 import { Button } from '@/components/ui/button'
+import { useAiTimes } from '@/lib/aiTextTimes'
 import { citationsOf, stepEvidence } from '@/lib/evidenceList'
 import { DRAWER_ID } from '@/lib/openEvidence'
 import { httpUrl } from '@/lib/safeUrl'
 import { useEvidenceList } from '@/lib/queries'
-import { capitalize, formatUtcTimestamp, humanize } from '@/lib/statusStyles'
+import { capitalize, humanize } from '@/lib/statusStyles'
+import { formatIstDateTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import type { EvidenceItem, HypothesisView } from '@/types/api'
 
@@ -144,7 +146,7 @@ export function EvidenceDrawer({
       onKeyDown={onArrows}
       className={cn(
         'vt-drawer fixed top-[var(--rt-header-height,3.5rem)] right-0 bottom-0 z-40 w-[min(480px,100vw)] flex-col border-l-[1.5px] border-line-strong bg-tile text-ink shadow-drawer',
-        'transition-[translate,display] transition-discrete ease-[cubic-bezier(0.16,1,0.3,1)]',
+        'transition-[translate,display] transition-discrete ease-(--rt-ease-out)',
         isOpen
           ? 'flex translate-x-0 duration-200 starting:translate-x-full'
           : 'hidden translate-x-full duration-[160ms]',
@@ -265,8 +267,8 @@ function Meta({
           ? 'verified'
           : 'unverified'
     ]
-  const start = formatUtcTimestamp(item.ts_start, '')
-  const end = formatUtcTimestamp(item.ts_end, '')
+  const start = formatIstDateTime(item.ts_start, '')
+  const end = formatIstDateTime(item.ts_end, '')
   const time = start && end && start !== end ? `${start} to ${end}` : start || end || 'not recorded'
 
   return (
@@ -326,6 +328,7 @@ function Body({
   item: EvidenceItem
   hypotheses: HypothesisView[] | undefined
 }) {
+  const aiTimes = useAiTimes()
   const citations = hypotheses && citationsOf(hypotheses, item.id)
 
   return (
@@ -362,7 +365,7 @@ function Body({
                       {citation.passed ? 'Citation verified' : 'Citation not verified'}
                     </span>
                   </div>
-                  <p className="text-[15px] wrap-anywhere">{citation.claim}</p>
+                  <p className="text-[15px] wrap-anywhere">{aiTimes(citation.claim)}</p>
                 </li>
               ))}
             </ul>
@@ -370,12 +373,12 @@ function Body({
         </Part>
       ) : null}
 
-      <Part title="Raw item">
+      <Part title="Raw item (UTC)">
         <EvidenceRaw type={item.type} summary={item.summary} />
       </Part>
 
       <Part
-        title="Query"
+        title="Query (UTC)"
         action={
           item.query ? (
             <Button type="button" variant="ghost" size="xs" onClick={() => copyQuery(item.query)}>

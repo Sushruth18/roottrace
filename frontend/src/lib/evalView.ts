@@ -33,7 +33,7 @@ export function formatCount(c: EvalCount): string | null {
 }
 
 /** Runs per system, counted from the run list; one run id is one run. */
-function runsPerSystem(report: EvalResults): Map<string, number> {
+export function runsPerSystem(report: EvalResults): Map<string, number> {
   const ids = new Map<string, Set<string>>()
   for (const run of report.runs) {
     if (!ids.has(run.system)) ids.set(run.system, new Set())
@@ -160,7 +160,7 @@ export function failedRunsPhrase(rows: readonly FailureRow[]): string {
   return rows.length === runs ? phrase : `${phrase}, in ${rows.length} attempts`
 }
 
-/** "5 for RootTrace, 11 for Raw-log baseline (B1)": the failed runs of each system. */
+/** "5 for Hypocenter, 11 for Raw-log baseline (B1)": the failed runs of each system. */
 export function failedRunsBySystem(rows: readonly FailureRow[]): string {
   const counts = new Map<string, number>()
   for (const [system, set] of runsBySystem(rows)) counts.set(system, set.size)

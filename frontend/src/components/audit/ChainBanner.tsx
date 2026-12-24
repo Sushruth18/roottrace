@@ -4,7 +4,8 @@ import { Link, useLocation } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { withEntryParam } from '@/lib/auditView'
 import { useAuditChain } from '@/lib/queries'
-import { formatUtcTimestamp } from '@/lib/statusStyles'
+
+import { formatIstDateTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
 
 /**
@@ -23,7 +24,7 @@ export function ChainBanner() {
   const intact = !checking && !failed && chain.data?.valid === true
 
   const lastAt = Math.max(chain.dataUpdatedAt, chain.errorUpdatedAt)
-  const lastChecked = !checking && lastAt > 0 ? formatUtcTimestamp(new Date(lastAt).toISOString()) : null
+  const lastChecked = !checking && lastAt > 0 ? formatIstDateTime(new Date(lastAt).toISOString()) : null
 
   const showEntry = broken && chain.data?.broken_at_id != null ? chain.data.broken_at_id : null
   const showEntrySearch =

@@ -172,13 +172,13 @@ describe('the explanation', () => {
 
   it('shows the first sentence as the 20px lede and the rest in full below it at body size', () => {
     mount({ mechanism: 'Payment 1.5.0 fails at 12:21:51Z (E-C-002). Order then returns 5xx to gateway.' })
-    const first = screen.getByText(/^Payment 1\.5\.0 fails at 12:21:51Z/).closest('p') as HTMLElement
+    const first = screen.getByText(/^Payment 1\.5\.0 fails at 17:51:51 IST/).closest('p') as HTMLElement
     const rest = screen.getByText('Order then returns 5xx to gateway.').closest('p') as HTMLElement
     expect(lede(first)).toBe(true)
     expect(lede(rest)).toBe(false)
     expect(rest.className).toMatch(/text-\[15px\]/)
     expect(first.nextElementSibling).toBe(rest)
-    expect(first.textContent).toBe('Payment 1.5.0 fails at 12:21:51Z E-C-002.')
+    expect(first.textContent).toBe('Payment 1.5.0 fails at 17:51:51 IST E-C-002.')
     // The chip stays in its sentence.
     expect(within(first).getByRole('button', { name: 'E-C-002, verified' })).toBeTruthy()
   })
@@ -194,5 +194,23 @@ describe('the explanation', () => {
     mount({ mechanism: 'Errors rose (E-M-001). Order then failed.' })
     const rest = screen.getByText('Order then failed.').closest('p') as HTMLElement
     expect(rest.parentElement?.nextElementSibling).toBe(screen.getByText(NOTE).closest('p'))
+  })
+})
+
+describe('UTC times the model wrote', () => {
+  it('are shown in IST in the explanation, the causality note and the citation claims; the stored text is not changed', () => {
+    const fields = {
+      mechanism: 'Payment rolled out at 2026-12-13T12:21:51Z (E-C-002).',
+      causality_note: 'Errors began at 12:22:23Z.',
+      supporting_evidence: [cite('E-C-002', 'Rollout at 12:21:51Z')],
+    }
+    const stored = JSON.stringify(fields)
+    mount(fields)
+    const text = tile().textContent ?? ''
+    expect(text).toContain('Payment rolled out at 13 Dec 2026, 17:51:51 IST')
+    expect(text).toContain('Errors began at 17:52:23 IST.')
+    expect(text).toContain('Rollout at 17:51:51 IST')
+    expect(text).not.toMatch(/\d\d:\d\dZ|UTC/)
+    expect(JSON.stringify(fields)).toBe(stored)
   })
 })

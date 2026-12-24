@@ -112,11 +112,18 @@ export function DiffView({ action }: { action: ActionRecord }) {
   )
 }
 
-export function DryRunPanel({ action }: { action: ActionRecord }) {
+export function DryRunPanel({
+  action,
+  held = false,
+}: {
+  action: ActionRecord
+  /** The server will not dry-run it (the card says why): no request is offered. */
+  held?: boolean
+}) {
   const dryRun = useDryRunAction(action.incident_id)
   const run = useSingleFlight()
   const refusal = dryRunRefusal(action)
-  const canRequest = canRequestDryRun(action)
+  const canRequest = canRequestDryRun(action) && !held
   const queued = dryRun.isSuccess && canRequest && !refusal
   const now = useNow(queued)
   const slow = queued && now - dryRun.submittedAt > SLOW_DRY_RUN_S * 1000
@@ -160,7 +167,7 @@ export function DryRunPanel({ action }: { action: ActionRecord }) {
         </p>
       ) : null}
 
-      {!hasDiff && !refusal && !canRequest ? (
+      {!hasDiff && !refusal && !canRequest && !held ? (
         <p className="text-sm text-muted-foreground">No dry-run result was stored for this action.</p>
       ) : null}
 

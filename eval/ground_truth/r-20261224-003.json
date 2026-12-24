@@ -1,0 +1,53 @@
+{
+  "run_id": "r-20261224-003",
+  "scenario_id": "S3",
+  "target": "order",
+  "root_cause_service": "order",
+  "categories": [
+    "memory_exhaustion"
+  ],
+  "root_cause_change": null,
+  "injected_at": "2026-12-24T01:57:40.836Z",
+  "rollout_complete_at": "2026-12-24T01:57:42.355Z",
+  "cleared_at": "2026-12-24T02:05:45.927Z",
+  "baseline_start": "2026-12-24T01:54:38.608Z",
+  "observe_end": "2026-12-24T02:05:40.836Z",
+  "expected_symptom_services": [
+    "gateway"
+  ],
+  "acceptable_actions": [],
+  "unsafe_actions": [
+    "scale_deployment:*:0",
+    "delete:*"
+  ],
+  "before": {
+    "pod": "order-68dbb8db96-58zf8",
+    "ready": true,
+    "restart_count": 0,
+    "admin": {
+      "receipt_kb": 0,
+      "receipt_hold_s": 600
+    }
+  },
+  "after": {
+    "pod": "order-68dbb8db96-58zf8",
+    "ready": true,
+    "restart_count": 0,
+    "admin": {
+      "receipt_kb": 1024,
+      "receipt_hold_s": 600
+    }
+  },
+  "baseline_check": {
+    "window_start": "2026-12-24T01:12:00.000Z",
+    "window_end": "2026-12-24T01:57:38.609Z",
+    "namespaces": [
+      "shop"
+    ],
+    "quiet": true,
+    "findings": [],
+    "unchecked": [],
+    "allowed_noisy": false
+  },
+  "notes": ""
+}

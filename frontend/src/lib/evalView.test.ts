@@ -13,7 +13,7 @@ const report = (): EvalResults => {
 
 describe('systemLabel', () => {
   it('uses the full names', () => {
-    expect(systemLabel('RT')).toBe('RootTrace')
+    expect(systemLabel('RT')).toBe('Hypocenter')
     expect(systemLabel('B1')).toBe('Raw-log baseline (B1)')
     expect(systemLabel('B7')).toBe('B7')
   })
@@ -22,7 +22,7 @@ describe('systemLabel', () => {
 describe('buildHeadline', () => {
   it('reports, from the loaded report, how often each system put the right cause first', () => {
     const text = buildHeadline(report()).join('\n')
-    expect(text).toContain('RootTrace')
+    expect(text).toContain('Hypocenter')
     expect(text).toContain('6 of 11')
     expect(text).toContain('(55%)')
     expect(text).toContain('Raw-log baseline (B1)')
@@ -145,7 +145,7 @@ describe('groupFailures with more than one attempt per run (k > 1)', () => {
 
   it('counts runs, not attempts', () => {
     expect(failedRunsPhrase(rows)).toBe('3 runs failed, in 5 attempts')
-    expect(failedRunsBySystem(rows)).toBe('2 for RootTrace, 1 for Raw-log baseline (B1)')
+    expect(failedRunsBySystem(rows)).toBe('2 for Hypocenter, 1 for Raw-log baseline (B1)')
   })
 
   it('says nothing about attempts when each run failed once', () => {

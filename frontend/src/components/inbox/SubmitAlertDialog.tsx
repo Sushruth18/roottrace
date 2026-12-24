@@ -86,7 +86,10 @@ export function SubmitAlertDialog() {
             <Label htmlFor="alert-name">Alert name</Label>
             <Input
               id="alert-name"
+              name="alertname"
               placeholder="HighErrorRate"
+              autoComplete="off"
+              spellCheck={false}
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
@@ -139,10 +142,13 @@ export function SubmitAlertDialog() {
           </div>
 
           <div className="grid gap-2">
-            <Label htmlFor="alert-starts-at">Start time, ISO 8601 (optional)</Label>
+            <Label htmlFor="alert-starts-at">Start time, ISO 8601 in UTC (optional)</Label>
             <Input
               id="alert-starts-at"
+              name="starts_at"
               placeholder="2026-12-02T15:00:00Z"
+              autoComplete="off"
+              spellCheck={false}
               value={startsAt}
               onChange={(e) => setStartsAt(e.target.value)}
             />

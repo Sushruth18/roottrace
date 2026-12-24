@@ -22,10 +22,20 @@ export function AlertFeed({ className }: { className?: string }) {
   )
 
   const now = useNow(true, CLOCK_MS)
-  const [shown, setShown] = useState(FEED_PAGE_SIZE)
   const list = useRef<HTMLUListElement>(null)
   // Show more removes its own button when nothing is left; focus goes to the first row it added instead.
   const focusRow = useRef<number | null>(null)
+
+  const total = alerts?.length ?? 0
+  // The feed refreshes every few seconds and new alerts land on top. It shows down to the oldest alert it
+  // showed before, so no row the reader could see (or had focused) drops off the end. The list is capped by
+  // the server, so a count would not do: the oldest row shown is kept by its id.
+  const [lastShownId, setLastShownId] = useState<string | null>(null)
+  const anchor = alerts && lastShownId !== null ? alerts.findIndex((alert) => alert.id === lastShownId) : -1
+  const shown = anchor >= 0 ? anchor + 1 : Math.min(FEED_PAGE_SIZE, total)
+  const lastId = alerts && shown > 0 ? alerts[shown - 1].id : null
+  // First data, or the oldest row shown has left the list: keep the rows shown now from here on.
+  if (anchor < 0 && lastId !== null && lastId !== lastShownId) setLastShownId(lastId)
 
   useEffect(() => {
     if (focusRow.current === null) return
@@ -33,13 +43,13 @@ export function AlertFeed({ className }: { className?: string }) {
     focusRow.current = null
   }, [shown])
 
-  const total = alerts?.length ?? 0
   const visible = alerts?.slice(0, shown) ?? []
 
   const showMore = () => {
+    if (!alerts) return
     const next = Math.min(shown + FEED_PAGE_SIZE, total)
     if (next >= total) focusRow.current = shown
-    setShown(next)
+    setLastShownId(alerts[next - 1].id)
   }
 
   return (

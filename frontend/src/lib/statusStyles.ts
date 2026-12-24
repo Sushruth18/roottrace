@@ -101,11 +101,3 @@ export function capitalize(text: string): string {
 export function humanize(value: string): string {
   return value.replaceAll('_', ' ')
 }
-
-/** "2026-12-05T14:27:40Z" → "2026-12-05 14:27:40Z". */
-export function formatUtcTimestamp(iso: string | null | undefined, empty = '—'): string {
-  if (!iso) return empty
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return date.toISOString().replace('T', ' ').slice(0, 19) + 'Z'
-}

@@ -25,6 +25,7 @@ import {
   reviewHypothesis,
   verifyAuditChain,
 } from '@/lib/api'
+import { istInputToUtc } from '@/lib/time'
 import type {
   ActionRecord,
   ActionReasonPayload,
@@ -32,6 +33,7 @@ import type {
   AuditVerifyResult,
   EvidenceFilters,
   HypothesisReviewPayload,
+  IncidentDetail,
   IncidentStatus,
   ListAlertsParams,
   NewAlert,
@@ -60,15 +62,34 @@ export const queryKeys = {
   evaluation: () => ['evaluation'] as const,
 }
 
+/**
+ * How often the Inbox reads its lists again. Nothing tells the browser that an incident was opened, so it asks.
+ * A refresh keeps the rows it has until the new ones arrive, so focus and scroll stay where they are.
+ */
+export const INBOX_REFRESH_MS = 5000
+
 export function useIncidents(status?: IncidentStatus) {
   return useQuery({
     queryKey: queryKeys.incidents(status),
     queryFn: () => listIncidents(status),
+    refetchInterval: INBOX_REFRESH_MS,
   })
 }
 
 /** How often the incident page asks for the run's state while the event stream is down. */
 export const POLL_MS = 3000
+
+/**
+ * How often an unresolved incident is read again with the stream up: the stream says nothing when an alert
+ * joins the incident, so its alerts and services would otherwise stay as the page first read them.
+ */
+export const INCIDENT_REFRESH_MS = 5000
+
+/** `pollMs` while the event stream is down; else every few seconds until the incident is resolved. */
+export function incidentPollMs(data: IncidentDetail | undefined, streamPollMs: number): number | false {
+  if (streamPollMs > 0) return streamPollMs
+  return data?.incident.status === 'resolved' ? false : INCIDENT_REFRESH_MS
+}
 
 /** `pollMs` re-fetches on that interval: the fallback when the event stream is lost. */
 export function useIncident(id: string, pollMs = 0) {
@@ -76,7 +97,7 @@ export function useIncident(id: string, pollMs = 0) {
     queryKey: queryKeys.incident(id),
     queryFn: () => getIncident(id),
     enabled: Boolean(id),
-    refetchInterval: pollMs > 0 ? pollMs : false,
+    refetchInterval: (query) => incidentPollMs(query.state.data, pollMs),
   })
 }
 
@@ -121,10 +142,12 @@ export function useLlmCalls(investigationId: string) {
   })
 }
 
+// The Inbox's feed and counts follow its incident list, so the three never disagree for long.
 export function useAlerts(params?: ListAlertsParams) {
   return useQuery({
     queryKey: queryKeys.alerts(params),
     queryFn: () => listAlerts(params),
+    refetchInterval: INBOX_REFRESH_MS,
   })
 }
 
@@ -132,6 +155,7 @@ export function useStats() {
   return useQuery({
     queryKey: queryKeys.stats(),
     queryFn: () => getStats(),
+    refetchInterval: INBOX_REFRESH_MS,
   })
 }
 
@@ -301,13 +325,15 @@ export function useDecideAction(incidentId: string) {
 /**
  * The audit log as pages of AUDIT_PAGE_SIZE, newest first. Each older page asks for before_id = the oldest
  * entry loaded, so a row written meanwhile can neither repeat nor open a gap. The pages are never refetched
- * behind the reader's back (that would shift them); "Refresh" resets to the newest page.
+ * behind the reader's back (that would shift them); "Refresh" resets to the newest page. `since` is typed in
+ * IST and kept so in the URL; the API is sent the UTC instant.
  */
 export function useAuditList(filters: AuditUrlFilters) {
+  const asked = filters.since ? { ...filters, since: istInputToUtc(filters.since) } : filters
   return useInfiniteQuery({
     queryKey: queryKeys.auditList(filters),
     queryFn: ({ pageParam }) =>
-      listAuditLog({ ...filters, limit: AUDIT_PAGE_SIZE, ...(pageParam === null ? {} : { before_id: pageParam }) }),
+      listAuditLog({ ...asked, limit: AUDIT_PAGE_SIZE, ...(pageParam === null ? {} : { before_id: pageParam }) }),
     initialPageParam: null as number | null,
     getNextPageParam: (lastPage) =>
       lastPage.length >= AUDIT_PAGE_SIZE ? lastPage[lastPage.length - 1].id : undefined,

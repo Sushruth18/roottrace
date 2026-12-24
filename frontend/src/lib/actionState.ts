@@ -107,14 +107,27 @@ export function approvalConditions(input: {
 
 export const canApprove = (conditions: ApprovalCondition[]) => conditions.every((c) => c.met)
 
-/** Seconds left until `deadline_at`, rounded up. Reaching zero decides nothing. */
+/** The whole time verification has: timeout_s, else deadline_at - started_at. Null when neither is known. */
+function verificationWindowS(verification: ActionVerification, deadlineMs: number): number | null {
+  if (verification.timeout_s && verification.timeout_s > 0) return Math.floor(verification.timeout_s)
+  const started = verification.started_at ? Date.parse(verification.started_at) : NaN
+  return Number.isNaN(started) ? null : Math.max(0, Math.floor((deadlineMs - started) / 1000))
+}
+
+/**
+ * Seconds left until `deadline_at`, rounded up, and never more than the whole window: a browser clock a
+ * moment behind the server's would otherwise start it at 5:01 for a 5-minute check. Reaching zero decides
+ * nothing.
+ */
 export function countdown(
   verification: ActionVerification | null | undefined,
   nowMs: number,
 ): { remainingS: number; expired: boolean } | null {
   const deadline = verification?.deadline_at ? Date.parse(verification.deadline_at) : NaN
-  if (Number.isNaN(deadline)) return null
-  const remainingS = Math.max(0, Math.ceil((deadline - nowMs) / 1000))
+  if (!verification || Number.isNaN(deadline)) return null
+  const window = verificationWindowS(verification, deadline)
+  const left = Math.max(0, Math.ceil((deadline - nowMs) / 1000))
+  const remainingS = window === null ? left : Math.min(left, window)
   return { remainingS, expired: remainingS === 0 }
 }
 

@@ -1,9 +1,11 @@
-import type { CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { AlertTriangleIcon, InfoIcon, SquareIcon } from 'lucide-react'
 
 import { Tile } from '@/components/incident/Tile'
 import { capitalize } from '@/lib/statusStyles'
+import { formatIstTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
+import { listNames } from '@/lib/words'
 import type { Alert, AlertSeverity, IncidentSummary } from '@/types/api'
 import { SERVICES } from '@/types/domain'
 
@@ -14,15 +16,61 @@ const SEVERITY: Record<AlertSeverity, { Icon: typeof SquareIcon; label: string; 
   info: { Icon: InfoIcon, label: 'Info', style: 'text-ink-muted' },
 }
 
-/** HH:MM:SSZ, UTC, like the rest of the page. */
-function clock(iso: string): string {
-  const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? iso : date.toISOString().slice(11, 19) + 'Z'
+/** For the whole visit: the alerts each incident's storm has already shown. */
+const shownByIncident = new Map<string, ReadonlySet<string>>()
+
+/** How the rows of one drawn storm come in. Fixed per row, so a running entrance is never cut or retimed. */
+interface Entrance {
+  incidentId: string
+  /** Rows on screen before this tile was drawn (a return to the tab): they stay still. */
+  shownBefore: ReadonlySet<string>
+  /** On the storm's first draw only: its rows and their place in the stagger. */
+  staggered: ReadonlyMap<string, number>
+  /** False while a first draw had no rows yet, so the first rows to arrive still get the stagger. */
+  settled: boolean
+}
+
+function entranceFor(incidentId: string, ordered: Alert[]): Entrance {
+  const shownBefore = shownByIncident.get(incidentId)
+  if (shownBefore) return { incidentId, shownBefore, staggered: new Map(), settled: true }
+  return {
+    incidentId,
+    shownBefore: new Set(),
+    staggered: new Map(ordered.map((alert, index) => [alert.id, Math.min(index, 11)])),
+    settled: ordered.length > 0,
+  }
+}
+
+/**
+ * The staggered entrance plays only the first time an incident's storm is drawn (DESIGN.md, Motion). Coming
+ * back to the tab draws it again with nothing moving, and an alert that joins later lands without a delay.
+ */
+function useRowEntrance(incidentId: string, ordered: Alert[]) {
+  const [entrance, setEntrance] = useState(() => entranceFor(incidentId, ordered))
+  let current = entrance
+  if (entrance.incidentId !== incidentId || (!entrance.settled && ordered.length > 0)) {
+    current = entranceFor(incidentId, ordered)
+    setEntrance(current)
+  }
+
+  // After every render: what is on screen now has been shown, for the next time the tile is drawn.
+  const ids = ordered.map((alert) => alert.id).join(' ')
+  useEffect(() => {
+    if (ids === '') return
+    shownByIncident.set(incidentId, new Set([...(shownByIncident.get(incidentId) ?? []), ...ids.split(' ')]))
+  }, [incidentId, ids])
+
+  return (id: string): { className?: string; style?: CSSProperties } => {
+    if (current.shownBefore.has(id)) return {}
+    const slot = current.staggered.get(id)
+    return { className: 'rt-row-in', style: slot === undefined ? undefined : ({ '--i': slot } as CSSProperties) }
+  }
 }
 
 /** The storm while the investigation runs: every alert, landing in order, under the live count. */
 function FiringStorm({ incident, alerts }: { incident: IncidentSummary; alerts: Alert[] }) {
   const ordered = [...alerts].sort((a, b) => a.started_at.localeCompare(b.started_at))
+  const rowEntrance = useRowEntrance(incident.id, ordered)
   return (
     <>
       <p className="flex items-baseline gap-3">
@@ -32,16 +80,17 @@ function FiringStorm({ incident, alerts }: { incident: IncidentSummary; alerts: 
         </span>
       </p>
       <ul className="mt-4 grid grid-cols-2 gap-x-8 gap-y-1 max-[1100px]:grid-cols-1">
-        {ordered.map((alert, index) => {
+        {ordered.map((alert) => {
           const { Icon, label, style } = SEVERITY[alert.severity]
+          const entrance = rowEntrance(alert.id)
           return (
             <li
               key={alert.id}
-              style={{ '--i': Math.min(index, 11) } as CSSProperties}
-              className="rt-row-in flex min-w-0 items-baseline gap-2.5 border-t border-line py-2 text-sm"
+              style={entrance.style}
+              className={cn(entrance.className, 'flex min-w-0 items-baseline gap-2.5 border-t border-line py-2 text-sm')}
             >
               <time dateTime={alert.started_at} className="shrink-0 font-mono text-[13px] text-ink-muted">
-                {clock(alert.started_at)}
+                {formatIstTime(alert.started_at)}
               </time>
               <Icon aria-hidden className={cn('size-3.5 shrink-0 translate-y-0.5', style)} />
               <span className="sr-only">{label}</span>
@@ -65,22 +114,19 @@ function FiringStorm({ incident, alerts }: { incident: IncidentSummary; alerts: 
   )
 }
 
-/** "gateway", "gateway and order", "gateway, order and payment". */
-function listNames(names: readonly string[]): string {
-  if (names.length < 2) return names.join('')
-  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
-}
-
 /** The alert storm after the collapse: one incident, and what went into it. */
 export function StormTile({
   incident,
   className,
   alerts,
+  stillFiring = false,
 }: {
   incident: IncidentSummary
   className?: string
   /** Given while the investigation runs: the tile lists the alerts instead of the one incident. */
   alerts?: Alert[]
+  /** Some of the incident's alerts still fire: more may join it, so a service without one is quiet only so far. */
+  stillFiring?: boolean
 }) {
   const { alert_count: count, services, id } = incident
   const quiet = SERVICES.filter((service) => !services.includes(service)).sort()
@@ -110,7 +156,14 @@ export function StormTile({
           </>
         ) : null}{' '}
         {count === 1 ? 'was' : 'were'} grouped into <b className="text-ink">{id}</b>.
-        {quiet.length > 0 ? <> {capitalize(listNames(quiet))} stayed quiet.</> : null}
+        {quiet.length === 0 ? null : stillFiring ? (
+          <>
+            {' '}
+            No alerts from <span translate="no">{listNames(quiet)}</span> so far.
+          </>
+        ) : (
+          <> {capitalize(listNames(quiet))} stayed quiet.</>
+        )}
       </p>
     </Tile>
   )

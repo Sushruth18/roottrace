@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { API_BASE_URL, USE_MOCKS } from '@/lib/config'
 import { EMPTY_RUN, parseStepEnvelope, reduceRun, type RunState } from '@/lib/investigationRun'
 import { queryKeys } from '@/lib/queries'
-import { subscribeMockActionEvents } from '@/mocks/store'
+import { subscribeMockActionEvents, subscribeMockHypothesisEvents } from '@/mocks/store'
 import { subscribeMockRun } from '@/mocks/runPlayer'
 
 /**
@@ -97,8 +97,9 @@ export function useIncidentStream(incidentId: string): {
       void queryClient.invalidateQueries({ queryKey: queryKeys.actions(incidentId) })
     }
 
-    // Mocks have no server. The mock store says when an action changed, like `action.updated`, and
-    // the mock run player sends the same messages the real stream does.
+    // Mocks have no server. The mock store says when an action changed, like `action.updated`, and when a
+    // check's end moved a hypothesis, with the stream's own `hypothesis.updated` envelope; the mock run
+    // player sends the same messages the real stream does.
     if (USE_MOCKS) {
       const stopRun = subscribeMockRun((message) => {
         if (message.kind === 'connection') setConnection(message.state)
@@ -108,9 +109,11 @@ export function useIncidentStream(incidentId: string): {
       const stopActions = subscribeMockActionEvents(() => {
         onActionUpdated()
       })
+      const stopHypotheses = subscribeMockHypothesisEvents(onHypothesisUpdated)
       return () => {
         stopRun()
         stopActions()
+        stopHypotheses()
       }
     }
 

@@ -32,6 +32,8 @@ export interface MockRunState {
   finishedAt: string | null
   reason: string | null
   evidenceCount: number | null
+  /** Where the run reads telemetry, as the collecting step says: the investigation's mode (live or bundle). */
+  telemetry: string
 }
 
 interface Beat {
@@ -44,7 +46,7 @@ interface Beat {
 
 // Roughly what a real run takes: Gemini is most of it.
 const HEAD: Beat[] = [
-  { wait: 1200, step: 'collecting', detail: () => ({ source: 'live' }) },
+  { wait: 1200, step: 'collecting', detail: (s) => ({ source: s.telemetry }) },
   { wait: 6000, step: 'scoring' },
   { wait: 3000, step: 'gemini', detail: (s) => ({ evidence: s.evidenceCount }) },
 ]
@@ -128,16 +130,35 @@ export function mockRunIsActive(state: MockRunState): boolean {
   return state.status !== 'done' && state.status !== 'degraded' && state.status !== 'failed'
 }
 
-/** Starts the run of the first investigation, once, when the page first asks for the incident. */
-export function ensureFirstMockRun(incidentId: string, investigationId: string, evidenceCount: number) {
+/** Called at each step of a run, with the run's state at that moment, before the stream says so. */
+export type MockRunStepHook = (step: Exclude<InvestigationStatus, 'queued'>, state: MockRunState) => void
+
+/** Whether the page's first read plays the first investigation (rerun-failed plays only a re-run). */
+export function firstMockRunPlays(): boolean {
   const scenario = mockRunScenario()
-  // rerun-failed: the first investigation is already finished; only a re-run plays.
-  if (firstRunStarted || scenario === null || scenario === 'rerun-failed') return
-  firstRunStarted = true
-  startMockRun(incidentId, investigationId, evidenceCount)
+  return scenario !== null && scenario !== 'rerun-failed'
 }
 
-export function startMockRun(incidentId: string, investigationId: string, evidenceCount: number) {
+/** Starts the run of the first investigation, once, when the page first asks for the incident. */
+export function ensureFirstMockRun(
+  incidentId: string,
+  investigationId: string,
+  evidenceCount: number,
+  onStep?: MockRunStepHook,
+  telemetry = 'live',
+) {
+  if (firstRunStarted || !firstMockRunPlays()) return
+  firstRunStarted = true
+  startMockRun(incidentId, investigationId, evidenceCount, onStep, telemetry)
+}
+
+export function startMockRun(
+  incidentId: string,
+  investigationId: string,
+  evidenceCount: number,
+  onStep?: MockRunStepHook,
+  telemetry = 'live',
+) {
   const scenario = mockRunScenario()
   if (scenario === null) return
   const state: MockRunState = {
@@ -148,6 +169,7 @@ export function startMockRun(incidentId: string, investigationId: string, eviden
     finishedAt: null,
     reason: null,
     evidenceCount: null,
+    telemetry,
   }
   runs.set(investigationId, state)
   connection = 'live'
@@ -171,6 +193,7 @@ export function startMockRun(incidentId: string, investigationId: string, eviden
         state.finishedAt = now
         state.reason = beat.reason ?? null
       }
+      onStep?.(beat.step, state)
       if (silent) return
       if (beat.step === 'done') {
         for (const rank of [1, 2]) {

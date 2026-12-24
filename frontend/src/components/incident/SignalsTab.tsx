@@ -114,8 +114,8 @@ export function SignalsTab({
       description={
         items && items.length > 0 && !waiting && !failed
           ? filtered
-            ? `${shown} of ${items.length} signals match. Times are UTC.`
-            : `${items.length} signals. Times are UTC.`
+            ? `${shown} of ${items.length} signals match. Times are IST.`
+            : `${items.length} signals. Times are IST.`
           : undefined
       }
       actions={

@@ -201,6 +201,16 @@ describe('countdown', () => {
     expect(actionPhase(a)).toBe('verifying')
   })
 
+  it('never shows more than the verification window, even with the browser clock behind the server', () => {
+    // INC-0019: deadline_at - started_at is 300 s, and the page read 5:01.
+    const v = verification({ started_at: '2026-12-13T13:48:39Z', deadline_at: deadline, timeout_s: 300 })
+    expect(countdown(v, started - 800)?.remainingS).toBe(300)
+    expect(countdown(v, started - 60_000)?.remainingS).toBe(300)
+    // Without timeout_s the window is deadline_at - started_at.
+    const noTimeout = verification({ started_at: '2026-12-13T13:48:39Z', deadline_at: deadline, timeout_s: null })
+    expect(countdown(noTimeout, started - 800)?.remainingS).toBe(300)
+  })
+
   it('is null without a deadline', () => {
     expect(countdown(verification({ deadline_at: null }), started)).toBeNull()
     expect(countdown(null, started)).toBeNull()

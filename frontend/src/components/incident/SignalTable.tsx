@@ -7,7 +7,6 @@
 import type { ReactNode } from 'react'
 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { formatUtcWindow } from '@/lib/evidenceFormat'
 import { formatLogCount, type LogCap } from '@/lib/logCap'
 import { DRAWER_ID, type SelectEvidence } from '@/lib/openEvidence'
 import { isPlainRowClick } from '@/lib/rowClick'
@@ -24,6 +23,7 @@ import {
   versionFacts,
 } from '@/lib/signalFacts'
 import { capitalize } from '@/lib/statusStyles'
+import { formatIstClock, formatIstWindow } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import type { EvidenceItem, EvidenceType } from '@/types/api'
 
@@ -47,14 +47,14 @@ interface RenderContext {
 
 const NONE = <span className="text-ink-muted">—</span>
 const orNone = (value: ReactNode | undefined | null) => (value === undefined || value === null || value === '' ? NONE : value)
-const clock = (iso: string | undefined) => (iso ? formatUtcWindow(iso, null) : undefined)
+const clock = (iso: string | undefined) => (iso ? formatIstClock(iso) : undefined)
 
 /** A server error is the one thing in a trace row that is red, as in the drawer's span table. */
 const isError = (status: string | number | undefined) => status === 'error' || Number(status) >= 500
 
 const COLUMNS: Record<EvidenceType, Column[]> = {
   change: [
-    { head: 'At (UTC)', render: (item) => orNone(formatUtcWindow(item.ts_start, item.ts_end)) },
+    { head: 'At (IST)', render: (item) => orNone(formatIstWindow(item.ts_start, item.ts_end)) },
     {
       head: 'Change',
       grow: true,
@@ -81,7 +81,7 @@ const COLUMNS: Record<EvidenceType, Column[]> = {
   ],
 
   version_split: [
-    { head: 'Window (UTC)', wide: true, render: (item) => orNone(formatUtcWindow(item.ts_start, item.ts_end)) },
+    { head: 'Window (IST)', wide: true, render: (item) => orNone(formatIstWindow(item.ts_start, item.ts_end)) },
     {
       head: 'Versions',
       grow: true,

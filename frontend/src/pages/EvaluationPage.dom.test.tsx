@@ -109,7 +109,7 @@ describe('results by system', () => {
     const table = screen.getByRole('table', { name: 'Results by system' })
     const heads = within(table).getAllByRole('columnheader').map((h) => h.textContent)
     expect(heads[0]).toBe('Measure')
-    expect(heads[1]).toContain('RootTrace')
+    expect(heads[1]).toContain('Hypocenter')
     expect(heads[2]).toContain('Raw-log baseline (B1)')
   })
 })
@@ -119,7 +119,7 @@ describe('failures', () => {
     setup()
     await screen.findByText(/put the right cause first/)
     expect(heading(/Failures/).textContent).toMatch(/16 runs failed/)
-    expect(screen.getByText(/5 for RootTrace, 11 for Raw-log baseline \(B1\)/)).toBeTruthy()
+    expect(screen.getByText(/5 for Hypocenter, 11 for Raw-log baseline \(B1\)/)).toBeTruthy()
   })
 
   it('show one row per run and system, with all its reasons together', async () => {
@@ -128,7 +128,7 @@ describe('failures', () => {
     const list = screen.getByRole('list', { name: 'Failed runs' })
     const items = within(list).getAllByRole('listitem').filter((li) => li.parentElement === list)
     expect(items).toHaveLength(16)
-    const mine = items.filter((li) => li.textContent?.includes('r-20261207-002') && li.textContent.includes('RootTrace'))
+    const mine = items.filter((li) => li.textContent?.includes('r-20261207-002') && li.textContent.includes('Hypocenter'))
     expect(mine).toHaveLength(1)
     const reasons = within(mine[0]).getAllByRole('listitem').map((li) => li.textContent)
     expect(reasons).toHaveLength(3)
@@ -140,7 +140,7 @@ describe('failures', () => {
     await screen.findByText(/put the right cause first/)
     const list = screen.getByRole('list', { name: 'Failed runs' })
     const items = within(list).getAllByRole('listitem').filter((li) => li.parentElement === list)
-    const systems = items.map((li) => (li.textContent?.includes('RootTrace') ? 'ours' : 'baseline'))
+    const systems = items.map((li) => (li.textContent?.includes('Hypocenter') ? 'ours' : 'baseline'))
     expect(systems).toEqual([...Array(5).fill('ours'), ...Array(11).fill('baseline')])
   })
 

@@ -11,6 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { useAiTimes } from '@/lib/aiTextTimes'
 import { hasUnlistedChip } from '@/lib/unlistedChip'
 import type {
   CitationVerification,
@@ -106,6 +107,7 @@ export function UncertaintyPanel({
   validEvidenceIds,
   onSelectEvidence,
 }: UncertaintyPanelProps) {
+  const aiTimes = useAiTimes()
   const missing = investigation.hypotheses.flatMap((h) =>
     (h.missing_evidence ?? []).map((item) => ({
       rank: h.rank,
@@ -163,7 +165,7 @@ export function UncertaintyPanel({
                 <span className="mr-2 text-[13px] text-ink-muted">
                   Rank {item.rank}, <span translate="no">{item.service}</span>
                 </span>
-                {item.text}
+                {aiTimes(item.text)}
               </li>
             ))}
           </ul>

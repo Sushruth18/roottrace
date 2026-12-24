@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type RefObject } from 'react'
+import { useRef, useState, type FormEvent, type RefObject } from 'react'
 import { CheckIcon, CircleIcon } from 'lucide-react'
 
 import { DiffView } from '@/components/actions/DryRunPanel'
@@ -51,6 +51,7 @@ export function ApprovalDialog({
   fromRun = null,
 }: ApprovalDialogProps) {
   const noun = actionNoun(action.action_id)
+  const titleRef = useRef<HTMLHeadingElement>(null)
   return (
     <Dialog
       open={open}
@@ -61,11 +62,19 @@ export function ApprovalDialog({
     >
       <DialogContent
         className="max-h-[90vh] grid-cols-1 overflow-y-auto overscroll-contain sm:max-w-xl [&_*]:min-w-0"
+        onOpenAutoFocus={(event) => {
+          // First focus on the title: a screen reader starts from what this dialog is, and Tab goes on from
+          // the top instead of from the diff box half-way down.
+          event.preventDefault()
+          titleRef.current?.focus()
+        }}
         onCloseAutoFocus={(event) => {
           // Radix only refocuses a DialogTrigger, and this dialog is opened by a plain button.
           event.preventDefault()
+          // After a success the card brings its progress into view itself (once, and not if the person
+          // scrolls first), so this focus must not scroll the page somewhere else.
           const next = (succeeded ? focusAfterSuccess() : null) ?? opener.current
-          next?.focus()
+          next?.focus({ preventScroll: succeeded })
         }}
       >
         <DialogHeader>
@@ -74,7 +83,9 @@ export function ApprovalDialog({
               {fromRun}
             </p>
           ) : null}
-          <DialogTitle>Approve {noun}</DialogTitle>
+          <DialogTitle ref={titleRef} tabIndex={-1} className="outline-none">
+            Approve {noun}
+          </DialogTitle>
           <DialogDescription>
             This approves the exact action below and starts it straight away. The approval is a
             signed token bound to the dry-run result; the executor accepts nothing else.

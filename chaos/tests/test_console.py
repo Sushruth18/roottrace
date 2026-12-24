@@ -5,6 +5,7 @@ Runs with fastapi + httpx (make console-test); make chaos-test skips this file w
 """
 
 import json
+import re
 import socket
 import sys
 from datetime import datetime
@@ -720,6 +721,36 @@ def test_console_source_boundaries():
         if path.suffix == ".html":
             assert "http://" not in text.replace("http://www.w3.org/2000/svg", ""), path
             assert "https://" not in text, path
+
+
+def test_fonts_are_served_and_nothing_else(client):
+    html = client.get("/").text
+    urls = set(re.findall(r'url\("(/fonts/[^"]+)"\)', html))
+    assert len(urls) == 2
+    for url in urls:
+        response = client.get(url)
+        assert response.status_code == 200, url
+        assert response.headers["content-type"] == "font/woff2"
+        assert response.content[:4] == b"wOF2"
+    assert client.get("/fonts/archivo-OFL.txt").status_code == 404
+    assert client.get("/fonts/..%2Findex.html").status_code == 404
+
+
+def test_page_shows_hypocenter_but_keeps_the_cluster_name(client):
+    html = client.get("/").text
+    pattern = re.search(r"const brand = .*\.replace\(/(.+?)/g, PRODUCT\)", html).group(1)
+    product = re.search(r'const PRODUCT = "(.+?)"', html).group(1)
+
+    def brand(text):
+        return re.sub(pattern, product, text)
+
+    assert brand(catalog.BY_ID["catalog-rollout"]["symptom"]) == (
+        "none: a coincidental change that Hypocenter should rule out.")
+    # The real kube context: error messages must name what exists.
+    assert brand('context "kind-roottrace" does not exist') == (
+        'context "kind-roottrace" does not exist')
+    # The old name is written nowhere on the page except in brand()'s own pattern.
+    assert html.replace(pattern, "").count("RootTrace") == 0
 
 
 def test_lasts_from_params():

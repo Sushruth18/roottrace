@@ -3,7 +3,8 @@ import { Link } from 'react-router'
 import { Badge } from '@/components/ui/badge'
 import { PLACEMENT_LABELS, alertPlacement } from '@/lib/alertGrouping'
 import { alertSeverityLook } from '@/lib/inboxView'
-import { SEVERITY_LABELS, formatUtcTimestamp, isActiveIncident } from '@/lib/statusStyles'
+import { SEVERITY_LABELS, isActiveIncident } from '@/lib/statusStyles'
+import { formatIstDateTime } from '@/lib/time'
 import type { Alert, IncidentStatus } from '@/types/api'
 
 interface AlertRowProps {
@@ -39,7 +40,7 @@ export function AlertRow({ alert, incidentStatus, now }: AlertRowProps) {
       {alert.summary ? <p className="text-sm wrap-anywhere text-muted-foreground">{alert.summary}</p> : null}
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
-        <span className="text-muted-foreground">{formatUtcTimestamp(alert.started_at)}</span>
+        <span className="text-muted-foreground">{formatIstDateTime(alert.started_at)}</span>
         {placement.kind === 'incident' ? (
           <Link to={`/incidents/${placement.incidentId}`} translate="no" className="text-primary hover:underline">
             {placement.incidentId}

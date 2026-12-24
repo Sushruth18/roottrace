@@ -112,7 +112,7 @@ describe('groups', () => {
     // baseline mean 0, peak = window.max 0.186, onset 10:08:00Z
     expect(within(row).getByText('0%')).toBeTruthy()
     expect(within(row).getByText('18.6%')).toBeTruthy()
-    expect(within(row).getByText('10:08:00Z')).toBeTruthy()
+    expect(within(row).getByText('15:38:00')).toBeTruthy()
     expect(metric.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
       'ID',
       'Service',

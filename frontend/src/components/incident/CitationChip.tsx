@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from 'react'
 import { AlertTriangleIcon, CheckIcon, GitCommitHorizontalIcon, XIcon } from 'lucide-react'
 
 import { useEvidenceTrigger, type SelectEvidence } from '@/lib/openEvidence'
+import { useAiTimes } from '@/lib/aiTextTimes'
 import { cn } from '@/lib/utils'
 import type { CitationVerification } from '@/types/api'
 
@@ -38,7 +39,7 @@ function chipState(verification: CitationVerification | undefined, contradicts: 
 }
 
 const CHIP =
-  'inline-flex h-6 shrink-0 items-center gap-1 rounded-chip border-[1.5px] px-1.5 align-baseline font-mono text-[13px] font-medium whitespace-nowrap text-ink transition-[background-color,transform] duration-[120ms] hover:bg-link-tint active:translate-y-px aria-expanded:bg-link-tint aria-expanded:outline-2 aria-expanded:outline-offset-1 aria-expanded:outline-link aria-expanded:outline-solid'
+  'inline-flex h-6 shrink-0 items-center gap-1 rounded-chip border-[1.5px] px-1.5 align-baseline font-mono text-[13px] font-medium whitespace-nowrap text-ink transition-[background-color,translate] duration-[120ms] hover:bg-link-tint active:translate-y-px aria-expanded:bg-link-tint aria-expanded:outline-2 aria-expanded:outline-offset-1 aria-expanded:outline-link aria-expanded:outline-solid'
 
 export interface CitationChipProps {
   evidenceId: string
@@ -140,6 +141,7 @@ interface MechanismTextProps {
  * Model text with evidence IDs as chips. IDs not in the evidence list (or
  * hallucinated) render as nothing; a bracket group with no chips left vanishes.
  * With `keepUnknown`, an ID that is not in the list stays as plain text instead.
+ * UTC times in the text are shown in IST (`useAiTimes`, on the incident's day); the text itself is not changed.
  */
 export function MechanismText({
   text,
@@ -151,6 +153,8 @@ export function MechanismText({
   reference = false,
   keepUnknown = false,
 }: MechanismTextProps) {
+  const aiTimes = useAiTimes()
+  text = aiTimes(text)
   const nodes: ReactNode[] = []
   let lastIndex = 0
 
@@ -194,12 +198,23 @@ export function MechanismText({
       before = before.replace(/\s+$/, '')
     }
     if (before) nodes.push(before)
+    // Punctuation right after the run stays on the line of its last chip, never alone at a line start.
+    const trailing = chips.length > 0 ? (/^[.,;:!?)\]]+/.exec(text.slice(index + run.length))?.[0] ?? '') : ''
     chips.forEach((chip, i) => {
       if (i > 0) nodes.push(' ')
-      nodes.push(chip)
+      nodes.push(
+        trailing && i === chips.length - 1 ? (
+          <span key={`keep-${index}`} data-keep-with-chip="" className="whitespace-nowrap">
+            {chip}
+            {trailing}
+          </span>
+        ) : (
+          chip
+        ),
+      )
     })
 
-    lastIndex = index + run.length
+    lastIndex = index + run.length + trailing.length
   }
 
   if (lastIndex < text.length) {

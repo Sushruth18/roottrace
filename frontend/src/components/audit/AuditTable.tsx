@@ -5,7 +5,8 @@ import { Link } from 'react-router'
 import { ScrollBox } from '@/components/layout/ScrollBox'
 import { Button } from '@/components/ui/button'
 import { auditEntryLink } from '@/lib/auditView'
-import { formatUtcTimestamp } from '@/lib/statusStyles'
+
+import { formatIstDateTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import type { AuditLogEntry } from '@/types/api'
 
@@ -49,7 +50,7 @@ function AuditRow({ entry, defaultExpanded }: { entry: AuditLogEntry; defaultExp
           </Button>
         </td>
         <td role="cell" className={cn(CELL, 'whitespace-nowrap text-muted-foreground')}>
-          <time dateTime={entry.at}>{formatUtcTimestamp(entry.at)}</time>
+          <time dateTime={entry.at}>{formatIstDateTime(entry.at)}</time>
         </td>
         <td role="cell" className={cn(CELL, 'text-foreground max-md:text-right')}>
           {entry.actor}
@@ -112,6 +113,7 @@ function AuditRow({ entry, defaultExpanded }: { entry: AuditLogEntry; defaultExp
                   </Detail>
                 ) : null}
               </dl>
+              <p className="text-[13px] text-muted-foreground">Payload and hashes as stored, in UTC.</p>
               <pre
                 aria-label={`Payload of entry ${entry.id}`}
                 tabIndex={0}
@@ -137,7 +139,7 @@ export function AuditTable({ entries, expandAll = false }: { entries: AuditLogEn
             <th role="columnheader" scope="col" className="w-10 px-2 py-2">
               <span className="sr-only">Details</span>
             </th>
-            {['Time (UTC)', 'Actor', 'Event', 'Entity', 'Entity ID'].map((name) => (
+            {['Time (IST)', 'Actor', 'Event', 'Entity', 'Entity ID'].map((name) => (
               <th
                 key={name}
                 role="columnheader"

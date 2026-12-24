@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from '@/lib/brand'
 import type {
   ActionRecord,
   Alert,
@@ -401,11 +402,11 @@ export const s7ExampleAnswer: InvestigationResult = {
       mechanism:
         'Payment 1.5.0 mishandles amounts in zero-decimal currencies, raises a rounding error, returns 500 to order, and order returns 5xx to gateway on checkout.',
       supporting_evidence: [
-        { evidence_id: 'E-C-002', claim: 'payment image changed 1.4.0 -> 1.5.0 at 10:07:12.' },
-        { evidence_id: 'E-M-004', claim: 'payment 5xx ratio rose from 0 to about 18% from 10:08.' },
+        { evidence_id: 'E-C-002', claim: 'payment image changed 1.4.0 -> 1.5.0 at 10:07:12Z.' },
+        { evidence_id: 'E-M-004', claim: 'payment 5xx ratio rose from 0 to about 18% from 10:08Z.' },
         {
           evidence_id: 'E-L-002',
-          claim: 'A new error template about currency rounding appeared at 10:07:41, only on 1.5.0 pods.',
+          claim: 'A new error template about currency rounding appeared at 10:07:41Z, only on 1.5.0 pods.',
         },
         {
           evidence_id: 'E-T-003',
@@ -438,7 +439,7 @@ export const s7ExampleAnswer: InvestigationResult = {
       supporting_evidence: [
         {
           evidence_id: 'E-C-001',
-          claim: 'catalog image changed 2.3.0 -> 2.3.1 at 10:05:10, shortly before errors.',
+          claim: 'catalog image changed 2.3.0 -> 2.3.1 at 10:05:10Z, shortly before errors.',
         },
       ],
       contradicting_evidence: [
@@ -489,7 +490,7 @@ export const s7ExampleAnswer: InvestigationResult = {
     target: 'payment',
     rationale: '1.4.0 served the same traffic without errors (E-V-001).',
     expected_effect:
-      'payment, order and gateway 5xx ratios return to their pre-10:07 baseline within two minutes.',
+      'payment, order and gateway 5xx ratios return to their pre-10:07Z baseline within two minutes.',
     risk: 'low',
   },
 }
@@ -1327,6 +1328,6 @@ export const s7EvalResults: EvalResults = {
   threats: [
     'Small core set (~10-12 fault runs): a single run shifts top-1 accuracy by ~10 percentage points.',
     'WSL wall-clock drift (~7.5% during capture) makes short sub-second span durations unreliable.',
-    'B1 confidence is the raw model label whereas RT confidence reflects verification and agreement.',
+    `B1 confidence is the raw model label whereas ${PRODUCT_NAME} confidence reflects verification and agreement.`,
   ],
 }

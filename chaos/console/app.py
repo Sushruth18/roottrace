@@ -1,6 +1,7 @@
 """ShopLite console: FastAPI on 127.0.0.1:8090 (make console). See docs/console.md.
 
 GET  /                         the page (static/index.html; no CDN, no build)
+GET  /fonts/{name}             the page's two fonts (static/fonts/; nothing else is served)
 GET  /api/status               per-service health, loadgen, alerts, active fault, alert profile
 GET  /api/series?service=x     last 10 min of rps / 5xx ratio / p95 (15 s step); all without x
 GET  /api/events               last 30 events and the demo timeline
@@ -37,6 +38,7 @@ from .state import StateStore
 ROOT = Path(__file__).resolve().parents[2]
 CONSOLE_DIR = ROOT / ".local" / "console"
 STATIC = Path(__file__).resolve().parent / "static"
+FONTS = ("archivo-latin-wdth-normal.woff2", "jetbrains-mono-latin-wght-normal.woff2")
 log = logging.getLogger("console")
 OptionalBody = Annotated[dict | None, Body()]
 
@@ -107,6 +109,13 @@ def create_app(*, sources: Sources | None = None, backend: Any = None,
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
         return FileResponse(STATIC / "index.html", headers={"cache-control": "no-store"})
+
+    @app.get("/fonts/{name}", include_in_schema=False)
+    def font(name: str) -> FileResponse:
+        if name not in FONTS:
+            raise HTTPException(404, "no such font")
+        return FileResponse(STATIC / "fonts" / name, media_type="font/woff2",
+                            headers={"cache-control": "max-age=86400"})
 
     @app.get("/api/status")
     def status() -> dict:

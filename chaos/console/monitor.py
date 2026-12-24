@@ -460,7 +460,7 @@ class Monitor:
             events.append({
                 "at": iso(opened), "kind": "incident", "service": services[0] if services else None,
                 "incident_id": ident, "status": incident.get("status"),
-                "text": f"RootTrace opened {ident}: {incident.get('title') or ''} "
+                "text": f"Hypocenter opened {ident}: {incident.get('title') or ''} "
                         f"({incident.get('alert_count', 0)} alert(s))"})
         return events, True
 

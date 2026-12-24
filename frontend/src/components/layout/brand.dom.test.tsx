@@ -29,7 +29,7 @@ describe('the product name constant', () => {
   it('is the name in the header', () => {
     render(shell(<TopNav />))
     expect(screen.getByRole('link', { name: 'Acme Tracer' })).toBeTruthy()
-    expect(screen.queryByText('RootTrace')).toBeNull()
+    expect(screen.queryByText('Hypocenter')).toBeNull()
   })
 
   it('is the name in the page title', () => {

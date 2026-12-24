@@ -10,11 +10,14 @@
  *  - the investigation started and finished (started_at, finished_at: how it ended is true at the end),
  *  - a person reviewed a hypothesis (review.at),
  *  - an action was proposed (created_at), decided (latest_approval.created_at), executed (executed_at)
- *    and verified (verified_at, with the check's own outcome).
+ *    and its check ended (verified_at when it passed; the backend sets that only then, so a check that
+ *    ended not verified or unknown is read from verification.finished_at), with the check's own outcome.
  * If the API does not give a moment, there is no entry for it.
  */
 
+import { approverName, peopleById } from '@/lib/people'
 import { actionNoun, capitalize, humanize } from '@/lib/statusStyles'
+import { formatIstDate, istDayKey } from '@/lib/time'
 import { TRUST_LINES } from '@/lib/trustLine'
 import type { ActionRecord, Alert, EvidenceItem, Investigation, Service } from '@/types/api'
 
@@ -66,10 +69,7 @@ export function buildTimeline({ alerts, investigation, actions, evidence }: Time
     })
   }
 
-  const names = new Map<string, string>()
-  for (const hypothesis of investigation?.hypotheses ?? []) {
-    if (hypothesis.review) names.set(hypothesis.review.user.id, hypothesis.review.user.name)
-  }
+  const people = peopleById([investigation])
 
   if (investigation) {
     const { started_at: startedAt, finished_at: finishedAt } = investigation
@@ -154,13 +154,14 @@ export function buildTimeline({ alerts, investigation, actions, evidence }: Time
 
     const approval = action.latest_approval
     if (approval && isTime(approval.created_at)) {
-      const by = names.get(approval.user_id) ?? `user ${approval.user_id.slice(0, 8)}`
+      const by = approverName(people, approval.user_id)
       const verb = { approve: 'approved', block: 'blocked', cancel: 'cancelled' }[approval.decision]
       entries.push({
         ...base,
         id: `action-approval-${action.id}`,
         at: approval.created_at,
-        headline: `${noun} ${verb} by ${by}`,
+        // With no name, no one is named: the row's own time says when.
+        headline: by ? `${noun} ${verb} by ${by}` : `${noun} ${verb}`,
         details: present(approval.reason) ? [approval.reason] : undefined,
       })
     }
@@ -184,7 +185,8 @@ export function buildTimeline({ alerts, investigation, actions, evidence }: Time
     }
 
     const verification = action.verification
-    if (isTime(action.verified_at) && verification?.outcome) {
+    const checkEnded = action.verified_at ?? verification?.finished_at
+    if (isTime(checkEnded) && verification?.outcome) {
       const passed = verification.outcome === 'verified'
       const status = verification.hypothesis_status
       const standing =
@@ -195,7 +197,7 @@ export function buildTimeline({ alerts, investigation, actions, evidence }: Time
       entries.push({
         ...base,
         id: `action-verified-${action.id}`,
-        at: action.verified_at,
+        at: checkEnded,
         headline: passed
           ? `${noun} verified on ${action.target}`
           : verification.outcome === 'not_verified'
@@ -208,8 +210,8 @@ export function buildTimeline({ alerts, investigation, actions, evidence }: Time
   }
 
   // Oldest first. Array.sort is stable, so entries of one moment keep the order they were added in:
-  // for an action that is the order of its life. A time with an offset is rewritten in UTC, so the clock
-  // and the day lines, which read the string, say UTC; one already in UTC keeps its full precision.
+  // for an action that is the order of its life. A time with an offset is rewritten in UTC, so every `at`
+  // is one kind of string; one already in UTC keeps its full precision. The page shows them in IST.
   return entries
     .map((entry) => (/Z$/i.test(entry.at) ? entry : { ...entry, at: new Date(entry.at).toISOString() }))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
@@ -218,7 +220,7 @@ export function buildTimeline({ alerts, investigation, actions, evidence }: Time
 // ---- Layout: days and gaps ----------------------------------------------------------------------
 
 export type TimelineRow =
-  | { type: 'day'; date: string }
+  | { type: 'day'; date: string } // the IST date, "13 Dec 2026"
   | { type: 'gap'; label: string }
   | { type: 'entry'; entry: TimelineEntry }
 
@@ -240,17 +242,17 @@ export function formatGap(ms: number): string | null {
   return `${parts.filter(([n]) => n !== 0).map(([n, unit]) => `${n} ${unit}`).join(' ')} later`
 }
 
-/** The entries with a date line where the day changes and a gap line where a long wait fell between two. */
+/** The entries with a date line where the IST day changes and a gap line where a long wait fell between two. */
 export function withGaps(entries: readonly TimelineEntry[]): TimelineRow[] {
   const rows: TimelineRow[] = []
   let previous: TimelineEntry | null = null
   for (const entry of entries) {
-    const day = entry.at.slice(0, 10)
+    const day = istDayKey(entry.at)
     if (previous) {
       const gap = formatGap(Date.parse(entry.at) - Date.parse(previous.at))
       if (gap) rows.push({ type: 'gap', label: gap })
     }
-    if (!previous || previous.at.slice(0, 10) !== day) rows.push({ type: 'day', date: day })
+    if (!previous || istDayKey(previous.at) !== day) rows.push({ type: 'day', date: formatIstDate(entry.at) })
     rows.push({ type: 'entry', entry })
     previous = entry
   }

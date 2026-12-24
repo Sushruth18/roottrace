@@ -1,6 +1,6 @@
 ---
 # gstack: design-md-format=spec
-name: RootTrace Control room
+name: Hypocenter Control room
 description: A bright incident board of white tiles on a cool grey floor, built to be read from the back of a room; one answer, sized like an answer, with trust drawn as a line that hardens.
 colors:
   floor: "#DDE2E7"
@@ -184,7 +184,7 @@ components:
     textColor: "{colors.ink}"
 ---
 
-# RootTrace Control room
+# Hypocenter Control room
 
 The approved preview is `~/.gstack/projects/Sushruth18-roottrace/designs/design-system-20261215/preview.html`. Every value in the front matter comes from that page's CSS. Its contrast table is computed live from the same tokens.
 
@@ -192,7 +192,7 @@ The approved preview is `~/.gstack/projects/Sushruth18-roottrace/designs/design-
 
 **Creative North Star:** a control-room status board: bright, large and calm. The answer is the biggest thing on screen, and trust is a line you can see harden.
 
-**Product context:** RootTrace turns a Kubernetes alert storm into one incident with a ranked, cited, verified root cause and a remediation a person approves. It is used by SREs and on-call engineers. It is a hackathon prototype for Code Red 2026 (PS-02), shown to judges, most likely on a projector. Never describe it as autonomous or production-ready.
+**Product context:** Hypocenter turns a Kubernetes alert storm into one incident with a ranked, cited, verified root cause and a remediation a person approves. It is used by SREs and on-call engineers. It is a hackathon prototype for Code Red 2026 (PS-02), shown to judges, most likely on a projector. Never describe it as autonomous or production-ready.
 
 **Mode per surface:**
 - Incident board: operate. It is dense and scannable, and the answer leads.
@@ -243,7 +243,7 @@ Expose the rest through `@theme inline` as `--color-cobalt`, `--color-link`, `--
 - The diff colours become `diff-bg`, `diff-removed` and `diff-added`.
 - Shadows become `--rt-shadow-raise` and `--rt-shadow-drawer`. Light: `0 10px 24px -14px rgba(15,19,24,.35)` and `-24px 0 48px -28px rgba(15,19,24,.45)`. Night: `0 12px 28px -14px rgba(0,0,0,.7)` and `-24px 0 48px -24px rgba(0,0,0,.75)`.
 
-The only hex left anywhere is inside the two token blocks.
+The only hex left anywhere is inside the token blocks (light, night, and the landing page's fixed palette), and in `public/favicon.svg`, which cannot read tokens (see Name and logo).
 
 ### Roles
 
@@ -261,7 +261,7 @@ It appears in exactly three places:
 
 1. **Verified citation chips.** The chip's border and check icon are green once the citation verifier has confirmed that the evidence ID exists and backs the claim. The ID text stays ink.
 2. **The Verified badge** in the evidence drawer. It shows when every citation of that item passed the check. The border and icon are green and the label is ink.
-3. **The confirmed-by-remediation trust line**, the 3.5px solid green line on the answer tile, plus the matching status tag. It appears only after the executor ran the approved action and the post-check showed the symptom gone.
+3. **The confirmed-by-remediation trust line**, the 3.5px solid green line on the answer tile, plus the matching status tag and the action card's finished message (its 3.5px left border and check icon; its text stays ink). It appears only after the executor ran the approved action and the post-check showed the symptom gone.
 
 Never green:
 - Any text, including a hypothesis, summary, lede or claim, whoever wrote it.
@@ -414,13 +414,24 @@ Nothing goes below h3. Dialogs have their own h2 title.
 - **Control radius 8px:** buttons and inputs, including the 32px icon buttons (user menu, theme switch).
 - **Chip and badge radius 6px.**
 - **Map nodes:** 7px in viewBox units.
-- **Circles** only for pipeline step dots.
+- **Circles** only for pipeline step dots and the logo's origin dot.
 
 ## Components
 
+### Name and logo
+- **Name:** Hypocenter. One capital letter, "-center" spelling. Every visible name and every page title reads it from `PRODUCT_NAME` in `src/lib/brand.ts`; `index.html` gets it at build time. Never type it anywhere else.
+- **Meaning:** a seismic trace with one spike, and a dot below it. The spike is what people see (the alert storm); the dot is where it started (the root cause).
+- **Shapes:** `components/layout/Logo.tsx`, a 24-unit viewBox: the trace `M1.5 12.2H7l5-8.8 5 8.8h5.5` (no fill, 3 stroke, miter limit 6, butt ends) and the dot at 12, 18.4, radius 3. Use the component; never redraw them.
+- **Colours:** the trace is `ink` (it takes the text colour around it), the dot is `link`, in both themes. The browser tab icon (`public/favicon.svg`) is the same mark in white on a cobalt `#1747E0` square with 7/32 corners, and `public/apple-touch-icon.png` (180px) is rendered from it with square corners, because iOS rounds them itself. No other colours.
+- **Size:** 16px minimum. 24px in the app's header, 28px on the landing page (with the name at 20px), 40px on the 404 page.
+- **Clear space:** one dot (a quarter of the logo's size) on every side, with nothing else inside it.
+- **Where:** the app's header, the landing page's header, the 404 page, the tab icon and the share image, nowhere else. The app has no loading screen of its own today; if one is added, it may show the logo too.
+- **Header:** the logo, then the name in the wordmark style (16px, 700, `ink`, underline on hover), as one link to the landing page (`/`), in the app and on the landing page alike. The Inbox is reached from the nav's Inbox link. Its accessible name is the name; the svg is `aria-hidden`. The logo is moved down 0.5px so it overhangs the name's cap height and baseline equally. At 390px both still fit on the header's first row. Should they ever not fit, show the logo alone and keep the name as the link's accessible name.
+- **Don't:** no other colours, no effects (shadow, glow, gradient, outline) and no animation. Never green. No blast imagery: no shock rings, rays, cracks or explosions.
+
 ### Tile
 - White (night: `tile-night`) with a 1px `line` border, 18px radius and 24px padding.
-- Its heading is h2 at the top left, with any meta (for example "Window 10:00 to 10:14Z") at the top right in muted label size.
+- Its heading is h2 at the top left, with any meta (for example "Window 15:30 to 15:44 IST") at the top right in muted label size.
 
 ### Answer tile and the trust ladder
 - The tile's border is an SVG rect drawn over it, so the dash pattern, width and colour can animate.
@@ -448,9 +459,9 @@ Each state also has a text tag in the meta row, with the same border and the sta
 ### Failed re-run
 - When the latest run ended without an answer (failed, or degraded with no hypotheses), the answer slot shows that run's failure tile first, then the earlier run's answer below it.
 - The earlier run is the newest other run that finished done or degraded, from `GET /api/incidents/{id}/investigations`, with its detail from `GET /api/investigations/{id}`. Nothing is fetched unless the latest run ended without an answer.
-- The earlier answer is the same answer tile, read-only: a first line "From the earlier run, started <UTC time>", its own status tag, trust line, "Written by" and "What we don't know", and **no Review button and no review or approval controls**. Its accessible name is "Earlier answer, hypothesis 1", so it is never taken for the current answer.
+- The earlier answer is the same answer tile, read-only: a first line "From the earlier run, started <IST time>", its own status tag, trust line, "Written by" and "What we don't know", and **no Review button and no review or approval controls**. Its accessible name is "Earlier answer, hypothesis 1", so it is never taken for the current answer.
 - Its chips open the drawer on the earlier run's evidence; the drawer's "Cited by" follows that run too.
-- **Everything else that still comes from an earlier run says so**, with the same words and time as the earlier answer's first line ("From the earlier run, started <UTC time>", one function, `earlierRunLabel`), in 13px bold ink:
+- **Everything else that still comes from an earlier run says so**, with the same words and time as the earlier answer's first line ("From the earlier run, started <IST time>", one function, `earlierRunLabel`), in 13px bold ink:
   - the service map: the origin drawn is the earlier answer's service (the corrected one, if a person corrected it), with "Likely origin: From the earlier run, started …" under the graph, and the same words in the graph's `aria-label`. The topology's own origin is not drawn then: the backend takes it from the latest run's rank 1, which this run does not have. With no earlier answer, no origin is drawn.
   - the proposed action, on the Diagnosis tab's tile, on the Actions tab's card and in its approval dialog. An action belongs to the run in its `investigation_id`; an action of an older run takes that run's start time, from the run list. An action whose `investigation_id` is missing, or is the latest run, has no label: nothing is guessed. Dry-run and approval work as before, as far as the backend allows them; the card's "Written by" is the earlier run's model.
 - None of these labels shows unless the latest run ended without an answer.
@@ -494,6 +505,7 @@ Each state also has a text tag in the meta row, with the same border and the sta
 - Libraries that set `outline: none` on themselves (the tab list, toasts) get the same ring back.
 - A dropdown option under the pointer shows its highlight only, no ring. Dropdowns move focus to whatever the pointer is over, so the ring would follow the mouse.
 - The drawer title that takes focus on first open (see Evidence drawer) shows this same ring whenever the browser matches it to `:focus-visible`, which is after a keyboard open. After a mouse open the browser usually does not match it, so there is usually no ring. The title has no override of its own.
+- **Dialog titles take first focus without a ring.** When a dialog opens, its title takes focus from code (`tabindex="-1"`), so reading starts there. It is not a control, so it shows no ring, after a keyboard open too: `[data-slot='dialog-title']:focus-visible { outline: none }` in `index.css`. The evidence drawer title is not a dialog title and keeps its ring (the bullet above).
 
 ### Buttons
 - **Primary:** cobalt fill and `on-cobalt` text, 40px tall, 700 weight, 8px radius. Hover goes to `cobalt-hover` over 120ms, and press moves it down 1px. Cobalt stays as the primary colour.
@@ -506,6 +518,12 @@ Each state also has a text tag in the meta row, with the same border and the sta
 - The approve button stays disabled until the dry-run has returned and the person has typed the target's name exactly.
 - The dry-run result and the diff (`diff-bg`, removed in `diff-removed`, added in bold `diff-added`) sit above the input.
 - There is no business logic in the browser. The gate reflects state the API returns.
+
+### Action card
+- **Who decided:** the person's name, matched by user id to the name a hypothesis review carries (`src/lib/people.ts`, shared with the Timeline): "Approved by SK (dev) at …". With no name it says when, not who: "Approved at 13 Dec 2026, 19:14:43 IST" (and "Blocked at …", "Cancelled at …"); the Timeline's line is "Rollback approved", its row's time saying when. Never an ID.
+- **While executing:** the status line says what the executor is doing (a rollback: "Rolling payment back to revision 27 and waiting for its new pods to be ready"), with "Since approval" and the elapsed time beside it in mono. The time ticks; the status line does not.
+- **While verifying:** "Time left to verify" never shows more than the whole window (`timeout_s`, else `deadline_at - started_at`). "Still blocking" lists the last failed check's problems only while `healthy_since` is not set.
+- **When verified:** a finished message at the top of the card, under its title: what was done, that the services recovered and how long they held, the time from the incident's first alert to verified (left out if either moment is missing), the check's own words, that recovery does not prove the action is why, and that the incident closes by itself about 10 minutes after its alerts stop. Not verified, unknown and failed stay in the outcome block lower down, never green.
 
 ### Evidence drawer (non-modal)
 - A right-side overlay, `min(480px, 100vw)` wide. It is a **complementary landmark**: `<aside aria-label="Evidence detail">`.
@@ -552,7 +570,8 @@ Each state also has a text tag in the meta row, with the same border and the sta
 
 ### Alert storm tile
 - **While firing:** the count is shown at count size in `critical-text`, with alert rows landing one by one (time, severity icon, name, service, detail). Severity is shown by icon shape (filled square for critical, triangle for warning) as well as colour.
-- **After the collapse:** "1 incident" in ink, plus one sentence saying how many alerts from which services were grouped into which incident, and which services stayed quiet.
+- **After the collapse:** "1 incident" in ink, plus one sentence saying how many alerts from which services were grouped into which incident, and which services stayed quiet. While any of the incident's alerts still fires it says "No alerts from … so far" instead: more can still join.
+- The page reads the incident again every 5 seconds until it is resolved (the event stream sends nothing when an alert joins), so the count and the services catch up. The Inbox reads its incidents, alerts and counts every 5 seconds too; rows already shown stay, so focus and scroll stay where they are.
 
 ### Degraded banner
 - `warning-tint` fill with ink text and a warning icon, across the top of the board.
@@ -582,7 +601,23 @@ A stepper in the incident header: Queued, Collecting, Scoring, Gemini, Verifying
 - It shows the theme a click switches to (a moon in light, a sun in dark). Its name says the same: "Switch to dark theme" or "Switch to light theme".
 - There is no System option. Light and dark only, light by default.
 - Switching adds a `switching` class to `<html>` for one frame to suppress transitions, so colours don't animate.
-- The `theme-color` meta tag (the phone's browser bar) follows the theme: ThemeProvider sets it to the `--rt-tile` value of the theme in use, read from the token.
+- The `theme-color` meta tag (the phone's browser bar) follows the theme, except on the landing page, which has its own: ThemeProvider sets it to the `--rt-tile` value of the theme in use, read from the token.
+
+### Times
+- **Every time on the site is IST (Asia/Kolkata)**, whatever the computer's own zone is: app pages and the mocks alike. Never "Z", never UTC, never the browser's local time. The API stores and sends UTC; only what is shown changes.
+- **One formatter, `src/lib/time.ts`.** Nothing else turns a timestamp into text (no `toISOString().slice`, no `toLocaleString` on a date):
+  - `formatIstDateTime`: "23 Dec 2026, 21:00:38 IST", the default for a moment.
+  - `formatIstTime`: "21:00:38 IST", where the date is clear from what is around it (a sentence about one day, the storm's alert list).
+  - `formatIstClock` and `formatIstWindow`: "21:00:38" and "17:51:51 – 17:52:50", only in a column, heading or note that says IST ("At (IST)", "Times are IST.").
+  - `formatIstDate`: "23 Dec 2026", for day lines.
+  - The day is the IST day: the Timeline's day lines change at midnight IST, not midnight UTC. Month names are fixed English ("Sep", never "Sept"); the day has no leading zero; the hour runs 00 to 23.
+- **UTC times inside AI-written text** (explanations, citation claims, summaries, what we don't know, action rationale and effect) are shown in IST by `istTimesInText`, with the precision they were written with: "12:21:51Z" reads "17:51:51 IST", "2026-12-22T18:30Z" reads "23 Dec 2026, 00:00 IST". Only the display changes; the stored text never does. `MechanismText` does it for every chip-bearing text; every other place reads it through `useAiTimes` (`src/lib/aiTextTimes.ts`).
+  - **A time with no zone is UTC too**, in AI-written text only: the evidence the model reads is all UTC, and it writes clocks bare ("starting at 14:41."). "14:41" reads "20:11 IST", "10:07:12" reads "15:37:12 IST", "12:21–12:25" reads "17:51–17:55 IST", "2026-12-13T12:21:51" reads "13 Dec 2026, 17:51:51 IST".
+  - **Its day:** the date the text gives before it ("On 2026-12-13 at 20:00"), else the incident's: the UTC day that puts the clock nearest the incident's first signal (`opened_at`, provided by the incident page). The IST date is printed only when it is not that day ("at 18:00" on an incident first seen 24 Dec 01:30 IST reads "23 Dec 2026, 23:30 IST"). Outside an incident the clock is shown in IST without a date.
+  - **Only a valid 24-hour clock with a two-digit hour.** Left as written: one-digit hours ("9:05"), durations ("took 00:45", "for 02:30 min"), ratios ("16:9", "3:1"), ports and addresses ("localhost:8080", "10.0.0.12:5432"), versions and image tags, evidence IDs, 12-hour times ("12:30 pm"), times that name another zone or an offset ("14:41 PST", "14:41+05:30", "UTC-05:00"), and anything out of range.
+- **Typed times are IST too.** The Audit page's "Since (IST)" takes a date or date and time in IST and keeps it in the URL as typed; the API is sent the UTC instant ("2026-12-13" asks for `2026-12-12T18:30:00Z`). A value that names its own zone, or is not a date, is sent as typed, so the API's 422 explains it.
+- **Raw payloads, queries and hashes are shown as stored**, never rewritten, and labelled UTC: the evidence drawer's "Raw item (UTC)" and "Query (UTC)", the audit entry's "Payload and hashes as stored, in UTC.", and the Submit alert dialog's "Start time, ISO 8601 in UTC".
+- The landing page shows no times.
 
 ## Theme setup (React, shadcn, Tailwind v4)
 
@@ -616,9 +651,52 @@ This follows shadcn's Vite dark-mode guide (checked with Context7).
   - Contradicting chips have a cross icon.
 - Focus is always visible (see Focus ring). The drawer's behaviour is described above.
 - Every control has `touch-action: manipulation` (no double-tap zoom delay), and scroll areas (scroll boxes, the drawer, dialogs, dropdowns, the tab row) contain their overscroll, so reaching an end does not scroll the page behind or swipe back.
-- Evaluation, Audit and the service map are lazy chunks, and React and the router have a chunk of their own, so the app's main chunk stays under 500 kB. A lazy page is loaded before the router shows it, and on a first visit before the first paint, so no half-drawn page shows.
+- Every route is a lazy chunk: the landing page, the app (its layout, Inbox, incident and 404 pages), Evaluation and Audit; the service map is one too, and React and the router have a chunk of their own, so the app's main chunk stays under 500 kB and the landing page loads none of the app. A lazy page is loaded before the router shows it, and on a first visit before the first paint, so no half-drawn page shows.
 - `prefers-reduced-motion`: the storm collapse jumps to its final state, the drawer appears without sliding, and the trust line changes without animating.
 - Check on the real projector before the demo. The preview's projector simulation is an approximation, not a measurement.
+
+## Landing page
+
+The page at `/` (`src/pages/LandingPage.tsx`), for judges and anyone seeing the product for the first time, on-call or not. The Inbox is at `/inbox`. The approved design is `docs/design/landing-follow-the-crack.html`, except the header and hero, which follow the rules below (see the Decisions Log, 2026-12-24).
+
+**It has its own fixed look.** It tells one story with drawings, so it uses its own palette, type sizes and motion, and it looks the same whether the app is set to light or night. Only this section, Name and logo, the fonts, the 13px minimum, the contrast targets and the banned words apply to it. Nothing here applies to the rest of the app, which does not change.
+
+- **It stands alone.** It is outside the app's shell and loads none of the app's code: no data layer, no mocks, no API call, so it works with the backend off. "Approve the fix" only plays an animation and never sends a request.
+- **Facts.** Every number comes from `src/landing/inc0017.ts` (INC-0017 as read from the API, each value beside its source) or the bundled evaluation report through `src/landing/results.ts`, rounded to a whole number for display (14.84% shows as 15%). No number is typed into a component. `LandingPage.dom.test.tsx` and `LandingPage.noApp.dom.test.tsx` check both, and check each sentence that rests on a fact.
+- **No theme switch.** The page keeps `color-scheme: light`, its own page background and its own `theme-color` while it is open, in either theme.
+
+**The story, top to bottom**
+1. **Hero** on the floor: the shop is split in two, shakes once, and one crack starts under it.
+2. **Three layers**, front door, Orders and Payments, each a deeper blue. One crack runs down behind them, wider as it goes, from the shop to the Payments star. It is ink until the reader reaches it, then yellow.
+3. **How do we know?** on ink: three records, each a white card and a link to that evidence in the app (`/incidents/INC-0017?ev=<id>`).
+4. **You close the crack.** The button heals the crack from the bottom up, then the shop straightens, opens and the sky turns blue. The same button puts it back ("See that again").
+5. **Does it work?** on white: two bars and the limits, with a link to `/evaluation`. Then the closing band on cobalt.
+
+**Palette** (`--rt-land-*` in `src/index.css`, one value each, no night values; components use the tokens, never hex)
+
+| Token | Value | Where |
+|---|---|---|
+| `floor` | `#DDE2E7` | Hero and closing-scene ground, the bars' track |
+| `ink` | `#0C0F13` | Text on light, every outline, the unlit crack, the records band |
+| `paper` | `#FFFFFF` | Text on dark, cards, the results band |
+| `cobalt` | `#1747E0` | Buttons, the logo's dot, awnings, Hypocenter's bar, the closing band |
+| `layer-1`, `layer-2`, `layer-3` | `#2857CC`, `#1C46A8`, `#0D1A45` | Front door, Orders, Payments |
+| `glow` | `#FFD79A` | The lit crack, the star, the shop's sign, a lit window |
+| `alarm` | `#F16F70` | The alarms and the cracked window. Drawings only, never text |
+| `sky` | `#B9C9FB` | The scene once the crack is closed |
+| `glass`, `door` | `#C9D3F2`, `#142A6E` | The closed shop's window and door |
+| `bar-muted` | `#5B6470` | The baseline's bar |
+| `ring` | `#86A6FF` | Focus ring on the dark bands |
+
+- **No green:** the page reports a run that has finished; it does not show a check passing.
+- **Contrast:** all text is 4.5:1 or better. The focus ring is 4px, offset 3px, and 3:1 or better on its band: `cobalt` on light bands, `ring` on dark ones, `paper` on the closing band.
+- **Width:** a 1280px column with `clamp(20px, 4vw, 50px)` sides. Text is 18px, leads 20 to 21px.
+- **Type:** headings are Archivo at 800, 112% width, line height 0.98, -0.03em: the h1 `clamp(43px, 5vw, 64px)` and 34px below 640px, the closing scene `clamp(43px, 6.1vw, 78px)` and 42px below 364px, layers and records `clamp(38px, 5.4vw, 69px)`, results `clamp(34px, 4.2vw, 54px)`. Record names are JetBrains Mono, 14px.
+- **Drawings** (`Shop.tsx`, `Crack.tsx`, `Layers.tsx`) are inline SVG with 5px ink outlines and flat fills. They are `aria-hidden`; the text says everything they show, with a visually hidden sentence for what only the shop shows. The number of alarms drawn is the incident's alert count. Words inside a drawing are 13px or more at every width too.
+- **The crack never runs behind text.** Up to 900px it runs down the right side and the text keeps clear of it (`max(76px, 19.5vw)`). From 901px it crosses between the text and the drawing of each layer. Above 1280px it, the shop and the star stay with the 1280px column instead of spreading with the window. Its top meets the split under the shop and its end is under the star, at every width.
+- **Hero:** from 901px the h1 is exactly two lines, "Everything’s shaking." and "Follow the crack.", never wrapped; the first may run over the empty sky above the shop. The hero ends about 510px down, so the whole shop, its alarms and the start of the crack show without scrolling at 1280×620 and up. Keep it that short. The shop shrinks where the window is narrow, so all its alarms stay inside the window from 320px up, during the shake too.
+- **Header:** on the page's own ground, not a bar. The logo and name (linking to `/`), then a menu of the app's pages (Inbox, Evaluation, Audit; 16px, 600, underline on hover), and "Does it work?" on the right. Below 640px the menu takes its own row under the logo. The menu's links are router links: no app code loads until one is followed. Nothing on the page is sticky or pinned.
+- **Share image:** `public/share.png`, 1200×630, drawn from `scripts/share-image.html`. It shows the split shop and the crack down to Payments beside the headline, in the page's own colours. Its alt text in `index.html` describes it: change the two together. The title, description and share tags are in `index.html`, so previews work without JavaScript.
 
 ## Do's and Don'ts
 
@@ -630,7 +708,7 @@ This follows shadcn's Vite dark-mode guide (checked with Context7).
 - **Don't** use green for anything outside its three places, or for any text.
 - **Don't** use tiles outside the incident board.
 - **Don't** add a hue for "AI". Trust is line style, and it is earned.
-- **Don't** add gradients, glows, glass, decorative illustration or a dark-mode-only treatment.
+- **Don't** add gradients, glows, glass, decorative illustration or a dark-mode-only treatment. (The landing page's drawings are the one exception; see Landing page.)
 - **Don't** dim the page behind the drawer, or close the drawer on an outside click. Making the page inert behind a full-width drawer is not dimming: nothing changes on screen.
 
 ## Motion
@@ -645,14 +723,22 @@ This follows shadcn's Vite dark-mode guide (checked with Context7).
   - hover and controls 160ms
   - drawer open 200ms, close 160ms
   - fold 560ms, land 520ms
-  - alert rows staggered 60ms apart
+  - the answer's cross-fade 200ms, inside the land
+  - alert rows staggered 60ms apart, only the first time an incident's storm is drawn: coming back to the tab does not replay it, and an alert that joins later lands at once
 - **The one authored moment, storm to one answer:**
   1. Alerts land one by one in the full-width storm tile while the count climbs in `critical-text`, the investigating tile walks its steps, and map nodes pick up the warning outline.
-  2. When the investigation reaches `done` (or `degraded`), one `document.startViewTransition` runs. The storm folds into "1 incident" at its slot (the top right), the investigating tile morphs into the answer through the shared `rt-answer` name, and rank 2 lands under the map.
+  2. When the investigation reaches `done` (or `degraded`), one `document.startViewTransition` runs. The storm folds into "1 incident" at its slot (the top right), the investigating tile morphs into the answer through the shared `rt-answer` name (the two cross-fade in the first 200ms, so no text is seen twice), and rank 2 lands under the map, rising 6px as it fades in, as the alert rows do.
   3. The origin node turns critical with its label.
   4. About 900ms later the trust line's dashes close from proposed to evidence-verified.
 
   It is driven by the real SSE events (`investigation.step`, then `hypothesis.updated`), never by a timer in production.
+- **Landing page** (its own motion, in `src/components/landing/landing.css`; only `transform`, `opacity` and `clip-path` change, apart from the sky's colour):
+  - **The shake:** the hero shop shakes in one burst, three 550ms turns, 500ms after the page loads. Never again.
+  - **The crack lights as the reader scrolls:** the yellow copy of the crack is clipped to 62% of the way down the window. The scroll handler writes `clip-path` through a ref: no React render per scroll event, no scroll hijacking, and scrolling back up takes the light back. If the whole page fits in the window, the crack is fully lit.
+  - **The star** swells by 5% and back every 1.1s.
+  - **The button:** the crack heals from the bottom up over 1.3s (`ease-in-out`); at 1.2s the two halves of the shop straighten over 700ms (`ease-out`) and the sky changes over 1s; at 1.6s the open shop fades in over 350ms. Transitions, so pressing again part-way reverses from where it is. The words change at once and are announced.
+  - With reduced motion: no shake, no swelling, the crack is fully lit from the start, and the button shows its end state at once.
+- **After an approval:** the card brings its execution progress into view once, its top below the sticky header (the page's scroll padding): smooth, or instant under reduced motion. If the whole progress is already on screen below the header, the page stays still. If the person scrolls first (wheel, touch or a scroll key), it does not scroll, and it never scrolls again for that approval.
 - **Step tracker:** its line fills over 300ms (`ease-out`, a transform) when a step event arrives, and the current dot's ring pulses gently. Neither runs under reduced motion.
 - With reduced motion, the final state shows at once.
 
@@ -667,7 +753,7 @@ This follows shadcn's Vite dark-mode guide (checked with Context7).
 | Nine colours | A token set with light and night values: neutrals, cobalt, link, critical, warning, healthy, each with `-text` and `-tint` roles where needed |
 | Atkinson Hyperlegible | Archivo (width axis) for UI and display, JetBrains Mono for mono |
 | 3px radius, no large radius | 18px tiles, 8px controls, 6px chips |
-| No hover transitions | Short hover and press transitions (120 to 160ms). The storm collapse is the only authored animation |
+| No hover transitions | Short hover and press transitions (120 to 160ms). The storm collapse is the only authored animation in the app; the landing page has its own (see Motion) |
 
 These rules stay as they are:
 - Trust is shown by line style.
@@ -713,3 +799,17 @@ These rules stay as they are:
 | 2026-12-22 | After a re-run without an answer, the map's origin and the proposed action say "From the earlier run, started …", on both tabs and in the approval dialog | Decided by Sushruth. They still came from the earlier run but read as current |
 | 2026-12-15 | Display size becomes `clamp(36px, 12vw, 64px)` | Decided by Sushruth (delegated by SU), 2026-12-15. At 390px a 64px "inventory" in the wide cut broke mid-word; it stays 64px from 540px up |
 | 2026-12-22 | Consistency sweep: 13px minimum everywhere (chips 12.5px to 13px, no `text-xs`), evidence IDs in tables 24px tall, heading levels set (h1 page, h2 section or tile, h3 subsection), service map scrolls sideways instead of shrinking its labels, `theme-color` follows the theme, lazy chunks for Evaluation, Audit and the map | Requested by Sushruth. Small text went thin on a projector and on phones; headings skipped from h1 to h3 in the answer tile |
+| 2026-12-23 | The product is renamed Hypocenter, with a logo: a seismic trace with one spike and an origin dot below it (see Name and logo) | Requested by Sushruth. The name comes from `PRODUCT_NAME`; identifiers (`RT_*` settings, `--rt-*` tokens, the `roottrace-theme` storage key, API fields such as `system: "RT"`) keep the old name, and recorded reports are shown as recorded |
+| 2026-12-23 | Dialog titles take first focus without a ring; the evidence drawer title keeps its ring | Requested by Sushruth. Records the existing `index.css` rule; a dialog title is where reading starts, not a control |
+| 2026-12-23 | A landing page at `/`, the Inbox moves to `/inbox` (see Landing page) | Requested by Sushruth. Judges and on-call engineers need to know what it does in 5 seconds and why to believe it in 60; the page loads none of the app and works with the backend off |
+| 2026-12-23 | Landing result bars: Hypocenter in `link`, the raw-log baseline in `ink-muted`; names and values stay in text | Requested by Sushruth. Both fills are 3:1 or more on the floor and the tile in both themes |
+| 2026-12-23 | After the first live run (INC-0019): the storm says "so far" while alerts fire and the incident and Inbox re-read every 5 s; the action card names the approver, says what the executor is doing with the time since approval, brings its progress into view once, drops "still blocking" once healthy, caps the countdown at the window and ends with a finished message at its top | Requested by Sushruth. The storm called alerting services quiet, an approver showed as an ID, and nothing visible happened for about 50 s after the approval |
+| 2026-12-23 | The landing page's run is a scroll story: one pinned drawing from 1100px with motion allowed, a still drawing per step elsewhere; the hero trace draws itself once on first load | Requested by Sushruth. Shows the storm-to-cause idea in the hero's own style while every step stays ordinary text. Drawn only from the facts file, so a cleaner run replaces INC-0017 by editing that file. No green: the recovery is the trace going flat |
+| 2026-12-23 | Every time on the site is shown in IST with one formatter (`lib/time`), including UTC times inside AI-written text; the Audit "Since" field is typed in IST and sent as UTC; raw payloads, queries and hashes stay as stored and are labelled UTC (see Times) | Requested by Sushruth |
+| 2026-12-23 | The app header's logo and name link to the landing page (`/`); the Inbox stays in the nav | Requested by Sushruth |
+| 2026-12-23 | In AI-written text a clock with no zone ("14:41", "10:07:12") is UTC and shown in IST, on the day the text gives, else the incident's; only valid 24-hour clocks with a two-digit hour; durations, ratios, ports, versions, IDs and zoned times stay as written | Approved by Sushruth. The model writes bare clocks from an all-UTC evidence pack (the live INC-0019 answer did), so they showed as UTC beside IST tables. Supersedes "anything not clearly a UTC time is left as written" |
+| 2026-12-23 | With no name for the person who decided, the action card says "Approved at <time>" (Blocked, Cancelled likewise) and the Timeline "Rollback approved"; never "an approver", never an ID | Requested by Sushruth. "Approved by an approver" said nothing |
+| 2026-12-24 | The landing page is rebuilt as "Follow the crack" (`docs/design/landing-follow-the-crack.html`), with its own fixed palette (`--rt-land-*`), the same in light and night, and no theme switch | Chosen by Sushruth. Told as one picture a non-engineer can follow. Supersedes the 2026-12-23 landing page rows: the hero trace, the app screenshot, the pinned scroll story and the token bars are gone |
+| 2026-12-24 | On the landing page the baseline is "The same AI, given only the error logs and the alerts", and the front door is where visitors "feel it", not where they "notice first" | Decided by Sushruth. The report says the baseline also got the alert list, and in INC-0017 the first alarm was on Payments, not the front door. Both differ from the reference file |
+| 2026-12-24 | The landing page may show a crack; the logo still may not | The ban on cracks and shock rings is about the logo. The drawing is a separate illustration |
+| 2026-12-24 | Landing page: a smaller two-line h1, a hero about 510px tall, and a menu (Inbox, Evaluation, Audit) after the logo | Requested by Sushruth. At 1280×620 the shop and the crack were below the fold. Built from the written request: the design file still showed the earlier header and hero |

@@ -96,7 +96,10 @@ raw = collect_raw(src, window)
 ```
 
 `window_for_incident` is first alert minus `WINDOW_LOOKBACK` (45 minutes = `INCIDENT_LOOKBACK` 15
-+ `BASELINE_LOOKBACK` 30) to `end`, both cut to whole minutes. The extra 30 minutes are the scorer's
++ `BASELINE_LOOKBACK` 30), cut to the minute, to `end`, cut to the second. Metric and alert series,
+error counts and the Jaeger dependencies stop at the window's last whole minute; error log lines,
+the version split and changes go to its exact end, and the error and slow trace searches to 15 s
+before it. The extra 30 minutes are the scorer's
 baseline (metrics, logs, and the "Baseline traces" below). Bundles with a shorter window (captured
 15 minutes before their first alert) replay unchanged, with the "short baseline" gap. Pass the
 incident's earliest `alerts.starts_at`. Capture takes the earliest **Prometheus** alert

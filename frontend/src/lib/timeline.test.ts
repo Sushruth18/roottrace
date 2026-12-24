@@ -149,10 +149,11 @@ describe('the approval', () => {
     }
   })
 
-  it('names the person by the ID a review of theirs carries, and by a short ID when it has none', () => {
+  it('names the person by the ID a review of theirs carries, and names no one, never an ID, when it has none', () => {
     const stranger = { ...liveAction, latest_approval: { ...liveAction.latest_approval!, user_id: '0f0f0f0f-aaaa-bbbb-cccc-111122223333' } } as ActionRecord
     expect(entry(build({ actions: [stranger] }), /^action-approval/).headline).toBe(
-      'Rollback approved by user 0f0f0f0f',
+      // The row's own time says when.
+      'Rollback approved',
     )
     expect(SK.id).toBe(liveAction.latest_approval!.user_id)
   })
@@ -215,7 +216,7 @@ describe('gaps', () => {
     const rows = withGaps(build())
     const text = rows.map((row) => (row.type === 'gap' ? `~ ${row.label}` : row.type === 'day' ? `# ${row.date}` : row.entry.at.slice(11, 19)))
     expect(text).toEqual([
-      '# 2026-12-13',
+      '# 13 Dec 2026',
       '12:21:51',
       '12:21:58',
       '12:22:52',
@@ -240,12 +241,24 @@ describe('gaps', () => {
   })
 })
 
-describe('times are UTC whatever offset the API wrote', () => {
-  it('puts an entry with an offset at its UTC time and on its UTC day', () => {
-    const shifted = { ...liveAlerts[0], id: 'shifted', started_at: '2026-12-14T00:30:00+02:00' }
-    const entries = buildTimeline({ alerts: [shifted], investigation: null, actions: null })
+describe('the day lines are IST days, whatever offset the API wrote', () => {
+  const at = (id: string, startedAt: string) => ({ ...liveAlerts[0], id, started_at: startedAt })
+  const days = (...alerts: ReturnType<typeof at>[]) =>
+    withGaps(buildTimeline({ alerts, investigation: null, actions: null }))
+      .filter((row) => row.type === 'day')
+      .map((row) => (row.type === 'day' ? row.date : ''))
+
+  it('keeps the instant in UTC and puts an entry with an offset on its IST day', () => {
+    const entries = buildTimeline({ alerts: [at('shifted', '2026-12-14T00:30:00+02:00')], investigation: null, actions: null })
     expect(entries[0].at).toBe('2026-12-13T22:30:00.000Z')
-    const rows = withGaps(entries)
-    expect(rows[0]).toEqual({ type: 'day', date: '2026-12-13' })
+    expect(withGaps(entries)[0]).toEqual({ type: 'day', date: '14 Dec 2026' }) // 04:00 IST
+  })
+
+  it('starts a new day at midnight IST, though UTC is still on the same day', () => {
+    expect(days(at('a', '2026-12-22T18:29:59Z'), at('b', '2026-12-22T18:30:00Z'))).toEqual(['22 Dec 2026', '23 Dec 2026'])
+  })
+
+  it('does not start a new day at midnight UTC when IST is on the same day', () => {
+    expect(days(at('a', '2026-12-22T23:59:00Z'), at('b', '2026-12-23T00:01:00Z'))).toEqual(['23 Dec 2026'])
   })
 })

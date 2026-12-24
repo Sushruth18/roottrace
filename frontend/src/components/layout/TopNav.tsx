@@ -1,15 +1,17 @@
 import { Link, NavLink, useMatch } from 'react-router'
 
+import { Logo } from '@/components/layout/Logo'
 import { ModelBadge } from '@/components/layout/ModelBadge'
 import { ThemeSwitch } from '@/components/layout/ThemeSwitch'
 import { UserMenu } from '@/components/layout/UserMenu'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { focusableUntilBlur } from '@/lib/focusUntilBlur'
+import { publishHeaderHeight } from '@/lib/headerHeight'
 import { useIncident, useInvestigation } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
 const LINKS = [
-  { to: '/', label: 'Inbox', end: true },
+  { to: '/inbox', label: 'Inbox', end: true },
   { to: '/evaluation', label: 'Evaluation', end: false },
   { to: '/audit', label: 'Audit', end: false },
 ]
@@ -24,15 +26,6 @@ function useCurrentModel(): string | null {
   const investigation = useInvestigation(incident.data?.latest_investigation?.id ?? '')
   const calls = investigation.data?.llm_calls ?? []
   return calls.length > 0 ? calls[calls.length - 1].model : null
-}
-
-/** Tells CSS how tall the sticky header is (it wraps on phones), so focused content scrolls clear of it. */
-function publishHeaderHeight(header: HTMLElement) {
-  const observer = new ResizeObserver(() => {
-    document.documentElement.style.setProperty('--rt-header-height', `${header.offsetHeight}px`)
-  })
-  observer.observe(header)
-  return () => observer.disconnect()
 }
 
 export function TopNav() {
@@ -56,9 +49,11 @@ export function TopNav() {
       <Link
         to="/"
         translate="no"
-        className="text-base font-bold text-foreground underline-offset-4 hover:underline"
+        className="group flex items-center gap-2 text-base font-bold text-foreground underline-offset-4"
       >
-        {PRODUCT_NAME}
+        {/* Optical centring: down half a pixel, so the mark overhangs the name's cap height and baseline equally. */}
+        <Logo className="translate-y-[0.5px]" />
+        <span className="group-hover:underline">{PRODUCT_NAME}</span>
       </Link>
       <nav aria-label="Main" className="flex items-center gap-2">
         {LINKS.map(({ to, label, end }) => (

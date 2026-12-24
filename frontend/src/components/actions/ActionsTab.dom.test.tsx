@@ -372,7 +372,7 @@ describe('approval dialog', () => {
     await user.type(reasonField(dialog), 'Confirmed.')
     await user.click(submitButton(dialog))
 
-    expect(await screen.findByText(/stored approval token has expired/i)).toBeTruthy()
+    expect(await screen.findByText(/the server reports this approval as expired/i)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Execute approved action' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Cancel action' })).toBeTruthy()
     await new Promise((r) => setTimeout(r, 600))
@@ -458,8 +458,11 @@ describe('block and cancel', () => {
     ])
     const record = await screen.findByRole('region', { name: 'Decision' })
     expect(record.textContent).toMatch(/blocked/i)
-    expect(record.textContent).toContain('d3c3b75b')
-    expect(record.textContent).toContain('2026-12-13 13:44:43Z')
+    // No review names this user, so the record says when, never the ID.
+    expect(record.textContent).toContain('Blocked at 13 Dec 2026, 19:14:43 IST')
+    expect(record.textContent).not.toMatch(/ by /)
+    expect(record.textContent).not.toContain('d3c3b75b')
+    expect(record.textContent).toContain('13 Dec 2026, 19:14:43 IST')
     expect(record.textContent).toContain('This is the wrong service.')
   })
 })
@@ -572,7 +575,7 @@ describe('outcome', () => {
         }),
       }),
     ])
-    expect(await screen.findByRole('heading', { name: 'Confirmed by remediation' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Finished: confirmed by remediation' })).toBeTruthy()
     expect(screen.getByText('payment, order, gateway healthy for 30 s')).toBeTruthy()
     expect(healthyMarks().length).toBeGreaterThan(0)
     // Green is a border and an icon stroke, never the colour of text.

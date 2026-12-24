@@ -44,18 +44,18 @@ describe('the live INC-0017 timeline', () => {
   it('lists each moment once, oldest first, with its time in its own column', () => {
     show()
     expect(entries().map((li) => li.querySelector('time')!.textContent)).toEqual([
-      '12:21:51',
-      '12:21:58',
-      '12:22:52',
-      '12:23:02',
-      '12:23:02',
-      '13:04:23',
-      '13:06:14',
-      '13:06:15',
-      '13:09:21',
-      '13:44:43',
-      '13:48:39',
-      '13:51:15',
+      '17:51:51',
+      '17:51:58',
+      '17:52:52',
+      '17:53:02',
+      '17:53:02',
+      '18:34:23',
+      '18:36:14',
+      '18:36:15',
+      '18:39:21',
+      '19:14:43',
+      '19:18:39',
+      '19:21:15',
     ])
     expect(screen.getAllByRole('list')).toHaveLength(1)
   })
@@ -65,7 +65,7 @@ describe('the live INC-0017 timeline', () => {
     expect(screen.getByText('41 min later')).toBeTruthy()
     expect(screen.getByText('35 min later')).toBeTruthy()
     expect(screen.getAllByText(/ later$/)).toHaveLength(2)
-    expect(screen.getAllByText('2026-12-13')).toHaveLength(1)
+    expect(screen.getAllByText('13 Dec 2026')).toHaveLength(1)
   })
 
   it('puts the human approval between "proposed" and "executed"', () => {
@@ -82,19 +82,19 @@ describe('the live INC-0017 timeline', () => {
     ])
   })
 
-  it('shows the 13:09 review as a human\'s, and the remediation only on the verification', () => {
+  it('shows the 18:39 review as a human\'s, and the remediation only on the verification', () => {
     show()
-    expect(entryText(entryAt('13:09:21'))).toContain('Hypothesis 1 (payment) confirmed by SK (dev)')
-    expect(entryText(entryAt('13:09:21'))).not.toMatch(/remediation/i)
-    expect(entryText(entryAt('13:51:15'))).toContain('Confirmed by remediation')
+    expect(entryText(entryAt('18:39:21'))).toContain('Hypothesis 1 (payment) confirmed by SK (dev)')
+    expect(entryText(entryAt('18:39:21'))).not.toMatch(/remediation/i)
+    expect(entryText(entryAt('19:21:15'))).toContain('Confirmed by remediation')
     const withRemediation = entries().filter((li) => /remediation/i.test(entryText(li)))
-    expect(withRemediation).toEqual([entryAt('13:51:15')])
-    expect(entryText(entryAt('13:04:23'))).not.toMatch(/done|status/i)
+    expect(withRemediation).toEqual([entryAt('19:21:15')])
+    expect(entryText(entryAt('18:34:23'))).not.toMatch(/done|status/i)
   })
 
   it('has no duplicated line: the alert text is in the entry once', () => {
     show()
-    const text = entryText(entryAt('12:23:02'))
+    const text = entryText(entryAt('17:53:02'))
     expect(text.match(/5xx ratio/g)).toHaveLength(1)
   })
 })
@@ -112,7 +112,7 @@ describe('evidence IDs in the text', () => {
 
   it('drop their brackets once they are chips', () => {
     show()
-    const verdict = entryAt('13:06:15')
+    const verdict = entryAt('18:36:15')
     expect(verdict.textContent).not.toContain('[E-C-001]')
     expect(verdict.textContent).not.toContain('[E-V-001]')
   })
@@ -120,24 +120,24 @@ describe('evidence IDs in the text', () => {
   it('leave an ID that is not in the investigation as plain text, as written', () => {
     show()
     expect(screen.queryByRole('button', { name: 'E-L-003' })).toBeNull()
-    expect(entryAt('13:06:15').textContent).toContain('[E-L-003]')
+    expect(entryAt('18:36:15').textContent).toContain('[E-L-003]')
   })
 
   it('leave every ID as text while the evidence list is not there', () => {
     show({ evidence: undefined })
     expect(screen.queryAllByRole('button', { name: /^E-/ })).toHaveLength(0)
-    expect(entryAt('13:06:15').textContent).toContain('[E-C-001]')
+    expect(entryAt('18:36:15').textContent).toContain('[E-C-001]')
   })
 })
 
 describe('colour', () => {
   it('is not used for the Change label; it marks a warning, and says so in words', () => {
     show()
-    const change = within(entryAt('12:21:51')).getByText('Change')
+    const change = within(entryAt('17:51:51')).getByText('Change')
     expect(change.className).not.toMatch(/warning|critical/)
-    const warning = within(entryAt('12:21:58')).getByText('Warning alert')
+    const warning = within(entryAt('17:51:58')).getByText('Warning alert')
     expect(warning.className).toContain('text-warning-text')
-    expect(within(entryAt('12:22:52')).getByText('Critical alert').className).toContain('text-critical-text')
+    expect(within(entryAt('17:52:52')).getByText('Critical alert').className).toContain('text-critical-text')
     expect(document.body.innerHTML).not.toMatch(/bg-warning-tint|border-warning/)
   })
 })

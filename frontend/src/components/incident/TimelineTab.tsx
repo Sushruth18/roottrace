@@ -2,6 +2,7 @@ import { MechanismText } from '@/components/incident/CitationChip'
 import { Section, StateNote } from '@/components/layout/Section'
 import { Button } from '@/components/ui/button'
 import type { SelectEvidence } from '@/lib/openEvidence'
+import { formatIstClock } from '@/lib/time'
 import { buildTimeline, withGaps, type TimelineEntry } from '@/lib/timeline'
 import { capitalize } from '@/lib/statusStyles'
 import { cn } from '@/lib/utils'
@@ -115,7 +116,7 @@ export function TimelineTab({
   return (
     <Section
       title="Timeline"
-      description={loading.length === 0 && entries.length > 0 ? 'Times are UTC. Each line says what was known at that moment.' : undefined}
+      description={loading.length === 0 && entries.length > 0 ? 'Times are IST. Each line says what was known at that moment.' : undefined}
     >
       {loading.length === 0 && failed.length > 0 ? (
         <div className="flex flex-col items-start gap-2">
@@ -159,7 +160,7 @@ function EntryRow({
   return (
     <li className="grid grid-cols-[4.75rem_minmax(0,1fr)] gap-x-3">
       <time dateTime={entry.at} className="pt-0.5 text-[13px] text-ink-muted tabular-nums">
-        {entry.at.slice(11, 19)}
+        {formatIstClock(entry.at)}
       </time>
       <div className="relative flex min-w-0 flex-col gap-0.5 border-l border-line pb-3 pl-4">
         <span

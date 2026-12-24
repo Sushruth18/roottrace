@@ -9,8 +9,10 @@ import {
 import { ReviewBar } from '@/components/incident/ReviewBar'
 import { StatusTag, TrustLine } from '@/components/incident/TrustLine'
 import { FieldLabel } from '@/components/layout/Section'
+import { useAiTimes } from '@/lib/aiTextTimes'
 import { goToReviewBlock, hasReviewControls } from '@/lib/reviewBlock'
-import { capitalize, formatUtcTimestamp, humanize } from '@/lib/statusStyles'
+import { capitalize, humanize } from '@/lib/statusStyles'
+import { formatIstDateTime } from '@/lib/time'
 import { TRUST_LINES, answerOf, type Answer } from '@/lib/trustLine'
 import { splitLede } from '@/lib/ledeSplit'
 import { hasUnlistedChip } from '@/lib/unlistedChip'
@@ -97,6 +99,7 @@ function CitationList({
   validEvidenceIds: ReadonlySet<string>
   onSelectEvidence: OnSelectEvidence
 }) {
+  const aiTimes = useAiTimes()
   const [all, setAll] = useState(false)
   const listId = useId()
   const collapsible = collapseAfter !== undefined && citations.length > collapseAfter
@@ -122,7 +125,7 @@ function CitationList({
                 contradicts={contradicts}
                 onSelect={onSelectEvidence}
               />
-              <span className="max-w-[70ch] min-w-0 wrap-anywhere text-ink">{citation.claim}</span>
+              <span className="max-w-[70ch] min-w-0 wrap-anywhere text-ink">{aiTimes(citation.claim)}</span>
             </li>
           ))}
         </ul>
@@ -251,7 +254,7 @@ function HypothesisBody({
           <p className="font-bold text-ink">Responder review</p>
           {hypothesis.review ? (
             <p className="text-[13px] text-ink-muted">
-              {hypothesis.review.user.name} at {formatUtcTimestamp(hypothesis.review.at)}
+              {hypothesis.review.user.name} at {formatIstDateTime(hypothesis.review.at)}
             </p>
           ) : null}
           {hypothesis.corrected_service || hypothesis.corrected_category ? (

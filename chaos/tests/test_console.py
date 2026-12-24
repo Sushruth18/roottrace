@@ -717,6 +717,60 @@ def test_timeline_shows_a_command_line_run_instead_of_the_previous_one(client, e
     assert timeline["first_alert_at"] is None and timeline["incident_id"] is None
 
 
+def finished_run(client, env) -> float:
+    """previous_run with the clear at NOW; returns when it was cleared."""
+    previous_run(client, env)
+    return env.now
+
+
+def test_timeline_never_run(client, env):
+    assert client.get("/api/events").json()["timeline"] is None
+    client.post("/api/faults/catalog-rollout/inject", headers=HEADERS)  # not a fault
+    assert client.get("/api/events").json()["timeline"] is None
+
+
+def test_timeline_stays_while_the_fault_is_active(client, env):
+    client.post("/api/faults/S7/inject", headers=HEADERS)
+    env.http.alert_ranges = [alert_series(epoch(INJECTED) + 60)]
+    env.now += 3 * 3600
+    timeline = client.get("/api/events").json()["timeline"]
+    assert timeline["run_id"] == "r-20261208-901" and timeline["cleared_at"] is None
+    assert timeline["seconds"]["inject_to_alert"] == 60  # not only for the first 30 min
+
+
+@pytest.mark.parametrize("since_clear", [0, 60, 10 * 60])
+def test_timeline_of_a_just_cleared_run_keeps_all_its_times(client, env, since_clear):
+    env.now = finished_run(client, env) + since_clear
+    timeline = client.get("/api/events").json()["timeline"]
+    assert timeline["run_id"] == "r-20261208-901" and timeline["incident_id"] == "INC-0007"
+    assert timeline["cleared_at"] == "2026-12-08T10:05:00.000Z"
+    assert timeline["seconds"] == {"catalog_to_inject": None, "inject_to_alert": 60,
+                                   "alert_to_incident": 10, "inject_to_incident": 70,
+                                   "incident_to_clear": 230}
+
+
+def test_timeline_of_a_long_run_keeps_its_first_alert_after_the_clear(client, env):
+    client.post("/api/faults/S7/inject", headers=HEADERS)
+    env.http.alert_ranges = [alert_series(epoch(INJECTED) + 60)]
+    env.now += 40 * 60
+    client.post("/api/faults/clear", headers=HEADERS)
+    env.now += 9 * 60
+    assert client.get("/api/events").json()["timeline"]["seconds"]["inject_to_alert"] == 60
+
+
+def test_timeline_hides_a_run_cleared_11_minutes_ago(client, env):
+    env.now = finished_run(client, env) + 11 * 60
+    body = client.get("/api/events").json()
+    assert body["timeline"] is None
+    assert {"inject", "clear"} <= {e["kind"] for e in body["events"]}  # the log keeps it
+    env.backend.open = {"run_id": "r-20261208-902", "scenario_id": "S7", "target": "payment",
+                        "injected_at": "2026-12-08T10:15:50Z", "befores": [],
+                        "gt_path": f"{CONSOLE_GT}/r-20261208-902.json"}
+    client.get("/api/status")  # a new run brings it back
+    timeline = client.get("/api/events").json()["timeline"]
+    assert timeline["run_id"] == "r-20261208-902" and timeline["cleared_at"] is None
+
+
 # ------------------------------------------------------- when the incident was created
 PROBE = {"name": "ProbeFailing", "source": "k8s", "severity": "warning",
          "received_at": "2026-12-08T10:00:17Z"}

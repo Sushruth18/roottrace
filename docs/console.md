@@ -123,6 +123,8 @@ ReplicaSet is older than the revision it replaced.
 - The timeline shows the active fault from the click on, with "waiting…" for what has not
   happened; the injection time appears once inject.py has made the change, before the rollout is
   complete.
+- A cleared run stays on the timeline, with all its times, for 10 minutes; then the timeline is
+  empty ("Inject a fault to start the timeline") until the next fault. The events list keeps it.
 - "Incident opened" is when Hypocenter created the incident. Its API has no field for that and
   its audit log no `incident.created` entry (that event is only a line in the API's log), but an
   incident is created on receiving its first alert that can open one, so the console takes the

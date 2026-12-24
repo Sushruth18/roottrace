@@ -47,7 +47,9 @@ WATCH_GAP_S = 90  # polls further apart than this (page closed): what happened b
 SERIES_WINDOW_S = 10 * 60
 SERIES_STEP_S = 15
 ALERT_LOOKBACK_S = 30 * 60
+ALERT_LOOKBACK_MAX_S = 6 * 3600  # for a run that is still open; Prometheus caps the points
 ALERT_STEP_S = 5
+TIMELINE_KEEP_S = 10 * 60  # a cleared run stays on the timeline this long
 HELD_ALERT = ("k8s", "warning")  # (source, severity) that never opens an incident
 VERSION_LOOKBACK_S = 2 * 3600  # a rollout older than this is not an event at start-up
 INCIDENT_LOOKBACK_S = 2 * 3600
@@ -418,9 +420,13 @@ class Monitor:
                 "t": [iso(t) for t in stamps], "services": out}
 
     # ------------------------------------------------------------------ events
-    def alert_events(self) -> tuple[list[dict], bool]:
+    def alert_events(self, run_start: float | None = None) -> tuple[list[dict], bool]:
+        """Alerts of the last 30 min, or since shortly before `run_start` if that is longer."""
         end = int(self.clock()) // ALERT_STEP_S * ALERT_STEP_S
         start = end - ALERT_LOOKBACK_S
+        if run_start:
+            early = int(run_start - 60) // ALERT_STEP_S * ALERT_STEP_S
+            start = max(min(start, early), end - ALERT_LOOKBACK_MAX_S)
         try:
             result = self.sources.prom("/api/v1/query_range", {
                 "query": 'ALERTS{alertstate="firing"}', "start": start, "end": end,
@@ -517,20 +523,24 @@ class Monitor:
         except SourceDown:
             pass
         own = self.store.get("events") or []
-        alerts, prometheus_ok = self.alert_events()
+        fault, now = self.store.get("fault"), self.clock()
+        shown = timeline(own, fault, now) or {}
+        alerts, prometheus_ok = self.alert_events(parse_iso(shown.get("injected_at")))
         incidents, roottrace_ok = self.incident_events()
         everything = sorted([*own, *alerts, *incidents], key=lambda e: e["at"], reverse=True)
         return {"events": everything[:MAX_EVENTS],
-                "timeline": timeline(everything, self.store.get("fault")),
+                "timeline": timeline(everything, fault, now),
                 "sources": {"prometheus": "ok" if prometheus_ok else "down",
                             "roottrace": "ok" if roottrace_ok else "unreachable"}}
 
 
-def timeline(events: list[dict], fault: dict | None = None) -> dict | None:
+def timeline(events: list[dict], fault: dict | None, now: float) -> dict | None:
     """The demo strip: (catalog rollout ->) injected -> first alert firing -> RootTrace
     incident opened (-> cleared), from the active `fault`, else the latest injection. An
     injection becomes an event only once its rollout is complete; `fault` is there from the
-    click, with injected_at None until the change is made."""
+    click, with injected_at None until the change is made. None (the page's "Inject a fault
+    to start") without a run, or once no fault is active and the last one was cleared more
+    than TIMELINE_KEEP_S ago."""
     def at(event: dict | None) -> float | None:
         return parse_iso(event["at"]) if event else None
 
@@ -554,6 +564,8 @@ def timeline(events: list[dict], fault: dict | None = None) -> dict | None:
                              first("incident", time="first_seen")) if e]
     incident = min(incidents, key=lambda e: e["at"], default=None)
     cleared = first("clear", fault=start.get("fault"))
+    if not fault and cleared and now - at(cleared) > TIMELINE_KEEP_S:
+        return None
     catalogs = [e for e in events if e["kind"] == "inject" and e.get("fault") == CATALOG_ROLLOUT
                 and catalog_by and catalog_by - 1800 <= at(e) <= catalog_by]
     catalog = max(catalogs, key=lambda e: e["at"]) if catalogs else None

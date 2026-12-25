@@ -33,7 +33,7 @@ code differed from it.
 | `--runs` | `core`, `dev`, `v2`, or IDs from [runs.yaml](runs.yaml) |
 | `--k` | repetitions per Gemini system. `A0` and `B2` always answer once: rules do not vary |
 | `--model` | `light` (`RT_MODEL_LIGHT`) or `investigate` (`RT_MODEL_INVESTIGATE`) |
-| `--max-calls N` | at most N HTTP requests; a job starts only if its full attempt budget fits (RT 3, B1 1) |
+| `--max-calls N` | at most N HTTP requests; a job starts only if its full attempt budget fits (RT 3, B1 3) |
 | `--out DIR` | default `eval/answers/<UTC date>-<model>-<git sha>/` |
 | `--resume` | carry on in `--out` (required) |
 | `--no-gemini` | build everything, send nothing |

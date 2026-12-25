@@ -82,10 +82,11 @@ More detail: [docs/architecture.md](docs/architecture.md), [docs/security.md](do
   the Google GenAI SDK. The SDK's own retries are off. Ours are bounded: at most 3 attempts,
   and one repair attempt for invalid output counts as one of the 3. A circuit breaker, a
   per-minute limit and a daily cap stop runaway calls.
-- Gemini receives the system instruction (`backend/app/ai/prompts/investigate_v1.md`) and
-  the evidence pack as JSON: summaries of the telemetry with a few example log lines, not
-  the raw streams, all redacted first ([DATA_PROVENANCE.md](DATA_PROVENANCE.md)). The output
-  must match the `InvestigationResult` schema.
+- Gemini receives the system instruction (`backend/app/ai/prompts/investigate_v3.md` in the
+  live app; the Dec 10 result was made with `investigate_v1.md`) and the evidence pack as
+  JSON: summaries of the telemetry with a few example log lines, not the raw streams, all
+  redacted first ([DATA_PROVENANCE.md](DATA_PROVENANCE.md)). The output must match the
+  `InvestigationResult` schema.
 - Gemini does not decide anything on its own. The fixed-rule verifier checks every citation
   (rules V1 to V6, `backend/app/ai/verifier.py`), and a person reviews the result.
 - If Gemini cannot answer, the investigation is marked `degraded` and the rule-based

@@ -76,7 +76,8 @@ canaries only because it knows their values.
 One request per investigation, to the model named in `RT_MODEL_INVESTIGATE` (or one
 fallback request to `RT_MODEL_LIGHT`):
 
-- the system instruction, `backend/app/ai/prompts/investigate_v1.md`;
+- the system instruction, `backend/app/ai/prompts/investigate_v3.md` (the Dec 10 result was
+  made with `investigate_v1.md`);
 - the evidence pack as JSON, after redaction: the incident window and alerts; evidence
   items with stable IDs (metric summaries, log templates with a few example lines, trace
   summaries, Kubernetes events, changes, request and error counts per release version);

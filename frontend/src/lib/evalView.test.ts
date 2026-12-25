@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
 import real from '../../../eval/reports/2026-12-10/results.json'
-import { buildHeadline, failedRunsBySystem, failedRunsPhrase, groupFailures, systemLabel } from '@/lib/evalView'
+import {
+  failedRunsBySystem,
+  failedRunsPhrase,
+  formatInt,
+  groupFailures,
+  missesByCause,
+  reportNote,
+  scoreIntro,
+  systemLabel,
+} from '@/lib/evalView'
 import { validateEvalResults } from '@/lib/evalValidation'
 import type { EvalFailure, EvalResults } from '@/types/api'
 
@@ -19,60 +28,54 @@ describe('systemLabel', () => {
   })
 })
 
-describe('buildHeadline', () => {
-  it('reports, from the loaded report, how often each system put the right cause first', () => {
-    const text = buildHeadline(report()).join('\n')
-    expect(text).toContain('Hypocenter')
-    expect(text).toContain('6 of 11')
-    expect(text).toContain('(55%)')
-    expect(text).toContain('Raw-log baseline (B1)')
-    expect(text).toContain('1 of 11')
-    expect(text).toContain('(9%)')
-  })
-
-  it('gives input tokens per run, the number of runs and the model, all read from the report', () => {
-    const text = buildHeadline(report()).join('\n')
-    expect(text).toContain('11,260')
-    expect(text).toContain('59,126')
-    expect(text).toContain('12 runs per system')
-    expect(text).toContain('gemini-3.5-flash-lite')
+describe('scoreIntro', () => {
+  it('counts the recorded failures and weighs one run, from the loaded report', () => {
+    const intro = scoreIntro(report())!
+    expect(intro.question).toContain('the cause of 11 recorded failures. ')
+    expect(intro.sample).toMatch(/small sample/i)
+    expect(intro.sample).toContain('9 points')
+    expect(intro.sample).not.toMatch(/significan/i)
   })
 
   it('changes when the report changes', () => {
     const changed = report()
-    const rt = changed.summary.find((s) => s.system === 'RT')!
-    rt.top1.all = { correct: 9, total: 11 }
-    rt.tokens.input = { mean: 8000, median: 8000, max: 9000, n: 12 }
-    rt.models = ['some-other-model']
-    changed.runs = changed.runs.filter((r) => r.repetition === 1).slice(0, 20)
-    const text = buildHeadline(changed).join('\n')
-    expect(text).toContain('9 of 11')
-    expect(text).toContain('(82%)')
-    expect(text).not.toContain('6 of 11')
-    expect(text).toContain('8,000')
-    expect(text).toContain('some-other-model')
-    expect(text).toContain('10 runs per system')
+    for (const s of changed.summary) s.top1.all = { correct: 9, total: 25 }
+    expect(scoreIntro(changed)!.question).toContain('25 recorded failures')
+    expect(scoreIntro(changed)!.sample).toContain('4 points')
   })
 
-  it('says it is a small sample, with the weight of one run taken from the report', () => {
-    const text = buildHeadline(report()).join('\n')
-    expect(text).toMatch(/small sample/i)
-    expect(text).toContain('9 points')
-    expect(text).not.toMatch(/significan/i)
-  })
-
-  it('does not divide by zero when no run had a known cause', () => {
+  it('is null, not a division by zero, when no run had a known cause or there is no system', () => {
     const empty = report()
     for (const s of empty.summary) s.top1.all = { correct: 0, total: 0 }
-    const text = buildHeadline(empty).join('\n')
-    expect(text).not.toContain('NaN')
-    expect(text).toMatch(/no runs with a known cause/i)
+    expect(scoreIntro(empty)).toBeNull()
+    expect(scoreIntro({ ...report(), summary: [] })).toBeNull()
   })
+})
 
-  it('is empty for a report with no systems', () => {
-    const none = report()
-    none.summary = []
-    expect(buildHeadline(none)).toEqual([])
+describe('reportNote', () => {
+  it('gives the runs per system, the model and the date, all read from the report', () => {
+    expect(reportNote(report())).toBe('12 runs each, one attempt per run, on gemini-3.5-flash-lite, 10 Dec 2026.')
+    const changed = report()
+    for (const s of changed.summary) s.models = ['some-other-model']
+    changed.runs = changed.runs.slice(0, 20)
+    changed.generated_at = '2026-12-26T20:00:00Z' // the 27th in India
+    expect(reportNote(changed)).toBe('10 runs each, one attempt per run, on some-other-model, 27 Dec 2026.')
+  })
+})
+
+describe('formatInt', () => {
+  it('sends a half to the even number, as report.md does', () => {
+    expect([11574.5, 788.5, 11575.5, 2.4].map(formatInt)).toEqual(['11,574', '788', '11,576', '2'])
+  })
+})
+
+describe('missesByCause', () => {
+  it('has only our own runs with a known cause that were not right, the biggest group first', () => {
+    const groups = missesByCause(report())
+    expect(groups.map((g) => [g.cause, g.misses.map((m) => m.runId)])).toEqual([
+      ['Slow connections', ['r-20261205-003', 'r-20261206-005', 'r-20261207-002']],
+      ['Memory running out', ['r-20261206-008', 'r-20261206-009']],
+    ])
   })
 })
 

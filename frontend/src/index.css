@@ -7,7 +7,7 @@
 
 /*
  * Hypocenter Control room tokens (frontend/DESIGN.md). Raw colour lives only in these blocks:
- * light under :root/.light, night under .dark, the drawings' fixed colours and the landing page's fixed palette. Components use the shadcn names or the --rt-* utilities.
+ * light under :root/.light, night under .dark, the drawings' fixed colours and the landing page's palette. Components use the shadcn names or the --rt-* utilities.
  */
 :root,
 .light {
@@ -123,24 +123,58 @@
 }
 
 /*
- * The landing page's own palette (DESIGN.md, Landing page): the same in light and night, so no value under
- * .dark. Only src/components/landing/ uses these.
+ * The landing page's own palette (DESIGN.md, Landing page). Only src/components/landing/ and its page use these.
+ * First what never changes: the drawings, and the text and rings on the blue bands. Then light, then night.
  */
 :root {
+  --rt-land-drawn: #0c0f13;
+  --rt-land-on-band: #ffffff;
+  --rt-land-ring: #86a6ff;
+  --rt-land-glow: #ffd79a;
+  --rt-land-alarm: #f16f70;
+  --rt-land-awning: #1747e0;
+  --rt-land-door: #142a6e;
+  --rt-land-moon: #ffe9c4;
+  --rt-land-star: #dfe6ff;
+}
+:root,
+.light {
   --rt-land-floor: #dde2e7;
   --rt-land-ink: #0c0f13;
+  --rt-land-edge: #0c0f13;
   --rt-land-paper: #ffffff;
+  --rt-land-card: #ffffff;
+  --rt-land-deep: #0c0f13;
   --rt-land-cobalt: #1747e0;
+  --rt-land-on-cobalt: #ffffff;
   --rt-land-layer-1: #2857cc;
   --rt-land-layer-2: #1c46a8;
   --rt-land-layer-3: #0d1a45;
-  --rt-land-glow: #ffd79a;
-  --rt-land-alarm: #f16f70;
+  --rt-land-closing: #1747e0;
   --rt-land-sky: #b9c9fb;
+  --rt-land-wall: #ffffff;
   --rt-land-glass: #c9d3f2;
-  --rt-land-door: #142a6e;
+  --rt-land-track: #dde2e7;
   --rt-land-bar-muted: #5b6470;
-  --rt-land-ring: #86a6ff;
+}
+.dark {
+  --rt-land-floor: #1a2029;
+  --rt-land-ink: #eef2f6;
+  --rt-land-edge: #04060a;
+  --rt-land-paper: #0f1319;
+  --rt-land-card: #1d242e;
+  --rt-land-deep: #080b10;
+  --rt-land-cobalt: #86a6ff;
+  --rt-land-on-cobalt: #0c0f13;
+  --rt-land-layer-1: #1f459f;
+  --rt-land-layer-2: #163682;
+  --rt-land-layer-3: #0b1638;
+  --rt-land-closing: #163682;
+  --rt-land-sky: #24398a;
+  --rt-land-wall: #cdd5ea;
+  --rt-land-glass: #31406f;
+  --rt-land-track: #2a3340;
+  --rt-land-bar-muted: #9aa6b4;
 }
 
 /* .dark too: a dark part of a light page (the answer on layer-3) has its own, or it would inherit the light ones. */
@@ -282,7 +316,7 @@
 }
 @utility type-street-heading {
   font-size: clamp(26px, 2.7vw, 34px);
-  line-height: 0.98;
+  line-height: 1.12; /* these wrap: "Suggested fix: roll back payment" */
   font-weight: 800;
   letter-spacing: -0.02em;
   font-stretch: 112%;
@@ -495,6 +529,12 @@ html.rt-reveal .vt-drawer {
  */
 ::view-transition-old(rt-answer),
 ::view-transition-new(rt-answer) {
+  animation-duration: var(--rt-dur-swap);
+  animation-timing-function: var(--rt-ease-out);
+}
+/* So do the alerts and the ground picture: the alerts' text would show through the picture's. */
+::view-transition-old(rt-storm),
+::view-transition-new(rt-storm) {
   animation-duration: var(--rt-dur-swap);
   animation-timing-function: var(--rt-ease-out);
 }

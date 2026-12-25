@@ -1,7 +1,7 @@
 import { useId, type MouseEvent } from 'react'
 
 import { ActionStatusBadge } from '@/components/actions/ActionStatusBadge'
-import { StateNote } from '@/components/layout/Section'
+import { LoadFailed, StateNote } from '@/components/layout/Section'
 import { Band } from '@/components/street/Band'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -29,7 +29,7 @@ export function ActionTile({
 }) {
   const headingId = useId()
   const aiTimes = useAiTimes()
-  const { data: actions, isLoading, isError, error } = useActions(incidentId)
+  const { data: actions, isLoading, isError, error, refetch } = useActions(incidentId)
   // One known action is named in the heading; anything else has a heading of its own.
   const only = actions?.length === 1 ? fixPhrase(actions[0]) : null
 
@@ -48,9 +48,12 @@ export function ActionTile({
       {isLoading ? (
         <StateNote className="py-0 text-[18px] text-inherit">Loading actions…</StateNote>
       ) : isError ? (
-        <StateNote tone="critical" className="py-0 text-[18px]">
-          {error instanceof Error ? error.message : 'Remediation actions could not be loaded.'}
-        </StateNote>
+        <LoadFailed
+          error={error}
+          fallback="Remediation actions could not be loaded."
+          onRetry={() => void refetch()}
+          className="text-[18px]"
+        />
       ) : !actions ? (
         <StateNote className="py-0 text-[18px] text-inherit">
           The backend does not offer remediation actions yet.

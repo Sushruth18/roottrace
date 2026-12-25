@@ -132,7 +132,7 @@ export function UncertaintyPanel({
       <div className="flex flex-col gap-1">
         <FieldLabel>Key uncertainty</FieldLabel>
         <p className="max-w-[30em] text-[18px] wrap-anywhere text-ink">
-          {investigation.uncertainty ?? 'Not reported by backend'}
+          {investigation.uncertainty ? aiTimes(investigation.uncertainty) : 'Not reported by backend'}
         </p>
       </div>
 

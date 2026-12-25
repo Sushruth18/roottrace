@@ -12,6 +12,7 @@ import { Part } from '@/components/incident/Part'
 import { Proof } from '@/components/incident/Proof'
 import { UncertaintyPanel } from '@/components/incident/UncertaintyPanel'
 import { InvestigatingTile, RunEndedTile } from '@/components/incident/InvestigatingTile'
+import { LoadFailed } from '@/components/layout/Section'
 import { Band, StreetColumn } from '@/components/street/Band'
 import { Button } from '@/components/ui/button'
 import { useAiTimes } from '@/lib/aiTextTimes'
@@ -38,6 +39,9 @@ const DEFAULT_DEGRADED_BANNER = 'Gemini unavailable — ranking below is rule-ba
 interface DiagnosisTabProps {
   incident: IncidentSummary
   investigation: Investigation | null
+  /** Why the investigation could not be loaded: there is one, and what it says is not known. */
+  loadError?: Error | null
+  onRetryLoad?: () => void
   selectedService: Service | null
   onSelectService: (service: Service | null) => void
   onClearServiceFilter: () => void
@@ -69,6 +73,8 @@ interface DiagnosisTabProps {
 export function DiagnosisTab({
   incident,
   investigation,
+  loadError = null,
+  onRetryLoad = () => {},
   selectedService,
   onSelectService,
   onClearServiceFilter,
@@ -209,6 +215,16 @@ export function DiagnosisTab({
                     </OpenEvidenceContext>
                   ) : null}
                 </div>
+              ) : !investigation && loadError ? (
+                <section aria-label="Diagnosis not loaded" className="flex flex-col items-start gap-4">
+                  <h2 className="type-street-title">Couldn&apos;t load the diagnosis</h2>
+                  <LoadFailed
+                    error={loadError}
+                    fallback="The request did not get an answer."
+                    onRetry={onRetryLoad}
+                    className="text-[20px]"
+                  />
+                </section>
               ) : (
                 <section aria-label="No answer" className="flex flex-col items-start gap-4">
                   {!investigation ? (

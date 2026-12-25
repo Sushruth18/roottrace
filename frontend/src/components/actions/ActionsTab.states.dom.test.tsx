@@ -139,7 +139,7 @@ describe('not verified, unknown and failed', () => {
   it.each<[string, Partial<ActionRecord>, string, RegExp, RegExp, number]>([
     ['not verified', ended('not_verified'), 'Not verified', /5xx ratio 7\.0%/, /Next step: Check the other hypotheses\./, 1],
     ['unknown', ended('unknown'), 'Unknown', /no series for gateway/, /Next step: Start the load generator\./, 0],
-    ['failed', FAILED, 'Execution failed', /no longer at revision 28/, /Next step: Nothing was changed in the cluster\./, 1],
+    ['failed', FAILED, 'Execution failed', /no longer at revision 28/, /Nothing was changed in the cluster\.Next step: choose Re-run investigation to get a new suggestion\./, 1],
     // The status alone is not enough: the check behind it has to say so too.
     ['verified without a check that says so', { ...ended('unknown'), status: 'verified' }, 'Unknown', /no series/, /Next step/, 0],
   ])('%s: the reason and next step, never the mended shop', (_name, over, title, reason, next, broken) => {

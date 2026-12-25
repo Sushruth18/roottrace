@@ -3,36 +3,32 @@ import { Link } from 'react-router'
 
 import { CloseTheCrack } from '@/components/landing/CloseTheCrack'
 import { Layers } from '@/components/landing/Layers'
+import { Moon } from '@/components/landing/Moon'
+import { Records } from '@/components/landing/Records'
 import { BrokenShop } from '@/components/landing/Shop'
 import { Logo } from '@/components/layout/Logo'
-import { evidenceLink, newError, newVersionPercent } from '@/landing/facts'
-import { INC17 } from '@/landing/inc0017'
+import { ThemeSwitch } from '@/components/layout/ThemeSwitch'
+import { INC30 } from '@/landing/inc0030'
 import { landingResults } from '@/landing/results'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { focusableUntilBlur } from '@/lib/focusUntilBlur'
 import { pageTitle } from '@/lib/pageTitle'
+import { syncThemeColor } from '@/lib/themeColor'
+import { useTheme } from '@/lib/useTheme'
 import '@/components/landing/landing.css'
 
 /**
- * The landing page at /: "Follow the crack" (DESIGN.md, Landing page). It stands alone: no API call, none of
- * the app's code, works with the backend off, and looks the same in light and night. Every number comes from
- * src/landing/inc0017.ts or the bundled evaluation report.
+ * The landing page at /: "Follow the crack" (DESIGN.md, Landing page). It stands alone: it loads none of the
+ * app's data code and works with the backend off. Its one request is sent when a record is opened (inApp.ts).
+ * It follows the app's theme. Every number comes from src/landing/inc0030.ts or the bundled evaluation report.
  */
 
-const { ours, baseline, attempts } = landingResults()
+const { ours, baseline, recordings, tries, sameTries } = landingResults()
 
-/** The phone's browser bar takes the page's own colour while it is open; the theme's comes back after. */
+/** The phone's browser bar takes the page's own colour, in either theme. In the app TopNav sets that page's. */
 function usePageColour() {
-  useEffect(() => {
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
-    const floor = getComputedStyle(document.documentElement).getPropertyValue('--rt-land-floor').trim()
-    if (!meta || !floor) return
-    const before = meta.content
-    meta.content = floor
-    return () => {
-      meta.content = before
-    }
-  }, [])
+  const { theme } = useTheme()
+  useEffect(() => syncThemeColor('--rt-land-floor'), [theme])
 }
 
 let opened = false
@@ -45,7 +41,10 @@ function useOpenAtHash() {
   useEffect(() => {
     if (opened) return
     opened = true
-    if (window.location.hash) document.getElementById(window.location.hash.slice(1))?.scrollIntoView()
+    if (window.location.hash) {
+      // The page scrolls smoothly for its own links; opening at an address is not a journey.
+      document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ behavior: 'instant' })
+    }
   }, [])
 }
 
@@ -86,9 +85,12 @@ function Header() {
           </Link>
         ))}
       </nav>
-      <a href="#results" className="land-link ml-auto py-3 text-[16px] font-semibold">
-        Does it work?
-      </a>
+      <div className="ml-auto flex items-center gap-3.5">
+        <a href="#results" className="land-link py-3 text-[16px] font-semibold">
+          Does it work?
+        </a>
+        <ThemeSwitch />
+      </div>
     </header>
   )
 }
@@ -96,6 +98,7 @@ function Header() {
 function Hero() {
   return (
     <section className="land-scene land-hero z-2">
+      <Moon />
       <div className="land-col pt-6">
         <div className="land-scene-text land-stack">
           <h1 className="land-title land-title-hero">
@@ -106,7 +109,7 @@ function Hero() {
             assistant that follows the damage down to where it started, shows you the proof, and suggests a fix.
           </p>
           <p className="sr-only">
-            Picture an online shop, split in two and closed, with {INC17.incident.alertCount.value} alarms going off
+            Picture an online shop, split in two and closed, with {INC30.incident.alertCount.value} alarms going off
             around it. A crack runs down from it, through three layers.
           </p>
           <div className="flex flex-wrap gap-3">
@@ -130,63 +133,25 @@ function Hero() {
   )
 }
 
-const RECORDS = [
-  {
-    name: 'Update history',
-    source: INC17.change.at.source,
-    text: 'A new version of Payments went live seconds before the first alarm.',
-  },
-  { name: 'Error log', source: INC17.log.line.source, text: `A new error appeared: “${newError}”.` },
-  {
-    name: 'Side-by-side check',
-    source: INC17.versionSplit.newer.ratio5xx.source,
-    text: `The new version failed ${newVersionPercent}% of the time. The old one never did.`,
-  },
-]
-
-function Records() {
-  return (
-    <section className="land-on-dark bg-(--rt-land-ink)">
-      <div className="land-col pt-[88px] pb-24">
-        <div className="land-records-head">
-          <h2 className="land-title">How do we know?</h2>
-          <p className="text-[20px]">
-            AI can make things up. So every point has to link to a real record that you can open. No record, and it
-            doesn’t count.
-          </p>
-        </div>
-        <ul className="land-records">
-          {RECORDS.map((record) => (
-            <li key={record.name}>
-              <Link to={evidenceLink(record.source)} className="land-record">
-                <span className="block font-mono text-[14px] font-medium">{record.name}</span>{' '}
-                <span className="land-record-text block pt-1.5 text-[19px] leading-[1.35] font-bold">{record.text}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
-  )
-}
-
 interface BarProps {
   label: string
   /** The label is the product's name, which is never translated. */
   isName?: boolean
   correct: number
   total: number
+  /** With several tries at each failure the total is not the number of failures, so it stands beside the score. */
+  showTotal: boolean
   fill: string
 }
 
-function Bar({ label, isName = false, correct, total, fill }: BarProps) {
+function Bar({ label, isName = false, correct, total, showTotal, fill }: BarProps) {
   return (
     <div>
       <p className="flex items-baseline justify-between gap-4 font-bold">
         <span translate={isName ? 'no' : undefined}>{label}</span>{' '}
         <span className="text-[44px] leading-[1.1]">
           {correct}
-          <span className="sr-only"> of {total}</span>
+          <span className={showTotal ? 'text-[20px]' : 'sr-only'}> of {total}</span>
         </span>
       </p>
       <div className="land-bar" aria-hidden="true">
@@ -203,15 +168,25 @@ function Results() {
         <div className="min-w-0 flex-[1_1_520px]">
           <h2 className="land-title land-title-md">Does it work?</h2>
           <p className="mt-[18px] mb-[30px] max-w-[32em] text-[20px]">
-            We broke our own test shop on purpose, then asked for the cause of {ours.total} recorded failures. Here’s how
-            many each got right on its first answer.
+            We broke our own test shop on purpose, then asked for the cause of {recordings} recorded failures
+            {tries === 1
+              ? '. Here’s how many each got right on its first answer.'
+              : `, ${sameTries ? '' : 'up to '}${tries} times each. Here’s how many of all those answers were right.`}
           </p>
           <div className="grid gap-[22px]">
-            <Bar label={ours.label} isName correct={ours.correct} total={ours.total} fill="bg-(--rt-land-cobalt)" />
+            <Bar
+              label={ours.label}
+              isName
+              correct={ours.correct}
+              total={ours.total}
+              showTotal={tries > 1}
+              fill="bg-(--rt-land-cobalt)"
+            />
             <Bar
               label="The same AI, given only the error logs and the alerts"
               correct={baseline.correct}
               total={baseline.total}
+              showTotal={tries > 1}
               fill="bg-(--rt-land-bar-muted)"
             />
           </div>
@@ -225,7 +200,7 @@ function Results() {
           <h3 className="mt-1.5 mb-3.5 text-[26px] leading-[1.2] font-bold">What it can’t do yet</h3>
           <p className="mb-3">
             It’s an early version, tested only on a small shop we made ourselves, with{' '}
-            {attempts === 1 ? 'one try' : `${attempts} tries`} at each failure.
+            {tries === 1 ? 'one try' : `${sameTries ? '' : 'up to '}${tries} tries`} at each failure.
           </p>
           <p>The only fix it can carry out today is going back to an earlier version.</p>
         </div>

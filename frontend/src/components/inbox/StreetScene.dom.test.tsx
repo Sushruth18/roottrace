@@ -227,6 +227,49 @@ describe('shaking once', () => {
   })
 })
 
+describe('the first look at a shaking street', () => {
+  const late = (el: Element) => (el as HTMLElement).style.getPropertyValue('--late')
+
+  it('shakes each building a little later than the next, and opens its crack with it, once', async () => {
+    serve(
+      [incident('INC-0801', ['gateway', 'order', 'payment'])],
+      [alert('INC-0801', 'gateway'), alert('INC-0801', 'order'), alert('INC-0801', 'payment')],
+    )
+    const first = scene()
+    await heading('3 of 7 parts are shaking.')
+    const delays = [...first.container.querySelectorAll('.street-shake')].map(late)
+    expect(delays).toEqual(['0ms', '50ms', '90ms'])
+    const opening = [...first.container.querySelectorAll('.street-cracks-wide [data-first]')]
+    expect(opening.map((c) => [c.getAttribute('data-crack'), late(c)])).toEqual([
+      ['gateway', '0ms'],
+      ['order', '50ms'],
+      ['payment', '90ms'],
+    ])
+    first.unmount()
+
+    const second = scene()
+    await heading('3 of 7 parts are shaking.')
+    expect(cracks(second.container)).toHaveLength(3)
+    expect(second.container.querySelector('[data-first]')).toBeNull()
+  })
+
+  it('keeps room for the cards while the lists load, and brings them in only then', async () => {
+    serve([incident('INC-0802', ['auth'])], [alert('INC-0802', 'auth')])
+    const { container, qc, unmount } = scene()
+    expect(container.querySelector('[data-street-room]')).toBeTruthy()
+    await heading('1 of 7 parts is shaking.')
+    expect(container.querySelector('[data-street-room]')).toBeNull()
+    expect(container.querySelector('.street-arrives .street-card')).toBeTruthy()
+    unmount()
+
+    // Coming back, the lists are there already: nothing arrives.
+    const back = scene(qc)
+    expect(back.container.querySelector('[data-street-room]')).toBeNull()
+    expect(back.container.querySelector('.street-card')).toBeTruthy()
+    expect(back.container.querySelector('.street-arrives')).toBeNull()
+  })
+})
+
 describe('loading, errors and old data', () => {
   it('claims nothing while the lists load, not even with one of them in', async () => {
     vi.mocked(listIncidents).mockResolvedValue([])

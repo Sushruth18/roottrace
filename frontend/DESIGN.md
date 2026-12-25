@@ -113,7 +113,7 @@ typography:
     fontFamily: Archivo
     fontWeight: 800
     fontSize: 34px
-    lineHeight: 0.98
+    lineHeight: 1.12
     letterSpacing: -0.02em
     fontStretch: 112%
   street-card-title:
@@ -267,8 +267,8 @@ The approved preview is `~/.gstack/projects/Sushruth18-roottrace/designs/design-
 | Header and shared parts | all five files | built |
 | Inbox | `inbox.html` | built (see The street) |
 | Incident: header and Diagnosis | `incident.html` | built (see The incident page) |
-| Incident: Signals, Timeline, Actions, evidence drawer | `incident.html` | not yet: they sit under the new header on the floor colour and keep their control-room look |
-| Evaluation, Audit | `evaluation.html`, `audit.html` | not yet: they have the new header, and keep the control-room layout described below until they are rebuilt |
+| Incident: Signals, Timeline, Actions, evidence drawer | `incident.html` | built |
+| Evaluation, Audit | `evaluation.html`, `audit.html` | built (see The Evaluation page and The Audit page) |
 
 **Product context:** Hypocenter turns a Kubernetes alert storm into one incident with a ranked, cited, verified root cause and a remediation a person approves. It is used by SREs and on-call engineers. It is a hackathon prototype for Code Red 2026 (PS-02), shown to judges, most likely on a projector. Never describe it as autonomous or production-ready.
 
@@ -277,7 +277,8 @@ The approved preview is `~/.gstack/projects/Sushruth18-roottrace/designs/design-
 - Evidence drawer and tables: read. They show raw values, mono and full sentences.
 - The opening storm collapse: experience. This is the one authored moment.
 - Inbox: operate. The street says at a glance what is shaking; the cards, the table and the alerts say it in words.
-- Evaluation and audit: operate, as plain pages without tiles, until they are rebuilt.
+- Evaluation: read. The score comes first, then what it got wrong, then every number.
+- Audit: operate. The heading is the result of the check; the entries are one line under it.
 
 **What the user wants remembered, in this order:**
 1. **Storm to one answer.** A flood of alerts collapses into one ranked root cause. This is the visual and motion centrepiece.
@@ -330,7 +331,7 @@ Expose the rest through `@theme inline` as `--color-cobalt`, `--color-link`, `--
 | `drawn`, `glow`, `alarm`, `awning`, `door`, `moon`, `star` | Drawings and the labels on dark cards. One value for both themes: a sign, an alarm and an outline look the same at night |
 | `wall`, `glass`, `track` | Drawings too, dimmed at night |
 
-A `Band` sets its own text colour, link colour and focus ring, so what is inside takes them with `currentColor` and never needs to know which band it is on. **A dark band on a light page** (the answer) wraps its content in `.dark`, so the text, lines, warnings and green on it take their night values in both themes; the shadcn aliases are declared on `.dark` too, or they would keep the light ones. The landing page keeps its own `--rt-land-*` palette and does not change with the theme. The page background, `tile` and their text keep the values above, so the pages not rebuilt yet read as before.
+A `Band` sets its own text colour, link colour and focus ring, so what is inside takes them with `currentColor` and never needs to know which band it is on. **A dark band on a light page** (the answer, the check of the audit log) wraps its content in `.dark`, so the text, lines, warnings and green on it take their night values in both themes; the shadcn aliases are declared on `.dark` too, or they would keep the light ones. The landing page keeps its own `--rt-land-*` palette and does not change with the theme. The page background, `tile` and their text keep the values above, so the 404 page reads as before.
 
 **Values that were hard-coded and are now tokens:**
 - `#9A1E17` becomes `critical-text`.
@@ -340,7 +341,7 @@ A `Band` sets its own text colour, link colour and focus ring, so what is inside
 - The diff colours become `diff-bg`, `diff-removed` and `diff-added`.
 - Shadows become `--rt-shadow-raise` and `--rt-shadow-drawer`. Light: `0 10px 24px -14px rgba(15,19,24,.35)` and `-24px 0 48px -28px rgba(15,19,24,.45)`. Night: `0 12px 28px -14px rgba(0,0,0,.7)` and `-24px 0 48px -24px rgba(0,0,0,.75)`.
 
-The only hex left anywhere is inside the token blocks (light, night, and the landing page's fixed palette), and in `public/favicon.svg`, which cannot read tokens (see Name and logo).
+The only hex left anywhere is inside the token blocks (light, night, and the landing page's palette), and in `public/favicon.svg`, which cannot read tokens (see Name and logo).
 
 ### Roles
 
@@ -466,7 +467,7 @@ The `alarm` crack on `layer-1` is 2.18:1 in light, and an `alarm` block on `pape
 |---|---|
 | street-title (`clamp(36px, 4.6vw, 58px)`, 800, 112% width) | A rebuilt page's h1, in its band. Utility `type-street-title` |
 | street-title, smaller (`clamp(32px, 4vw, 50px)`) | The finished band's headline: a sentence |
-| street-heading (`clamp(26px, 2.7vw, 34px)`) | The h2 of a plain band; the title of the Signals, Timeline and Actions tabs and of the approval dialog; the current step of an action |
+| street-heading (`clamp(26px, 2.7vw, 34px)`) | The h2 of a plain band, a day on the Audit page; the title of the Signals, Timeline and Actions tabs and of the approval dialog; the current step of an action |
 | street-card-title (`clamp(22px, 9cqi, 28px)`, by the card's width) | The h2 of an incident's card |
 | street-incident (`clamp(30px, 3.5vw, 44px)`) | The incident's title: a whole sentence, so it is smaller than the other h1s. Utility `type-street-incident` |
 | street-part (22px) | An h3 under "More detail", a Signals group, a part of the action and of the drawer, a day on the Timeline, and the heading over the alerts while a run is in progress. Utility `type-street-part` |
@@ -485,11 +486,13 @@ The `alarm` crack on `layer-1` is 2.18:1 in light, and an `alarm` block on `pape
 - Muted text is never lighter than `ink-muted`.
 - Sentence case everywhere. No ALL CAPS, no " · " joins, no arrows in buttons or links.
 
+- A street-heading can wrap ("Suggested fix: roll back payment"), so its line height is 1.12: from the top of an "l" to the foot of a "g" is 0.94 of the size, so at 0.98 the letters of two lines all but touched.
+
 **Heading levels:** one `h1` per page and no skipped levels. Size follows the role above, not the level.
 
 | Level | Where |
 |---|---|
-| h1 | The page title (`PageHeader`) on plain pages; the incident title on the incident page |
+| h1 | The page title (`PageHeader`) on the 404 page; the incident title on the incident page; Evaluation's question; on Audit, the result of the check |
 | h2 | A section on a plain page; a band's heading on a rebuilt one; the answer's service name (display), the headings of the investigating and run-ended blocks, of the alerts beside them and of the "No investigation yet" note; the heading of the Signals and Timeline tabs; what an action does, or how it ended; the evidence drawer's ID |
 | h3 | A subsection inside an h2: the parts of "More detail", each of several suggested fixes, the Signals groups, the action's current step and its parts, the drawer's parts |
 
@@ -499,7 +502,7 @@ Nothing goes below h3. Dialogs have their own h2 title.
 - Text that comes from telemetry or people (alert names and summaries, service names, incident titles) takes `wrap-anywhere`, so an unbroken 80-character string wraps instead of widening the page.
 - Use `wrap-anywhere`, not `break-words`: only `wrap-anywhere` lets a flex item or table cell shrink below the longest word. A flex item also needs `min-w-0`.
 - Tables that are still too wide scroll inside their own box; the page never scrolls sideways. A grid around such a table needs `grid-cols-1` or `min-w-0`, or the table stretches it.
-- **Scroll boxes and the keyboard** (`ScrollBox`, used by the shared `Table`, the drawer's raw tables, the audit, verification and diff boxes): only while the content really overflows (measured, re-measured on resize and on new content) is the box `tabindex="0"`, `role="region"` and labelled "<name>, scrolls sideways", the name coming from the table's label or caption when none is given. A box that fits is a plain div: no tab stop, no landmark. Inside an overflowing box, Left and Right scroll it 40px (instantly under reduced motion) and the key goes no further, so it never steps the evidence drawer. With a modifier, or in a control that uses arrows itself, the key is left alone.
+- **Scroll boxes and the keyboard** (`ScrollBox`, used by the shared `Table`, the drawer's raw tables, the service map): only while the content really overflows (measured, re-measured on resize and on new content) is the box `tabindex="0"`, `role="region"` and labelled "<name>, scrolls sideways", the name coming from the table's label or caption when none is given. A box that fits is a plain div: no tab stop, no landmark. Inside an overflowing box, Left and Right scroll it 40px (instantly under reduced motion) and the key goes no further, so it never steps the evidence drawer. With a modifier, or in a control that uses arrows itself, the key is left alone.
 - Applied so far: the inbox (alert feed and incident table). The incident and evaluation pages don't follow it yet.
 
 ## Layout
@@ -517,6 +520,8 @@ Nothing goes below h3. Dialogs have their own h2 title.
 
 - **Up to 900px** the answer, the halves and More detail are one column each, in that order. The proof has four cards to a row, two up to 1100px, one under 600px.
 - "What we don't know" is always visible, never a tooltip. With nothing to say there (no investigation, or a run without an answer) the suggested fix takes the full width.
+- **What a person typed is kept.** The incident page holds a review note and the reasons to approve, block or cancel until they are sent, so a switch of tabs or Escape does not lose them (`src/lib/drafts.ts`). The typed target name is never kept: it starts empty every time the dialog opens.
+- **A first load that failed** says why and has "Try again" (`LoadFailed`), the same `line` button everywhere. It is never shown as something missing: an investigation that could not be loaded is not "No investigation yet".
 - The answer's review block (note field, Confirm, Correct, Reject) is ordinary content, the last part of the answer. It is never sticky or fixed, at any width. A small "Review" text button at the end of the "Rank 1 of 2" row scrolls to it and focuses its first control (instant scroll under reduced motion). It shows only while the review controls exist.
 - The incident title has a line of its own, the full width of the header, and wraps cleanly.
 - **Signals and Timeline** are one `paper` band each, the title in `street-heading` and, on Signals, the filters at its right.
@@ -527,7 +532,7 @@ Nothing goes below h3. Dialogs have their own h2 title.
 
 **The Inbox** is full-width bands stacked without gaps: the page's own colour with the header, the h1 and the drawing, ending on the ground line; then `layer-1` with its `layer-3` cards; then `paper` and `fog` bands with ruled tables and lists. On every rebuilt page content sits in one column (`StreetColumn`): 1280px at most, `clamp(20px, 4vw, 50px)` at the sides. `BANDS` in `src/lib/pageBand.ts` says which colour each page has and whether it is rebuilt.
 
-**Pages not rebuilt yet** (evaluation, audit, 404): plain sections on the floor colour, ruled tables, under a header in the page's colour that ends on the ground line.
+**The page not rebuilt yet** (404): plain text on the floor colour, under a header in the page's colour that ends on the ground line.
 
 ## Elevation & Depth
 
@@ -707,7 +712,7 @@ What the alerts were and where the answer says it started (`GroundPicture.tsx`, 
 ### Action card
 Top to bottom (`ActionCard.tsx`, rules in `src/lib/actionSteps.ts`):
 
-1. **The band.** Before the end it is `sun`: what it does ("Roll back payment"), its status, risk and "Requires human approval", the expected effect, and "Nothing changes until a person approves it." while nobody has. Once it has ended:
+1. **The band.** Before the end it is `sun`: what it does ("Roll back payment"), its status, risk and who has to approve it or that a person did, the expected effect, and "Nothing changes until a person approves it." while nobody has. Once it has ended:
 
    | How it ended | Band | Shop |
    |---|---|---|
@@ -718,7 +723,7 @@ Top to bottom (`ActionCard.tsx`, rules in `src/lib/actionSteps.ts`):
    | Blocked, cancelled | `fog` | none |
 
 2. **One row of steps** for its whole life: Dry-run, Approval, Running, Checking, Result. It reads only the backend's status. An approved action whose start is not known stands at Approval; a failed one at Running; a blocked or cancelled one where it was stopped. Dots, lines and `aria-current` are the step tracker's, and all five labels show at every width.
-3. **The current step**, its name as the h3: what is happening, any refusal, hold, expiry or lost answer, and one `solid` button. Block is a `line` button and Cancel a quiet one, at the right.
+3. **The current step**, its name as the h3: what is happening, any refusal, hold, expiry or lost answer, and one `solid` button. Block is a `line` button and Cancel a quiet one, at the right. When Cancel is all that is left (the approval ran out, a start whose outcome is not known) it is a `line` button directly under the message.
 4. **The parts**, two columns, one up to 900px: rationale, the action's target and parameters, the decision, the dry-run result.
 
 - **The finished band** has the landing page's shop in the app's own colours (`RepairScene.tsx`, a copy, so neither page loads the other's code). Its headline is the recovery sentence ("The services recovered: …"), then what was done, who approved it and when, the time from the first alert to verified, that this shows recovery and not that the action is why, and that the incident closes by itself (or is closed). Under the shop, a layer per service checked, the changed one at the bottom.
@@ -729,6 +734,40 @@ Top to bottom (`ActionCard.tsx`, rules in `src/lib/actionSteps.ts`):
 - **While executing:** the status line says what the executor is doing (a rollback: "Rolling payment back to revision 27 and waiting for its new pods to be ready"), with "Since approval" and the elapsed time beside it in mono. The time ticks; the status line does not.
 - **While verifying:** "Time left to verify" never shows more than the whole window (`timeout_s`, else `deadline_at - started_at`). "Still blocking" lists the last failed check's problems only while `healthy_since` is not set.
 
+**Badges and wording of an action**
+- "Requires human approval" until a person decided; "Approved by a person" from then on, with a plain border; neither on a blocked or cancelled action.
+- An approval that ran out is "Approval expired" in the warning colours, on the card and on the Diagnosis tab, never "Approved".
+- "Confirmed by remediation" is said once, in the finished band. The step under it says "The check passed."
+- A run the executor refused says "Nothing was changed in the cluster." as its own sentence. Its next step is to choose Re-run investigation. A run that failed any other way says the change may have been applied.
+- The dry-run's lines wrap, on the card and in the dialog; what wraps is indented past the minus or plus.
+- Once the investigation has ended, the Actions tab hides the run's row of steps, so only the action's is there. While a run is in progress both show.
+
+### The Evaluation page
+`EvaluationPage.tsx`, words and counts in `src/lib/evalView.ts`. **Everything on it comes from the loaded report**: counts, dates, models, systems and reasons. Nothing about one report is written in the code. Mock mode shows the bundled report too; invented reports live in `src/test/evalFixtures.ts` only.
+
+1. **`sun`, on the ground line:** "How often is it right?", how many recorded failures were asked about, and how much one run weighs. Beside it each system's score: the count, the percentage, and one square per run with a known cause, filled when the first answer was right. Ours is `cobalt`, the others the band's text colour. The squares are hidden from screen readers; the count says the same. One or two systems stand beside the question, three go under it in columns, four in two by two; up to 900px everything is one column. More than 14 squares take more rows.
+2. **`coral`:** what our own system got wrong, grouped by the real cause, each group with its number. Each run has "Answered …, it was …" and the report's own reasons, word for word. No explanation is added. With no misses the band is `fog` and says "It got every one right."; with no known cause there is no band.
+3. **`paper`, "Every number":** six rows, then every other measure behind "Show all measures", a column per system, and the line that says how many runs, attempts, models and when.
+4. How to read this and the human check of citations (`fog`), all failures and the run table with its filters (`paper`), limits and report details (`fog`). The failures are never folded.
+
+- **Several tries at each recording:** a score is right answers out of all answers, with "10 recordings, 2 tries each" under it. The answers are never called failures, runs or recordings. A square is one answer, the misses say out of how many answers, and the sample note weighs a recording, because asking again does not make the sample larger. A system without a model answers once.
+- **A system that names a service and never a cause** (B2: its cause scores are 0 of 0) says "Not judged" on the cause, never 0%, "Miss" or "No runs with a known cause", and how often it named the right service. Its rows in the run table have both badges: "Not judged", and "Right service" or "Wrong service".
+- A category has a plain name in `CATEGORY_NAMES`; one that has none is shown in the report's own word. A new system is shown by its key and its models until it gets a name in `BASELINE_NAMES`.
+- The baseline is "The same AI" only while the report says it ran on the same models as ours.
+- Halves round to the even number, as in the report's `report.md`.
+- No green anywhere: a right answer here is a score, not a verified citation or fix.
+
+### The Audit page
+`AuditPage.tsx`, rules in `src/lib/auditView.ts`.
+
+1. **`layer-3`, on the ground line:** the result of the check is the h1. "The line is unbroken.", "The line breaks at entry N." with a link to that entry, "Checking the line…", "Couldn't check the line." or, for an empty log, "Nothing to check yet." It covers the whole log, whatever the filters, and says what it can't do: it finds entries that were edited, but can't tell if the newest entries were deleted. Never claim more than that. A check that did not finish is never written as a result.
+2. **`fog`:** the filters Who, What, Search and Since (IST).
+3. **`paper`:** the entries on one 6px line, newest first, under an h2 per day in India.
+
+- **The line** is solid where the check has been, and dashed where it has not: while checking, when the check failed, and above the entry where it stopped. At that entry a `critical` crack takes the line's place and the row says "The line breaks here."
+- **An entry** is its time, a plain title with the raw event name under it in mono, who, and what it is about. An event without a title in `EVENT_TITLES` shows its raw name. A title says what happened, never how it went when the event does not say.
+- **Marks**, 26px with a 6px `ink` ring: the system filled, Gemini `cobalt`, a person `glow`, the executor hollow. The row always says who in words too.
+
 ### Signals
 - One `StreetTable` per kind of evidence under a 22px title with its count; the title folds it. Kubernetes events start folded.
 - The last column is what rank 1 makes of it: "Supports", or "Against" in bold `critical-text`. The word is "Against" everywhere: here, on the proof cards, in "All the evidence" and in the drawer.
@@ -736,7 +775,7 @@ Top to bottom (`ActionCard.tsx`, rules in `src/lib/actionSteps.ts`):
 
 ### Timeline
 - One 5px line down the page (`edge`, at night `line-strong`), times on the left in 700, each entry's headline at 19px, a day as an h3.
-- A mark per kind of event (`TimelineMark.tsx`), beside a word for the kind: a parcel for a change, the street's red "!" for an alert, a magnifier for the investigation, a person for a review, a switch for an action, a box for a check, ticked only when it passed. No mark is green.
+- A mark per kind of event (`TimelineMark.tsx`), beside a word for the kind: a parcel for a change, a "!" for an alert in its severity's colour (`alarm` for critical, `warning` for a warning, plain for information), a magnifier for the investigation, a person for a review, a switch for an action, a box for a check, ticked only when it passed. No mark is green.
 - Strict time order. A line says only what was known at its moment: "proposed" never says how it ended.
 
 ### Evidence drawer (non-modal)
@@ -813,7 +852,7 @@ A stepper in the incident header: Queued, Collecting, Scoring, Gemini, Verifying
 - It shows the theme a click switches to (a moon in light, a sun in dark). Its name says the same: "Switch to dark theme" or "Switch to light theme".
 - There is no System option. Light and dark only, light by default.
 - Switching adds a `switching` class to `<html>` for one frame to suppress transitions, so colours don't animate.
-- The `theme-color` meta tag (the phone's browser bar) follows the theme, except on the landing page, which has its own: it is the colour of the page's band (TopNav), read from the token.
+- The `theme-color` meta tag (the phone's browser bar) follows the theme: it is the colour of the page's band (TopNav), and on the landing page its floor, read from the token.
 
 ### Times
 - **Every time on the site is IST (Asia/Kolkata)**, whatever the computer's own zone is: app pages and the mocks alike. Never "Z", never UTC, never the browser's local time. The API stores and sends UTC; only what is shown changes.
@@ -830,7 +869,7 @@ A stepper in the incident header: Queued, Collecting, Scoring, Gemini, Verifying
   - **Only a valid 24-hour clock with a two-digit hour.** Left as written: one-digit hours ("9:05"), durations ("took 00:45", "for 02:30 min"), ratios ("16:9", "3:1"), ports and addresses ("localhost:8080", "10.0.0.12:5432"), versions and image tags, evidence IDs, 12-hour times ("12:30 pm"), times that name another zone or an offset ("14:41 PST", "14:41+05:30", "UTC-05:00"), and anything out of range.
 - **Typed times are IST too.** The Audit page's "Since (IST)" takes a date or date and time in IST and keeps it in the URL as typed; the API is sent the UTC instant ("2026-12-13" asks for `2026-12-12T18:30:00Z`). A value that names its own zone, or is not a date, is sent as typed, so the API's 422 explains it.
 - **Raw payloads, queries and hashes are shown as stored**, never rewritten, and labelled UTC: the evidence drawer's "Raw item (UTC)" and "Query (UTC)", the audit entry's "Payload and hashes as stored, in UTC.", and the Submit alert dialog's "Start time, ISO 8601 in UTC".
-- The landing page shows no times.
+- The landing page shows times only in an opened record, as "24 Dec 2026, 18:05:34 IST" or a range.
 
 ## Theme setup (React, shadcn, Tailwind v4)
 
@@ -870,46 +909,53 @@ This follows shadcn's Vite dark-mode guide (checked with Context7).
 
 ## Landing page
 
-The page at `/` (`src/pages/LandingPage.tsx`), for judges and anyone seeing the product for the first time, on-call or not. The Inbox is at `/inbox`. The approved design is `docs/design/landing-follow-the-crack.html`, except the header and hero, which follow the rules below (see the Decisions Log, 2026-12-24).
+The page at `/` (`src/pages/LandingPage.tsx`), for judges and anyone seeing the product for the first time, on-call or not. The Inbox is at `/inbox`. The approved design is `docs/design/app-street/landing.html`, light and night, except the header, the hero and the record cards, which follow the rules below.
 
-**It has its own fixed look.** It tells one story with drawings, so it uses its own palette, type sizes and motion, and it looks the same whether the app is set to light or night. Only this section, Name and logo, the fonts, the 13px minimum, the contrast targets and the banned words apply to it. The app shares the look (see Overview) but not these tokens, sizes or motion: it has its own, which follow the theme.
+**It has its own palette, type sizes and motion**, because it tells one story with drawings. It follows the app's theme: at night it is the same street, with a moon. Only this section, Name and logo, the fonts, the 13px minimum, the contrast targets, Times and the banned words apply to it. The app shares the look (see Overview) but not these tokens, sizes or motion.
 
-- **It stands alone.** It is outside the app's shell and loads none of the app's code: no data layer, no mocks, no API call, so it works with the backend off. "Approve the fix" only plays an animation and never sends a request.
-- **Facts.** Every number comes from `src/landing/inc0017.ts` (INC-0017 as read from the API, each value beside its source) or the bundled evaluation report through `src/landing/results.ts`, rounded to a whole number for display (14.84% shows as 15%). No number is typed into a component. `LandingPage.dom.test.tsx` and `LandingPage.noApp.dom.test.tsx` check both, and check each sentence that rests on a fact.
-- **No theme switch.** The page keeps `color-scheme: light`, its own page background and its own `theme-color` while it is open, in either theme.
+- **It stands alone.** It is outside the app's shell and loads none of the app's data code (no data layer, no mocks), and the whole story, the opened records included, works with the backend off. "Approve the fix" only plays an animation and never sends a request.
+- **Its one request:** opening a record sends one `GET /api/incidents/INC-0030` (`src/landing/inApp.ts`). Only a 200 with that very incident (same ID and first alert) adds "Open it in the app" to the card. Any other answer changes nothing on the page and shows no error. On mock data nothing is sent and there is no link, because the app would not find the incident.
+- **Facts.** Every number comes from `src/landing/inc0030.ts` (INC-0030 as read from the API, each value beside its source) or the bundled evaluation report through `src/landing/results.ts`, rounded to a whole number for display (16.49% shows as 16%). No number is typed into a component, and two incidents are never mixed. `LandingPage.dom.test.tsx`, `LandingPage.noApp.dom.test.tsx` and `Records.dom.test.tsx` check this, and check each sentence that rests on a fact.
+- **What a person did:** approved the fix. Nobody reviewed the cause of INC-0030, so the page never says a person confirmed it.
+- **The results** compare Hypocenter with B1, picked by name; without B1 in the report the page fails. With one try at each failure a bar shows the number right. With several it says how many recordings and how many tries each, and shows right answers out of all answers ("11 of 20"), never the answers as if they were failures.
+- **Theme:** the app's own switch, last in the header, with the same saved setting. The page's floor is the browser bar's colour (`theme-color`), set again when the theme changes. The inline script in `index.html` sets the theme before the first paint, as for the app.
 
 **The story, top to bottom**
 1. **Hero** on the floor: the shop is split in two, shakes once, and one crack starts under it.
 2. **Three layers**, front door, Orders and Payments, each a deeper blue. One crack runs down behind them, wider as it goes, from the shop to the Payments star. It is ink until the reader reaches it, then yellow.
-3. **How do we know?** on ink: three records, each a white card and a link to that evidence in the app (`/incidents/INC-0017?ev=<id>`).
-4. **You close the crack.** The button heals the crack from the bottom up, then the shop straightens, opens and the sky turns blue. The same button puts it back ("See that again").
+3. **How do we know?** on ink: three record cards. Each is a button with its claim and "Open the record"; it opens in place and shows the stored record: evidence ID, incident, time in IST, service, and the exact text with the stored values the claim rests on, in mono with ligatures off. Cards open independently, and closed ones keep their height.
+4. **You close the crack.** The button heals the crack from the bottom up, then the shop straightens, opens and the sky turns blue. The same button puts it back ("Break it again").
 5. **Does it work?** on white: two bars and the limits, with a link to `/evaluation`. Then the closing band on cobalt.
 
-**Palette** (`--rt-land-*` in `src/index.css`, one value each, no night values; components use the tokens, never hex)
+**Palette** (`--rt-land-*` in `src/index.css`; components use the tokens, never hex)
 
-| Token | Value | Where |
-|---|---|---|
-| `floor` | `#DDE2E7` | Hero and closing-scene ground, the bars' track |
-| `ink` | `#0C0F13` | Text on light, every outline, the unlit crack, the records band |
-| `paper` | `#FFFFFF` | Text on dark, cards, the results band |
-| `cobalt` | `#1747E0` | Buttons, the logo's dot, awnings, Hypocenter's bar, the closing band |
-| `layer-1`, `layer-2`, `layer-3` | `#2857CC`, `#1C46A8`, `#0D1A45` | Front door, Orders, Payments |
-| `glow` | `#FFD79A` | The lit crack, the star, the shop's sign, a lit window |
-| `alarm` | `#F16F70` | The alarms and the cracked window. Drawings only, never text |
-| `sky` | `#B9C9FB` | The scene once the crack is closed |
-| `glass`, `door` | `#C9D3F2`, `#142A6E` | The closed shop's window and door |
-| `bar-muted` | `#5B6470` | The baseline's bar |
-| `ring` | `#86A6FF` | Focus ring on the dark bands |
+| Token | Light | Night | Where |
+|---|---|---|---|
+| `floor` | `#DDE2E7` | `#1A2029` | Hero and closing-scene ground, the stored text in a record |
+| `ink` | `#0C0F13` | `#EEF2F6` | Text on the floor, paper and cards |
+| `edge` | `#0C0F13` | `#04060A` | The ground lines |
+| `paper` | `#FFFFFF` | `#0F1319` | The results band |
+| `card` | `#FFFFFF` | `#1D242E` | The record cards |
+| `deep` | `#0C0F13` | `#080B10` | The records band |
+| `cobalt`, `on-cobalt` | `#1747E0`, `#FFFFFF` | `#86A6FF`, `#0C0F13` | Buttons, the logo's dot, Hypocenter's bar, the focus ring on light bands |
+| `layer-1`, `layer-2`, `layer-3` | `#2857CC`, `#1C46A8`, `#0D1A45` | `#1F459F`, `#163682`, `#0B1638` | Front door, Orders, Payments |
+| `closing` | `#1747E0` | `#163682` | The closing band |
+| `sky` | `#B9C9FB` | `#24398A` | The scene once the crack is closed |
+| `wall`, `glass` | `#FFFFFF`, `#C9D3F2` | `#CDD5EA`, `#31406F` | The shop's walls and window, the parts' icons |
+| `track`, `bar-muted` | `#DDE2E7`, `#5B6470` | `#2A3340`, `#9AA6B4` | The bars' track, the baseline's bar |
+
+One value in both themes: `drawn` `#0C0F13` (outlines, the unlit crack, words in drawings and on the star), `on-band` `#FFFFFF` (text on the dark bands), `ring` `#86A6FF` (focus ring there), `glow` `#FFD79A` (the lit crack, the star, the sign, a lit window), `alarm` `#F16F70` (drawings only, never text), `awning` `#1747E0`, `door` `#142A6E`, `moon` `#FFE9C4`, `star` `#DFE6FF`.
 
 - **No green:** the page reports a run that has finished; it does not show a check passing.
-- **Contrast:** all text is 4.5:1 or better. The focus ring is 4px, offset 3px, and 3:1 or better on its band: `cobalt` on light bands, `ring` on dark ones, `paper` on the closing band.
+- **Contrast:** all text is 4.5:1 or better. The focus ring is 4px, offset 3px, and 3:1 or better on its band: `cobalt` on light bands, `ring` on dark ones, `on-band` on the closing band.
 - **Width:** a 1280px column with `clamp(20px, 4vw, 50px)` sides. Text is 18px, leads 20 to 21px.
 - **Type:** headings are Archivo at 800, 112% width, line height 0.98, -0.03em: the h1 `clamp(43px, 5vw, 64px)` and 34px below 640px, the closing scene `clamp(43px, 6.1vw, 78px)` and 42px below 364px, layers and records `clamp(38px, 5.4vw, 69px)`, results `clamp(34px, 4.2vw, 54px)`. Record names are JetBrains Mono, 14px.
 - **Drawings** (`Shop.tsx`, `Crack.tsx`, `Layers.tsx`) are inline SVG with 5px ink outlines and flat fills. They are `aria-hidden`; the text says everything they show, with a visually hidden sentence for what only the shop shows. The number of alarms drawn is the incident's alert count. Words inside a drawing are 13px or more at every width too.
 - **The crack never runs behind text.** Up to 900px it runs down the right side and the text keeps clear of it (`max(76px, 19.5vw)`). From 901px it crosses between the text and the drawing of each layer. Above 1280px it, the shop and the star stay with the 1280px column instead of spreading with the window. Its top meets the split under the shop and its end is under the star, at every width.
 - **Hero:** from 901px the h1 is exactly two lines, "Everything’s shaking." and "Follow the crack.", never wrapped; the first may run over the empty sky above the shop. The hero ends about 510px down, so the whole shop, its alarms and the start of the crack show without scrolling at 1280×620 and up. Keep it that short. The shop shrinks where the window is narrow, so all its alarms stay inside the window from 320px up, during the shake too.
-- **Header:** on the page's own ground, not a bar. The logo and name (linking to `/`), then a menu of the app's pages (Inbox, Evaluation, Audit; 16px, 600, underline on hover), and "Does it work?" on the right. Below 640px the menu takes its own row under the logo. The menu's links are router links: no app code loads until one is followed. Nothing on the page is sticky or pinned.
-- **Share image:** `public/share.png`, 1200×630, drawn from `scripts/share-image.html`. It shows the split shop and the crack down to Payments beside the headline, in the page's own colours. Its alt text in `index.html` describes it: change the two together. The title, description and share tags are in `index.html`, so previews work without JavaScript.
+- **Header:** on the page's own ground, not a bar. The logo and name (linking to `/`), then a menu of the app's pages (Inbox, Evaluation, Audit; 16px, 600, underline on hover), and "Does it work?" and the theme switch on the right. Below 640px the menu takes its own row under the logo. The menu's links are router links: no app code loads until one is followed. Nothing on the page is sticky or pinned.
+- **The night moon** (`Moon.tsx`) and its stars stand over the hero's shop from 901px, narrowing so they never touch the h1. They mean nothing and are hidden in light.
+- **Share image:** `public/share.png`, 1200×630, always light, drawn from `scripts/share-image.html`. It shows the split shop and the crack down to Payments beside the headline, in the page's own colours. Its alt text in `index.html` describes it: change the two together. The title, description and share tags are in `index.html`, so previews work without JavaScript.
 
 ## Do's and Don'ts
 
@@ -938,26 +984,30 @@ The page at `/` (`src/pages/LandingPage.tsx`), for judges and anyone seeing the 
   - hover and controls 160ms
   - drawer open 200ms, close 160ms
   - fold 560ms, land 520ms
-  - the answer's cross-fade 200ms, inside the land
+  - the cross-fades 200ms: the answer's inside the land, the picture's inside the fold
   - alert rows staggered 60ms apart, only the first time an incident's alerts are drawn: coming back to the tab does not replay it, and an alert that joins later lands at once
 - **The one authored moment, storm to one answer:**
   1. The alerts land one by one on the right while the investigating block walks its steps on the left.
-  2. When the investigation reaches `done` (or `degraded`), one `document.startViewTransition` runs. The alerts become the ground picture (`rt-storm`) and the investigating block becomes the answer (`rt-answer`; the two cross-fade in the first 200ms, so no text is seen twice).
+  2. When the investigation reaches `done` (or `degraded`), one `document.startViewTransition` runs. The alerts become the ground picture (`rt-storm`) and the investigating block becomes the answer (`rt-answer`). Both pairs cross-fade in the first 200ms, so no text is seen twice.
   3. Once the answer has landed, its trust line closes from dashed to solid (`rt-trust-close`, 520ms). A status that is dashed stays dashed. It plays only for an answer that has just arrived, never on a page opened later.
 
   It is driven by the real SSE events (`investigation.step`, then `hypothesis.updated`), never by a timer in production.
 - **Landing page** (its own motion, in `src/components/landing/landing.css`; only `transform`, `opacity` and `clip-path` change, apart from the sky's colour):
   - **The shake:** the hero shop shakes in one burst, three 550ms turns, 500ms after the page loads. Never again.
   - **The crack lights as the reader scrolls:** the yellow copy of the crack is clipped to 62% of the way down the window. The scroll handler writes `clip-path` through a ref: no React render per scroll event, no scroll hijacking, and scrolling back up takes the light back. If the whole page fits in the window, the crack is fully lit.
-  - **The star** swells by 5% and back every 1.1s.
-  - **The button:** the crack heals from the bottom up over 1.3s (`ease-in-out`); at 1.2s the two halves of the shop straighten over 700ms (`ease-out`) and the sky changes over 1s; at 1.6s the open shop fades in over 350ms. Transitions, so pressing again part-way reverses from where it is. The words change at once and are announced.
-  - With reduced motion: no shake, no swelling, the crack is fully lit from the start, and the button shows its end state at once.
+  - **The star** swells by 5% and back, twice 1.1s (`ease-in-out`), when it first comes into view. Never again.
+  - **Links down the page** ("Follow it down", "Does it work?") scroll there smoothly, so the crack lights on the way. An address such as `/#results` opens at its part at once.
+  - **An opened record** fades in over 200ms from 4px above (`ease-out`). It closes at once.
+  - **Nothing loops:** every animation on the page ends within 5 seconds, its delay included. `landing.test.mjs` adds them up.
+  - **The button:** the crack heals from the bottom up over 1.3s (`ease-in-out`); at 1.2s the two halves of the shop straighten over 700ms (`ease-out`) and the sky changes over 1s; at 1.6s the open shop fades in over 350ms. "Break it again" waits for nothing: everything goes back together over 300ms, also part-way, from where it is. The words change at once and are announced.
+  - With reduced motion: no shake, no swelling, no smooth scrolling, the crack is fully lit from the start, and the button and the records show their end state at once.
 - **After an approval:** the card brings its steps into view once, their top below the sticky header (the page's scroll padding): smooth, or instant under reduced motion. When the result arrives it brings the band that says how it ended into view the same way, once. If the target is already on screen below the header, the page stays still. If the person scrolls first (wheel, touch or a scroll key), it does not scroll. Nothing else scrolls the page for that approval.
 - **The fix is verified** while the page is open: the crack closes from the bottom up over 1.3s (`ease-in-out`), at 1.2s the shop straightens over 700ms (`ease-out`) and the sky changes over 1s, at 1.6s the open shop fades in over 350ms: the landing page's timing. Once per action, also when the result came while another tab was open. A page opened later, and reduced motion, show the end state at once.
 - **Step tracker:** its line fills over 300ms (`ease-out`, a transform) when a step event arrives, and the current dot's ring pulses gently. Neither runs under reduced motion.
 - **The ground picture:** its crack closes once, from the bottom up over 1.3s (`ease-in-out`), when the action is verified. Nothing shakes on the incident page.
-- **The street** (`street.css`; only `transform` and `clip-path` change):
-  - A building shakes once, three 550ms turns, when its incident first appears in this visit, then only leans. Coming back to the Inbox does not replay it.
+- **The street** (`street.css`; only `transform`, `clip-path` and `opacity` change):
+  - When the lists arrive the quiet street comes up and the cards fade in, over 200ms (`ease-out`). While they load, a band 393px high holds the cards' place. Coming back with the lists already there, nothing fades.
+  - A building shakes once, three 550ms turns, when its incident first appears in this visit, then only leans. Each starts a little later than the one before it, unevenly (0 to 280ms, `streetLayout.ts`), so they are separate buildings. Its crack opens from the top down over 700ms as it starts to shake, not before. Coming back to the Inbox replays neither.
   - When its alerts stop it straightens once over 700ms (`ease-out`), and its crack closes from the bottom up over the same time.
   - Nothing repeats. With reduced motion nothing moves: a building leans or stands at once.
 - With reduced motion, the final state shows at once.
@@ -1041,3 +1091,11 @@ These rules stay as they are:
 | 2026-12-24 | After a rejected or unsupported answer the service map draws no origin either | The ground picture above it has no star then; one page must not say both |
 | 2026-12-24 | The Signals, Timeline and Actions tabs, the approval dialog and the evidence drawer join the street. An action has one row of steps instead of a progress list, and opens with a band that says what it is or how it ended; a verified fix gets the landing page's shop, mended, and a line under the incident title on every tab | Requested as step 2B. The finished state was easy to miss. Adds the `amber` band and widens green's third place to the finished tag and the title line, border and check icon only |
 | 2026-12-24 | "Against" replaces "Contradicts" everywhere, and a replay says when its telemetry was captured, not when the run started | Requested with step 2B. One word for one thing; the run's start is not the time of what it read |
+| 2026-12-25 | Evaluation and Audit join the street (`docs/design/app-street/evaluation.html`, `audit.html`). The Evaluation page leads with one square per run and the runs it got wrong; Audit's heading is the result of the check, and the entries are one line that is dashed where nothing was checked and cracks where the check stopped | Requested as step 3A. Two departures from the reference files: the misses give the report's own reasons, not explanations written by hand, and the audit text says the check can't tell if the newest entries were deleted |
+| 2026-12-25 | Mock mode shows the bundled evaluation report | Requested with step 3A. An invented 10 of 11 looked like a result; the real report says 6 of 11 |
+| 2026-12-25 | An action says "Approved by a person" after the approval and "Approval expired" when it ran out; "Confirmed by remediation" is said once; the Actions tab shows one row of steps; street-heading's line height is 1.12 | Requested with step 3A. The page contradicted itself after a decision, and two-line headings touched |
+| 2026-12-25 | The landing page follows the theme, with the app's switch in its header and a night value for each `--rt-land-*` band, card and text colour | Requested with step 3B. **Supersedes the 2026-12-24 fixed palette and "no theme switch".** The approved design has both |
+| 2026-12-25 | The landing page tells INC-0030 instead of INC-0017 and INC-0018 | Requested with step 3B. One clean round: one release, one automatic investigation, one Gemini call, one approval, one rollback, verified |
+| 2026-12-25 | A landing record opens in place, from the page's own copy; the link to the app shows only after a 200. **The page may now send that one GET** | Requested with step 3B. The incident is in one database only, so on any other machine the old links opened an empty page |
+| 2026-12-25 | The landing page's star beats four times when first seen, then stops | Requested with step 3B. Nothing on that page loops for more than 5 seconds |
+| 2026-12-25 | Motion after a review: the alerts and the ground picture cross-fade in 200ms; cracks open with the shake, and the buildings shake out of step; "Follow it down" scrolls smoothly; "Break it again" (was "See that again") goes back at once; the Inbox's cards fade in with their place held; an opened record eases in; the star beats twice instead of four times | Requested after the animation review. Text overprinted, the damage showed before its cause, and a second press froze the shop |

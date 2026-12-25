@@ -5,7 +5,6 @@ import {
   mockDecideAction,
   mockDryRunAction,
   mockExecuteAction,
-  mockGetEvalResults,
   mockGetIncident,
   mockGetInvestigation,
   mockGetStats,
@@ -501,10 +500,9 @@ export async function decideAction(
   return res.action
 }
 
-// Bundled from eval/reports/2026-12-10/results.json while /api/evaluation is a stub; its own chunk, loaded
-// with the Evaluation page.
+// The report the app ships with (lib/evalStatic.ts) while /api/evaluation is a stub; its own chunk, loaded with
+// the Evaluation page. Mock mode shows the same one: a made-up score must not look like a result.
 export async function getEvalResults(): Promise<EvalResults | null> {
-  if (USE_MOCKS) return mockGetEvalResults()
   const { getStaticEvalResults } = await import('@/lib/evalStatic')
   return getStaticEvalResults()
 }

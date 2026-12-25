@@ -451,13 +451,14 @@ export interface EvalSystemSummary {
   top1: EvalSplits
   service_top1: EvalSplits
   top3: EvalSplits
+  /** The control measures are null for a system they do not apply to. */
   false_positives: {
     count: number
     total: number
     unanswered: number
-  }
-  no_cause_correct: EvalCount
-  coincidental_ok: EvalCount
+  } | null
+  no_cause_correct: EvalCount | null
+  coincidental_ok: EvalCount | null
   citations: {
     verified_system: boolean
     cited: number
@@ -556,6 +557,10 @@ export interface EvalResults {
   git_sha: string
   git_dirty: boolean
   k: number
+  /** Answers per run of each system; absent when k holds for all. A system without a model gives one. */
+  answers_per_run?: Record<string, number>
+  /** The version of the rules of each system without a model. */
+  rules?: Record<string, string>
   b1_token_cap: number
   prompts: Record<string, { version: string; sha256: string }>
   summary: EvalSystemSummary[]

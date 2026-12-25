@@ -115,22 +115,25 @@ export function InvestigatingTile({
 
       <StepList run={run} />
 
-      <div className="flex flex-col gap-1.5 text-base text-ink-muted" role="status">
-        {lost ? (
-          <p>
-            <b className="text-ink">Live updates lost.</b>{' '}
-            {pollingMs > 0
-              ? `Checking for the latest step every ${Math.round(pollingMs / 1000)} s instead.`
-              : 'Reconnecting.'}
-          </p>
-        ) : null}
-        {waiting !== null ? (
-          <p>
-            <b className="text-ink">Still waiting for the next step.</b> The last one changed{' '}
-            {waiting} s ago.
-          </p>
-        ) : null}
-        {replacesAnswer ? <p>The previous answer is not shown while this run is in progress.</p> : null}
+      <div className="flex flex-col gap-1.5 text-base text-ink-muted">
+        <div className="flex flex-col gap-1.5" role="status">
+          {lost ? (
+            <p>
+              <b className="text-ink">Live updates lost.</b>{' '}
+              {pollingMs > 0
+                ? `Checking for the latest step every ${Math.round(pollingMs / 1000)} s instead.`
+                : 'Reconnecting.'}
+            </p>
+          ) : null}
+          {replacesAnswer ? <p>The previous answer is not shown while this run is in progress.</p> : null}
+          {waiting !== null ? (
+            <p>
+              <b className="text-ink">Still waiting for the next step.</b>
+            </p>
+          ) : null}
+        </div>
+        {/* Outside the region above: a screen reader would read every second of it. */}
+        {waiting !== null ? <p>The last one changed {waiting} s ago.</p> : null}
       </div>
 
       <p className="text-base text-ink-muted">Nothing here is a finding yet.</p>

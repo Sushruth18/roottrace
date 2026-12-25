@@ -141,6 +141,7 @@ function splitHeadline(line: string): [string, string | null] {
 }
 
 const NOT_APPLIED = 'Nothing was changed in the cluster.'
+const RERUN = 'choose Re-run investigation to get a new suggestion.'
 const MAYBE_APPLIED = 'The change may have been applied. Check the Deployment before doing anything else.'
 const NO_NEXT_STEP = 'No next step was recorded. Check the other ranked hypotheses before trying again.'
 
@@ -152,6 +153,7 @@ function OutcomeBand({ action, fromRun, ref }: ResultBandProps) {
   const phase = actionPhase(action)
   const failed = phase === 'failed'
   const unknown = phase === 'unknown'
+  const refused = failed && action.result?.outcome === 'refused'
   const v = action.verification
   const result = action.result
   const Icon = failed ? XIcon : AlertTriangleIcon
@@ -160,8 +162,8 @@ function OutcomeBand({ action, fromRun, ref }: ResultBandProps) {
     ? [result?.reason, result?.code ? `(${result.code})` : null].filter(Boolean).join(' ') || 'No reason was recorded.'
     : (v?.reason ?? (unknown ? 'Recovery could not be checked.' : 'Recovery was not confirmed.'))
   const nextStep = failed
-    ? result?.outcome === 'refused'
-      ? NOT_APPLIED
+    ? refused
+      ? RERUN
       : MAYBE_APPLIED
     : (v?.next_step ?? NO_NEXT_STEP)
 
@@ -176,6 +178,7 @@ function OutcomeBand({ action, fromRun, ref }: ResultBandProps) {
               {PHASE_LABELS[phase]}
             </h2>
             <p className="max-w-[34em] text-[20px] leading-normal font-bold wrap-anywhere">{reason}</p>
+            {refused ? <p className="text-[18px] leading-normal">{NOT_APPLIED}</p> : null}
             <p className="max-w-[36em] text-[18px] leading-normal wrap-anywhere">
               <b>Next step: </b>
               {nextStep}

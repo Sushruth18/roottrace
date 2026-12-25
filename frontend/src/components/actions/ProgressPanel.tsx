@@ -31,7 +31,7 @@ const ANNOUNCEMENT: Partial<Record<ActionPhase, string>> = {
   dry_run_done: 'Dry-run done. Waiting for a person to approve it.',
   approved: 'Approved. Waiting for execution to start.',
   verifying: 'Verifying. Checking that the services recovered.',
-  verified: 'Confirmed by remediation.',
+  verified: 'The check passed.', // "Confirmed by remediation" is said once, in the finished band
   not_verified: 'Not verified. Recovery was not confirmed.',
   unknown: 'Unknown. Recovery could not be checked.',
   failed: 'Execution failed.',

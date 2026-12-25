@@ -22,6 +22,8 @@ interface IncidentHeaderProps {
   liveStepStatus: InvestigationStatus | null
   /** The step a failed run stopped at, when the stream reported one. */
   failedAt?: InvestigationStatus | null
+  /** The open tab has steps of its own (an action's): with the run finished, only those are shown. */
+  tabHasSteps?: boolean
   connectionState: StreamConnectionState
   /** A run is queued or running: the backend refuses a re-run until it ends (409 investigation_running). */
   runInProgress?: boolean
@@ -35,6 +37,7 @@ export function IncidentHeader({
   investigation,
   liveStepStatus,
   failedAt = null,
+  tabHasSteps = false,
   connectionState,
   runInProgress = false,
   fixVerifiedAt = null,
@@ -43,6 +46,7 @@ export function IncidentHeader({
   const rerunMutation = useRerunInvestigation(incident.id)
   const rerunReasonId = useId()
   const effectiveStatus = liveStepStatus ?? investigation?.status
+  const finished = !runInProgress && ['done', 'degraded', 'failed'].includes(effectiveStatus ?? '')
 
   const handleRerun = async () => {
     try {
@@ -131,9 +135,11 @@ export function IncidentHeader({
         ) : null}
       </p>
 
-      <div className="mt-6.5">
-        <StepTracker status={effectiveStatus} failedAt={failedAt} />
-      </div>
+      {tabHasSteps && finished ? null : (
+        <div className="mt-6.5">
+          <StepTracker status={effectiveStatus} failedAt={failedAt} />
+        </div>
+      )}
     </header>
   )
 }

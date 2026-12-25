@@ -63,6 +63,20 @@ export function layOut(street: Street | null): StreetLayout {
   return { groups, wide: wide.join(' '), stacked: stacked.join(' '), columns, tight: weight > ROOMY }
 }
 
+/** How much later than the first each building starts to shake: uneven, so they are seven buildings and not one. */
+const LATE: Record<Service, string> = {
+  gateway: '0ms',
+  order: '50ms',
+  payment: '90ms',
+  inventory: '150ms',
+  catalog: '190ms',
+  auth: '240ms',
+  postgres: '280ms',
+}
+
+/** A building's own delay, for street.css. Its crack has the same one. */
+export const lateVar = (service: Service) => ({ '--late': LATE[service] }) as CSSProperties
+
 /** The columns, for street.css. */
 export const gridVars = (layout: StreetLayout) =>
   ({ '--wide': layout.wide, '--stacked': layout.stacked }) as CSSProperties

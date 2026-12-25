@@ -26,8 +26,8 @@ function at(path: string) {
 
 it.each([
   ['/inbox', 'sky', 'Inbox', false],
-  ['/evaluation', 'sun', 'Evaluation', true],
-  ['/audit', 'layer-3', 'Audit', true],
+  ['/evaluation', 'sun', 'Evaluation', false],
+  ['/audit', 'layer-3', 'Audit', false],
   ['/incidents/INC-9999', 'sky', null, false],
   ['/nowhere', 'sky', null, true],
 ])('%s is on the %s band', (path, tone, current, ground) => {

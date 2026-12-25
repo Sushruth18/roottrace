@@ -1,6 +1,5 @@
-import { Section } from '@/components/layout/Section'
+import { EvalSection } from '@/components/evaluation/EvalSection'
 import { formatInt, systemLabel } from '@/lib/evalView'
-
 import { formatIstDateTime } from '@/lib/time'
 import type { EvalResults } from '@/types/api'
 
@@ -16,20 +15,21 @@ export function ReportDetails({ report, filename }: { report: EvalResults; filen
     ...Object.entries(report.prompts ?? {}).map(
       ([system, info]): [string, string] => [`${systemLabel(system)} prompt`, `${info.version} (${info.sha256.slice(0, 8)})`],
     ),
+    ...Object.entries(report.rules ?? {}).map(([system, version]): [string, string] => [`${systemLabel(system)} rules`, version]),
     ...((report.excluded ?? []).length > 0 ? ([['Excluded', report.excluded.join(', ')]] as [string, string][]) : []),
     ...((report.unscored ?? []).length > 0 ? ([['Unscored', report.unscored.join(', ')]] as [string, string][]) : []),
   ]
 
   return (
-    <Section landmark title="Report details">
-      <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+    <EvalSection title="Report details">
+      <dl className="grid gap-x-8 gap-y-4 text-base sm:grid-cols-2 lg:grid-cols-3">
         {items.map(([label, value]) => (
           <div key={label} className="min-w-0">
-            <dt className="text-[13px] text-muted-foreground">{label}</dt>
-            <dd className="wrap-anywhere text-foreground">{value}</dd>
+            <dt className="text-[14px] text-ink-muted">{label}</dt>
+            <dd className="wrap-anywhere">{value}</dd>
           </div>
         ))}
       </dl>
-    </Section>
+    </EvalSection>
   )
 }

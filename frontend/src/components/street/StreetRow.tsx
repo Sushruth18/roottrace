@@ -1,8 +1,8 @@
 import type { CSSProperties } from 'react'
 
 import { Building, type BuildingState } from '@/components/street/Building'
-import { columnVars, gridVars, type StreetLayout } from '@/components/street/streetLayout'
-import { useShakeOnce } from '@/components/street/useShakeOnce'
+import { columnVars, gridVars, lateVar, type StreetLayout } from '@/components/street/streetLayout'
+import { shakeKey, useShakeOnce } from '@/components/street/useShakeOnce'
 import { STREET_ORDER, type Street } from '@/lib/street'
 import type { Service } from '@/types/api'
 
@@ -30,7 +30,7 @@ function Plot({
   layout: StreetLayout
 }) {
   const shaking = state === 'shaking'
-  const first = useShakeOnce(shaking && incidentId ? `${incidentId} ${service}` : null)
+  const first = useShakeOnce(shaking && incidentId ? shakeKey(incidentId, service) : null)
   return (
     <li translate="no" className="street-plot" style={columnVars(layout, service)}>
       <div
@@ -39,7 +39,7 @@ function Plot({
         className="street-building"
         style={{ '--lean': shaking ? `${LEAN[service]}deg` : '0deg' } as CSSProperties}
       >
-        <div className={first ? 'street-shake' : undefined}>
+        <div className={first ? 'street-shake' : undefined} style={first ? lateVar(service) : undefined}>
           <Building service={service} state={state} />
         </div>
       </div>

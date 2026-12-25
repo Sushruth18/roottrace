@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { AlertRow } from '@/components/inbox/AlertRow'
-import { RefreshFailed, StateNote } from '@/components/layout/Section'
+import { RefreshFailed, RetryButton, StateNote } from '@/components/layout/Section'
 import { Button } from '@/components/ui/button'
 import { useAlerts, useIncidents } from '@/lib/queries'
 import { useNow } from '@/lib/useNow'
@@ -63,9 +63,7 @@ export function AlertFeed() {
           <StateNote tone="critical" className="pb-0">
             {error instanceof Error ? error.message : 'Alerts could not be loaded.'}
           </StateNote>
-          <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>
-            Try again
-          </Button>
+          <RetryButton onRetry={() => void refetch()} />
         </div>
       ) : total === 0 ? (
         <StateNote>No alerts received yet.</StateNote>

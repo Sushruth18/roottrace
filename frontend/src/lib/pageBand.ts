@@ -11,8 +11,8 @@ export interface PageBand {
 const BANDS: readonly (PageBand & { path: string })[] = [
   { path: '/inbox', tone: 'sky', rebuilt: true },
   { path: '/incidents', tone: 'sky', rebuilt: true },
-  { path: '/evaluation', tone: 'sun', rebuilt: false },
-  { path: '/audit', tone: 'layer-3', rebuilt: false },
+  { path: '/evaluation', tone: 'sun', rebuilt: true },
+  { path: '/audit', tone: 'layer-3', rebuilt: true },
 ]
 
 /** The 404 page. */

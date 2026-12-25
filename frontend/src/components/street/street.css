@@ -102,7 +102,7 @@
   }
 }
 .street-shake {
-  animation: street-shake 550ms linear 500ms 3;
+  animation: street-shake 550ms linear calc(500ms + var(--late, 0ms)) 3;
 }
 
 /* A sign's name is 21 units of a 150-unit drawing: 13px from 103px a plot up. Below that the ground has it. */
@@ -150,6 +150,15 @@
 }
 .street-crack[data-open] {
   clip-path: inset(0);
+}
+/* The first time, the crack is not there until its building shakes (--late is the building's own delay). */
+.street-crack[data-first] {
+  transition-delay: calc(500ms + var(--late, 0ms));
+}
+@starting-style {
+  .street-crack[data-first] {
+    clip-path: inset(0 0 100% 0);
+  }
 }
 .street-cracks-wide {
   display: none;
@@ -458,9 +467,24 @@
   }
 }
 
-/* The street while nothing is known yet: there, but saying nothing. */
+/* The street while nothing is known yet: there, but saying nothing. Then it comes up, and its cards with it. */
+.street-stage {
+  transition: opacity 200ms var(--rt-ease-out);
+}
 .street-quiet {
   opacity: 0.35;
+}
+/* The height of a row of cards beside each other. */
+.street-room {
+  min-height: 393px;
+}
+.street-arrives .street-card {
+  transition: opacity 200ms var(--rt-ease-out);
+}
+@starting-style {
+  .street-arrives .street-card {
+    opacity: 0;
+  }
 }
 
 .street-moon {
@@ -495,6 +519,190 @@
   background: var(--rt-alarm);
 }
 
+/*
+ * The Evaluation page's scores: a square per run with a known cause, filled when the answer was right. Two systems
+ * stand beside the question, as in the design; three or four go under it, in columns.
+ */
+.score,
+.score-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 34px;
+}
+.score-number {
+  font-size: clamp(56px, 7vw, 92px);
+  line-height: 0.85;
+  font-weight: 800;
+  font-stretch: 112%;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+.score-number > span {
+  font-size: 0.36em;
+  letter-spacing: 0;
+}
+.score-squares {
+  display: grid;
+  gap: 3px;
+  margin-top: 14px;
+}
+.score-squares > i {
+  height: 36px;
+  border: 3px solid currentColor;
+  border-radius: 4px;
+}
+.score-squares[data-rows] > i {
+  height: 24px;
+}
+.score-squares > i[data-square='right'] {
+  background: currentColor;
+}
+.score-squares[data-ours] > i[data-square='right'] {
+  background: var(--rt-cobalt);
+}
+.misses,
+.misses-groups {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 34px;
+  align-items: start;
+}
+@media (width > 900px) {
+  .score[data-systems='1'],
+  .score[data-systems='2'] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    gap: 70px;
+    align-items: center;
+  }
+  .score[data-systems='3'] > .score-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 44px;
+    align-items: end; /* the squares line up when one name needs another line */
+  }
+  .score[data-systems='3'] .score-number {
+    font-size: clamp(56px, 5.4vw, 70px);
+  }
+  .score[data-systems='4'] > .score-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 44px 70px;
+    align-items: end;
+  }
+  .score[data-systems='1'] .score-squares,
+  .score[data-systems='2'] .score-squares {
+    gap: 6px;
+  }
+  .score[data-systems='1'] .score-squares:not([data-rows]) > i,
+  .score[data-systems='2'] .score-squares:not([data-rows]) > i {
+    height: 52px;
+    border-width: 4px;
+  }
+  .misses {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: 50px;
+  }
+  .misses-groups:has(> :nth-child(2)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 44px 50px;
+  }
+}
+/* The run table has 13 columns. Between a phone and a wide window it scrolls in its own box. */
+@media (width > 700px) {
+  .run-table {
+    min-width: 1320px;
+  }
+}
+
+/*
+ * The Audit page's line: 6px, through the middle of the 26px marks. Solid where the check has been, dashed where it
+ * has not, and a crack in place of the line at the entry where it stopped.
+ */
+.audit-day,
+.audit-row,
+.audit-details {
+  position: relative;
+}
+.audit-day::before,
+.audit-row::before,
+.audit-details::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 10px;
+  width: 6px;
+  background: currentColor;
+}
+[data-line='unchecked']::before {
+  width: 0;
+  border-left: 6px dashed;
+  background: none;
+}
+[data-line='broken']::before {
+  display: none;
+}
+.audit-day {
+  padding: 44px 0 26px 50px;
+}
+.audit-row {
+  display: grid;
+  grid-template-columns: 26px 104px minmax(0, 1.2fr) 96px minmax(0, 1fr) 44px;
+  gap: 4px 24px;
+  align-items: center;
+  min-height: 82px;
+  padding-block: 12px;
+}
+.audit-row[data-line='broken'] {
+  min-height: 132px;
+}
+.audit-crack {
+  position: absolute;
+  top: 0;
+  left: -10px;
+  width: 46px;
+  height: 100%;
+  fill: var(--rt-critical);
+}
+.audit-details {
+  padding: 4px 0 24px 50px;
+}
+@media (width <= 900px) {
+  .audit-day {
+    padding: 36px 0 18px 40px;
+  }
+  .audit-row {
+    grid-template-columns: 26px 98px minmax(0, 1fr) 44px;
+    column-gap: 14px;
+    align-items: start;
+  }
+  .audit-row > .audit-event,
+  .audit-row > .audit-who,
+  .audit-row > .audit-what {
+    grid-column: 3;
+  }
+  .audit-row > .audit-open {
+    grid-row: 1 / span 3;
+    grid-column: 4;
+  }
+  .audit-details {
+    padding-left: 40px;
+  }
+}
+/* On a phone the time stands over the title. */
+@media (width <= 480px) {
+  .audit-row {
+    grid-template-columns: 26px minmax(0, 1fr) 44px;
+  }
+  .audit-row > time,
+  .audit-row > .audit-event,
+  .audit-row > .audit-who,
+  .audit-row > .audit-what {
+    grid-column: 2;
+  }
+  .audit-row > .audit-open {
+    grid-column: 3;
+  }
+}
+
 /* Nothing moves: a building leans or stands, a crack is open or closed, at once. */
 @media (prefers-reduced-motion: reduce) {
   .street-shake {
@@ -503,6 +711,10 @@
   .street-building,
   .street-crack,
   .ground-break {
+    transition: none;
+  }
+  .street-stage,
+  .street-arrives .street-card {
     transition: none;
   }
   .mend-scene,
@@ -537,6 +749,23 @@
     display: block;
     height: auto;
     padding: 0;
+  }
+  .street-table tbody th {
+    display: block;
+    grid-column: 1 / -1;
+    height: auto;
+    padding-block: 0 2px;
+    font-weight: 700;
+  }
+  /* A measure and its values, or a run and its facts: every value has its heading in front. */
+  .street-table[data-facts] tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .street-table[data-facts='2'] tr {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .street-table[data-facts='2'] td:not([data-label]) {
+    grid-column: 1 / -1;
   }
   .street-table td[data-none] {
     display: none;

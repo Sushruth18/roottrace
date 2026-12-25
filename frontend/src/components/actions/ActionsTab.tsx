@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 
 import { ActionCard } from '@/components/actions/ActionCard'
 import { NoActionNote } from '@/components/actions/NoActionNote'
-import { RefreshFailed, StateNote } from '@/components/layout/Section'
+import { LoadFailed, RefreshFailed, StateNote } from '@/components/layout/Section'
 import { Band, StreetColumn } from '@/components/street/Band'
 import { Skeleton } from '@/components/ui/skeleton'
 import { hypothesisHoldLine } from '@/lib/actionPolicy'
@@ -51,14 +51,16 @@ export function ActionsTab({
     )
   }
 
-  const message = error instanceof Error ? error.message : 'Remediation actions could not be loaded.'
   // Only a first load that failed has nothing to show; a failed refresh keeps the cards it has.
   if (isError && actions === undefined) {
     return (
       <Empty>
-        <StateNote tone="critical" className="py-0 text-[18px]">
-          {message}
-        </StateNote>
+        <LoadFailed
+          error={error}
+          fallback="Remediation actions could not be loaded."
+          onRetry={() => void refetch()}
+          className="text-[18px]"
+        />
       </Empty>
     )
   }

@@ -5,15 +5,15 @@ import type { TimelineEntry, TimelineKind } from '@/lib/timeline'
 const WALL = 'var(--rt-wall)'
 const DRAWN = 'var(--rt-drawn)'
 
+/** An alert's colours, by severity: the alarm on a shaking building, the warning colour, or neither. */
+const ALERT = {
+  critical: { fill: 'var(--rt-alarm)', stroke: DRAWN },
+  warning: { fill: 'var(--rt-warning)', stroke: 'var(--rt-paper)' }, // the drawn black is lost on it in light
+  info: { fill: WALL, stroke: DRAWN },
+}
+
 /** One shape per kind of event, in the street's outline. The entry's label names the kind; this only repeats it. */
-const SHAPES: Record<TimelineKind, ReactNode> = {
-  // The alarm on a shaking building.
-  alert: (
-    <>
-      <circle cx="22" cy="22" r="18" fill="var(--rt-alarm)" />
-      <path d="M22 11V25M22 30V34" strokeWidth={5} />
-    </>
-  ),
+const SHAPES: Record<Exclude<TimelineKind, 'alert'>, ReactNode> = {
   // A parcel: something new was delivered.
   change: (
     <>
@@ -47,6 +47,7 @@ const SHAPES: Record<TimelineKind, ReactNode> = {
 
 /** An entry's mark on the line. A check has a tick only when it passed, and never a green one. */
 export function TimelineMark({ entry }: { entry: Pick<TimelineEntry, 'kind' | 'tone'> }) {
+  const alert = ALERT[entry.tone ?? 'info']
   return (
     <svg
       viewBox="0 0 44 44"
@@ -60,7 +61,14 @@ export function TimelineMark({ entry }: { entry: Pick<TimelineEntry, 'kind' | 't
       fill="none"
       className="relative shrink-0"
     >
-      {SHAPES[entry.kind]}
+      {entry.kind === 'alert' ? (
+        <>
+          <circle cx="22" cy="22" r="18" fill={alert.fill} />
+          <path d="M22 11V25M22 30V34" stroke={alert.stroke} strokeWidth={5} />
+        </>
+      ) : (
+        SHAPES[entry.kind]
+      )}
       {entry.kind === 'check' ? <path d={entry.tone ? 'M14 22H30' : 'M13 22L20 29L32 15'} strokeWidth={5} /> : null}
     </svg>
   )

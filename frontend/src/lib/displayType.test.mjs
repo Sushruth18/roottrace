@@ -14,3 +14,9 @@ test('the answer\'s service name follows its own column, so the longest name fit
   assert.ok((Number(share) / 100) * 4.97 <= 1, `${share}% of the column is too large for "inventory"`)
   assert.ok(Number(minPx) >= 32 && Number(minPx) * 4.97 <= 280, 'the smallest size fits a 320px phone')
 })
+
+test('a heading on a band has room between its lines, so the letters of two lines never touch', () => {
+  const heading = css.match(/@utility type-street-heading \{([^}]*)\}/)?.[1] ?? ''
+  // From the top of an ascender to the foot of a descender, Archivo is 0.94 of its size.
+  assert.ok(Number(heading.match(/line-height:\s*([\d.]+);/)?.[1]) >= 1.1)
+})

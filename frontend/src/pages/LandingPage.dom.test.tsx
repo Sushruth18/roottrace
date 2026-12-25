@@ -1,5 +1,5 @@
 // The landing page: its story and links, the "Approve the fix" button, that each number and each sentence that
-// rests on a fact matches the record of INC-0017 or the evaluation report, and the words it must never use.
+// rests on a fact matches the record of INC-0030 or the evaluation report, and the words it must never use.
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Profiler, useLayoutEffect, type ReactNode } from 'react'
@@ -7,27 +7,31 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import rawReport from '../../../eval/reports/2026-12-10/results.json'
+import { Providers } from '@/app/providers'
 import { Crack } from '@/components/landing/Crack'
-import { INC17 } from '@/landing/inc0017'
+import { INC30 } from '@/landing/inc0030'
 import { LandingPage } from '@/pages/LandingPage'
 
 const renderLanding = (onRender = () => {}) =>
   render(
-    <MemoryRouter>
-      <Profiler id="landing" onRender={onRender}>
-        <LandingPage />
-      </Profiler>
-    </MemoryRouter>,
+    <Providers>
+      <MemoryRouter>
+        <Profiler id="landing" onRender={onRender}>
+          <LandingPage />
+        </Profiler>
+      </MemoryRouter>
+    </Providers>,
   )
 
 const text = () => document.body.textContent ?? ''
-const ratio = (service: string) => INC17.alerts.find((a) => a.value.service === service && a.value.ratioPercent !== null)!.value.ratioPercent!
+const ratio = (service: string) => INC30.alerts.find((a) => a.value.service === service && a.value.ratioPercent !== null)!.value.ratioPercent!
 const top1 = (system: string) => rawReport.summary.find((s) => s.system === system)!.top1.all
 
 afterEach(() => {
   vi.restoreAllMocks()
   document.querySelector('meta[name="theme-color"]')?.remove()
   document.documentElement.removeAttribute('style')
+  localStorage.clear()
 })
 
 describe('structure', () => {
@@ -53,9 +57,13 @@ describe('structure', () => {
     expect(document.title).toBe('Everything’s shaking. Follow the crack – Hypocenter')
   })
 
-  it('has no theme switch', () => {
+  it('has the app’s theme switch in the header, last, and no other button there', () => {
     renderLanding()
-    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Approve the fix'])
+    const header = screen.getByRole('banner')
+    const buttons = within(header).getAllByRole('button')
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Switch to dark theme'])
+    const link = within(header).getByRole('link', { name: 'Does it work?' })
+    expect(link.compareDocumentPosition(buttons[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('hides every drawing from screen readers, and says in words what the shop shows', () => {
@@ -70,7 +78,7 @@ describe('structure', () => {
   it('draws one alarm per alert in the incident', () => {
     renderLanding()
     const shop = document.querySelector('.land-hero .land-half-left')!
-    expect(shop.querySelectorAll('[data-alarm]')).toHaveLength(INC17.incident.alertCount.value)
+    expect(shop.querySelectorAll('[data-alarm]')).toHaveLength(INC30.incident.alertCount.value)
   })
 })
 
@@ -87,15 +95,6 @@ describe('links', () => {
     ])
     const menu = within(header).getByRole('navigation', { name: 'Main' })
     expect(within(menu).getAllByRole('link').map((a) => a.textContent)).toEqual(['Inbox', 'Evaluation', 'Audit'])
-  })
-
-  it.each([
-    [/^Update history/, 'E-C-001'],
-    [/^Error log/, 'E-L-003'],
-    [/^Side-by-side check/, 'E-V-001'],
-  ])('the record %s opens %s in the app', (name, id) => {
-    renderLanding()
-    expect(screen.getByRole('link', { name }).getAttribute('href')).toBe(`/incidents/INC-0017?ev=${id}`)
   })
 
   it('goes to the app, to the full evaluation, and down the page', () => {
@@ -156,7 +155,7 @@ describe('"Approve the fix"', () => {
     expect(status.textContent).toMatch(/The old version is back, the shop passed its health checks/)
     expect(status.textContent).toMatch(/The shop stands straight again and is open\./)
 
-    const again = screen.getByRole('button', { name: 'See that again' })
+    const again = screen.getByRole('button', { name: 'Break it again' })
     expect(document.activeElement).toBe(again)
     await userEvent.click(again)
     expect(scene().dataset.closed).toBe('false')
@@ -172,7 +171,7 @@ describe('"Approve the fix"', () => {
 
   it('is a plain button, in no form', () => {
     renderLanding()
-    const button = screen.getByRole('button')
+    const button = screen.getByRole('button', { name: 'Approve the fix' })
     expect(button.getAttribute('type')).toBe('button')
     expect(button.closest('form')).toBeNull()
   })
@@ -228,13 +227,15 @@ describe('the crack', () => {
 })
 
 describe('the browser bar', () => {
-  it('takes the page’s colour while it is open, and the theme’s after', () => {
-    const meta = document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'theme-color', content: 'theme' }))
-    document.documentElement.style.setProperty('--rt-land-floor', 'floor')
-    const { unmount } = renderLanding()
-    expect(meta.content).toBe('floor')
-    unmount()
-    expect(meta.content).toBe('theme')
+  it('takes the page’s own colour, and the new one when the theme changes', async () => {
+    const root = document.documentElement
+    root.style.setProperty('--rt-land-floor', 'light floor')
+    renderLanding()
+    const colour = () => document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content
+    expect(colour()).toBe('light floor')
+    root.style.setProperty('--rt-land-floor', 'night floor') // as .dark does in index.css
+    await userEvent.click(screen.getByRole('button', { name: 'Switch to dark theme' }))
+    expect(colour()).toBe('night floor')
   })
 })
 
@@ -243,36 +244,48 @@ describe('facts', () => {
     renderLanding()
     const said = screen.getAllByText(/^Failing/).map((el) => el.textContent)
     expect(said).toEqual([`Failing ${Math.round(ratio('gateway'))}% of the time`, `Failing ${Math.round(ratio('order'))}% of the time`])
-    expect(said).toEqual(['Failing 15% of the time', 'Failing 47% of the time'])
-    expect(ratio('order')).toBe(Math.max(...INC17.alerts.map((a) => a.value.ratioPercent ?? 0)))
+    expect(said).toEqual(['Failing 16% of the time', 'Failing 40% of the time'])
+    expect(ratio('order')).toBe(Math.max(...INC30.alerts.map((a) => a.value.ratioPercent ?? 0)))
   })
 
   it('names the recorded cause, and only as the most likely', () => {
     renderLanding()
-    expect(INC17.cause.service.value).toBe('payment')
+    expect(INC30.cause.service.value).toBe('payment')
     expect(screen.getByText('Most likely where it started')).toBeTruthy()
     // Orders calls Payments to charge the card, and the charge is what failed.
-    expect(INC17.trace.spans.value.map((s) => s.operation)).toEqual(['POST /api/orders', 'POST /orders', 'POST /charge'])
+    expect(INC30.trace.spans.value.map((s) => s.operation)).toEqual(['POST /api/orders', 'POST /orders', 'POST /charge'])
   })
 
   it('says of each record only what it holds', () => {
     renderLanding()
-    const gap = Date.parse(INC17.incident.firstAlertAt.value) - Date.parse(INC17.change.at.value)
+    const gap = Date.parse(INC30.incident.firstAlertAt.value) - Date.parse(INC30.change.at.value)
     expect(gap).toBeGreaterThan(1000) // "seconds before the first alarm"
     expect(gap).toBeLessThan(60_000)
     expect(screen.getByText('A new error appeared: “rounding error for currency USD”.')).toBeTruthy()
-    expect(INC17.log.line.value).toContain('rounding error for currency USD')
-    expect(INC17.log.priorWindowCount.value).toBe(0) // "new"
-    const { newer, older } = INC17.versionSplit
+    expect(INC30.log.line.value).toContain('rounding error for currency USD')
+    expect(INC30.log.priorWindowCount.value).toBe(0) // "new"
+    const { newer, older } = INC30.versionSplit
     expect(screen.getByText(`The new version failed ${Math.round(newer.ratio5xx.value * 100)}% of the time. The old one never did.`)).toBeTruthy()
     expect(older.ratio5xx.value).toBe(0)
   })
 
+  it('tells one round, and never says a person confirmed the cause: nobody reviewed it', async () => {
+    const { investigation, cause } = INC30
+    expect([investigation.trigger.value, investigation.modelCalls.value]).toEqual(['auto', 1])
+    expect(cause.review.value).toBeNull()
+    renderLanding()
+    const said = text()
+    await userEvent.click(screen.getByRole('button', { name: 'Approve the fix' }))
+    // What a person did is approve the fix: "a person made the decision".
+    expect([said, text()].join('\n')).not.toMatch(/confirm|reviewed|twice|second round/i)
+    expect(text()).toContain('a person made the decision')
+  })
+
   it('tells the fix as it was recorded: a trial run, a person’s approval, then a passed check', () => {
-    expect(INC17.dryRun.serverSide.value).toBe('passed')
-    expect(INC17.approval.decision.value).toBe('approve')
-    expect(INC17.verification.outcome.value).toBe('verified')
-    expect(INC17.dryRun.lines.value[1]).toContain(INC17.change.fromVersion.value) // "the old version is back"
+    expect(INC30.dryRun.serverSide.value).toBe('passed')
+    expect(INC30.approval.decision.value).toBe('approve')
+    expect(INC30.verification.outcome.value).toBe('verified')
+    expect(INC30.dryRun.lines.value[1]).toContain(INC30.change.fromVersion.value) // "the old version is back"
   })
 
   it('takes the results from the report, and draws the bars to scale', () => {
@@ -296,7 +309,7 @@ describe('facts', () => {
     expect(rawReport.b1_limitation).toMatch(/only the ERROR\/CRITICAL log lines .* plus the alert list/)
     const [ours, theirs] = ['RT', 'B1'].map((s) => rawReport.summary.find((x) => x.system === s)!.models)
     expect(theirs).toEqual(ours) // "the same AI"
-    expect([...ours, INC17.cause.model.value].every((m) => m.startsWith('gemini'))).toBe(true)
+    expect([...ours, INC30.cause.model.value].every((m) => m.startsWith('gemini'))).toBe(true)
     expect(rawReport.k).toBe(1)
     expect(text()).toMatch(/with one try at each failure/)
   })
@@ -305,12 +318,16 @@ describe('facts', () => {
     renderLanding()
     const allowed = new Set([
       '2026', // Code Red 2026, the event's name
-      ...[ratio('gateway'), ratio('order'), INC17.versionSplit.newer.ratio5xx.value * 100].map((n) => String(Math.round(n))),
-      ...[INC17.incident.alertCount.value, top1('RT').correct, top1('RT').total, top1('B1').correct].map(String),
+      ...[ratio('gateway'), ratio('order'), INC30.versionSplit.newer.ratio5xx.value * 100].map((n) => String(Math.round(n))),
+      ...[INC30.incident.alertCount.value, top1('RT').correct, top1('RT').total, top1('B1').correct].map(String),
     ])
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
     const numbers: string[] = []
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) numbers.push(...(node.textContent!.match(/\d[\d,.:]*\d|\d/g) ?? []))
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      // What an open card shows is checked value by value in Records.dom.test.tsx.
+      if (node.parentElement!.closest('.land-record-body')) continue
+      numbers.push(...(node.textContent!.match(/\d[\d,.:]*\d|\d/g) ?? []))
+    }
     expect(numbers.length).toBeGreaterThan(7)
     for (const n of numbers) expect(allowed.has(n), `"${n}" is not in the facts file or the report`).toBe(true)
   })
@@ -329,7 +346,7 @@ describe('facts', () => {
       }
       for (const [key, child] of Object.entries(node)) visit(child, `${path}.${key}`)
     }
-    visit(INC17, 'INC17')
+    visit(INC30, 'INC30')
   })
 })
 
@@ -337,7 +354,7 @@ describe('words', () => {
   it('never uses a banned claim or the old name, before or after the button', async () => {
     renderLanding()
     for (const press of [false, true]) {
-      if (press) await userEvent.click(screen.getByRole('button'))
+      if (press) await userEvent.click(screen.getByRole('button', { name: 'Approve the fix' }))
       expect(text()).not.toMatch(/autonomous|self-healing|production-ready|zero hallucinations/i)
       expect([document.title, text()].join('\n')).not.toMatch(/root ?trace|\bRT\b/i)
     }

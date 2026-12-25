@@ -1,6 +1,6 @@
 import { useContext, useId, useState } from 'react'
 
-import { StateNote } from '@/components/layout/Section'
+import { LoadFailed, StateNote } from '@/components/layout/Section'
 import { Band, StreetColumn } from '@/components/street/Band'
 import {
   StreetTable,
@@ -61,6 +61,7 @@ export function EvidenceTile({
     isLoading,
     isError,
     error,
+    refetch,
   } = useEvidenceList(
     investigationId,
     selectedService ? { service: selectedService } : undefined,
@@ -119,9 +120,7 @@ export function EvidenceTile({
         {isLoading ? (
           <StateNote>Loading evidence…</StateNote>
         ) : isError ? (
-          <StateNote tone="critical">
-            {error instanceof Error ? error.message : 'Evidence could not be loaded.'}
-          </StateNote>
+          <LoadFailed error={error} fallback="Evidence could not be loaded." onRetry={() => void refetch()} />
         ) : !items || items.length === 0 ? (
           <StateNote>No evidence matches this view.</StateNote>
         ) : (

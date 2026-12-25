@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
@@ -13,8 +13,10 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { ApiError } from '@/lib/api'
+import { useDraft } from '@/lib/drafts'
 import { useReviewHypothesis } from '@/lib/queries'
 import { humanize } from '@/lib/statusStyles'
+import { takeFocusIfLost } from '@/lib/takeFocusIfLost'
 import { cn } from '@/lib/utils'
 import type { FaultCategory, HypothesisView, ReviewVerdict, Service } from '@/types/api'
 import { FAULT_CATEGORIES, SERVICES } from '@/types/domain'
@@ -51,7 +53,7 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
   const [closed, setClosed] = useState<'correct' | 'reject' | null>(null)
   const [correctedService, setCorrectedService] = useState<Service | ''>('')
   const [correctedCategory, setCorrectedCategory] = useState<FaultCategory | ''>('')
-  const [note, setNote] = useState('')
+  const [note, setNote] = useDraft(`review ${hypothesis.id}`)
   // A review this person just saved here: the block says what they decided, not that it was already reviewed.
   const [decided, setDecided] = useState<{
     hypothesisId: string
@@ -117,10 +119,17 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
     if (openForm && formComplete) void submit(openForm)
   }
 
-  if (locked && decided?.hypothesisId === hypothesis.id) {
+  // The buttons go once the review is in. Focus goes on to the text that takes their place.
+  const showsDecision = locked && decided?.hypothesisId === hypothesis.id
+  const decisionRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (showsDecision) takeFocusIfLost(decisionRef.current)
+  }, [showsDecision])
+
+  if (showsDecision) {
     const rank = hypothesis.rank
     return (
-      <p className={cn('text-sm text-ink', last && LAST)}>
+      <p ref={decisionRef} tabIndex={-1} className={cn('text-sm text-ink', last && LAST)}>
         {decided.verdict === 'confirm'
           ? `You confirmed hypothesis ${rank}.`
           : decided.verdict === 'reject'
@@ -269,12 +278,17 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
           type="button"
           variant={third}
           size="street"
+          aria-describedby={`${id}-about`}
           autoFocus={closed === 'reject'}
           disabled={!can('reject') || reviewMutation.isPending}
           onClick={() => setForm('reject')}
         >
           Reject
         </Button>
+        {/* Its name stays the one word; screen readers hear which hypothesis as its description. */}
+        <span id={`${id}-about`} hidden>
+          hypothesis {rank}
+        </span>
       </div>
     </div>
   )

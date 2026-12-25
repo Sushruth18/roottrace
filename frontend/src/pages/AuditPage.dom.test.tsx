@@ -1,8 +1,9 @@
-// The Audit page: chain banner, ruled table, URL filters, older entries, and its states.
+// The Audit page: the check of the whole line, the entries on it, URL filters, older entries, and its states.
 // The API module is mocked: these tests send no request anywhere.
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { flushSync } from 'react-dom'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -72,7 +73,7 @@ function setup(url = '/audit') {
   const user = userEvent.setup()
   render(
     <QueryClientProvider client={client}>
-      <RouterProvider router={router} />
+      <RouterProvider flushSync={(draw) => void flushSync(draw)} router={router} />
     </QueryClientProvider>,
   )
   return { router, user }
@@ -87,28 +88,45 @@ describe('chain banner', () => {
   it('says it is checking until the answer arrives', async () => {
     vi.mocked(verifyAuditChain).mockReturnValue(new Promise(() => {}))
     setup()
-    expect(await within(banner()).findByText(/Checking the audit chain/)).toBeTruthy()
-    expect(within(banner()).queryByText(/intact/i)).toBeNull()
+    expect(await within(banner()).findByRole('heading', { level: 1, name: 'Checking the line…' })).toBeTruthy()
+    expect(within(banner()).queryByText(/unbroken/i)).toBeNull()
   })
 
-  it('shows "Audit chain intact, N entries checked" with the time of the check, in neutral ink', async () => {
+  it('says "The line is unbroken." with how many entries were checked and when, in neutral ink', async () => {
     setup()
     const b = banner()
-    expect(await within(b).findByText('Audit chain intact, 43 entries checked')).toBeTruthy()
+    expect(await within(b).findByRole('heading', { level: 1, name: 'The line is unbroken.' })).toBeTruthy()
+    expect(within(b).getByText(/^43 entries checked\./)).toBeTruthy()
     expect(within(b).getByText(/Last checked/).textContent).toMatch(/^Last checked \d{1,2} [A-Z][a-z]{2} \d{4}, \d\d:\d\d:\d\d IST$/)
     // DESIGN.md: green is for verified citations and remediation only.
     expect(b.className).not.toMatch(/healthy|green/)
     expect(b.innerHTML).not.toMatch(/healthy|green/)
   })
 
-  it('shows "Audit chain broken at entry N" as critical, with a link that shows that entry', async () => {
+  it('claims only what the check can see: edited entries, not deleted newest ones', async () => {
+    setup()
+    const text = (await within(banner()).findByText(/^43 entries checked\./)).textContent
+    expect(text).toContain('whatever the filters below')
+    expect(text).toMatch(/can't tell if the newest entries were deleted/)
+    expect(banner().textContent).not.toMatch(/tamper|secure|complete|nothing is missing|guarantee/i)
+  })
+
+  it('does not call an empty log unbroken', async () => {
+    server = []
+    vi.mocked(verifyAuditChain).mockResolvedValue({ valid: true, checked_entries: 0, broken_at_id: null })
+    setup()
+    expect(await within(banner()).findByRole('heading', { level: 1, name: 'Nothing to check yet.' })).toBeTruthy()
+    expect(within(banner()).queryByText(/unbroken/i)).toBeNull()
+  })
+
+  it('says "The line breaks at entry N." as an alert, with a link that shows that entry', async () => {
     vi.mocked(verifyAuditChain).mockResolvedValue({ valid: false, checked_entries: 4, broken_at_id: 4 })
     server = rows(8)
     const { router, user } = setup()
     const b = banner()
-    expect(await within(b).findByText('Audit chain broken at entry 4')).toBeTruthy()
+    expect(await within(b).findByRole('heading', { level: 1, name: 'The line breaks at entry 4.' })).toBeTruthy()
     expect(within(b).getByRole('alert')).toBeTruthy()
-    expect(within(b).queryByText(/intact/i)).toBeNull()
+    expect(within(b).queryByText(/unbroken/i)).toBeNull()
     await user.click(within(b).getByRole('link', { name: 'Show entry 4' }))
     expect(search(router).get('entry')).toBe('4')
     const pinned = await screen.findByRole('region', { name: 'Entry 4' })
@@ -116,59 +134,59 @@ describe('chain banner', () => {
     expect(listAuditLog).toHaveBeenCalledWith({ before_id: 5, limit: 1 })
   })
 
-  it('says "Couldn\'t check the chain" when the request fails, and never looks intact', async () => {
+  it('says "Couldn\'t check the line." when the request fails, and never looks intact', async () => {
     vi.mocked(verifyAuditChain).mockRejectedValue(new ApiError(500, 'GET /audit/verify failed: 500'))
     setup()
     const b = banner()
-    expect(await within(b).findByText("Couldn't check the chain")).toBeTruthy()
-    expect(within(b).queryByText(/intact/i)).toBeNull()
+    expect(await within(b).findByRole('heading', { level: 1, name: "Couldn't check the line." })).toBeTruthy()
+    expect(within(b).queryByText(/unbroken/i)).toBeNull()
     expect(within(b).queryByText(/entries checked/)).toBeNull()
-    expect(screen.queryByText(/Audit chain intact/)).toBeNull()
+    expect(screen.queryByText(/unbroken/i)).toBeNull()
   })
 
   it('does not call an answer without the expected fields intact', async () => {
     vi.mocked(verifyAuditChain).mockResolvedValue({} as AuditVerifyResult)
     setup()
-    expect(await within(banner()).findByText("Couldn't check the chain")).toBeTruthy()
+    expect(await within(banner()).findByRole('heading', { level: 1, name: "Couldn't check the line." })).toBeTruthy()
   })
 
   it('"Check again" asks again and shows the new answer, not the old one, meanwhile', async () => {
     const { user } = setup()
-    await within(banner()).findByText('Audit chain intact, 43 entries checked')
+    await within(banner()).findByRole('heading', { level: 1, name: 'The line is unbroken.' })
     let release: (v: AuditVerifyResult) => void = () => {}
     vi.mocked(verifyAuditChain).mockReturnValue(new Promise((r) => (release = r)))
     await user.click(within(banner()).getByRole('button', { name: 'Check again' }))
-    expect(await within(banner()).findByText(/Checking the audit chain/)).toBeTruthy()
-    expect(within(banner()).queryByText(/intact/i)).toBeNull()
+    expect(await within(banner()).findByRole('heading', { level: 1, name: 'Checking the line…' })).toBeTruthy()
+    expect(within(banner()).queryByText(/unbroken/i)).toBeNull()
     release({ valid: false, checked_entries: 44, broken_at_id: 44 })
-    expect(await within(banner()).findByText('Audit chain broken at entry 44')).toBeTruthy()
+    expect(await within(banner()).findByRole('heading', { level: 1, name: 'The line breaks at entry 44.' })).toBeTruthy()
     expect(verifyAuditChain).toHaveBeenCalledTimes(2)
   })
 
-  it('a failed re-check replaces an earlier "intact"', async () => {
+  it('a failed re-check replaces an earlier "unbroken"', async () => {
     const { user } = setup()
-    await within(banner()).findByText('Audit chain intact, 43 entries checked')
+    await within(banner()).findByRole('heading', { level: 1, name: 'The line is unbroken.' })
     vi.mocked(verifyAuditChain).mockRejectedValue(new ApiError(503, 'down'))
     await user.click(within(banner()).getByRole('button', { name: 'Check again' }))
-    expect(await within(banner()).findByText("Couldn't check the chain")).toBeTruthy()
-    expect(within(banner()).queryByText(/intact/i)).toBeNull()
+    expect(await within(banner()).findByRole('heading', { level: 1, name: "Couldn't check the line." })).toBeTruthy()
+    expect(within(banner()).queryByText(/unbroken/i)).toBeNull()
   })
 
   it('is not changed by the filters: they neither ask again nor alter it', async () => {
     const { user } = setup('/audit?actor=user&q=nothing-matches')
-    await within(banner()).findByText('Audit chain intact, 43 entries checked')
+    await within(banner()).findByRole('heading', { level: 1, name: 'The line is unbroken.' })
     expect(verifyAuditChain).toHaveBeenCalledTimes(1)
     expect(vi.mocked(verifyAuditChain).mock.calls[0]).toEqual([])
     await user.click(screen.getByRole('button', { name: 'Clear filters' }))
     await screen.findAllByRole('button', { name: /^Details for entry/ })
     expect(verifyAuditChain).toHaveBeenCalledTimes(1)
-    expect(within(banner()).getByText('Audit chain intact, 43 entries checked')).toBeTruthy()
+    expect(within(banner()).getByRole('heading', { level: 1, name: 'The line is unbroken.' })).toBeTruthy()
   })
 
   it('works when the list fails, and the list works when the check fails', async () => {
     vi.mocked(listAuditLog).mockRejectedValue(new ApiError(500, 'boom'))
     const first = setup()
-    expect(await within(banner()).findByText('Audit chain intact, 43 entries checked')).toBeTruthy()
+    expect(await within(banner()).findByRole('heading', { level: 1, name: 'The line is unbroken.' })).toBeTruthy()
     expect(await screen.findByText(/Couldn't load the audit log/)).toBeTruthy()
     first.router.dispose()
     document.body.innerHTML = ''
@@ -177,24 +195,87 @@ describe('chain banner', () => {
     vi.mocked(verifyAuditChain).mockRejectedValue(new ApiError(500, 'boom'))
     setup()
     expect(await screen.findAllByRole('button', { name: /^Details for entry/ })).toHaveLength(3)
-    expect(await within(banner()).findByText("Couldn't check the chain")).toBeTruthy()
+    expect(await within(banner()).findByRole('heading', { level: 1, name: "Couldn't check the line." })).toBeTruthy()
   })
 })
 
-describe('table', () => {
-  it('lists newest first with time (IST), actor, event, entity and entity ID', async () => {
+describe('the line', () => {
+  const list = () => screen.getAllByRole('list', { name: /newest first|^\d/ })
+  const item = (id: number) => screen.getByRole('button', { name: `Details for entry ${id}` }).closest('li')!
+  const lineOf = (id: number) => item(id).querySelector('[data-line]')!.getAttribute('data-line')
+
+  it('lists newest first with time (IST), title, raw event, who, entity and entity ID', async () => {
     server = [row(1), row(2, { actor: 'user', event: 'hypothesis.reviewed', entity: 'hypothesis' }), row(3)]
     setup()
     await screen.findAllByRole('button', { name: /^Details for entry/ })
     expect(entryIds()).toEqual([3, 2, 1])
-    const table = screen.getByRole('table')
-    const heads = within(table).getAllByRole('columnheader').map((h) => h.textContent)
-    expect(heads).toEqual(expect.arrayContaining(['Time (IST)', 'Actor', 'Event', 'Entity', 'Entity ID']))
-    const second = within(table).getAllByRole('row')[2] // header, entry 3, entry 2
-    expect(within(second).getByText('13 Dec 2026, 18:30:02 IST')).toBeTruthy()
-    expect(within(second).getByText('user')).toBeTruthy()
-    expect(within(second).getByText('hypothesis.reviewed')).toBeTruthy()
-    expect(within(second).getByText('hypothesis')).toBeTruthy()
+    const second = within(item(2))
+    const time = second.getByText('18:30:02 IST')
+    expect(time.getAttribute('datetime')).toBe('2026-12-13T13:00:02Z')
+    expect(second.getByText('Cause reviewed')).toBeTruthy()
+    expect(second.getByText('hypothesis.reviewed').className).toMatch(/font-mono/)
+    expect(second.getByText('A person')).toBeTruthy()
+    expect(second.getByText('hypothesis')).toBeTruthy()
+  })
+
+  it('shows the raw name, once, for an event without a plain title', async () => {
+    server = [row(1, { event: 'something.new' })]
+    setup()
+    await screen.findByRole('button', { name: 'Details for entry 1' })
+    expect(within(item(1)).getAllByText('something.new')).toHaveLength(1)
+  })
+
+  it('groups the entries by their day in India, the newest day first', async () => {
+    server = [
+      row(1, { at: '2026-12-12T10:00:00Z' }),
+      row(2, { at: '2026-12-12T18:29:59Z' }), // 23:59:59 IST on the 12th
+      row(3, { at: '2026-12-12T18:30:00Z' }), // midnight IST: the 13th
+    ]
+    setup()
+    await screen.findAllByRole('button', { name: /^Details for entry/ })
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['13 Dec 2026, newest first', '12 Dec 2026'])
+    expect(list().map((l) => within(l).getAllByRole('button').length)).toEqual([1, 2])
+  })
+
+  it('gives the system, Gemini, a person and the executor different marks, and says who in words', async () => {
+    server = (['system', 'gemini', 'user', 'executor'] as const).map((actor, i) => row(i + 1, { actor }))
+    setup()
+    await screen.findAllByRole('button', { name: /^Details for entry/ })
+    const marks = [1, 2, 3, 4].map((id) => item(id).querySelector('[data-who]')!)
+    expect(new Set(marks.map((m) => m.className)).size).toBe(4)
+    for (const mark of marks) expect(mark.getAttribute('aria-hidden')).toBe('true')
+    ;['System', 'Gemini', 'A person', 'Executor'].forEach((who, i) => expect(within(item(i + 1)).getByText(who)).toBeTruthy())
+  })
+
+  it('is whole when the check says so', async () => {
+    setup()
+    await within(banner()).findByRole('heading', { name: 'The line is unbroken.' })
+    await screen.findAllByRole('button', { name: /^Details for entry/ })
+    expect([5, 4, 3, 2, 1].map(lineOf)).toEqual(Array(5).fill('checked'))
+    expect(document.querySelector('[data-crack]')).toBeNull()
+  })
+
+  it('cracks at the entry where the check stopped, and only there: older ones passed, newer ones were not checked', async () => {
+    vi.mocked(verifyAuditChain).mockResolvedValue({ valid: false, checked_entries: 3, broken_at_id: 3 })
+    setup()
+    await within(banner()).findByRole('heading', { name: 'The line breaks at entry 3.' })
+    await screen.findAllByRole('button', { name: /^Details for entry/ })
+    expect([5, 4, 3, 2, 1].map(lineOf)).toEqual(['unchecked', 'unchecked', 'broken', 'checked', 'checked'])
+    expect(document.querySelectorAll('[data-crack]')).toHaveLength(1)
+    expect(item(3).querySelector('[data-crack]')).toBeTruthy()
+    expect(within(item(3)).getByText('The line breaks here.')).toBeTruthy()
+    expect(screen.getAllByText('The line breaks here.')).toHaveLength(1)
+  })
+
+  it.each([
+    ['while checking', () => vi.mocked(verifyAuditChain).mockReturnValue(new Promise(() => {}))],
+    ['when the check failed', () => vi.mocked(verifyAuditChain).mockRejectedValue(new ApiError(500, 'boom'))],
+  ])('is not drawn as checked %s', async (_when, arrange) => {
+    arrange()
+    setup()
+    await screen.findAllByRole('button', { name: /^Details for entry/ })
+    await waitFor(() => expect([5, 4, 3, 2, 1].map(lineOf)).toEqual(Array(5).fill('unchecked')))
+    expect(document.querySelector('[data-crack]')).toBeNull()
   })
 
   it('expands a row with a real button, by keyboard too, to show payload, hashes and user id', async () => {
@@ -249,10 +330,10 @@ describe('filters in the URL', () => {
   it('reads them from the URL on load, into the fields and into the request, with Since sent as UTC', async () => {
     setup('/audit?actor=executor&entity=action&q=dry&since=2026-12-13')
     await screen.findAllByRole('button', { name: /^Details for entry/ })
-    expect((screen.getByLabelText('Entity') as HTMLInputElement).value).toBe('action')
+    expect((screen.getByLabelText('What') as HTMLInputElement).value).toBe('action')
     expect((screen.getByLabelText('Search') as HTMLInputElement).value).toBe('dry')
     expect((screen.getByLabelText('Since (IST)') as HTMLInputElement).value).toBe('2026-12-13')
-    expect(screen.getByRole('combobox', { name: 'Actor' }).textContent).toMatch(/executor/i)
+    expect(screen.getByRole('combobox', { name: 'Who' }).textContent).toMatch(/executor/i)
     expect(listAuditLog).toHaveBeenCalledWith({
       actor: 'executor',
       entity: 'action',
@@ -265,7 +346,7 @@ describe('filters in the URL', () => {
   it('shows an actor named in the URL even if it is not one of the four, and asks for it as written', async () => {
     setup('/audit?actor=nobody')
     expect(await screen.findByText('No entries match these filters.')).toBeTruthy()
-    expect(screen.getByRole('combobox', { name: 'Actor' }).textContent).toBe('nobody')
+    expect(screen.getByRole('combobox', { name: 'Who' }).textContent).toBe('nobody')
     expect(listAuditLog).toHaveBeenCalledWith({ actor: 'nobody', limit: AUDIT_PAGE_SIZE })
   })
 
@@ -284,13 +365,33 @@ describe('filters in the URL', () => {
   it('writes entity and since the same way', async () => {
     const { router, user } = setup()
     await screen.findAllByRole('button', { name: /^Details for entry/ })
-    await user.type(screen.getByLabelText('Entity'), 'action')
+    await user.type(screen.getByLabelText('What'), 'action')
     await user.type(screen.getByLabelText('Since (IST)'), '2026-12-13')
     await waitFor(() => expect(search(router).get('entity')).toBe('action'))
     await waitFor(() => expect(search(router).get('since')).toBe('2026-12-13'))
     await waitFor(() =>
       expect(listAuditLog).toHaveBeenLastCalledWith({ entity: 'action', since: '2026-12-12T18:30:00Z', limit: AUDIT_PAGE_SIZE }),
     )
+  })
+
+  it('keeps both filters when the second is written before the page has drawn the first', async () => {
+    const { router } = setup()
+    await screen.findAllByRole('button', { name: /^Details for entry/ })
+    vi.useFakeTimers()
+    try {
+      fireEvent.change(screen.getByLabelText('What'), { target: { value: 'action' } })
+      fireEvent.change(screen.getByLabelText('Since (IST)'), { target: { value: '2026-12-13' } })
+      // Both pauses end inside one act, which holds back any draw that may wait: what a busy computer does.
+      await act(async () => void (await vi.advanceTimersByTimeAsync(1000)))
+    } finally {
+      vi.useRealTimers()
+    }
+    await waitFor(() => expect(search(router).get('since')).toBe('2026-12-13'))
+    expect(search(router).get('entity')).toBe('action')
+    await waitFor(() =>
+      expect(listAuditLog).toHaveBeenLastCalledWith({ entity: 'action', since: '2026-12-12T18:30:00Z', limit: AUDIT_PAGE_SIZE }),
+    )
+    expect((screen.getByLabelText('What') as HTMLInputElement).value).toBe('action')
   })
 
   it('"Clear filters" removes them from the URL and the fields, and is absent without filters', async () => {
@@ -301,16 +402,16 @@ describe('filters in the URL', () => {
     await user.click(await screen.findByRole('button', { name: 'Clear filters' }))
     expect(router.state.location.search).toBe('')
     await waitFor(() => expect((screen.getByLabelText('Search') as HTMLInputElement).value).toBe(''))
-    expect((screen.getByLabelText('Entity') as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText('What') as HTMLInputElement).value).toBe('')
   })
 
   it('offers only the four known actors, and does not build the entity list from loaded rows', async () => {
     const { user } = setup()
     await screen.findAllByRole('button', { name: /^Details for entry/ })
-    await user.click(screen.getByRole('combobox', { name: 'Actor' }))
+    await user.click(screen.getByRole('combobox', { name: 'Who' }))
     const options = (await screen.findAllByRole('option')).map((o) => o.textContent)
-    expect(options).toEqual(['All actors', 'User', 'System', 'Gemini', 'Executor'])
-    expect(screen.getByLabelText('Entity').tagName).toBe('INPUT') // free text: any entity can be typed
+    expect(options).toEqual(['Everyone', 'A person', 'System', 'Gemini', 'Executor'])
+    expect(screen.getByLabelText('What').tagName).toBe('INPUT') // free text: any entity can be typed
   })
 
   it('shows a 422 as a plain message beside the field, not as a failure of the page', async () => {
@@ -328,7 +429,7 @@ describe('filters in the URL', () => {
     expect(message.closest('div')?.contains(since)).toBe(true) // beside it: same field group
     expect(screen.queryByText(/Couldn't load the audit log/)).toBeNull()
     expect(screen.queryByText('No entries match these filters.')).toBeNull()
-    expect(within(banner()).getByText('Audit chain intact, 43 entries checked')).toBeTruthy()
+    expect(within(banner()).getByRole('heading', { level: 1, name: 'The line is unbroken.' })).toBeTruthy()
   })
 })
 
@@ -411,7 +512,7 @@ describe('states', () => {
     setup()
     expect(await screen.findByText('The audit log is empty.')).toBeTruthy()
     expect(screen.queryByText('No entries match these filters.')).toBeNull()
-    expect(screen.queryByRole('table')).toBeNull()
+    expect(entryIds()).toEqual([])
   })
 
   it('no matches is not an empty log, and offers "Clear filters"', async () => {
@@ -439,6 +540,15 @@ describe('a pinned entry', () => {
     const pinned = await screen.findByRole('region', { name: 'Entry 4' })
     expect(await within(pinned).findByRole('group', { name: 'Details of entry 4' })).toBeTruthy()
     expect(listAuditLog).toHaveBeenCalledWith({ before_id: 5, limit: 1 })
+  })
+
+  it('shows the crack in the pinned entry too when the line breaks there', async () => {
+    server = rows(8)
+    vi.mocked(verifyAuditChain).mockResolvedValue({ valid: false, checked_entries: 4, broken_at_id: 4 })
+    setup('/audit?entry=4&actor=user')
+    const pinned = await screen.findByRole('region', { name: 'Entry 4' })
+    expect(await within(pinned).findByText('The line breaks here.')).toBeTruthy()
+    expect(pinned.querySelector('[data-crack]')).toBeTruthy()
   })
 
   it('says so when that entry is not in the log', async () => {

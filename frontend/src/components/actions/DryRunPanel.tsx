@@ -1,12 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AlertTriangleIcon } from 'lucide-react'
 
-import { ScrollBox } from '@/components/layout/ScrollBox'
 import { Button } from '@/components/ui/button'
 import { describeError } from '@/lib/describeError'
 import type { DryRunRequest } from '@/lib/useDryRunRequest'
 import { cn } from '@/lib/utils'
 import type { ActionRecord } from '@/types/api'
+
+/** How long the button says "Copied". */
+const COPIED_MS = 2000
 
 function asText(value: unknown): string | null {
   return typeof value === 'string' || typeof value === 'number' ? String(value) : null
@@ -14,7 +16,12 @@ function asText(value: unknown): string | null {
 
 /** The returned dry-run: what changes (before and after), its blast radius and any warnings. */
 export function DiffView({ action }: { action: ActionRecord }) {
-  const [copied, setCopied] = useState(false)
+  const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
+  useEffect(() => {
+    if (copy !== 'copied') return
+    const timer = setTimeout(() => setCopy('idle'), COPIED_MS)
+    return () => clearTimeout(timer)
+  }, [copy])
   const diff = action.dry_run_diff ?? {}
   const changes = Array.isArray(diff.changes) ? diff.changes.map(String) : []
   const warnings = Array.isArray(diff.warnings) ? diff.warnings.map(String) : []
@@ -33,9 +40,9 @@ export function DiffView({ action }: { action: ActionRecord }) {
     if (!action.action_hash) return
     try {
       await navigator.clipboard.writeText(action.action_hash)
-      setCopied(true)
+      setCopy('copied')
     } catch {
-      setCopied(false)
+      setCopy('failed')
     }
   }
 
@@ -58,23 +65,22 @@ export function DiffView({ action }: { action: ActionRecord }) {
       <div className="flex flex-col gap-1">
         <p className="text-[14px] font-bold text-ink-muted">Change, before and after</p>
         {changes.length > 0 ? (
-          <ScrollBox label="Change, before and after" className="rounded-control bg-diff-bg">
-            <pre className="p-4 font-mono text-[13px] leading-relaxed">
-              {changes.map((line, i) => (
-                <div
-                  key={i}
-                  className={cn(
-                    'whitespace-pre',
-                    line.startsWith('-') && 'text-diff-removed',
-                    line.startsWith('+') && 'font-bold text-diff-added',
-                    !line.startsWith('-') && !line.startsWith('+') && 'text-ink',
-                  )}
-                >
-                  {line}
-                </div>
-              ))}
-            </pre>
-          </ScrollBox>
+          <pre className="rounded-control bg-diff-bg p-4 font-mono text-[13px] leading-relaxed">
+            {changes.map((line, i) => (
+              <div
+                key={i}
+                className={cn(
+                  // A long line goes on under its own text, clear of the minus and plus.
+                  'pl-[2ch] -indent-[2ch] whitespace-pre-wrap wrap-anywhere',
+                  line.startsWith('-') && 'text-diff-removed',
+                  line.startsWith('+') && 'font-bold text-diff-added',
+                  !line.startsWith('-') && !line.startsWith('+') && 'text-ink',
+                )}
+              >
+                {line}
+              </div>
+            ))}
+          </pre>
         ) : (
           <p className="text-base text-ink-muted">The dry-run reported no line-by-line change.</p>
         )}
@@ -97,8 +103,15 @@ export function DiffView({ action }: { action: ActionRecord }) {
           <span className="text-ink-muted">Approval is bound to this hash</span>
           <span className="font-mono text-[13px] break-all text-ink">{action.action_hash}</span>
           <Button type="button" variant="outline" size="xs" onClick={copyHash}>
-            {copied ? 'Copied' : 'Copy hash'}
+            {copy === 'copied' ? 'Copied' : 'Copy hash'}
           </Button>
+          <span role="status" className="font-bold text-critical-text">
+            {copy === 'failed' ? (
+              "Couldn't copy. Select the hash instead."
+            ) : copy === 'copied' ? (
+              <span className="sr-only">Hash copied.</span>
+            ) : null}
+          </span>
         </div>
       ) : null}
     </div>

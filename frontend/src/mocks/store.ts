@@ -16,7 +16,6 @@ import {
   computeMockAuditHash,
   GENESIS_AUDIT_HASH,
   s7AuditLog,
-  s7EvalResults,
   s7EvidenceItems,
   s7IncidentSummary,
   s7Investigation,
@@ -36,7 +35,6 @@ import type {
   AuditLogFilters,
   AuditVerifyResult,
   CitationVerification,
-  EvalResults,
   EvidenceFilters,
   EvidenceItem,
   HypothesisReviewPayload,
@@ -1131,8 +1129,4 @@ export async function mockVerifyAuditChain(): Promise<AuditVerifyResult> {
     expectedPrev = entry.hash
   }
   return { valid: true, checked_entries: checked, broken_at_id: null }
-}
-
-export async function mockGetEvalResults(): Promise<EvalResults> {
-  return s7EvalResults
 }

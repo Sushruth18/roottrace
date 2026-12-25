@@ -35,7 +35,7 @@ export function ThemeProvider({ children, controller: injected }: { children: Re
   )
 
   // After the class has changed, so the token already has the new theme's value. In the app, TopNav then sets
-  // the page's own colour; the landing page sets its own too.
+  // the page's own colour; so does the landing page.
   useLayoutEffect(() => syncThemeColor('--rt-sky'), [theme])
 
   const value = useMemo(() => ({ theme, setTheme }), [theme, setTheme])

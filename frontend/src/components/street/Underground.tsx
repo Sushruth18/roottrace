@@ -5,7 +5,8 @@ import { END_CRACK } from '@/components/landing/crackPaths'
 import { Band, StreetColumn } from '@/components/street/Band'
 import { Label } from '@/components/street/Label'
 import { SEVERITY_LABEL_TONE, STATUS_LABEL_TONE } from '@/components/street/labelTones'
-import { columnVars, gridVars, type StreetGroup, type StreetLayout } from '@/components/street/streetLayout'
+import { columnVars, gridVars, lateVar, type StreetGroup, type StreetLayout } from '@/components/street/streetLayout'
+import { shakeKey, useShakeOnce } from '@/components/street/useShakeOnce'
 import { Button } from '@/components/ui/button'
 import { AUTO_CLOSE_GRACE_MIN } from '@/lib/alertGrouping'
 import { INCIDENT_STATUS_LABELS, SEVERITY_LABELS } from '@/lib/statusStyles'
@@ -13,6 +14,37 @@ import type { Street, StreetIncident } from '@/lib/street'
 import { formatIstMinute } from '@/lib/time'
 import { listNames, plural } from '@/lib/words'
 import type { Service } from '@/types/api'
+
+/** Closed until its building shakes for the first time in this visit; open at once when it has shaken before. */
+function BuildingCrack({
+  service,
+  item,
+  mirrored,
+  layout,
+}: {
+  service: Service
+  item: StreetIncident
+  mirrored: boolean
+  layout: StreetLayout
+}) {
+  const open = item.shaking.includes(service)
+  const first = useShakeOnce(open ? shakeKey(item.incident.id, service) : null)
+  return (
+    <svg
+      data-crack={service}
+      data-open={open || undefined}
+      data-first={first || undefined}
+      viewBox="0 0 120 252"
+      preserveAspectRatio="none"
+      focusable="false"
+      className="street-crack"
+      style={{ ...columnVars(layout, service), ...(first ? lateVar(service) : {}) }}
+      fill={item.incident.status === 'diagnosed' ? 'var(--rt-glow)' : 'var(--rt-alarm)'}
+    >
+      <path d={END_CRACK} transform={mirrored ? 'matrix(-1 0 0 1 120 0)' : undefined} />
+    </svg>
+  )
+}
 
 /**
  * One crack per building of an open incident, open while the building shakes. It closes from the bottom up when
@@ -22,21 +54,11 @@ function Cracks({ groups, layout, className }: { groups: StreetGroup[]; layout: 
   return (
     <div aria-hidden="true" className={className}>
       {groups.flatMap(({ item }) =>
-        (item?.services ?? []).map((service, i) => (
-          <svg
-            key={service}
-            data-crack={service}
-            data-open={item?.shaking.includes(service) || undefined}
-            viewBox="0 0 120 252"
-            preserveAspectRatio="none"
-            focusable="false"
-            className="street-crack"
-            style={columnVars(layout, service)}
-            fill={item?.incident.status === 'diagnosed' ? 'var(--rt-glow)' : 'var(--rt-alarm)'}
-          >
-            <path d={END_CRACK} transform={i % 2 ? 'matrix(-1 0 0 1 120 0)' : undefined} />
-          </svg>
-        )),
+        item
+          ? item.services.map((service, i) => (
+              <BuildingCrack key={service} service={service} item={item} mirrored={i % 2 === 1} layout={layout} />
+            ))
+          : [],
       )}
     </div>
   )
@@ -118,13 +140,27 @@ function StillCard({ services }: { services: readonly Service[] }) {
   )
 }
 
+/** Holds the cards' place while the lists load, so the lists below are not pushed down when they arrive. */
+export function UndergroundRoom() {
+  return <Band tone="layer-1" aria-hidden="true" data-street-room="" className="street-room" />
+}
+
 /** Under the ground line: a card per open incident, with the cracks that lead down to it. */
-export function Underground({ street, layout }: { street: Street; layout: StreetLayout }) {
+export function Underground({
+  street,
+  layout,
+  arrives = false,
+}: {
+  street: Street
+  layout: StreetLayout
+  /** The page waited for the lists: the cards fade in instead of being there in one frame. */
+  arrives?: boolean
+}) {
   if (street.open.length === 0) return null
 
   if (street.crowded) {
     return (
-      <Band as="section" tone="layer-1" aria-label="Open incidents">
+      <Band as="section" tone="layer-1" aria-label="Open incidents" className={arrives ? 'street-arrives' : undefined}>
         <StreetColumn className="pt-11 pb-13">
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,290px),1fr))] gap-5">
             {street.open.map((item) => (
@@ -140,7 +176,7 @@ export function Underground({ street, layout }: { street: Street; layout: Street
 
   const { groups } = layout
   return (
-    <Band as="section" tone="layer-1" aria-label="Open incidents">
+    <Band as="section" tone="layer-1" aria-label="Open incidents" className={arrives ? 'street-arrives' : undefined}>
       <StreetColumn className="pb-13">
         <div data-tight={layout.tight || undefined} className="street-cards" style={gridVars(layout)}>
           <Cracks groups={groups} layout={layout} className="street-cracks street-cracks-wide" />

@@ -25,6 +25,9 @@ interface ApprovalDialogProps {
   openedHash: string | null
   pending: boolean
   error: Error | null
+  /** Kept by the card, so closing the dialog does not lose it. The typed target name is not. */
+  reason: string
+  onReasonChange: (reason: string) => void
   onSubmit: (values: { typedTarget: string; reason: string }) => void
   onClose: () => void
   /** The button that opened the dialog: it gets focus back when the dialog closes. */
@@ -42,6 +45,8 @@ export function ApprovalDialog({
   openedHash,
   pending,
   error,
+  reason,
+  onReasonChange,
   onSubmit,
   onClose,
   opener,
@@ -97,6 +102,8 @@ export function ApprovalDialog({
             openedHash={openedHash}
             pending={pending}
             error={error}
+            reason={reason}
+            onReasonChange={onReasonChange}
             onSubmit={onSubmit}
             onClose={onClose}
           />
@@ -111,12 +118,16 @@ function ApprovalForm({
   openedHash,
   pending,
   error,
+  reason,
+  onReasonChange,
   onSubmit,
   onClose,
-}: Pick<ApprovalDialogProps, 'action' | 'openedHash' | 'pending' | 'error' | 'onSubmit' | 'onClose'>) {
-  // State lives here, so every opening starts empty.
+}: Pick<
+  ApprovalDialogProps,
+  'action' | 'openedHash' | 'pending' | 'error' | 'reason' | 'onReasonChange' | 'onSubmit' | 'onClose'
+>) {
+  // State lives here, so every opening starts with an empty target name.
   const [typedTarget, setTypedTarget] = useState('')
-  const [reason, setReason] = useState('')
   const noun = actionNoun(action.action_id)
 
   const conditions = approvalConditions({ action, openedHash, typedTarget, reason })
@@ -166,7 +177,7 @@ function ApprovalForm({
           id={`approve-reason-${action.id}`}
           className="rounded-chip border-2 text-[17px]"
           value={reason}
-          onChange={(e) => setReason(e.target.value)}
+          onChange={(e) => onReasonChange(e.target.value)}
           disabled={pending}
         />
       </div>

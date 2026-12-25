@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 
 import { IncidentRow } from '@/components/inbox/IncidentRow'
-import { RefreshFailed, StateNote } from '@/components/layout/Section'
+import { RefreshFailed, RetryButton, StateNote } from '@/components/layout/Section'
 import { Band, StreetColumn } from '@/components/street/Band'
 import { StreetTable, StreetTableBody, StreetTableHead, StreetTableHeader, StreetTableRow } from '@/components/street/StreetTable'
 import { Button } from '@/components/ui/button'
@@ -93,9 +93,7 @@ export function IncidentList() {
               <StateNote tone="critical" className="pb-0">
                 {error instanceof Error ? error.message : 'Incidents could not be loaded.'}
               </StateNote>
-              <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>
-                Try again
-              </Button>
+              <RetryButton onRetry={() => void refetch()} />
             </div>
           ) : !incidents || total === 0 ? (
             <StateNote>

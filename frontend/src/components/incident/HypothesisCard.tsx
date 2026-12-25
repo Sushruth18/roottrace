@@ -156,6 +156,7 @@ export function WhyBelieved({
   /** The dashed chips are already explained above. */
   noteShown?: boolean
 }) {
+  const aiTimes = useAiTimes()
   const { verificationById } = citationsOf(hypothesis, validEvidenceIds)
   return (
     <>
@@ -183,7 +184,7 @@ export function WhyBelieved({
         <div className="flex min-w-0 flex-col gap-1">
           <FieldLabel>Confirm by</FieldLabel>
           <p className="max-w-[60ch] text-base wrap-anywhere text-ink">
-            {hypothesis.confirm_by ?? 'Not reported by backend'}
+            {hypothesis.confirm_by ? aiTimes(hypothesis.confirm_by) : 'Not reported by backend'}
           </p>
         </div>
       </div>

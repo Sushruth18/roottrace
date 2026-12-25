@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { ShieldAlertIcon } from 'lucide-react'
+import { ShieldAlertIcon, UserCheckIcon } from 'lucide-react'
 
 import { ActionStatusBadge } from '@/components/actions/ActionStatusBadge'
 import { ApprovalDialog } from '@/components/actions/ApprovalDialog'
@@ -17,6 +17,7 @@ import { actionPhase, approvalExpiry, canBlock, canCancel, canRequestDryRun, dry
 import { actionBand } from '@/lib/actionSteps'
 import { fixPhrase } from '@/lib/actionStory'
 import { ApiError } from '@/lib/apiError'
+import { useDraft } from '@/lib/drafts'
 import { describeError } from '@/lib/describeError'
 import type { PeopleById } from '@/lib/people'
 import { useApproveAndExecute, useExecuteAction } from '@/lib/queries'
@@ -27,6 +28,8 @@ import { useNow } from '@/lib/useNow'
 import { useSingleFlight } from '@/lib/useSingleFlight'
 import { useStartCheck } from '@/lib/useStartCheck'
 import { useDryRunRequest } from '@/lib/useDryRunRequest'
+import { takeFocusIfLost } from '@/lib/takeFocusIfLost'
+import { cn } from '@/lib/utils'
 import type { ActionRecord } from '@/types/api'
 
 /** The server's words end in a full stop, so the sentence after them reads as a new one. */
@@ -75,6 +78,7 @@ export function ActionCard({
 
   const [openedHash, setOpenedHash] = useState<string | null>(null)
   const [approvalOpen, setApprovalOpen] = useState(false)
+  const [approveReason, setApproveReason] = useDraft(`approve ${action.id}`)
   const [decision, setDecision] = useState<'block' | 'cancel' | null>(null)
 
   const approveFlow = useApproveAndExecute(action.incident_id)
@@ -120,6 +124,7 @@ export function ActionCard({
       // Approval went through: the dialog's work is done, whether or not the start was accepted.
       if (result) {
         setApprovalOpen(false)
+        setApproveReason('')
         bringProgressIntoView()
         bringResultIntoView()
         settleStart(result.executeError)
@@ -146,6 +151,9 @@ export function ActionCard({
 
   const params = Object.entries(action.params ?? {})
   const canOpenApproval = phase === 'dry_run_done' && dryRunReturned(action) && !unknownStart && !heldBecause
+  const canBlockNow = canBlock(action) && !unknownStart
+  // With nothing else to do, Cancel is the way on: a button like the others, not quiet text at the far right.
+  const onlyCancel = !dryRun.canRequest && !canOpenApproval && !canExecute && !canBlockNow
   const toggleDecision = (next: 'block' | 'cancel') => setDecision((cur) => (cur === next ? null : next))
 
   // When the dry-run result arrives, Request dry-run goes away. If it had focus, focus fell to <body>:
@@ -161,18 +169,34 @@ export function ActionCard({
 
   const ended = ['verified', 'not_verified', 'unknown', 'failed'].includes(phase)
   const decided = phase === 'blocked' || phase === 'cancelled'
+  // The buttons go once this person's decision is in. Focus goes on to the line that records it.
+  const sentDecision = useRef(false)
+  const decisionTextRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (decided && sentDecision.current) takeFocusIfLost(decisionTextRef.current)
+  }, [decided])
   const hasDiff = action.dry_run_diff !== null && !dryRun.refusal
-  const decisionRecord = <DecisionRecord action={action} approvalExpired={expiry.expired} people={people} />
+  const decisionRecord = (
+    <DecisionRecord action={action} approvalExpired={expiry.expired} people={people} textRef={decisionTextRef} />
+  )
   const badges = (
     <div className="flex flex-wrap items-center gap-2">
-      <ActionStatusBadge action={action} />
+      {/* The finished band says "confirmed by remediation" itself, once. */}
+      {phase === 'verified' ? null : <ActionStatusBadge action={action} approvalExpired={expiry.expired} />}
       <Badge variant="outline" className={RISK_STYLES[action.risk]}>
         {capitalize(action.risk)} risk
       </Badge>
-      <Badge variant="outline" className="border-transparent bg-warning-tint text-warning-text">
-        <ShieldAlertIcon aria-hidden="true" />
-        Requires human approval
-      </Badge>
+      {canBlock(action) ? (
+        <Badge variant="outline" className="border-transparent bg-warning-tint text-warning-text">
+          <ShieldAlertIcon aria-hidden="true" />
+          Requires human approval
+        </Badge>
+      ) : decided ? null : (
+        <Badge variant="outline" className="border-line-strong text-ink">
+          <UserCheckIcon aria-hidden="true" />
+          Approved by a person
+        </Badge>
+      )}
     </div>
   )
   const effect = action.expected_effect ? aiTimes(action.expected_effect) : 'None given.'
@@ -248,7 +272,7 @@ export function ActionCard({
 
               {heldBecause ? <p className="max-w-prose font-bold">{heldBecause}</p> : null}
 
-              {dryRun.canRequest || canOpenApproval || canExecute || (canBlock(action) && !unknownStart) || canCancel(action) ? (
+              {!onlyCancel || canCancel(action) ? (
                 <div className="flex flex-wrap items-center gap-3">
                   {dryRun.canRequest ? (
                     <Button type="button" variant="solid" size="street" disabled={dryRun.pending} onClick={dryRun.request}>
@@ -266,8 +290,8 @@ export function ActionCard({
                     </Button>
                   ) : null}
                   {/* Secondary: never the filled button, whatever the step. */}
-                  <div className="flex flex-wrap items-center gap-3 sm:ml-auto">
-                    {canBlock(action) && !unknownStart ? (
+                  <div className={cn('flex flex-wrap items-center gap-3', !onlyCancel && 'sm:ml-auto')}>
+                    {canBlockNow ? (
                       <Button
                         ref={blockRef}
                         type="button"
@@ -283,7 +307,7 @@ export function ActionCard({
                       <Button
                         ref={cancelRef}
                         type="button"
-                        variant="band"
+                        variant={onlyCancel ? 'line' : 'band'}
                         size="street"
                         aria-expanded={decision === 'cancel'}
                         onClick={() => toggleDecision('cancel')}
@@ -302,6 +326,9 @@ export function ActionCard({
                   action={action}
                   decision={decision}
                   opener={decision === 'block' ? blockRef : cancelRef}
+                  onSent={() => {
+                    sentDecision.current = true
+                  }}
                   onClose={() => setDecision(null)}
                 />
               ) : null}
@@ -366,6 +393,8 @@ export function ActionCard({
         openedHash={openedHash}
         pending={approveFlow.isPending}
         error={approveFlow.isError ? approveFlow.error : null}
+        reason={approveReason}
+        onReasonChange={setApproveReason}
         onSubmit={approve}
         onClose={() => setApprovalOpen(false)}
         opener={approveRef}

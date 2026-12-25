@@ -1,10 +1,11 @@
-import { useContext, useId, type ReactNode } from 'react'
+import { useContext, useId, useRef, type ReactNode, type Ref } from 'react'
 import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react'
 
 import { SignalTable } from '@/components/incident/SignalTable'
-import { RefreshFailed, StateNote } from '@/components/layout/Section'
+import { RefreshFailed, RetryButton, StateNote } from '@/components/layout/Section'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { focusableUntilBlur } from '@/lib/focusUntilBlur'
 import { parseLogCap, type LogCap } from '@/lib/logCap'
 import { OpenEvidenceContext, type SelectEvidence } from '@/lib/openEvidence'
 import { hasFilters, SIGNAL_GROUPS, type SignalGroup } from '@/lib/signals'
@@ -40,15 +41,26 @@ interface SignalsTabProps {
 const FILTER = 'rounded-chip border-2 border-current bg-transparent text-base data-[size=default]:h-11.5'
 
 /** The tab's title and what it lists, with the filters on its right. */
-function Header({ description, children }: { description?: string; children?: ReactNode }) {
+function Header({
+  description,
+  headingRef,
+  children,
+}: {
+  description?: string
+  headingRef?: Ref<HTMLSpanElement>
+  children?: ReactNode
+}) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
-      <div className="flex flex-col gap-2.5">
+      <div>
         {/* Focus lands here when the drawer's opener has left the page. */}
         <h2 className="type-street-heading">
-          <span data-evidence-heading>Signals</span>
+          <span ref={headingRef} data-evidence-heading>
+            Signals
+          </span>
         </h2>
-        {description ? <p className="text-[17px]">{description}</p> : null}
+        {/* Always there, so what a filter leaves is announced. */}
+        <div role="status">{description ? <p className="pt-2.5 text-[17px]">{description}</p> : null}</div>
       </div>
       {children}
     </div>
@@ -65,6 +77,7 @@ export function SignalsTab({
   dataGaps,
 }: SignalsTabProps) {
   const openId = useContext(OpenEvidenceContext)
+  const headingRef = useRef<HTMLSpanElement>(null)
   const logCap = parseLogCap(dataGaps)
   const { filters, urlFilters, groups, open, roles } = view
   const filtered = hasFilters(filters)
@@ -88,9 +101,7 @@ export function SignalsTab({
         <StateNote tone="critical" className="py-0 text-[18px]">
           {query.error instanceof Error ? query.error.message : 'Signals could not be loaded.'}
         </StateNote>
-        <Button type="button" variant="line" size="street" onClick={() => void query.refetch()}>
-          Try again
-        </Button>
+        <RetryButton onRetry={() => void query.refetch()} />
       </div>
     )
   } else if (!items || items.length === 0) {
@@ -100,7 +111,19 @@ export function SignalsTab({
       <div className="flex flex-col items-start gap-4">
         <StateNote className="py-0 text-[18px]">No signals match these filters.</StateNote>
         {mapService ? null : (
-          <Button type="button" variant="line" size="street" onClick={() => view.setFilters({ type: null, service: null, citedOnly: false })}>
+          <Button
+            type="button"
+            variant="line"
+            size="street"
+            onClick={() => {
+              view.setFilters({ type: null, service: null, citedOnly: false })
+              // This button goes with the filters.
+              if (headingRef.current) {
+                focusableUntilBlur(headingRef.current)
+                headingRef.current.focus()
+              }
+            }}
+          >
             Clear filters
           </Button>
         )}
@@ -128,6 +151,7 @@ export function SignalsTab({
   return (
     <section className="flex flex-col gap-8">
       <Header
+        headingRef={headingRef}
         description={
         items && items.length > 0 && !waiting && !failed
           ? filtered

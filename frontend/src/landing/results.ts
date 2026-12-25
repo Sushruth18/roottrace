@@ -1,37 +1,43 @@
 /**
  * The evaluation result the landing page states, read from the same bundled report the Evaluation page shows
- * when it runs against the backend (eval/reports/2026-12-10/results.json, through getStaticEvalResults), with
- * the Evaluation page's own helpers. Nothing here is typed in by hand.
+ * (through getStaticEvalResults), with the Evaluation page's own helpers. Nothing here is typed in by hand.
  */
 import { getStaticEvalResults } from '@/lib/evalStatic'
-import { OUR_SYSTEM, systemLabel } from '@/lib/evalView'
-import type { EvalResults, EvalSystemSummary } from '@/types/api'
+import { attemptsBySystem, OUR_SYSTEM, RAW_LOGS, recordingsWithCause, systemLabel } from '@/lib/evalView'
+import type { EvalResults } from '@/types/api'
 
 export interface SystemResult {
   label: string
+  /** Right answers, out of every answer to a recording with a known cause. */
   correct: number
   total: number
 }
 
 export interface LandingResults {
   ours: SystemResult
+  /** Always the raw-log baseline: the page describes it as the same AI with only the logs and the alerts. */
   baseline: SystemResult
-  /** Attempts per run (the report's k). */
-  attempts: number | null
-}
-
-function systemResult(s: EvalSystemSummary): SystemResult {
-  const { correct, total } = s.top1.all
-  return { label: systemLabel(s.system), correct, total }
+  /** Recorded failures, each counted once however many times it was asked about. */
+  recordings: number
+  /** Tries at each recording: the most either of the two had. */
+  tries: number
+  sameTries: boolean
 }
 
 export function landingResults(report: EvalResults = getStaticEvalResults()): LandingResults {
-  const ours = report.summary.find((s) => s.system === OUR_SYSTEM)
-  const baseline = report.summary.find((s) => s.system !== OUR_SYSTEM)
-  if (!ours || !baseline) throw new Error('The bundled evaluation report needs our system and a baseline')
+  const result = (system: string): SystemResult => {
+    const summary = report.summary.find((s) => s.system === system)
+    if (!summary) throw new Error(`The bundled evaluation report has no ${system}: the landing page compares ${OUR_SYSTEM} with ${RAW_LOGS}`)
+    const { correct, total } = summary.top1.all
+    return { label: systemLabel(system), correct, total }
+  }
+  const attempts = attemptsBySystem(report)
+  const tries = [OUR_SYSTEM, RAW_LOGS].map((system) => attempts.get(system) ?? 1)
   return {
-    ours: systemResult(ours),
-    baseline: systemResult(baseline),
-    attempts: typeof report.k === 'number' ? report.k : null,
+    ours: result(OUR_SYSTEM),
+    baseline: result(RAW_LOGS),
+    recordings: recordingsWithCause(report),
+    tries: Math.max(...tries),
+    sameTries: tries[0] === tries[1],
   }
 }

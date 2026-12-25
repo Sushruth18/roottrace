@@ -17,7 +17,7 @@ Stack: Vite + React 19 + TypeScript, Tailwind v4, shadcn/ui (radix-nova), react-
 - Green only for what a machine check or a remediation verified: verified chips, the Verified badge, and a fix confirmed by remediation. The remediation's green is a border and a check icon (trust line, finished tag, "Fix verified at …" under the title), never text. Never for AI-written text.
 - Every text pair meets WCAG AA in both themes (DESIGN.md has the table).
 
-## The street (Inbox and incident page; Evaluation and Audit follow)
+## The street (every page but the 404)
 - Pages are flat colour bands (`components/street/Band.tsx`) on a black ground line. The header is part of the page's band; `src/lib/pageBand.ts` holds each page's colour.
 - One drawing per service. A building shakes only while an unresolved incident names it and it has a firing alert in that incident (`src/lib/street.ts`). When the alerts end it straightens and the card stays; never "fixed" or "verified" there.
 - The ground picture on an incident is built by `src/lib/ground.ts` from the incident's services, the service map's edges and the answer: origin at the bottom, four layers at most, no star for a rejected or unsupported answer, healed only by a verified action. Nothing shakes there.
@@ -25,6 +25,8 @@ Stack: Vite + React 19 + TypeScript, Tailwind v4, shadcn/ui (radix-nova), react-
 - On a dark band in a light page, wrap the content in `.dark` so it takes the night values.
 - The Inbox never promises an answer or a fix: "Investigation finished", "Closed earlier".
 - Drawings add to the text, never replace it. No gradients, no glows. The logo never shows a crack.
+- Evaluation: every number, count, date, model and label comes from the loaded report (`src/lib/evalView.ts`), for one to four systems. No explanations of our own, no invented reports outside tests: mock mode shows the bundled one. With several tries at each recording, say recordings and tries, and never call the answers failures. A system that names no cause is "Not judged", not a miss.
+- Audit: the heading is the result of the check, and claims no more than the check does: it finds edited entries, not deleted newest ones. The line is solid only where the check has been.
 - Reuse `Band`, `Label`, `StepRow`, `StreetTable`, `ServiceBlocks` and the `street` button size.
 
 ## Type
@@ -35,7 +37,7 @@ Stack: Vite + React 19 + TypeScript, Tailwind v4, shadcn/ui (radix-nova), react-
 - Text from telemetry or people takes `wrap-anywhere` (plus `min-w-0` in flex). Wide tables and the service map scroll inside their own `ScrollBox`; the page never scrolls sideways.
 
 ## Shape and layout
-- No tiles. Content stands on its band; flat 6px cards only for incidents, proof and the alerts of a running investigation. Parts under "More detail", of an action and the like use `components/incident/Part.tsx`. Pages not rebuilt yet are plain sections and ruled tables (`components/layout/Section.tsx`).
+- No tiles. Content stands on its band; flat 6px cards only for incidents, proof and the alerts of a running investigation. Parts under "More detail", of an action and the like use `components/incident/Part.tsx`.
 - Controls have an 8px radius, and default buttons and inputs are 40px tall. Chips and badges have a 6px radius and are at least 24px tall.
 - Flat; only the evidence drawer has a shadow.
 - One focus ring, from `index.css`; components don't add their own. Dialog titles take first focus without a ring; the evidence drawer title keeps it.
@@ -52,13 +54,15 @@ Stack: Vite + React 19 + TypeScript, Tailwind v4, shadcn/ui (radix-nova), react-
 - Every claim carries its evidence ID, on a proof card or a chip, and opens the evidence drawer. Contradicting evidence says "Against", in red, and is never held back. Hallucinated citations never reach the UI.
 - "What we don't know" is always visible, never a tooltip.
 - An action has one row of steps (Dry-run, Approval, Running, Checking, Result) from the backend's status, one main button, and says "Nothing changes until a person approves it." while that is true.
+- "Requires human approval" until a person decided, then "Approved by a person"; "Approval expired" once it ran out; none of these on a blocked or cancelled action. Say "Confirmed by remediation" once.
+- One row of steps per tab: with the investigation finished, the Actions tab shows only the action's.
 - Approve stays disabled until the dry-run has returned and the target's name is typed.
 - Degraded mode shows the amber banner with the reason.
 - No business logic in the browser: statuses, confidence and verification come from the backend.
 - Buttons say what happens ("Request dry-run", "Approve rollback") and keep that name through the flow.
 
 ## Routes and data
-- `/` Inbox, `/incidents/:id?tab=diagnosis|signals|timeline|actions`, `/evaluation`, `/audit`, `*` 404.
+- `/` landing page (its own palette, facts in `src/landing/inc0030.ts`, one GET when a record is opened; DESIGN.md, Landing page), `/inbox` Inbox, `/incidents/:id?tab=diagnosis|signals|timeline|actions`, `/evaluation`, `/audit`, `*` 404.
 - Evaluation, Audit and the service map are lazy chunks; keep the main chunk under 500 kB.
 - `src/lib/config.ts`: `VITE_API_BASE_URL` ("" means same-origin `/api`, proxied to :8000) and `VITE_USE_MOCKS` (default true, `src/mocks`).
 - All fetching goes through `src/lib/api.ts` and TanStack Query. Types follow `contracts/schemas/`; never invent fields.

@@ -44,6 +44,12 @@ test('the investigating block and the answer cross-fade early, so no text shows 
   assert.match(fade, /animation-timing-function:\s*var\(--rt-ease-out\)/)
 })
 
+test('the alerts and the ground picture cross-fade as early, so their text never shows twice either', () => {
+  const fade = rule('::view-transition-old(rt-storm),\n::view-transition-new(rt-storm)')
+  assert.match(fade, /animation-duration:\s*var\(--rt-dur-swap\)/)
+  assert.match(fade, /animation-timing-function:\s*var\(--rt-ease-out\)/)
+})
+
 test("the trust line's dashes close over the land duration, easing in and out", () => {
   assert.match(rule('.rt-trust-line'), /stroke-dasharray var\(--rt-dur-land\) var\(--rt-ease-in-out\)/)
 })

@@ -9,13 +9,15 @@ import { DiagnosisTab } from '@/components/incident/DiagnosisTab'
 import { IncidentHeader } from '@/components/incident/IncidentHeader'
 import { SignalsTab } from '@/components/incident/SignalsTab'
 import { TimelineTab } from '@/components/incident/TimelineTab'
-import { RefreshFailed } from '@/components/layout/Section'
+import { RefreshFailed, RetryButton } from '@/components/layout/Section'
 import { Band, StreetColumn } from '@/components/street/Band'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { pageTitle } from '@/lib/pageTitle'
 import { AiTextAnchor } from '@/lib/aiTextTimes'
 import { actionBand, actionsInOrder, fixVerifiedAt } from '@/lib/actionSteps'
+import { ApiError } from '@/lib/apiError'
+import { createDrafts, DraftsContext } from '@/lib/drafts'
 import { observeInvestigation, reduceRun, runIsActive } from '@/lib/investigationRun'
 import { earlierRunId, keepsEarlierAnswer, type EarlierRuns } from '@/lib/earlierAnswer'
 import {
@@ -60,7 +62,17 @@ const pick = ({ isLoading, isError, error, refetch }: Pick<UseQueryResult, 'isLo
   refetch,
 })
 
+/** The page holds the notes and reasons typed on any tab until they are sent: a tab that closes loses its state. */
 export function IncidentWorkspacePage() {
+  const [drafts] = useState(createDrafts)
+  return (
+    <DraftsContext value={drafts}>
+      <Workspace />
+    </DraftsContext>
+  )
+}
+
+function Workspace() {
   const { id = '' } = useParams()
   const [searchParams, setSearchParams] = useSearchParams()
   const requested = searchParams.get('tab')
@@ -102,7 +114,8 @@ export function IncidentWorkspacePage() {
     hypotheses: investigationQuery.data?.hypotheses,
     params: searchParams,
     // Filters change in place: they are not places to go back to.
-    setParams: (next) => setSearchParams(next, { replace: true }),
+    // Drawn at once: React Router builds a change on the address as last drawn, so one made before then undoes this one.
+    setParams: (change) => setSearchParams(change, { replace: true, flushSync: true }),
     mapService: selectedService,
     selectedEvidence,
   })
@@ -140,7 +153,7 @@ export function IncidentWorkspacePage() {
   // The URL follows the drawer without adding history entries.
   const showEvidence = (id: string | null) => {
     setSelectedEvidence(id)
-    setSearchParams((prev) => withEvidenceParam(prev, id), { replace: true })
+    setSearchParams((prev) => withEvidenceParam(prev, id), { replace: true, flushSync: true })
   }
 
   const openEvidence = (which: 'latest' | 'earlier', evidenceId: string, opener?: HTMLElement) => {
@@ -192,9 +205,15 @@ export function IncidentWorkspacePage() {
               ? incidentQuery.error.message
               : 'There is no incident with this ID.'}
           </p>
-          <Button asChild variant="solid" size="street">
-            <Link to="/inbox">Back to inbox</Link>
-          </Button>
+          <div className="flex flex-wrap gap-3">
+            <Button asChild variant="solid" size="street">
+              <Link to="/inbox">Back to inbox</Link>
+            </Button>
+            {/* Asking again does not help when the backend says there is no such incident. */}
+            {incidentQuery.isError && !(incidentQuery.error instanceof ApiError && incidentQuery.error.status === 404) ? (
+              <RetryButton onRetry={() => void incidentQuery.refetch()} />
+            ) : null}
+          </div>
         </StreetColumn>
       </Band>
     )
@@ -236,6 +255,7 @@ export function IncidentWorkspacePage() {
                 investigation={investigation}
                 liveStepStatus={liveStepStatus}
                 failedAt={failedAt}
+                tabHasSteps={tab === 'actions' && topAction !== undefined}
                 connectionState={connectionState}
                 runInProgress={runIsActive(run)}
                 fixVerifiedAt={fixVerifiedAt(actionsQuery.data)}
@@ -279,6 +299,8 @@ export function IncidentWorkspacePage() {
               <DiagnosisTab
                 incident={incident}
                 investigation={investigation}
+                loadError={investigationQuery.isError ? investigationQuery.error : null}
+                onRetryLoad={() => void investigationQuery.refetch()}
                 selectedService={selectedService}
                 onSelectService={setSelectedService}
                 onClearServiceFilter={() => setSelectedService(null)}

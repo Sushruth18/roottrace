@@ -42,7 +42,7 @@ export function TopNav() {
   const { tone, rebuilt } = pageBand(useLocation().pathname)
   const { theme } = useTheme()
 
-  // An effect, not a layout effect: the landing page puts its own colour back in one when it is left.
+  // An effect, not a layout effect: it runs after ThemeProvider's, which sets the sky first.
   useEffect(() => syncThemeColor(`--rt-${tone}`), [tone, theme])
 
   return (

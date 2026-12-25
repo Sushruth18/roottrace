@@ -1,9 +1,10 @@
-import { useState, type FormEvent, type RefObject } from 'react'
+import { type FormEvent, type RefObject } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { describeError } from '@/lib/describeError'
+import { useDraft } from '@/lib/drafts'
 import { useDecideAction } from '@/lib/queries'
 import { useSingleFlight } from '@/lib/useSingleFlight'
 import type { ActionRecord } from '@/types/api'
@@ -18,15 +19,18 @@ export function DecisionForm({
   action,
   decision,
   onClose,
+  onSent,
   opener,
 }: {
   action: ActionRecord
   decision: 'block' | 'cancel'
   onClose: () => void
+  /** The server took the decision. */
+  onSent: () => void
   /** The button that opened the form: it gets focus back on Back. */
   opener: RefObject<HTMLButtonElement | null>
 }) {
-  const [reason, setReason] = useState('')
+  const [reason, setReason] = useDraft(`${decision} ${action.id}`)
   const decide = useDecideAction(action.incident_id)
   const run = useSingleFlight()
   const inputId = `decision-reason-${action.id}`
@@ -38,7 +42,11 @@ export function DecisionForm({
     void run(() =>
       decide
         .mutateAsync({ actionId: action.id, payload: { decision, reason: reason.trim() } })
-        .then(onClose)
+        .then(() => {
+          setReason('')
+          onSent()
+          onClose()
+        })
         .catch(() => undefined),
     )
   }

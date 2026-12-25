@@ -1,3 +1,5 @@
+import type { Ref } from 'react'
+
 import { Part } from '@/components/incident/Part'
 import { actionPhase } from '@/lib/actionState'
 import { approverName, type PeopleById } from '@/lib/people'
@@ -13,12 +15,15 @@ export function DecisionRecord({
   action,
   approvalExpired = false,
   people = NO_ONE,
+  textRef,
 }: {
   action: ActionRecord
   /** The card says when an approval ran out; this line then says nothing more. */
   approvalExpired?: boolean
   /** Names by user id (the approval row has only the id). Without the person in it, the line says when only. */
   people?: PeopleById
+  /** The line that says who decided, for focus to go to. */
+  textRef?: Ref<HTMLParagraphElement>
 }) {
   const approval = action.latest_approval
   const phase = actionPhase(action)
@@ -29,7 +34,7 @@ export function DecisionRecord({
     return (
       <Part title="Decision">
 <div className="flex flex-col gap-1 text-base">
-        <p className="text-[17px] font-bold text-ink">Blocked when it was proposed</p>
+        <p ref={textRef} tabIndex={-1} className="text-[17px] font-bold text-ink">Blocked when it was proposed</p>
         <p className="text-ink-muted">No person decided this, and the backend did not record why.</p>
       </div>
 </Part>
@@ -39,7 +44,7 @@ export function DecisionRecord({
   return (
     <Part title="Decision">
 <div className="flex flex-col gap-1 text-base">
-      <p className="text-[17px] font-bold text-ink">
+      <p ref={textRef} tabIndex={-1} className="text-[17px] font-bold text-ink">
         {DECISION_WORDS[approval.decision]}
         {who ? ` by ${who}` : null}
         <span className="font-normal text-ink-muted">

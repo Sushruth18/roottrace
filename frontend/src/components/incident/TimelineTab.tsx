@@ -1,6 +1,6 @@
 import { MechanismText } from '@/components/incident/CitationChip'
 import { TimelineMark } from '@/components/incident/TimelineMark'
-import { StateNote } from '@/components/layout/Section'
+import { RetryButton, StateNote } from '@/components/layout/Section'
 import { Button } from '@/components/ui/button'
 import type { SelectEvidence } from '@/lib/openEvidence'
 import { formatIstClock } from '@/lib/time'
@@ -91,7 +91,7 @@ export function TimelineTab({
           if (row.type === 'day') {
             return (
               <li key={`day-${row.date}`} className={cn(ROW, index > 0 && 'pt-4')}>
-                <span className="type-street-part col-start-3 pb-5">{row.date}</span>
+                <h3 className="type-street-part col-start-3 pb-5">{row.date}</h3>
               </li>
             )
           }
@@ -131,9 +131,7 @@ export function TimelineTab({
               {source.error instanceof Error ? `: ${source.error.message}` : '.'}
             </StateNote>
           ))}
-          <Button type="button" variant="line" size="street" onClick={() => failed.forEach((s) => void s.refetch())}>
-            Try again
-          </Button>
+          <RetryButton onRetry={() => failed.forEach((s) => void s.refetch())} />
         </div>
       ) : null}
       {body}

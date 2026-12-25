@@ -1,100 +1,99 @@
-import { RefreshCwIcon, ShieldAlertIcon, ShieldCheckIcon, ShieldEllipsisIcon, TriangleAlertIcon } from 'lucide-react'
+import type { Ref } from 'react'
 import { Link, useLocation } from 'react-router'
 
+import { Band, StreetColumn } from '@/components/street/Band'
 import { Button } from '@/components/ui/button'
-import { withEntryParam } from '@/lib/auditView'
-import { useAuditChain } from '@/lib/queries'
-
+import { withEntryParam, type ChainState } from '@/lib/auditView'
 import { formatIstDateTime } from '@/lib/time'
-import { cn } from '@/lib/utils'
 
 /**
- * The hash-chain check. It covers the whole log, so it never reads the filters, and a check that did not
- * finish is never drawn as a result: only a reply that says valid reads "intact".
- * Colour: DESIGN.md keeps green for verified citations and remediation, so "intact" is plain ink with a
- * solid line, "checking" has a dashed line (nothing established yet), broken is critical, failed is warning.
+ * The top of the page: the result of the check of the whole log, as its heading. The check never reads the
+ * filters, and one that did not finish is never written as a result. It finds entries that were edited; it cannot
+ * notice that the newest ones were deleted, and says so.
  */
-export function ChainBanner() {
-  const chain = useAuditChain()
+export function ChainBanner({
+  chain,
+  lastAt,
+  onCheck,
+  headingRef,
+}: {
+  chain: ChainState
+  lastAt: number
+  onCheck: () => void
+  headingRef?: Ref<HTMLHeadingElement>
+}) {
   const location = useLocation()
-
-  const checking = chain.isFetching || (!chain.isError && !chain.data)
-  const failed = !checking && chain.isError
-  const broken = !checking && !failed && chain.data?.valid === false
-  const intact = !checking && !failed && chain.data?.valid === true
-
-  const lastAt = Math.max(chain.dataUpdatedAt, chain.errorUpdatedAt)
+  const checking = chain.kind === 'checking'
+  const failed = chain.kind === 'failed'
   const lastChecked = !checking && lastAt > 0 ? formatIstDateTime(new Date(lastAt).toISOString()) : null
-
-  const showEntry = broken && chain.data?.broken_at_id != null ? chain.data.broken_at_id : null
-  const showEntrySearch =
-    showEntry === null ? '' : `?${withEntryParam(new URLSearchParams(location.search), showEntry).toString()}`
-
-  let headline = 'Checking the audit chain…'
-  let detail = 'Walking every entry from the first. Nothing is known yet.'
-  let Icon = ShieldEllipsisIcon
-  if (failed) {
-    headline = "Couldn't check the chain"
-    detail = `Nothing was checked, so this says nothing about the chain either way. ${describeFailure(chain.error)}`
-    Icon = TriangleAlertIcon
-  } else if (broken) {
-    const at = chain.data?.broken_at_id
-    headline = at == null ? 'Audit chain broken' : `Audit chain broken at entry ${at}`
-    detail = `The check stopped at the first entry that does not match its record, after ${chain.data?.checked_entries} entries. Later entries were not checked.`
-    Icon = ShieldAlertIcon
-  } else if (intact) {
-    headline = `Audit chain intact, ${chain.data?.checked_entries} entries checked`
-    detail = 'Every entry links to the one before it and matches its own hash. This covers the whole log, whatever the filters below.'
-    Icon = ShieldCheckIcon
-  }
+  const brokenAt = chain.kind === 'broken' ? chain.at : null
+  const { headline, detail } = describe(chain)
 
   return (
-    <section
-      aria-label="Audit chain"
-      className={cn(
-        'mb-8 flex flex-wrap items-start justify-between gap-x-8 gap-y-4 border-y border-l-[3px] py-4 pr-2 pl-4',
-        checking && 'border-dashed border-line-strong',
-        intact && 'border-line-strong',
-        broken && 'border-critical bg-critical-tint',
-        failed && 'border-warning bg-warning-tint',
-      )}
-    >
-      <div className="flex min-w-0 max-w-prose flex-col gap-1">
-        <p
-          role={broken || failed ? 'alert' : 'status'}
-          className={cn(
-            'flex items-start gap-2 text-base font-bold',
-            broken ? 'text-critical-text' : failed ? 'text-warning-text' : 'text-foreground',
-          )}
-        >
-          <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          <span>{headline}</span>
-        </p>
-        <p className="text-sm text-foreground">{detail}</p>
-        {showEntry !== null ? (
-          <p className="text-sm">
-            <Link to={{ search: showEntrySearch }} className="font-bold text-primary underline-offset-4 hover:underline">
-              Show entry {showEntry}
-            </Link>
-          </p>
-        ) : null}
-      </div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        {lastChecked ? (
-          <p className="text-sm text-foreground">
-            {failed ? 'Last tried' : 'Last checked'} <span className="whitespace-nowrap">{lastChecked}</span>
-          </p>
-        ) : null}
-        <Button type="button" variant="outline" onClick={() => void chain.refetch()} disabled={checking}>
-          <RefreshCwIcon aria-hidden="true" />
-          Check again
-        </Button>
-      </div>
-    </section>
+    <Band as="section" tone="layer-3" ground aria-label="Audit chain">
+      <StreetColumn className="dark pt-6.5 pb-13.5 max-[901px]:pb-10">
+        <div className="grid items-end gap-x-10 gap-y-5.5 min-[901px]:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="flex min-w-0 flex-col items-start gap-4">
+            <div role={failed || chain.kind === 'broken' ? 'alert' : 'status'} className="flex flex-col gap-4">
+              <h1 ref={headingRef} className="type-street-title text-balance">{headline}</h1>
+              <p className="max-w-[32em] text-[20px] leading-normal text-pretty max-[901px]:text-[18px]">{detail}</p>
+            </div>
+            {brokenAt !== null ? (
+              <Link
+                to={{ search: `?${withEntryParam(new URLSearchParams(location.search), brokenAt).toString()}` }}
+                className="text-[18px] font-bold text-link underline underline-offset-4"
+              >
+                Show entry {brokenAt}
+              </Link>
+            ) : null}
+          </div>
+          <div className="flex flex-col items-start gap-3">
+            {lastChecked ? (
+              <p className="text-base">
+                {failed ? 'Last tried' : 'Last checked'} <span className="whitespace-nowrap">{lastChecked}</span>
+              </p>
+            ) : null}
+            <Button
+              type="button"
+              variant="chalk"
+              size="street"
+              className="disabled:border-2 disabled:border-current disabled:text-inherit"
+              onClick={onCheck}
+              disabled={checking}
+            >
+              Check again
+            </Button>
+          </div>
+        </div>
+      </StreetColumn>
+    </Band>
   )
 }
 
-function describeFailure(error: unknown): string {
-  const reason = error instanceof Error && error.message ? error.message : 'the request did not get an answer'
-  return `Reason: ${reason}.`
+function describe(chain: ChainState): { headline: string; detail: string } {
+  switch (chain.kind) {
+    case 'checking':
+      return { headline: 'Checking the line…', detail: 'Walking every entry from the first. Nothing is known yet.' }
+    case 'failed':
+      return {
+        headline: "Couldn't check the line.",
+        detail: `Nothing was checked, so this says nothing about the line either way. Reason: ${reasonOf(chain.error)}.`,
+      }
+    case 'broken':
+      return {
+        headline: chain.at === null ? 'The line is broken.' : `The line breaks at entry ${chain.at}.`,
+        detail: `The check stopped at the first entry that does not match its record, after ${entries(chain.checked)}. Later entries were not checked.`,
+      }
+    case 'intact':
+      return chain.checked === 0
+        ? { headline: 'Nothing to check yet.', detail: 'The audit log has no entries.' }
+        : {
+            headline: 'The line is unbroken.',
+            detail: `${entries(chain.checked)} checked. Each one matches its own hash and links to the one before it. This covers the whole log, whatever the filters below. It finds entries that were edited, but it can't tell if the newest entries were deleted.`,
+          }
+  }
 }
+
+const entries = (n: number) => `${n} ${n === 1 ? 'entry' : 'entries'}`
+const reasonOf = (error: unknown) =>
+  (error instanceof Error && error.message ? error.message : 'the request did not get an answer').replace(/\.$/, '')

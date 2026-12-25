@@ -119,6 +119,6 @@ Log lines, event messages and ConfigMap values could contain text aimed at the m
   connection string around it is not removed.
 - **Dev mode serves the API docs** at `/api/docs`. `RT_ENV=prod` turns them off and makes the
   two secrets required. There is no prod deployment; `RT_ENV=prod` has not been tried
-  outside tests (TODO: confirm).
+  outside tests.
 - **Verification shows health, not cause.** A problem that ends by itself also reads as
   recovered.

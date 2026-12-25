@@ -86,8 +86,20 @@ no result.
 | UI banner shows the degraded reason | **failed** on that day |
 | Nothing AI-written shown green | **failed** on that day: verified citation chips were green |
 
-TODO: the UI failures were measured on 2026-12-10. Later frontend commits changed the
-banner and the colours; check them again before quoting the result as current.
+The three failures are the result of that day. All three have changed since. Checked in the
+code and its tests on 2026-12-24; the live test itself was not repeated:
+
+- **Banner:** it shows the backend's reason (`DiagnosisTab.tsx`, `DiagnosisTab.test.mjs`).
+  Without a reason it falls back to "Gemini unavailable — ranking below is rule-based only.",
+  but the UI does not show that ranking.
+- **Citation chips:** a verified chip is green only in its border and check icon, and the ID
+  is in the normal text colour, as `frontend/DESIGN.md` allows (`CitationChip.tsx`,
+  `CitationChip.test.mjs`).
+- **`/api/health`:** the worker reports its breaker state every 15 s and the API returns it:
+  closed, open or half_open, or "unknown" without a recent report (`backend/app/api/health.py`,
+  `backend/tests/test_api.py`). Forced failures (`RT_GEMINI_FAULT`) use a separate breaker
+  (`_FAULT_BREAKER` in `backend/app/ai/investigator.py`), so repeating this test would still
+  show "closed".
 
 ## Live run
 

@@ -15,7 +15,8 @@ import {
 import { correctOrigin, type OriginLabel } from '@/lib/correctedOrigin'
 import { answerOf } from '@/lib/trustLine'
 import { fitLabel, layoutServiceMap } from '@/lib/mapLayout'
-import { useTopology } from '@/lib/queries'
+import { useEvidenceList, useTopology } from '@/lib/queries'
+import { shortMs, timeLostByService, type TimeLost } from '@/lib/timeLost'
 import { cn } from '@/lib/utils'
 import type {
   HypothesisView,
@@ -33,6 +34,8 @@ import type {
 const PX_PER_UNIT = MAP_HEIGHT_PX / 234
 /** A call with this share of 5xx or more is drawn as an error edge. */
 const ERROR_EDGE_RATE = 0.05
+/** Room above the top row for the time lost, in view box units. */
+const TIME_LOST_ROOM = 14
 
 type Look = 'origin' | 'alerting' | 'quiet'
 
@@ -72,6 +75,7 @@ function Graph({
   topology,
   originLabel,
   originFrom,
+  timeLost,
   selectedService,
   onSelectService,
 }: {
@@ -79,6 +83,8 @@ function Graph({
   originLabel: OriginLabel
   /** Set when the origin is the earlier run's answer: "From the earlier run, started …". */
   originFrom: string | null
+  /** By called service: drawn above it, because the figure is over all of its callers. */
+  timeLost: ReadonlyMap<string, TimeLost>
   selectedService: Service | null
   onSelectService: (service: Service | null) => void
 }) {
@@ -88,12 +94,21 @@ function Graph({
   )
   const nodeByName = new Map<string, TopologyNode>(topology.nodes.map((n) => [n.service, n]))
   const edgeByName = new Map(topology.edges.map((e) => [`${e.from} ${e.to}`, e]))
-  const { x, y, width, height } = layout.viewBox
+  const room = timeLost.size > 0 ? TIME_LOST_ROOM : 0
+  const { x, width } = layout.viewBox
+  const y = layout.viewBox.y - room
+  const height = layout.viewBox.height + room
 
   const origin = topology.nodes.find((n) => n.role === 'origin')?.service
   const calls = layout.edges.map((e) => `${e.from} calls ${e.to}`).join(', ')
   const from = originFrom ? `, ${originFrom.charAt(0).toLowerCase()}${originFrom.slice(1)}` : ''
-  const label = `Service map: ${calls}. ${origin ? `${origin} is the ${originLabel.toLowerCase()}${from}.` : 'No likely origin yet.'}`
+  const lost = [...timeLost]
+    .map(
+      ([service, { callers, beforeMs, duringMs }]) =>
+        `${callers.join(' and ')} to ${service}, ${shortMs(beforeMs)} ms before and ${shortMs(duringMs)} ms during the incident`,
+    )
+    .join('; ')
+  const label = `Service map: ${calls}. ${origin ? `${origin} is the ${originLabel.toLowerCase()}${from}.` : 'No likely origin yet.'}${lost ? ` Median time lost per call: ${lost}.` : ''}`
 
   return (
     <svg
@@ -182,6 +197,20 @@ function Graph({
               strokeWidth={2}
               className="stroke-link opacity-0 group-focus-visible:opacity-100"
             />
+            {timeLost.has(service) ? (
+              <text
+                data-time-lost
+                x={box.x + box.width / 2}
+                y={box.y - 7}
+                textAnchor="middle"
+                strokeWidth={9}
+                strokeLinejoin="round"
+                paintOrder="stroke"
+                className="fill-ink stroke-paper text-[14px]"
+              >
+                {`${shortMs(timeLost.get(service)!.beforeMs)} → ${shortMs(timeLost.get(service)!.duringMs)} ms`}
+              </text>
+            ) : null}
             {look === 'origin' ? (
               <text
                 x={box.x + box.width / 2}
@@ -261,6 +290,8 @@ interface ServiceMapProps {
    * that answer's, labelled with where it is from. The topology's own origin is not used then.
    */
   earlier?: { answer: HypothesisView; label: string } | null
+  /** The run on the page: its stored evidence gives the time lost on calls. */
+  evidenceOf?: string
   className?: string
 }
 
@@ -285,9 +316,11 @@ export function ServiceMap({
   answer,
   withholdOrigin = false,
   earlier = null,
+  evidenceOf = '',
   className,
 }: ServiceMapProps) {
   const { data: fetched, isLoading, isError, error, refetch } = useTopology(incidentId)
+  const { data: evidence } = useEvidenceList(evidenceOf)
   const reported =
     fetched && withholdOrigin
       ? {
@@ -309,6 +342,8 @@ export function ServiceMap({
         : null
   const topology = drawn?.topology
   const originLabel = drawn?.originLabel ?? 'Likely origin'
+  const drawnServices = new Set<string>(topology?.nodes.map((n) => n.service))
+  const timeLost = new Map([...timeLostByService(evidence)].filter(([service]) => drawnServices.has(service)))
   const originFrom = fromEarlier ? (earlier?.label ?? null) : null
 
   return (
@@ -327,6 +362,7 @@ export function ServiceMap({
                 topology={topology}
                 originLabel={originLabel}
                 originFrom={originFrom}
+                timeLost={timeLost}
                 selectedService={selectedService}
                 onSelectService={onSelectService}
               />
@@ -345,6 +381,14 @@ export function ServiceMap({
               </li>
             ))}
           </ul>
+          {timeLost.size > 0 ? (
+            <p className="mt-2 max-w-[60ch] text-[13px] text-ink-muted">
+              Above a service: median time lost per call on the way to it, before → during the incident.
+              {[...timeLost.values()].some((t) => t.beforeMs < 0 || t.duringMs < 0)
+                ? ' Below zero, the caller stopped waiting before the service was done.'
+                : null}
+            </p>
+          ) : null}
           <EdgeMetrics edges={topology.edges} />
         </>
       )}

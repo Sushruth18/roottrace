@@ -513,6 +513,7 @@ Nothing goes below h3. Dialogs have their own h2 title.
 |---|---|---|
 | Header | `sky` | ID, labels, live mark and the Re-run button; the title; "Fix verified at …" once it is; one sentence; the six steps; the tabs on the bottom edge |
 | The answer | `layer-3` | Left the answer, right the ground picture (500px) with one sentence under it |
+| Challenge the AI's answer | `fog` | Only once asked for: the AI's answer and a person's suspect, sign by sign |
 | The proof | `paper` | A card per citation, then the confidence breakdown, "Why cause, not correlation" and "Confirm by" |
 | Two halves | `fog`, `sun` | "What we don't know", "Suggested fix" |
 | All the evidence | `paper` | The table |
@@ -638,6 +639,24 @@ What the alerts were and where the answer says it started (`GroundPicture.tsx`, 
 - Supporting cards are `fog`, the first 3 until "Show all N" (`aria-expanded`, `aria-controls` on the list). Contradicting cards are `coral`, marked "Against", and never held back. The counts of both stand beside the heading.
 - Under the cards: the confidence breakdown, "Why cause, not correlation", "Confirm by".
 - In a rank 2 row the same citations stay chips with their claim beside them.
+
+### Challenge this answer
+- A `line` button under the review block, "Challenge this answer", opens a `fog` band between the answer and the proof and moves focus to its heading. "Close" goes back to the button. A run without an answer has "Check a suspect" and one column. No button while a run is in progress, or when it left no answer and no evidence. After a run without an answer that keeps the earlier one, it is about the earlier run and says so.
+- Two pickers, service and cause, with the review form's labels. `unknown` is not offered and the AI's own answer is disabled, marked "(the AI's answer)". With "no clear fault" the service is off and a line says it does not matter.
+- Two columns, "If the AI's answer were true" and "If your suspect were true", one below the other up to 900px. Each sign has its state, the sign, what the evidence shows, its evidence IDs, and why we would expect it.
+- **States are a word and an icon, never green and never a tick:** a rule matched an item, nobody verified a cause.
+
+  | State | Border | Icon |
+  |---|---|---|
+  | Found | `ink` | eye |
+  | Not seen | `line-strong` | crossed-out eye |
+  | Speaks against | `critical`, text `critical-text` | cross |
+  | No data | dashed `line-strong`, text `ink-muted` | question mark |
+
+- "No data" is not a finding: one line says that it counts for neither side.
+- The evidence IDs are plain reference chips, as for a considered change: the citation check has not looked at them here.
+- The comparing sentence is the backend's, unchanged, its first sentence in bold, in a live region. No percentages, never "proved". A line says that these are fixed rules, not the AI, and that they don't settle the cause.
+- The pick is kept per run and answer while the page is open; a new run starts empty. A result only ever shows under the pick it was asked for.
 
 ### Suggested fix
 - The heading names the action for the four in the backend's catalogue: "Suggested fix: roll back payment", "restart", "scale", "revert the config of". Any other action keeps its own name under a plain "Suggested fix"; several are "Suggested fixes" with an h3 each.
@@ -817,6 +836,7 @@ Top to bottom (`ActionCard.tsx`, rules in `src/lib/actionSteps.ts`):
 - Nodes are filled with `tile` and have a 1.5px `line-strong` stroke when quiet.
 - **Alerting:** a 2.5px `warning` stroke.
 - **Likely origin, after the collapse:** a 3.5px `critical` stroke, `critical-tint` fill and a "Likely origin" label in `critical-text`. The error edges turn 2.5px `critical`.
+- **Time lost on the way to a service** (`lib/timeLost.ts`), only when the run has that evidence item: "1.8 → 214 ms" in `ink` above the called service, the median per call before and during the incident, with one line under the legend saying so. It stands at the service, not on a line, because the figure is over all of its callers. The graph is 14 units taller then. It is a measurement, so it has no severity colour.
 - The legend sits below the graph. The SVG has an `aria-label` describing the graph and the origin in words.
 
 ### Alerts while a run is in progress
@@ -1099,3 +1119,4 @@ These rules stay as they are:
 | 2026-12-25 | A landing record opens in place, from the page's own copy; the link to the app shows only after a 200. **The page may now send that one GET** | Requested with step 3B. The incident is in one database only, so on any other machine the old links opened an empty page |
 | 2026-12-25 | The landing page's star beats four times when first seen, then stops | Requested with step 3B. Nothing on that page loops for more than 5 seconds |
 | 2026-12-25 | Motion after a review: the alerts and the ground picture cross-fade in 200ms; cracks open with the shake, and the buildings shake out of step; "Follow it down" scrolls smoothly; "Break it again" (was "See that again") goes back at once; the Inbox's cards fade in with their place held; an opened record eases in; the star beats twice instead of four times | Requested after the animation review. Text overprinted, the damage showed before its cause, and a second press froze the shop |
+| 2026-12-25 | "Challenge this answer": a person's suspect next to the AI's answer, sign by sign, in a band of its own that opens under the answer. Found is ink, not green | Requested. A matched rule is not a verified cause, so green's three places stay as they are |

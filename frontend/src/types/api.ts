@@ -607,3 +607,44 @@ export interface AuditVerifyResult {
   checked_entries: number
   broken_at_id: number | null
 }
+
+/** GET /investigations/{id}/challenge (backend/app/challenge/schemas.py). Fixed rules, no AI. */
+export type SignState = 'found' | 'not_seen' | 'speaks_against' | 'no_data'
+export type ChallengeOutcome = 'answer_better' | 'challenger_better' | 'equal' | 'cannot_compare'
+
+export interface ChallengeSign {
+  key: string
+  /** The sign we would expect. */
+  text: string
+  /** Why this cause would leave it. */
+  why: string
+  state: SignState
+  /** What the stored evidence shows, or what is missing. */
+  detail: string
+  evidence_ids: EvidenceId[]
+}
+
+export interface ChallengeSuspect {
+  service: Service
+  category: FaultCategory
+  /** Empty for the category `unknown`: it expects nothing. */
+  signs: ChallengeSign[]
+  found: number
+  not_seen: number
+  speaks_against: number
+  no_data: number
+}
+
+/** Rank 1 as the AI gave it; a review does not change it. */
+export interface ChallengeAnswer extends ChallengeSuspect {
+  hypothesis_id: string
+  status: HypothesisStatus
+}
+
+export interface Challenge {
+  investigation_id: string
+  /** Null: the investigation has no AI answer. */
+  answer: ChallengeAnswer | null
+  challenger: ChallengeSuspect
+  comparison: { outcome: ChallengeOutcome; text: string }
+}

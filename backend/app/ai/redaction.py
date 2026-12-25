@@ -9,11 +9,14 @@ keeps its key and separator.
 Types, applied in this order (earlier types win):
   private_key     PEM "-----BEGIN ... PRIVATE KEY-----" blocks
   conn_password   password in scheme://user:password@host
+  basic_auth      credentials after "Authorization: Basic "
   bearer          token after "Bearer "
   jwt             three base64url parts, header starting "eyJ" (base64 of '{"')
   google_api_key  "AIza" + 35 chars
-  kv_secret       value of password / passwd / secret / token / api_key / apikey
-                  pairs (also with prefixes like db_password), case-insensitive,
+  aws_key_id      AWS access key IDs: "AKIA" or "ASIA" + 16 capitals or digits
+  kv_secret       value of password / passwd / pwd / secret / token / api_key / apikey /
+                  private_key pairs (also with prefixes like db_password), and of "pass"
+                  after a prefix (DB_PASS, not bypass), case-insensitive,
                   in key=value, key: value and JSON "key": "value" forms
   email           email addresses
   high_entropy    see below
@@ -56,6 +59,11 @@ _PEM_RE = re.compile(
     re.DOTALL,
 )
 _CONN_RE = re.compile(r"\b([A-Za-z][A-Za-z0-9+.-]*://[^:/\s@]+:)([^@\s/]+)(@)")
+_BASIC_RE = re.compile(
+    r"""(\bAuthorization[\\"']*\s*[:=]\s*[\\"']*Basic\s+)([A-Za-z0-9+/_-]{4,}={0,2})""",
+    re.IGNORECASE,
+)
+_AWS_KEY_ID_RE = re.compile(r"(?<![A-Za-z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])")
 _BEARER_RE = re.compile(r"\b(Bearer\s+)([A-Za-z0-9._~+/=-]{8,})", re.IGNORECASE)
 _JWT_RE = re.compile(
     r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}(?![A-Za-z0-9_-])"
@@ -63,7 +71,7 @@ _JWT_RE = re.compile(
 _GOOGLE_KEY_RE = re.compile(r"(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9_-])")
 _KV_RE = re.compile(
     r"""(?<![A-Za-z0-9_.-])
-        (?P<key>"?[A-Za-z0-9_.-]*?(?:password|passwd|secret|token|api[_-]?key)"?)
+        (?P<key>"?[A-Za-z0-9_.-]*?(?:password|passwd|pwd|secret|token|api[_-]?key|private[_-]?key|(?<=[_.-])pass)"?)
         (?P<sep>\s*[:=]\s*)
         (?P<val>"(?:[^"\\]|\\.)*"|'[^']*'|[^\s,;&"'}\]]+)""",
     re.IGNORECASE | re.VERBOSE,
@@ -168,9 +176,11 @@ def _entropy(m: re.Match[str], counts: Counter[str]) -> str:
 _RULES: list[tuple[re.Pattern[str], _Replacer]] = [
     (_PEM_RE, _whole("private_key")),
     (_CONN_RE, _middle("conn_password")),
+    (_BASIC_RE, _middle("basic_auth")),
     (_BEARER_RE, _middle("bearer")),
     (_JWT_RE, _whole("jwt")),
     (_GOOGLE_KEY_RE, _whole("google_api_key")),
+    (_AWS_KEY_ID_RE, _whole("aws_key_id")),
     (_KV_RE, _kv),
     (_EMAIL_RE, _whole("email")),
     (_ENTROPY_CANDIDATE_RE, _entropy),

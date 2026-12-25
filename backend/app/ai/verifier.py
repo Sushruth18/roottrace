@@ -19,6 +19,7 @@ from typing import Any, Final, Literal
 
 from app.ai import confidence as conf
 from app.ai.evidence_pack import EvidencePack
+from app.ai.pack_collect import MIN_GAP_SAMPLES
 from app.ai.schemas import Hypothesis, InvestigationResult
 from app.rca import config as rca_config
 from app.rca.anomaly import floor_minute
@@ -230,12 +231,16 @@ def _belongs(item: Item, service: str) -> bool:
 def _onset(item: Item, since: datetime) -> datetime | None:
     """When what the item shows began. A change has its own time. Traces are samples
     and version splits are totals, so neither has an onset; a log template that is not
-    new started earlier, so its first_seen is not one either. Anything observed before
+    new started earlier, so its first_seen is not one either. Kubernetes reports a
+    restart, a back-off or an OOMKilled after the failure, so those have none. Anything observed before
     `since` (the scoring start, to the minute) is baseline and has no onset."""
     kind = item["type"]
     if kind == "change":
         return _time(item.get("at"))
     if kind == "k8s_event":
+        text = _event_text(item)
+        if _RESTART_EVENT.search(text) or _OOM_EVENT.search(text):
+            return None
         at = _time(item.get("at"))
     elif kind == "metric":
         at = _time(_data(item).get("onset"))
@@ -265,20 +270,33 @@ def _has_words(text: str, words: Iterable[str]) -> bool:
 
 
 def _gap_rose(rca: RcaResult, service: str) -> bool:
-    """Calls into `service` got slower on the path: client minus server duration rose
-    by at least rca's noise floor."""
+    """Calls into `service` got slower on the path: the median of client minus server
+    duration rose by at least rca's noise floor. Medians, because a few stuck calls
+    move a mean; too few calls on either side say nothing."""
     for gap in rca.edge_gaps:
-        if gap.callee == service and gap.network_gap_ms_added is not None:
+        if gap.callee == service:
+            if min(gap.n_baseline, gap.n_incident) < MIN_GAP_SAMPLES:
+                return False
+            before, during = gap.baseline_median_ms, gap.incident_median_ms
+            if before is None or during is None:
+                return False
             floor = max(
                 rca_config.SELF_TIME_MIN_ADDED_MS,
-                rca_config.SELF_TIME_MIN_REL * max(gap.baseline_mean_ms or 0.0, 0.0),
+                rca_config.SELF_TIME_MIN_REL * max(before, 0.0),
             )
-            return gap.network_gap_ms_added >= floor
+            return during - before >= floor
     return False
 
 
 def _self_time_rose(rca: RcaResult, service: str) -> bool:
     return rca.self_time.added_ms.get(service, 0.0) > 0  # noise floor applied by rca
+
+
+def network_slowed(rca: RcaResult, service: str) -> bool:
+    """The test for network_latency, also used by the evaluation's A0: the path into the
+    service got slower while the service's own time stayed flat, both by medians."""
+    own_time_rose = rca.self_time.added_median_ms.get(service, 0.0) > 0
+    return _gap_rose(rca, service) and not own_time_rose
 
 
 # ------------------------------------------------------------------ V2
@@ -349,7 +367,7 @@ def _config_error(c: _Claim) -> list[str]:
 
 def _network_latency(c: _Claim) -> list[str]:
     # A single trace has no baseline, so the rca feature is the test.
-    if _gap_rose(c.rca, c.service) and not _self_time_rose(c.rca, c.service):
+    if network_slowed(c.rca, c.service):
         return ["client-server gap rose, self-time flat"]
     return []
 
@@ -835,6 +853,8 @@ def _verify_hypothesis(
     reasons = []
     if not support:
         reasons.append("no valid supporting evidence")
+    if category == "unknown":
+        reasons.append("unknown names no cause, so there is nothing to verify")
     reasons += [f"{r.rule}: {r.detail}" for r in (v2, v3, v4, v5) if r.passed is False]
 
     # s: share of the cited supporting IDs that exist; 0 when the claim type does not
@@ -850,6 +870,8 @@ def _verify_hypothesis(
         model_label=hyp.confidence,
         contradicted=bool(contradictions),
     )
+    if reasons:
+        score = conf.at_most_low(score)
     return VerifiedHypothesis(
         rank=hyp.rank,
         suspected_service=service,
@@ -874,19 +896,22 @@ def _with_action(
     catalog: Mapping[str, CatalogEntry] | None,
     policy: Policy | None,
 ) -> VerifiedHypothesis:
-    """Adds V6 and the action verdict. The proposal addresses rank 1 only."""
+    """Adds V6 and the action verdict. The proposal addresses rank 1 only. An
+    unsupported hypothesis carries no action, nor does one that says nothing is wrong."""
     action = None
     if hyp.rank != 1:
         v6 = RuleResult("V6", None, "the proposed action applies to rank 1 only")
     elif proposal["action_id"] == "none":
         v6 = RuleResult("V6", None, "no action proposed")
+    elif hyp.status == "unsupported":
+        v6 = RuleResult("V6", False, "an unsupported hypothesis carries no action")
+    elif hyp.fault_category == "no_clear_fault":
+        v6 = RuleResult("V6", False, "no_clear_fault leaves nothing to act on")
     else:
         request = ActionRequest(
             proposal["action_id"], proposal["target"], hyp.suspected_service
         )
         reason = check_action(request, catalog=catalog, policy=policy)
-        if reason is None and hyp.status == "unsupported":
-            reason = "the rank-1 hypothesis is unsupported"
         v6 = RuleResult("V6", reason is None, reason or "allowed; needs human approval")
         action = ActionVerdict(
             action_id=request.action_id,
@@ -945,7 +970,7 @@ def verify(
     )
 
     action = hypotheses[0].action
-    if action is not None and action.status == "blocked":
+    if action is None or action.status == "blocked":
         cleaned["proposed_action"]["action_id"] = "none"
 
     return VerifiedResult(

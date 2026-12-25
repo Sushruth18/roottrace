@@ -178,7 +178,9 @@ def score_candidates(inputs: RcaInputs) -> RcaResult:
     }
     origin = error_origin_shares(inputs.incident_traces)
     selft = added_self_time_shares(inputs.baseline_traces, inputs.incident_traces)
-    plat = platform_signatures(inputs.k8s_events, inputs.pods, services, ws)
+    plat = platform_signatures(
+        inputs.k8s_events, inputs.pods, services, ws, inputs.changes
+    )
     with_k = {p.service for p in plat}
 
     partials = []

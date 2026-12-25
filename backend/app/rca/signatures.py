@@ -18,7 +18,9 @@ from datetime import datetime
 from types import MappingProxyType
 
 from app.ai.schemas import Category
+from app.rca import config
 from app.rca.types import (
+    ChangeRecord,
     LogKind,
     LogSignature,
     LogTemplate,
@@ -103,16 +105,40 @@ def _service_by_name(name: str, services: Sequence[str]) -> str | None:
     return max(hits, key=lambda s: (len(s), s)) if hits else None
 
 
+def _pod_starting(
+    ev: K8sEvent, service: str, changes: Sequence[ChangeRecord], window_start: datetime
+) -> bool:
+    """All occurrences in the window fall within the grace after one rollout of the
+    service. A probe that goes on failing later, or failed in the window before the
+    rollout, is not a starting pod. Kubernetes merges repeats into one event, so its
+    first time can be hours old: before the window it says nothing."""
+    last = ev.last_at or ev.first_at
+    if last is None:
+        return False
+    first = ev.first_at or last
+    if first < window_start:
+        first = last
+    return any(
+        c.kind == "rollout"
+        and c.service == service
+        and c.at <= first
+        and last <= c.at + config.PROBE_STARTUP_GRACE
+        for c in changes
+    )
+
+
 def platform_signatures(
     events: Iterable[K8sEvent],
     pods: Iterable[Pod],
     services: Sequence[str],
     window_start: datetime,
+    changes: Iterable[ChangeRecord] = (),
 ) -> tuple[PlatformSignature, ...]:
     """Platform signatures in the window, sorted. Events before window_start and pod
     terminations that finished before it are ignored; a container currently waiting
-    in CrashLoopBackOff / ImagePullBackOff counts."""
-    pods = list(pods)
+    in CrashLoopBackOff / ImagePullBackOff counts. A probe that fails only while the
+    pods of a rollout start is ignored."""
+    pods, changes = list(pods), list(changes)
     pod_app = {p.name: p.app for p in pods if p.app}
     out: set[PlatformSignature] = set()
 
@@ -127,6 +153,8 @@ def platform_signatures(
             _service_by_name(ev.name, services)
         )
         if service is None:
+            continue
+        if kind == "probe_failed" and _pod_starting(ev, service, changes, window_start):
             continue
         out.add(
             PlatformSignature(

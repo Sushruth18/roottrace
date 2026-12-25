@@ -72,7 +72,7 @@ def test_answered_and_verified(source, alerts, tmp_path):
     assert result.response is not None and result.verified is not None
     assert not result.degraded and result.failures == ()
     assert result.model == LITE and transport.requests[0].model == LITE
-    assert result.prompt_version == "investigate_v1"
+    assert result.prompt_version == "investigate_v3"
     assert result.prompt_sha256 == pipeline.sha256(
         transport.requests[0].system_instruction
     )

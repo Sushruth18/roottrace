@@ -82,6 +82,13 @@ function layerServices(names: string[], callees: Map<string, string[]>): Map<str
   return layer
 }
 
+/** How far each service is from the shop front, by who calls whom: 0 for one nothing calls. */
+export function callDepth(calls: readonly MapCall[]): Map<string, number> {
+  const names = [...new Set(calls.flatMap((c) => [c.from, c.to]))].sort(byName)
+  const callees = new Map(names.map((n) => [n, calls.filter((c) => c.from === n && c.to !== n).map((c) => c.to).sort(byName)]))
+  return layerServices(names, callees)
+}
+
 /** A height that misses every box in the columns being passed, as close to the two ends as possible. */
 function freeLane(boxes: MapBox[], startY: number, endY: number, bottom: number): number {
   const blocked = boxes

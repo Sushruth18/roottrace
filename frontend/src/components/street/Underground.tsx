@@ -98,7 +98,7 @@ function IncidentCard({ item }: { item: StreetIncident }) {
       <div className="mt-auto pt-1.5">
         <Button asChild variant="chalk" size="street">
           <Link to={`/incidents/${incident.id}`}>
-            {ready ? 'See the answer' : 'Open the incident'}
+            {ready ? 'See the result' : 'Open the incident'}
             <span className="sr-only"> for {incident.id}</span>
           </Link>
         </Button>

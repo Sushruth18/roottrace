@@ -174,17 +174,17 @@ describe('cited only', () => {
     expect(shown.sort()).toEqual([...citedIds].sort())
     for (const row of screen.getAllByRole('row').slice(1)) {
       if (row.querySelector('th')) continue
-      expect(within(row).getByText(/^(Supports|Contradicts)/)).toBeTruthy()
+      expect(within(row).getByText(/^(Supports|Against)/)).toBeTruthy()
     }
   })
 
   it('marks cited rows without the filter, and not the others', async () => {
     setup()
     await loaded()
-    const marked = screen.getAllByText(/^(Supports|Contradicts)/)
+    const marked = screen.getAllByText(/^(Supports|Against)/)
     expect(marked.length).toBe(citedIds.size)
     const uncited = within(screen.getByRole('table', { name: 'Metrics' })).getByRole('button', { name: 'E-M-001' }).closest('tr')!
-    expect(within(uncited).queryByText(/^(Supports|Contradicts)/)).toBeNull()
+    expect(within(uncited).queryByText(/^(Supports|Against)/)).toBeNull()
     expect(within(uncited).getByText('Not cited')).toBeTruthy()
   })
 })

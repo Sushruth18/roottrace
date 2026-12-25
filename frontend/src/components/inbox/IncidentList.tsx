@@ -20,7 +20,7 @@ import type { IncidentStatus } from '@/types/api'
 type StatusFilter = 'all' | IncidentStatus
 
 const FILTER_OPTIONS: { value: StatusFilter; label: string; title: string }[] = [
-  { value: 'resolved', label: 'Resolved', title: 'Fixed earlier' },
+  { value: 'resolved', label: 'Resolved', title: 'Closed earlier' },
   { value: 'all', label: 'All statuses', title: 'All incidents' },
   { value: 'open', label: 'Open', title: 'Open incidents' },
   { value: 'investigating', label: 'Investigating', title: 'Incidents under investigation' },

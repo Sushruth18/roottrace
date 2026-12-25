@@ -27,6 +27,10 @@
   --band: var(--rt-fog);
   --on-band: var(--rt-ink);
 }
+[data-band='amber'] {
+  --band: var(--rt-amber);
+  --on-band: var(--rt-ink);
+}
 [data-band='layer-1'],
 [data-band='layer-3'] {
   --on-band: var(--rt-on-layer);
@@ -208,6 +212,252 @@
   }
 }
 
+/*
+ * The ground picture on an incident's page (GroundPicture.tsx): a layer per service, the likely origin at the
+ * bottom, and one crack from the top down to it. The crack keeps to the right, clear of the names.
+ */
+.ground {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  color: var(--rt-on-layer);
+  container-type: inline-size;
+}
+.ground-layer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 106px;
+  padding: 28px 200px 16px 24px;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.ground-layer > b {
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 800;
+}
+.ground-layer[data-origin] {
+  min-height: 202px;
+}
+.ground-more {
+  padding: 8px 200px 8px 24px;
+  font-size: 16px;
+}
+/* The star's box is its bottom end: 148px across, its middle 95px above the picture's foot. */
+.ground-column {
+  position: absolute;
+  top: 0;
+  right: 13%;
+  bottom: 0;
+  width: 148px;
+}
+.ground-break {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 -30px);
+  transition: clip-path 1300ms var(--rt-ease-in-out);
+}
+/* The action is verified: the crack closes from the bottom up, as on the landing page. */
+.ground[data-healed] .ground-break {
+  clip-path: inset(0 -30px 100%);
+}
+.ground-crack {
+  position: absolute;
+  top: 0;
+  left: -26px;
+  width: 130px;
+  height: 100%;
+}
+.ground[data-star] .ground-crack {
+  height: calc(100% - 95px);
+}
+.ground-star {
+  position: absolute;
+  bottom: 21px;
+  left: 0;
+  width: 148px;
+  height: 148px;
+}
+.ground-origin {
+  position: absolute;
+  bottom: 52px;
+  left: 42px;
+  width: 64px;
+  container-type: inline-size;
+}
+@container (width < 420px) {
+  .ground-layer {
+    min-height: 88px;
+    padding: 20px 168px 14px 18px;
+  }
+  .ground-more {
+    padding: 6px 168px 6px 18px;
+  }
+  .ground-column {
+    right: 2%;
+  }
+}
+
+/* A row of steps (StepRow.tsx): the last is as wide as its label (--last), the others (--gaps) share the rest. */
+.step-tracker {
+  display: flex;
+  isolation: isolate;
+  container-type: inline-size;
+}
+.step-tracker > li {
+  --step: calc((100cqw - var(--last)) / var(--gaps));
+  flex: none;
+  width: var(--step);
+}
+.step-tracker > li:last-child {
+  width: var(--last);
+}
+.step-line {
+  position: absolute;
+  top: 6px;
+  right: calc(100% - 4px);
+  width: var(--step);
+}
+
+/* Two bands side by side. Their outer edges line up with the column of the bands above and below. */
+.street-halves {
+  display: grid;
+  container-type: inline-size;
+}
+.street-half {
+  --side: max(clamp(20px, 4vw, 50px), calc((100cqw - 1280px) / 2 + 50px));
+  min-width: 0;
+  padding: 40px var(--side) 44px;
+}
+@media (width > 900px) {
+  .street-halves:has(> :nth-child(2)) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .street-half {
+    padding-block: 52px 56px;
+  }
+  .street-half:not(:first-child) {
+    padding-left: 50px;
+  }
+  .street-half:not(:last-child) {
+    padding-right: 50px;
+  }
+}
+
+/*
+ * How an action ended (ResultBand.tsx): the landing page's closing scene, with the shop on the ground line and the
+ * crack in the layers under it. data-mended moves everything by transitions, so a result that arrives while the page
+ * is open plays once, and one that was there already is simply there.
+ */
+.mend {
+  container-type: inline-size;
+}
+.mend-scene,
+.mend-strip {
+  /* Where the shop splits and the crack starts, across the band. */
+  --x: calc(50cqw + min(27cqw, 345px));
+  --shop: min(430px, calc((23cqw - 6px) / 0.585));
+}
+.mend-scene {
+  transition: background-color 1s 1.2s;
+}
+.mend-scene[data-shop] {
+  min-height: calc(var(--shop) * 0.585 + 56px); /* the leaning roof stays inside the band */
+}
+.mend-text {
+  max-width: calc(min(1280px, 100cqw) - 2 * clamp(20px, 4cqw, 50px));
+}
+.mend-shop {
+  position: absolute;
+  bottom: -2px; /* on the ground line */
+  left: calc(var(--x) - var(--shop) * 0.42);
+  width: var(--shop);
+}
+.mend-shop svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+/* The shop's two halves, each cut along the same jagged line. */
+.mend-half {
+  transition: transform 700ms var(--rt-ease-out) 1.2s;
+}
+.mend-half-left {
+  transform: rotate(-2.5deg);
+  transform-origin: 12% 100%;
+  clip-path: polygon(-20% -20%, 42% -20%, 42% 10%, 45% 22%, 39% 38%, 44% 55%, 40% 72%, 43% 88%, 42% 106%, -20% 106%);
+}
+.mend-half-right {
+  position: absolute;
+  inset: 0;
+  transform: rotate(3deg);
+  transform-origin: 88% 100%;
+  clip-path: polygon(42% -20%, 42% 10%, 45% 22%, 39% 38%, 44% 55%, 40% 72%, 43% 88%, 42% 106%, 120% 106%, 120% -20%);
+}
+.mend[data-mended='true'] .mend-half {
+  transform: none;
+}
+.mend-broken,
+.mend-open {
+  transition: opacity 350ms 1.6s;
+}
+.mend-open {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.mend[data-mended='true'] .mend-open {
+  opacity: 1;
+}
+.mend[data-mended='true'] .mend-broken {
+  opacity: 0;
+}
+.mend-strip {
+  position: relative;
+  color: var(--rt-on-layer);
+}
+.mend-strip > div {
+  display: flex;
+  align-items: center;
+  height: 54px;
+  padding-left: calc(var(--x) + 46px);
+  font-size: 17px;
+  font-weight: 800;
+}
+.mend-crack {
+  position: absolute;
+  top: 0;
+  left: calc(var(--x) - 42px);
+  width: 84px;
+  height: 100%;
+  clip-path: inset(0);
+  transition: clip-path 1.3s var(--rt-ease-in-out);
+}
+.mend[data-mended='true'] .mend-crack {
+  clip-path: inset(0 0 100%);
+}
+@container (width > 900px) {
+  .mend-scene[data-shop] .mend-text {
+    /* Clear of the shop. */
+    max-width: calc(min(1280px, 100cqw) / 2 + min(27cqw, 345px) - var(--shop) * 0.42 - clamp(20px, 4cqw, 50px) - 36px);
+  }
+}
+@container (width <= 900px) {
+  .mend-scene,
+  .mend-strip {
+    --x: 50cqw;
+    --shop: min(280px, calc((50cqw - 6px) / 0.585));
+  }
+  .mend-shop {
+    position: relative;
+  }
+  .mend-strip > div {
+    height: 44px;
+  }
+}
+
 /* The street while nothing is known yet: there, but saying nothing. */
 .street-quiet {
   opacity: 0.35;
@@ -251,7 +501,15 @@
     animation: none;
   }
   .street-building,
-  .street-crack {
+  .street-crack,
+  .ground-break {
+    transition: none;
+  }
+  .mend-scene,
+  .mend-half,
+  .mend-broken,
+  .mend-open,
+  .mend-crack {
     transition: none;
   }
 }
@@ -279,5 +537,14 @@
     display: block;
     height: auto;
     padding: 0;
+  }
+  .street-table td[data-none] {
+    display: none;
+  }
+  /* The column headings are off screen here, so a value that needs one carries it. */
+  .street-table td[data-label]::before {
+    content: attr(data-label) ': ';
+    color: var(--rt-ink-muted);
+    font-weight: 400;
   }
 }

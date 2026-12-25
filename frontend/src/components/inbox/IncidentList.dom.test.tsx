@@ -1,4 +1,4 @@
-// "Fixed earlier": the resolved incidents, newest ten first, and the status filter that still reaches every other one.
+// "Closed earlier": the resolved incidents, newest ten first, and the status filter that still reaches every other one.
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -37,7 +37,7 @@ async function pick(user: ReturnType<typeof userEvent.setup>, option: string) {
   await user.click(await screen.findByRole('option', { name: option }))
 }
 
-describe('Fixed earlier', () => {
+describe('Closed earlier', () => {
   it('lists the resolved incidents, newest first, and leaves the open ones to the street', async () => {
     vi.mocked(listIncidents).mockResolvedValue([
       incidentOf('INC-0003', 'resolved', day(13)),
@@ -45,7 +45,7 @@ describe('Fixed earlier', () => {
       incidentOf('INC-0001', 'diagnosed', day(1)),
     ])
     setup()
-    expect(await screen.findByRole('heading', { level: 2, name: 'Fixed earlier' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { level: 2, name: 'Closed earlier' })).toBeTruthy()
     await screen.findByText('Title of INC-0003')
     expect(ids()).toEqual(['INC-0003', 'INC-0002'])
     expect(screen.getByText(/^2 resolved\./)).toBeTruthy()

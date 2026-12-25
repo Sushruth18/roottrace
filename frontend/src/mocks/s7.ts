@@ -597,6 +597,13 @@ export const s7Investigation: Investigation = {
   incident_id: s7IncidentId,
   status: 'done',
   mode: 'bundle',
+  telemetry: {
+    source: 'bundle',
+    bundle_run_id: 's7-minimal',
+    captured_at: '2026-11-30T10:10:48Z',
+    window_start: '2026-11-30T09:55:00Z',
+    window_end: '2026-11-30T10:10:40Z',
+  },
   started_at: '2026-11-30T10:11:10Z',
   finished_at: '2026-11-30T10:11:15Z',
   created_at: '2026-11-30T10:11:10Z',

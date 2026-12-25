@@ -1,6 +1,6 @@
+import { Part } from '@/components/incident/Part'
 import { actionPhase } from '@/lib/actionState'
 import { approverName, type PeopleById } from '@/lib/people'
-
 import { formatIstDateTime } from '@/lib/time'
 import type { ActionRecord } from '@/types/api'
 
@@ -27,36 +27,40 @@ export function DecisionRecord({
   if (!approval) {
     if (phase !== 'blocked') return null
     return (
-      <section aria-label="Decision" className="flex flex-col gap-1 border-l-2 border-line-strong pl-4 text-sm">
-        <p className="font-bold text-foreground">Blocked when it was proposed</p>
-        <p className="text-muted-foreground">No person decided this, and the backend did not record why.</p>
-      </section>
+      <Part title="Decision">
+<div className="flex flex-col gap-1 text-base">
+        <p className="text-[17px] font-bold text-ink">Blocked when it was proposed</p>
+        <p className="text-ink-muted">No person decided this, and the backend did not record why.</p>
+      </div>
+</Part>
     )
   }
 
   return (
-    <section aria-label="Decision" className="flex flex-col gap-1 border-l-2 border-line-strong pl-4 text-sm">
-      <p className="font-bold text-foreground">
+    <Part title="Decision">
+<div className="flex flex-col gap-1 text-base">
+      <p className="text-[17px] font-bold text-ink">
         {DECISION_WORDS[approval.decision]}
         {who ? ` by ${who}` : null}
-        <span className="font-normal text-muted-foreground">
+        <span className="font-normal text-ink-muted">
           {' '}
           at {formatIstDateTime(approval.created_at)}
         </span>
       </p>
       {approval.reason ? (
-        <p className="max-w-prose wrap-anywhere text-foreground">Reason: {approval.reason}</p>
+        <p className="max-w-prose wrap-anywhere text-ink">Reason: {approval.reason}</p>
       ) : (
-        <p className="text-muted-foreground">No reason was recorded.</p>
+        <p className="text-ink-muted">No reason was recorded.</p>
       )}
       {approval.decision === 'approve' && approval.typed_target ? (
-        <p className="text-muted-foreground">Typed target: {approval.typed_target}</p>
+        <p className="text-ink-muted">Typed target: {approval.typed_target}</p>
       ) : null}
       {phase === 'approved' && !approvalExpired && approval.expires_at ? (
-        <p className="text-muted-foreground">
+        <p className="text-ink-muted">
           The approval token expires at {formatIstDateTime(approval.expires_at)}.
         </p>
       ) : null}
-    </section>
+    </div>
+</Part>
   )
 }

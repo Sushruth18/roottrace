@@ -1,7 +1,7 @@
 import { headerHeight } from '@/lib/headerHeight'
 import type { HypothesisView } from '@/types/api'
 
-/** Set on the review controls of a hypothesis (ReviewBar); the answer tile's "Review" button looks for it. */
+/** Set on the review controls of a hypothesis (ReviewBar); the answer's "Review" button looks for it. */
 const REVIEW_BLOCK_ATTR = 'data-review-block'
 
 /** The review controls exist unless the server has withdrawn every verdict. */

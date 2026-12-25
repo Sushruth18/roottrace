@@ -69,14 +69,14 @@ describe('what shakes', () => {
 describe('how many incidents are open', () => {
   it('none', () => expect(words(street([], []))).toBe('Everything is standing still. No open incidents.'))
 
-  it('two, the one with an answer first', () => {
+  it('two, the one whose investigation is finished first', () => {
     const s = street(
       [open('INC-0019', ['inventory', 'catalog']), open('INC-0011', ['gateway', 'order', 'payment'], { status: 'diagnosed' })],
       [firing('INC-0019', 'inventory'), firing('INC-0019', 'catalog'), ...(['gateway', 'order', 'payment'] as const).map((x) => firing('INC-0011', x))],
     )
     expect(s.open.map((o) => o.incident.id)).toEqual(['INC-0011', 'INC-0019'])
     expect(s.crowded).toBe(false)
-    expect(words(s)).toBe('5 of 7 parts are shaking. 2 open incidents. One has an answer ready for you to check.')
+    expect(words(s)).toBe('5 of 7 parts are shaking. 2 open incidents. One investigation has finished.')
   })
 
   it('three: a street; four: a grid', () => {
@@ -126,11 +126,11 @@ describe('the sentence', () => {
     const list = statuses.map((status, i) => open(`INC-001${i}`, [SERVICES[i]], { status }))
     return streetSentence(street(list, list.map((i) => firing(i.id, i.services[0]))))
   }
-  it('says an answer is ready only for diagnosed incidents', () => {
-    expect(say('diagnosed')).toBe('1 open incident. It has an answer ready for you to check.')
-    expect(say('diagnosed', 'diagnosed')).toBe('2 open incidents. Both have an answer ready for you to check.')
-    expect(say('diagnosed', 'diagnosed', 'open')).toBe('3 open incidents. Two have an answer ready for you to check.')
-    expect(say('diagnosed', 'diagnosed', 'diagnosed')).toBe('3 open incidents. All have an answer ready for you to check.')
+  it('says an investigation is finished only for diagnosed incidents, and never promises an answer', () => {
+    expect(say('diagnosed')).toBe('1 open incident. One investigation has finished.')
+    expect(say('diagnosed', 'diagnosed')).toBe('2 open incidents. Two investigations have finished.')
+    expect(say('diagnosed', 'diagnosed', 'open')).toBe('3 open incidents. Two investigations have finished.')
+    expect(say('diagnosed', 'diagnosed', 'diagnosed')).toBe('3 open incidents. Three investigations have finished.')
     expect(say('open', 'investigating', 'mitigating')).toBe('3 open incidents.')
   })
   it('says how many have gone quiet', () => {

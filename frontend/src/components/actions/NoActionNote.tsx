@@ -37,7 +37,7 @@ export function NoActionNote({ incidentId }: { incidentId: string }) {
   }
 
   return (
-    <StateNote>
+    <StateNote className="max-w-prose py-0 text-[18px] text-ink">
       No remediation action has been proposed for this incident yet. {why}
     </StateNote>
   )

@@ -22,10 +22,14 @@ test('with reduced motion nothing shakes and nothing slides', () => {
   assert.ok(start > 0)
   const block = css.slice(start, css.indexOf('\n}\n', start))
   assert.match(block, /\.street-shake \{\s*animation: none;/)
-  assert.match(block, /\.street-building,\s*\.street-crack \{\s*transition: none;/)
-  // Every moving part is one of those three.
-  const moving = [...css.slice(0, start).matchAll(/^(\.[\w-]+) \{[^}]*\b(?:transition|animation):/gm)].map((m) => m[1])
-  assert.deepEqual(moving.sort(), ['.street-building', '.street-crack', '.street-shake'])
+  assert.match(block, /\.street-building,\s*\.street-crack,\s*\.ground-break \{\s*transition: none;/)
+  assert.match(block, /\.mend-scene,\s*\.mend-half,\s*\.mend-broken,\s*\.mend-open,\s*\.mend-crack \{\s*transition: none;/)
+  // Every moving part is one of those.
+  const moving = [...css.slice(0, start).matchAll(/^((?:\.[\w-]+,\s)*\.[\w-]+) \{[^}]*\b(?:transition|animation):/gm)].flatMap((m) => m[1].split(/,\s/))
+  assert.deepEqual(moving.sort(), [
+    '.ground-break', '.mend-broken', '.mend-crack', '.mend-half', '.mend-open', '.mend-scene',
+    '.street-building', '.street-crack', '.street-shake',
+  ])
 })
 
 test('no text under 13px', () => {

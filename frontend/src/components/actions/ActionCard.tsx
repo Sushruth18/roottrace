@@ -1,17 +1,21 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { ShieldAlertIcon } from 'lucide-react'
 
 import { ActionStatusBadge } from '@/components/actions/ActionStatusBadge'
 import { ApprovalDialog } from '@/components/actions/ApprovalDialog'
 import { DecisionForm } from '@/components/actions/DecisionForm'
 import { DecisionRecord } from '@/components/actions/DecisionRecord'
-import { DryRunPanel } from '@/components/actions/DryRunPanel'
-import { FinishedPanel, OutcomePanel, ProgressPanel } from '@/components/actions/ProgressPanel'
-import { FieldLabel } from '@/components/layout/Section'
+import { DiffView, DryRunNotes } from '@/components/actions/DryRunPanel'
+import { ProgressPanel } from '@/components/actions/ProgressPanel'
+import { ResultBand } from '@/components/actions/ResultBand'
+import { Part } from '@/components/incident/Part'
+import { Band, StreetColumn } from '@/components/street/Band'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useAiTimes } from '@/lib/aiTextTimes'
-import { actionPhase, approvalExpiry, canBlock, canCancel, dryRunReturned } from '@/lib/actionState'
+import { actionPhase, approvalExpiry, canBlock, canCancel, canRequestDryRun, dryRunReturned } from '@/lib/actionState'
+import { actionBand } from '@/lib/actionSteps'
+import { fixPhrase } from '@/lib/actionStory'
 import { ApiError } from '@/lib/apiError'
 import { describeError } from '@/lib/describeError'
 import type { PeopleById } from '@/lib/people'
@@ -22,6 +26,7 @@ import { useBringIntoViewOnce } from '@/lib/useBringIntoViewOnce'
 import { useNow } from '@/lib/useNow'
 import { useSingleFlight } from '@/lib/useSingleFlight'
 import { useStartCheck } from '@/lib/useStartCheck'
+import { useDryRunRequest } from '@/lib/useDryRunRequest'
 import type { ActionRecord } from '@/types/api'
 
 /** The server's words end in a full stop, so the sentence after them reads as a new one. */
@@ -33,7 +38,10 @@ export function ActionCard({
   fromRun = null,
   people,
   firstAlertAt = null,
+  incidentClosed = false,
   heldBecause = null,
+  fresh = false,
+  onResultShown,
 }: {
   action: ActionRecord
   writtenBy?: string | null
@@ -43,17 +51,24 @@ export function ActionCard({
   people?: PeopleById
   /** The incident's first alert, for the time from it to verified. */
   firstAlertAt?: string | null
+  /** The backend has closed the incident already. */
+  incidentClosed?: boolean
   /** Why the server will neither dry-run nor approve it (its hypothesis was rejected, say): neither is offered. */
   heldBecause?: string | null
+  /** Its result arrived while the page was open and has not been shown yet. */
+  fresh?: boolean
+  onResultShown?: () => void
 }) {
   const aiTimes = useAiTimes()
   const phase = actionPhase(action)
   const noun = actionNoun(action.action_id)
+  const name = `${capitalize(humanize(action.action_id))} on ${action.target}`
   const titleId = `action-title-${action.id}`
 
   const cardRef = useRef<HTMLElement>(null)
   const progressRef = useRef<HTMLHeadingElement>(null)
   const progressSectionRef = useRef<HTMLElement>(null)
+  const resultRef = useRef<HTMLElement>(null)
   const approveRef = useRef<HTMLButtonElement>(null)
   const blockRef = useRef<HTMLButtonElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
@@ -71,6 +86,9 @@ export function ActionCard({
   const now = useNow(phase === 'approved')
   // After an approval the progress is often below the fold, and nothing else on screen moves for a while.
   const bringProgressIntoView = useBringIntoViewOnce(progressSectionRef, phase)
+  // The result opens the card, above what the approval brought into view: it is brought in once too.
+  const bringResultIntoView = useBringIntoViewOnce(resultRef, phase)
+  const dryRun = useDryRunRequest(action, Boolean(heldBecause))
   const expiry = approvalExpiry(action, now, refusal?.code ?? null)
 
   /** What the attempt to start ended with: started, refused (the server said why), or not known. */
@@ -103,6 +121,7 @@ export function ActionCard({
       if (result) {
         setApprovalOpen(false)
         bringProgressIntoView()
+        bringResultIntoView()
         settleStart(result.executeError)
       }
     })
@@ -140,154 +159,206 @@ export function ActionCard({
     if (active === null || active === document.body) approveRef.current?.focus()
   }, [canOpenApproval])
 
+  const ended = ['verified', 'not_verified', 'unknown', 'failed'].includes(phase)
+  const decided = phase === 'blocked' || phase === 'cancelled'
+  const hasDiff = action.dry_run_diff !== null && !dryRun.refusal
+  const decisionRecord = <DecisionRecord action={action} approvalExpired={expiry.expired} people={people} />
+  const badges = (
+    <div className="flex flex-wrap items-center gap-2">
+      <ActionStatusBadge action={action} />
+      <Badge variant="outline" className={RISK_STYLES[action.risk]}>
+        {capitalize(action.risk)} risk
+      </Badge>
+      <Badge variant="outline" className="border-transparent bg-warning-tint text-warning-text">
+        <ShieldAlertIcon aria-hidden="true" />
+        Requires human approval
+      </Badge>
+    </div>
+  )
+  const effect = action.expected_effect ? aiTimes(action.expected_effect) : 'None given.'
+
   return (
-    <article
-      ref={cardRef}
-      tabIndex={-1}
-      aria-labelledby={titleId}
-      className="flex flex-col gap-6 outline-none"
-    >
-      <header className="flex flex-col gap-3">
-        {fromRun ? (
-          <p data-earlier-run="" className="text-[13px] font-bold text-ink">
-            {fromRun}
-          </p>
-        ) : null}
-        <h2 id={titleId} className="text-xl font-bold wrap-anywhere text-foreground">
-          {capitalize(humanize(action.action_id))} on {action.target}
-        </h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <ActionStatusBadge action={action} />
-          <Badge variant="outline" className={RISK_STYLES[action.risk]}>
-            {capitalize(action.risk)} risk
-          </Badge>
-          <Badge variant="outline" className="border-transparent bg-warning-tint text-warning-text">
-            <ShieldAlertIcon aria-hidden="true" />
-            Requires human approval
-          </Badge>
-        </div>
-      </header>
-
-      <FinishedPanel action={action} firstAlertAt={firstAlertAt} />
-
-      <div className="grid gap-6 md:grid-cols-2">
-        <div className="flex flex-col gap-1">
-          <FieldLabel>Rationale</FieldLabel>
-          <p className="max-w-prose text-sm wrap-anywhere text-foreground">{action.rationale ? aiTimes(action.rationale) : 'None given.'}</p>
-        </div>
-        <div className="flex flex-col gap-1">
-          <FieldLabel>Expected effect</FieldLabel>
-          <p className="max-w-prose text-sm wrap-anywhere text-foreground">
-            {action.expected_effect ? aiTimes(action.expected_effect) : 'None given.'}
-          </p>
-        </div>
-        {writtenBy ? (
-          <p className="text-[13px] text-muted-foreground md:col-span-2">Written by {writtenBy}</p>
-        ) : null}
-      </div>
-
-      <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
-        <div>
-          <dt className="text-[13px] text-muted-foreground">Target</dt>
-          <dd className="text-foreground">{action.target}</dd>
-        </div>
-        {params.length > 0 ? (
-          params.map(([key, value]) => (
-            <div key={key}>
-              <dt className="text-[13px] text-muted-foreground">{key}</dt>
-              <dd className="text-foreground">{String(value)}</dd>
-            </div>
-          ))
-        ) : (
-          <div>
-            <dt className="text-[13px] text-muted-foreground">Parameters</dt>
-            <dd className="text-muted-foreground">none</dd>
-          </div>
-        )}
-      </dl>
-
-      <DryRunPanel action={action} held={Boolean(heldBecause)} />
-      <ProgressPanel
-        action={action}
-        headingRef={progressRef}
-        sectionRef={progressSectionRef}
-        approvalExpired={expiry.expired}
-      />
-      <OutcomePanel action={action} />
-      <DecisionRecord action={action} approvalExpired={expiry.expired} people={people} />
-
-      {unknownStart ? (
-        <StartUnknown failure={startCheck.state.kind === 'checking' ? startCheck.state.failure : null} onCheck={() => void startCheck.checkNow()} />
-      ) : null}
-
-      {expiry.expired ? <ApprovalExpired at={expiry.at} byServer={expiry.by === 'server'} refusal={refusal} nowMs={now} /> : null}
-
-      {notStarted ? (
-        <p className="text-sm text-foreground">
-          Starting it got no answer, and the check shows it did not start. You can start it again, or cancel it.
-        </p>
-      ) : null}
-
-      {executeError ? (
-        <p role="alert" className="text-sm text-critical-text">
-          Approved, but starting the execution failed:{' '}
-          <span className="wrap-anywhere">{asSentence(describeError(executeError))}</span> Nothing retries on
-          its own. You can start it again, or cancel it.
-        </p>
-      ) : null}
-
-      {heldBecause ? <p className="max-w-prose text-sm font-bold text-foreground">{heldBecause}</p> : null}
-
-      {canOpenApproval || canExecute || (canBlock(action) && !unknownStart) || canCancel(action) ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
-          <div className="flex flex-wrap items-center gap-2">
-            {canOpenApproval ? (
-              <Button ref={approveRef} type="button" onClick={openApproval}>
-                Approve {noun}
-              </Button>
-            ) : null}
-            {canExecute ? (
-              <Button type="button" onClick={execute} disabled={executeNow.isPending}>
-                {executeNow.isPending ? 'Starting…' : 'Execute approved action'}
-              </Button>
-            ) : null}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {canBlock(action) && !unknownStart ? (
-              <Button
-                ref={blockRef}
-                type="button"
-                variant="outline"
-                aria-expanded={decision === 'block'}
-                onClick={() => toggleDecision('block')}
-              >
-                Block action
-              </Button>
-            ) : null}
-            {canCancel(action) ? (
-              <Button
-                ref={cancelRef}
-                type="button"
-                variant="ghost"
-                aria-expanded={decision === 'cancel'}
-                onClick={() => toggleDecision('cancel')}
-              >
-                Cancel action
-              </Button>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
-
-      {decision && (decision === 'block' ? canBlock(action) : canCancel(action)) ? (
-        <DecisionForm
-          key={decision}
+    <article ref={cardRef} tabIndex={-1} aria-labelledby={titleId} className="flex flex-col outline-none">
+      {ended ? (
+        <ResultBand
+          ref={resultRef}
           action={action}
-          decision={decision}
-          opener={decision === 'block' ? blockRef : cancelRef}
-          onClose={() => setDecision(null)}
+          fromRun={fromRun}
+          people={people}
+          firstAlertAt={firstAlertAt}
+          incidentClosed={incidentClosed}
+          fresh={fresh}
+          onShown={onResultShown}
         />
-      ) : null}
+      ) : (
+        <Band as="header" tone={actionBand(action)}>
+          <StreetColumn className="flex flex-col items-start gap-4 pt-11 pb-11 max-[901px]:pt-9 max-[901px]:pb-9">
+            {fromRun ? (
+              <p data-earlier-run="" className="text-base font-bold">
+                {fromRun}
+              </p>
+            ) : null}
+            <h2 className="type-street-heading wrap-anywhere">
+              {canBlock(action) ? `Suggested fix: ${fixPhrase(action) ?? name}` : capitalize(fixPhrase(action) ?? name)}
+            </h2>
+            {badges}
+            <div className="flex flex-col gap-1 text-[18px] leading-normal">
+              <p className="max-w-[44em] wrap-anywhere">
+                <span>Expected effect: </span>
+                {effect}
+              </p>
+              {writtenBy && action.expected_effect ? <p className="text-[14px]">Expected effect written by {writtenBy}</p> : null}
+            </div>
+            {canBlock(action) ? <p className="text-[18px] font-bold">Nothing changes until a person approves it.</p> : null}
+          </StreetColumn>
+        </Band>
+      )}
+
+      <Band tone="paper">
+        <StreetColumn className="flex flex-col gap-12 pt-10 pb-15 max-[901px]:gap-10 max-[901px]:pt-8 max-[901px]:pb-12">
+          <ProgressPanel
+            action={action}
+            headingRef={progressRef}
+            sectionRef={progressSectionRef}
+            approvalExpired={expiry.expired}
+            startUnknown={unknownStart}
+          >
+            <div className="flex flex-col gap-5 text-[17px] leading-normal empty:hidden">
+              <DryRunNotes dryRun={dryRun} />
+
+              {unknownStart ? (
+                <StartUnknown failure={startCheck.state.kind === 'checking' ? startCheck.state.failure : null} onCheck={() => void startCheck.checkNow()} />
+              ) : null}
+
+              {expiry.expired ? <ApprovalExpired at={expiry.at} byServer={expiry.by === 'server'} refusal={refusal} nowMs={now} /> : null}
+
+              {notStarted ? (
+                <p className="max-w-prose">
+                  Starting it got no answer, and the check shows it did not start. You can start it again, or cancel it.
+                </p>
+              ) : null}
+
+              {executeError ? (
+                <p role="alert" className="max-w-prose font-bold text-critical-text">
+                  Approved, but starting the execution failed:{' '}
+                  <span className="wrap-anywhere">{asSentence(describeError(executeError))}</span> Nothing retries on
+                  its own. You can start it again, or cancel it.
+                </p>
+              ) : null}
+
+              {heldBecause ? <p className="max-w-prose font-bold">{heldBecause}</p> : null}
+
+              {dryRun.canRequest || canOpenApproval || canExecute || (canBlock(action) && !unknownStart) || canCancel(action) ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  {dryRun.canRequest ? (
+                    <Button type="button" variant="solid" size="street" disabled={dryRun.pending} onClick={dryRun.request}>
+                      Request dry-run
+                    </Button>
+                  ) : null}
+                  {canOpenApproval ? (
+                    <Button ref={approveRef} type="button" variant="solid" size="street" onClick={openApproval}>
+                      Approve {noun}
+                    </Button>
+                  ) : null}
+                  {canExecute ? (
+                    <Button type="button" variant="solid" size="street" onClick={execute} disabled={executeNow.isPending}>
+                      {executeNow.isPending ? 'Starting…' : 'Execute approved action'}
+                    </Button>
+                  ) : null}
+                  {/* Secondary: never the filled button, whatever the step. */}
+                  <div className="flex flex-wrap items-center gap-3 sm:ml-auto">
+                    {canBlock(action) && !unknownStart ? (
+                      <Button
+                        ref={blockRef}
+                        type="button"
+                        variant="line"
+                        size="street"
+                        aria-expanded={decision === 'block'}
+                        onClick={() => toggleDecision('block')}
+                      >
+                        Block action
+                      </Button>
+                    ) : null}
+                    {canCancel(action) ? (
+                      <Button
+                        ref={cancelRef}
+                        type="button"
+                        variant="band"
+                        size="street"
+                        aria-expanded={decision === 'cancel'}
+                        onClick={() => toggleDecision('cancel')}
+                      >
+                        Cancel action
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+              {dryRun.canRequest && !dryRun.refusal ? <p>Approval needs a dry-run first.</p> : null}
+
+              {decision && (decision === 'block' ? canBlock(action) : canCancel(action)) ? (
+                <DecisionForm
+                  key={decision}
+                  action={action}
+                  decision={decision}
+                  opener={decision === 'block' ? blockRef : cancelRef}
+                  onClose={() => setDecision(null)}
+                />
+              ) : null}
+            </div>
+          </ProgressPanel>
+          {decided ? decisionRecord : null}
+
+          <div className="grid grid-cols-1 gap-x-12 gap-y-10 min-[901px]:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-10">
+              <Part title="Rationale" meta={writtenBy ? `Written by ${writtenBy}` : null}>
+                <p className="max-w-prose text-[17px] leading-normal wrap-anywhere">
+                  {action.rationale ? aiTimes(action.rationale) : 'None given.'}
+                </p>
+              </Part>
+              {ended ? (
+                <Part title="Expected effect">
+                  <p className="max-w-prose text-[17px] leading-normal wrap-anywhere">{effect}</p>
+                </Part>
+              ) : null}
+              <Part title={name} titleId={titleId}>
+                <div className="flex flex-col gap-4">
+                  {ended ? badges : null}
+                  <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-base">
+                    <dt className="text-ink-muted">Target</dt>
+                    <dd translate="no" className="font-bold wrap-anywhere">
+                      {action.target}
+                    </dd>
+                    {params.length > 0 ? (
+                      params.map(([key, value]) => (
+                        <Fragment key={key}>
+                          <dt className="text-ink-muted">{key}</dt>
+                          <dd className="wrap-anywhere">{String(value)}</dd>
+                        </Fragment>
+                      ))
+                    ) : (
+                      <>
+                        <dt className="text-ink-muted">Parameters</dt>
+                        <dd>none</dd>
+                      </>
+                    )}
+                  </dl>
+                </div>
+              </Part>
+              {decided ? null : decisionRecord}
+            </div>
+            {hasDiff || !canRequestDryRun(action) ? (
+              <Part title="Dry-run result">
+                {hasDiff ? (
+                  <DiffView action={action} />
+                ) : (
+                  <p className="text-base text-ink-muted">No dry-run result was stored for this action.</p>
+                )}
+              </Part>
+            ) : null}
+          </div>
+        </StreetColumn>
+      </Band>
 
       <ApprovalDialog
         action={action}
@@ -310,7 +381,7 @@ export function ActionCard({
 function StartUnknown({ failure, onCheck }: { failure: string | null; onCheck: () => void }) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <p role="status" className="text-sm font-bold text-warning-text">
+      <p role="status" className="font-bold text-warning-text">
         {failure === null ? (
           "We don't know if it started. Checking…"
         ) : (
@@ -321,7 +392,7 @@ function StartUnknown({ failure, onCheck }: { failure: string | null; onCheck: (
         )}
       </p>
       {failure !== null ? (
-        <Button type="button" variant="outline" size="sm" onClick={onCheck}>
+        <Button type="button" variant="line" size="street" onClick={onCheck}>
           Check again
         </Button>
       ) : null}
@@ -350,8 +421,8 @@ function ApprovalExpired({
   const atMs = at ? Date.parse(at) : NaN
   const stillAhead = !Number.isNaN(atMs) && atMs > nowMs
   return (
-    <section aria-label="Approval expired" className="flex flex-col gap-1 border-l-2 border-warning pl-4 text-sm">
-      <p className="font-bold text-foreground">
+    <section aria-label="Approval expired" className="flex max-w-[52rem] flex-col gap-2 rounded-chip border-3 border-warning bg-amber px-5 py-4">
+      <p className="text-[20px] leading-snug font-extrabold">
         {byServer && stillAhead && refusal?.code === 'approval_token_expired' ? (
           'The server reports this approval as expired.'
         ) : byServer ? (
@@ -364,7 +435,7 @@ function ApprovalExpired({
           `The approval expired at ${when}. It can no longer start this action.`
         )}
       </p>
-      <p className="max-w-prose text-foreground">
+      <p>
         To try again: cancel this action, then choose Re-run investigation at the top of the page. A new action
         is proposed only if the new run proposes one again, and it needs its own dry-run and approval.
       </p>

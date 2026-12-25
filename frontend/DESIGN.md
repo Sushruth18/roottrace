@@ -53,6 +53,7 @@ colors:
   coral: "#F16F70"
   on-coral: "#0C0F13"
   paper: "#FFFFFF"
+  amber: "#FBF0DC"
   fog: "#DDE2E7"
   rule: "#B9C1CA"
   edge: "#0C0F13"
@@ -80,6 +81,7 @@ colors:
   coral-night: "#45191C"
   on-coral-night: "#FFC9C5"
   paper-night: "#0F1319"
+  amber-night: "#2B2314"
   fog-night: "#1A2029"
   rule-night: "#3A4552"
   edge-night: "#04060A"
@@ -95,18 +97,11 @@ colors:
 typography:
   display:
     fontFamily: Archivo
-    fontWeight: 780
-    fontSize: 64px
-    lineHeight: 0.95
+    fontWeight: 800
+    fontSize: 120px
+    lineHeight: 0.98
     letterSpacing: -0.03em
-    fontStretch: 118%
-  count:
-    fontFamily: Archivo
-    fontWeight: 780
-    fontSize: 104px
-    lineHeight: 0.95
-    letterSpacing: -0.03em
-    fontStretch: 118%
+    fontStretch: 112%
   street-title:
     fontFamily: Archivo
     fontWeight: 800
@@ -128,13 +123,20 @@ typography:
     lineHeight: 1.1
     letterSpacing: -0.02em
     fontStretch: 112%
-  h1:
+  street-incident:
     fontFamily: Archivo
-    fontWeight: 780
-    fontSize: 28px
-    lineHeight: 1.15
+    fontWeight: 800
+    fontSize: 44px
+    lineHeight: 1.04
     letterSpacing: -0.03em
-    fontStretch: 108%
+    fontStretch: 112%
+  street-part:
+    fontFamily: Archivo
+    fontWeight: 800
+    fontSize: 22px
+    lineHeight: 1.15
+    letterSpacing: -0.02em
+    fontStretch: 112%
   h2:
     fontFamily: Archivo
     fontWeight: 700
@@ -264,12 +266,14 @@ The approved preview is `~/.gstack/projects/Sushruth18-roottrace/designs/design-
 |---|---|---|
 | Header and shared parts | all five files | built |
 | Inbox | `inbox.html` | built (see The street) |
-| Incident, Evaluation, Audit | `incident.html`, `evaluation.html`, `audit.html` | not yet: they have the new header, and keep the control-room layout described below until they are rebuilt |
+| Incident: header and Diagnosis | `incident.html` | built (see The incident page) |
+| Incident: Signals, Timeline, Actions, evidence drawer | `incident.html` | not yet: they sit under the new header on the floor colour and keep their control-room look |
+| Evaluation, Audit | `evaluation.html`, `audit.html` | not yet: they have the new header, and keep the control-room layout described below until they are rebuilt |
 
 **Product context:** Hypocenter turns a Kubernetes alert storm into one incident with a ranked, cited, verified root cause and a remediation a person approves. It is used by SREs and on-call engineers. It is a hackathon prototype for Code Red 2026 (PS-02), shown to judges, most likely on a projector. Never describe it as autonomous or production-ready.
 
 **Mode per surface:**
-- Incident board: operate. It is dense and scannable, and the answer leads.
+- Incident page: operate. The answer leads, then what it rests on, band by band.
 - Evidence drawer and tables: read. They show raw values, mono and full sentences.
 - The opening storm collapse: experience. This is the one authored moment.
 - Inbox: operate. The street says at a glance what is shaking; the cards, the table and the alerts say it in words.
@@ -282,9 +286,9 @@ The approved preview is `~/.gstack/projects/Sushruth18-roottrace/designs/design-
 **Key characteristics:**
 - Light by default. Flat, light bands hold up under a projector, where dark greys wash into one surface.
 - Full-width bands of one flat colour, stacked. A band is never a gradient, and the band with the drawing ends on the ground line.
-- On the incident page, a bento board sized by importance. The answer tile spans the left seven columns, and the service name is set at 64px.
+- On the incident page the answer is the biggest thing: the service name, up to 120px, beside a picture of the ground with the crack running down to it.
 - Archivo in a wide cut for display and in a narrow cut for tables. It is one family whose width carries the hierarchy, not its weight alone.
-- There is no "AI colour". An AI-written answer is ink on a tile with a dashed line. It earns solid, heavier and finally green lines through checks and people.
+- There is no "AI colour". An AI-written answer stands on a dashed line. It earns solid, heavier and finally green lines through checks and people.
 - Cobalt is the only colour for action. Red and amber appear only when something is wrong.
 
 ## Colors
@@ -316,16 +320,17 @@ Expose the rest through `@theme inline` as `--color-cobalt`, `--color-link`, `--
 | Token | Where |
 |---|---|
 | `sky` | The band of the Inbox and the incident pages, header included. Its text is `ink` |
-| `sun` / `on-sun` | The Evaluation band |
-| `coral` / `on-coral` | A band or card for what went wrong |
+| `sun` / `on-sun` | The Evaluation band, the suggested fix on an incident, and an action that has not ended |
+| `coral` / `on-coral` | A band or card for what went wrong, and the proof that speaks against an answer |
+| `amber` | The band of an action whose fix was not verified, or whose check could not tell. Text `ink` |
 | `paper`, `fog` | Plain bands under the drawing. Text `ink`, rules `rule` |
-| `layer-1`, `layer-2`, `layer-3`, `layer-3b` / `on-layer` | Under the ground: the band with the cracks, and the cards on it. `layer-3` is the Audit band too. Links and focus rings there are `link-on-layer` |
+| `layer-1`, `layer-2`, `layer-3`, `layer-3b` / `on-layer` | Under the ground: the band with the cracks, the cards on it, the answer's band and the layers of the ground picture. `layer-3` is the Audit band too. Links and focus rings there are `link-on-layer` |
 | `edge` | The ground line |
 | `solid` / `on-solid` | The strongest button on a coloured band |
 | `drawn`, `glow`, `alarm`, `awning`, `door`, `moon`, `star` | Drawings and the labels on dark cards. One value for both themes: a sign, an alarm and an outline look the same at night |
 | `wall`, `glass`, `track` | Drawings too, dimmed at night |
 
-A `Band` sets its own text colour, link colour and focus ring, so what is inside takes them with `currentColor` and never needs to know which band it is on. The landing page keeps its own `--rt-land-*` palette and does not change with the theme. Page background, tiles and their text keep the values above, so the pages not rebuilt yet read as before.
+A `Band` sets its own text colour, link colour and focus ring, so what is inside takes them with `currentColor` and never needs to know which band it is on. **A dark band on a light page** (the answer) wraps its content in `.dark`, so the text, lines, warnings and green on it take their night values in both themes; the shadcn aliases are declared on `.dark` too, or they would keep the light ones. The landing page keeps its own `--rt-land-*` palette and does not change with the theme. The page background, `tile` and their text keep the values above, so the pages not rebuilt yet read as before.
 
 **Values that were hard-coded and are now tokens:**
 - `#9A1E17` becomes `critical-text`.
@@ -340,8 +345,8 @@ The only hex left anywhere is inside the token blocks (light, night, and the lan
 ### Roles
 
 - **Cobalt** (`cobalt`, `link`): primary buttons, links, incident IDs, the focus ring and the step tracker's finished and current steps and filled line. In night it is lightened to `#86A6FF`, the same as `link`, and its button text turns dark (`on-cobalt-night`): 8.15:1.
-- **Critical** (`critical`, `critical-text`, `critical-tint`): firing alert counts, the likely-origin node and its label, error edges on the map, and contradicting evidence (chip border, Contradicts badge, error span rows). `critical` is for strokes and icons. `critical-text` is for text, because it is darker in light and lighter in night so small text stays at 4.5:1 or better.
-- **Warning** (`warning`, `warning-text`, `warning-tint`): alerting nodes, unsupported and inconclusive trust lines, the "What we don't know" heading, the degraded banner, and citations that are not verified.
+- **Critical** (`critical`, `critical-text`, `critical-tint`): firing alert counts, the likely-origin node and its label, error edges on the map, and contradicting evidence (chip border, the word "Against", error span rows). `critical` is for strokes and icons. `critical-text` is for text, because it is darker in light and lighter in night so small text stays at 4.5:1 or better.
+- **Warning** (`warning`, `warning-text`, `warning-tint`): alerting nodes, unsupported and inconclusive trust lines, the degraded banner, and citations that are not verified.
 - **Green** (`healthy`): see below.
 - **Night tints** are rgba, so they sit on any tile. Their alphas are kept low (0.12 to 0.16) so ink on top stays at 12:1 or better.
 
@@ -351,13 +356,18 @@ The only hex left anywhere is inside the token blocks (light, night, and the lan
 
 It appears in exactly three places:
 
-1. **Verified citation chips.** The chip's border and check icon are green once the citation verifier has confirmed that the evidence ID exists and backs the claim. The ID text stays ink.
+1. **Verified citation chips.** The border and check icon of the ID, in the text, in a table or on a proof card, are green once the citation verifier has confirmed that the evidence ID exists and backs the claim. The ID text stays ink.
 2. **The Verified badge** in the evidence drawer. It shows when every citation of that item passed the check. The border and icon are green and the label is ink.
-3. **The confirmed-by-remediation trust line**, the 3.5px solid green line on the answer tile, plus the matching status tag and the action card's finished message (its 3.5px left border and check icon; its text stays ink). It appears only after the executor ran the approved action and the post-check showed the symptom gone.
+3. **A fix confirmed by remediation.** It appears only after the executor ran the approved action and the post-check showed the symptom gone (`isConfirmedByRemediation`), in these spots, always as a line or a check icon and never as text:
+   - the 3.5px trust line under the answer's service name, and the matching status tag
+   - the finished band's "Finished: confirmed by remediation" tag (3px border and check icon)
+   - the line under the incident title, "Fix verified at 18:18:44 IST" (3px border and check icon)
 
 Never green:
 - Any text, including a hypothesis, summary, lede or claim, whoever wrote it.
 - The proposed, evidence-verified or human-confirmed states.
+- The ground picture, healed or not, the finished band's shop, sky and closed crack, and the Timeline's marks: their words say the fix was verified.
+- The step rows, the run's and the action's: they report progress, not verification.
 - Buttons, toasts, "resolved" labels, healthy-looking charts and quiet map nodes.
 
 A quiet service is neutral (`line-strong`), not green. If green shows up anywhere else, it's a bug.
@@ -422,18 +432,24 @@ Tints are composited onto the tile before measuring. **Every pair passes in both
 | Critical text on paper / fog / sky | 8.16 / 6.26 / 4.98 | 8.75 / 7.69 / 7.10 |
 | White on layer 1 / layer 3 | 6.31 / 16.79 | 8.71 / 17.71 |
 | Drawn on glow / alarm (signs, labels) | 14.12 / 6.63 | the same |
+| Ink on amber (not verified, unknown) | 17.01 | 13.79 |
+| Muted / link on amber | 7.24 / 6.17 | 7.15 / 6.59 |
+| `healthy` line on sky (3:1) | 3.74 | 8.09 |
+| Ink / muted / `healthy` line on the drawer's head | 14.92 / 7.74 / 8.99 | 15.74 / 8.16 / 9.48 |
 | Focus ring on sky / sun / layer 3 | 4.25 / 5.12 / 7.13 | 6.41 / 5.81 / 7.51 |
 
 The `alarm` crack on `layer-1` is 2.18:1 in light, and an `alarm` block on `paper` 2.90:1. Both are drawings beside text that says the same thing, so neither is the only sign.
 
-**How the tiles stay separate:**
+**On the incident page**, text and line pairs new to it (light / night): muted on sky 4.98 / 6.96, critical text on sky 4.98 / 7.10, muted on fog 6.27 / 7.54, link on fog 5.34 / 6.95, critical text on sun 6.00 / 6.43, `healthy` line on fog 4.71 / 8.76 and on sun 4.51 / 7.33. On the answer's band (`layer-3`, night values in both themes): muted 7.74, link 7.13, `healthy` line 8.99, `warning` line 9.10. `warning-text` on sky is under 4.5:1 in light, so the tracker's "Degraded" is ink beside its amber dot.
+
+**How `tile` surfaces stay separate** (the drawer, menus, dialogs):
 - **Light:** the white fill carries the separation, helped by the raise shadow.
 - **Night:** the tile and floor are nearly the same (1.10:1), so the edge does the work. `line-night` was raised from `#313A45` (1.67:1) to `#4E5967` (2.70:1, or 2.10:1 under the projector filter). It is the same token as the table rules, which land at 2.46:1 on a tile: visible but not heavy.
 
 ## Typography
 
 **Faces:**
-- **Archivo** (Omnibus-Type, OFL 1.1) for UI, display and data. It is a grotesque with a variable width axis from 62 to 125. The wide cut (118%) gives the service name and the storm count presence at a distance without going ultra-bold. The narrow cut (92%) fits more columns into tables without shrinking the size.
+- **Archivo** (Omnibus-Type, OFL 1.1) for UI, display and data. It is a grotesque with a variable width axis from 62 to 125. The wide cut (118%) gives the service name presence at a distance without going ultra-bold. The narrow cut (92%) fits more columns into tables without shrinking the size.
 - **JetBrains Mono** for logs, queries, raw values, evidence IDs and trace IDs only. Its 0/O and 1/l/I are distinct, which matters for IDs read aloud from a projector.
 
 **Loading:**
@@ -449,20 +465,20 @@ The `alarm` crack on `layer-1` is 2.18:1 in light, and an `alarm` block on `pape
 | Role | Where |
 |---|---|
 | street-title (`clamp(36px, 4.6vw, 58px)`, 800, 112% width) | A rebuilt page's h1, in its band. Utility `type-street-title` |
-| street-heading (`clamp(26px, 2.7vw, 34px)`) | The h2 of a plain band |
+| street-title, smaller (`clamp(32px, 4vw, 50px)`) | The finished band's headline: a sentence |
+| street-heading (`clamp(26px, 2.7vw, 34px)`) | The h2 of a plain band; the title of the Signals, Timeline and Actions tabs and of the approval dialog; the current step of an action |
 | street-card-title (`clamp(22px, 9cqi, 28px)`, by the card's width) | The h2 of an incident's card |
-| display (64px, 780 weight, 118% width) | The service name on the answer tile, and only there |
-| count (104px) | The alert storm count while firing, then "1 incident" |
-| h1 (28px, 108% width) | Incident title, until that page is rebuilt |
-| h2 (15px, 700) | Tile headings |
-| lede (20px, 450) | The hypothesis sentence under the service name |
+| street-incident (`clamp(30px, 3.5vw, 44px)`) | The incident's title: a whole sentence, so it is smaller than the other h1s. Utility `type-street-incident` |
+| street-part (22px) | An h3 under "More detail", a Signals group, a part of the action and of the drawer, a day on the Timeline, and the heading over the alerts while a run is in progress. Utility `type-street-part` |
+| display (`clamp(36px, 18.5cqi, 120px)`, 800, 112% width) | The service name of the answer, and only there |
+| lede (20px) | The first sentence of the explanation |
 | body (15px) | Everything else |
 | data (14px, 92% width) | Tables, the alert list, the drawer's raw tables |
-| label (13px, 700) | Small headings ("Supporting evidence (5)"), badges, tags |
+| label (13px, 700) | Small headings ("Key uncertainty"), badges, tags |
 | mono (13px, chips too) | Evidence IDs, log lines, diffs, span names, attributes |
 
 **Rules:**
-- The display size is `clamp(36px, 12vw, 64px)`: it stays 64px from 540px up and shrinks on narrow screens so service names never break mid-word.
+- The display size goes by the width of the answer's own column (`cqi`), not the window's, so the longest service name fits at every width and never breaks mid-word.
 - The minimum text size is 13px, so nothing goes thin on a projector. That covers chips, badges, tags, table meta, tooltips and the service map's labels at every width. There is no `text-xs` (12px) anywhere.
 - On the street, body text is 16 to 20px, table text 16px, labels and table headings 14px.
 - Body weight never drops below 400.
@@ -474,8 +490,8 @@ The `alarm` crack on `layer-1` is 2.18:1 in light, and an `alarm` block on `pape
 | Level | Where |
 |---|---|
 | h1 | The page title (`PageHeader`) on plain pages; the incident title on the incident page |
-| h2 | A section on a plain page; a tile's heading on the board; the answer tile's service name (display), the Investigating and run-ended tiles' headings and the "No investigation yet" note; the heading of the Signals, Timeline and Actions tabs; the evidence drawer's ID |
-| h3 | A subsection inside an h2: "What we don't know" in the answer tile, the Signals groups, the action's dry-run and progress, the drawer's parts |
+| h2 | A section on a plain page; a band's heading on a rebuilt one; the answer's service name (display), the headings of the investigating and run-ended blocks, of the alerts beside them and of the "No investigation yet" note; the heading of the Signals and Timeline tabs; what an action does, or how it ended; the evidence drawer's ID |
+| h3 | A subsection inside an h2: the parts of "More detail", each of several suggested fixes, the Signals groups, the action's current step and its parts, the drawer's parts |
 
 Nothing goes below h3. Dialogs have their own h2 title.
 
@@ -488,49 +504,42 @@ Nothing goes below h3. Dialogs have their own h2 title.
 
 ## Layout
 
-**Incident board:** a 12-column grid with 16px gaps, inside the 1480px max-width page with 24px side padding. Rows: `auto auto 1fr auto`.
+**The incident page**, top to bottom. Every band is full width and its content sits in one `StreetColumn`:
 
-| Tile | Columns | Rows |
+| Band | Colour | What |
 |---|---|---|
-| Answer (rank 1) | 1 to 7 | 1 to 3 |
-| Alert storm | 8 to 12 | 1 |
-| Service map | 8 to 12 | 2 |
-| Rank 2 (collapsed disclosure) | 8 to 12 | 3 |
-| Evidence table | 1 to 8 | 4 |
-| Proposed action | 9 to 12 | 4 |
+| Header | `sky` | ID, labels, live mark and the Re-run button; the title; "Fix verified at …" once it is; one sentence; the six steps; the tabs on the bottom edge |
+| The answer | `layer-3` | Left the answer, right the ground picture (500px) with one sentence under it |
+| The proof | `paper` | A card per citation, then the confidence breakdown, "Why cause, not correlation" and "Confirm by" |
+| Two halves | `fog`, `sun` | "What we don't know", "Suggested fix" |
+| All the evidence | `paper` | The table |
+| More detail | `paper` | Other possible causes, service map, considered changes, investigation summary, Gemini call log |
 
-- Rows 1 and 2 hug their content. The rank 2 tile hugs its content too: row 3 takes whatever extra height the answer adds, and the floor shows below the right column. The service map never stretches and its graph sits right under its heading.
-- "What we don't know" is a section inside the answer tile, under the evidence lists, with a top rule and a warning heading. It is always visible, never a tooltip.
-- The answer's review block (note field, Confirm, Correct, Reject) is ordinary content, the last part of the tile, resting at its bottom (`margin-top: auto`). It is never sticky or fixed, at any width, so it never covers the service name or anything else. A small "Review" text button at the right end of the "Rank 1 of 2" row scrolls to it and focuses its first control (instant scroll under reduced motion). It shows only while the review controls exist.
-- The incident title takes the room up to the Re-run button and wraps cleanly; the button drops below it only when less than 20rem is left. No `ch` cap on the title.
+- **Up to 900px** the answer, the halves and More detail are one column each, in that order. The proof has four cards to a row, two up to 1100px, one under 600px.
+- "What we don't know" is always visible, never a tooltip. With nothing to say there (no investigation, or a run without an answer) the suggested fix takes the full width.
+- The answer's review block (note field, Confirm, Correct, Reject) is ordinary content, the last part of the answer. It is never sticky or fixed, at any width. A small "Review" text button at the end of the "Rank 1 of 2" row scrolls to it and focuses its first control (instant scroll under reduced motion). It shows only while the review controls exist.
+- The incident title has a line of its own, the full width of the header, and wraps cleanly.
+- **Signals and Timeline** are one `paper` band each, the title in `street-heading` and, on Signals, the filters at its right.
+- **Actions** is a run of full-width bands, one set per action: the band that says what it is or how it ended, then `paper` with the steps, the current step and the parts. A verified action comes first.
+- **The open tab** has the colour of what is below it. Where that is a verified fix's `sky`, the same as the header's, a ground line parts the two and the tab stands on it in `edge`.
 
-**While the storm is firing:**
-- The storm tile spans all 12 columns in row 1, and the alert list flows in two columns.
-- An "Investigating" tile holds the answer's slot (columns 1 to 7, rows 2 to 3). It has a dashed border and a "Not ready" tag, and walks the real `InvestigationStatus` steps: collecting (counting up the evidence items), scoring, gemini, verifying.
-- The map sits beside it (columns 8 to 12, rows 2 to 3), and its nodes take the warning outline as their alerts arrive.
-- The answer and rank 2 are hidden until the collapse.
+**While an investigation runs** the answer's band holds the investigating block on the left and the alerts, landing one by one, on the right. The proof, the halves and the evidence are not there yet; the service map stays under "More detail", without an origin.
 
-**Density:** table rows are 36px, and tile padding 24px, the answer tile included (it was 32px). Below 1100px the board becomes one column in the order answer, storm, map, rank 2, evidence, action. While firing it is storm, investigating, map.
+**The Inbox** is full-width bands stacked without gaps: the page's own colour with the header, the h1 and the drawing, ending on the ground line; then `layer-1` with its `layer-3` cards; then `paper` and `fog` bands with ruled tables and lists. On every rebuilt page content sits in one column (`StreetColumn`): 1280px at most, `clamp(20px, 4vw, 50px)` at the sides. `BANDS` in `src/lib/pageBand.ts` says which colour each page has and whether it is rebuilt.
 
-**Rebuilt pages** (the Inbox today) are full-width bands stacked without gaps: the page's own colour with the header, the h1 and the drawing, ending on the ground line; then `layer-1` with its `layer-3` cards; then `paper` and `fog` bands with ruled tables and lists. Content sits in one column (`StreetColumn`): 1280px at most, `clamp(20px, 4vw, 50px)` at the sides. `BANDS` in `src/lib/pageBand.ts` says which colour each page has and whether it is rebuilt.
-
-**Pages not rebuilt yet** (evaluation, audit, 404): plain sections on the floor colour, ruled tables, no tiles, under a header in the page's colour that ends on the ground line.
+**Pages not rebuilt yet** (evaluation, audit, 404): plain sections on the floor colour, ruled tables, under a header in the page's colour that ends on the ground line.
 
 ## Elevation & Depth
 
 - **Bands and cards are flat:** no shadow, no border. The colour change is the edge.
-- **Flat by default.** Tiles have a 1px `line` border and no shadow at rest.
-- **Hover:** a tile that is not the answer lifts with `--rt-shadow-raise` over 160ms.
 - **Evidence drawer:** `--rt-shadow-drawer` (an offset shadow to the left) and a 1.5px `line-strong` left border. Nothing behind it is dimmed.
-- The answer tile draws no border of its own: its trust line is the border (see Components).
 - No glows, no zero-offset blurs, no gradients, no glass.
 
 ## Shapes
 
 - **Outlines in drawings are 5 units** in `drawn`, mitred, on flat fills.
 - **Ground line:** 6px of `edge`, the full width of the window.
-- **Cards on the street, street buttons:** 6px radius. Labels 4px.
-- **Tile radius 18px.** The answer's trust line is inset 1.5px with radius 17px, so it follows the tile.
+- **Cards, the ground picture, tabs (top corners) and street buttons:** 6px radius. Labels 4px.
 - **Control radius 8px:** buttons and inputs, including the header's 44px icon buttons (user menu, theme switch).
 - **Chip and badge radius 6px.**
 - **Map nodes:** 7px in viewBox units.
@@ -545,7 +554,7 @@ The Inbox's drawing (`src/components/street/`, rules in `src/lib/street.ts`).
 - **One building per service**, always the same drawing, with its name on its sign: gateway an arch, order a shop with an awning, payment a bank, inventory a warehouse, catalog a tall house, auth a tower with a keyhole, postgres a tank.
 - **A building shakes** when an unresolved incident names its service **and that service still has a firing alert in that incident**. Then it leans, has an alarm on it, and a crack runs from it down to that incident's card. Every other building stands straight. An incident stays open for 10 quiet minutes after its alerts end, so status alone would keep the street shaking after the trouble has stopped.
 - **When the alerts have stopped** the building straightens, the crack closes from the bottom up, and the card stays with "The alerts have stopped. It closes by itself after 10 quiet minutes." (`AUTO_CLOSE_GRACE_MIN` mirrors `DEFAULT_AUTO_CLOSE_GRACE` in `backend/app/investigations/service.py`; a test compares the two.) Never "fixed" or "verified" here: the list API does not say so.
-- **The words come from the same rule as the drawing.** The h1 is "5 of 7 parts are shaking.", "All 7 parts are shaking." or "Everything is standing still.", which can be true while an incident is open. The sentence under it counts the open incidents. "An answer ready" is said only of `diagnosed` incidents. No cause is named: the list API has none.
+- **The words come from the same rule as the drawing.** The h1 is "5 of 7 parts are shaking.", "All 7 parts are shaking." or "Everything is standing still.", which can be true while an incident is open. The sentence under it counts the open incidents. "One investigation has finished." is said only of `diagnosed` incidents, and the card's button is "See the result", and never "an answer": the backend sets that status after a degraded run without one too. The list below is "Closed earlier", not "fixed": an incident also closes by itself. No cause is named: the list API has none.
 - **When it can't be known** (the alerts did not load, or a list is cut off) it says less instead of guessing: "At least 2 of 7 parts are shaking." or "1 open incident." When a refresh of either list fails, the street stays and a line says it is old. The alert list holds the newest 100, so from 80 rows up the Inbox also asks for the firing ones on their own.
 - **Order:** incidents with an answer first, then the newest. A building stands over the newest incident its service has a firing alert in, else the newest open incident that names it. Two incidents that share a service both keep their card; each card names its services in words.
 - **More than three open incidents:** the cards become a plain grid, without cracks. The buildings still lean and stand by the same rule.
@@ -557,10 +566,11 @@ The Inbox's drawing (`src/components/street/`, rules in `src/lib/street.ts`).
 
 ### Bands, labels, buttons and tables on the street
 
-- **`Band`**: a flat colour (`sky`, `sun`, `coral`, `paper`, `fog`, `layer-1`, `layer-3`), its text, link and ring colours, and with `ground` the ground line.
-- **`Label`**: 14px, 700, 4px radius. `alarm` for Critical, `glow` for Diagnosed, `white` for Open, a `glow` outline for Warning, a white outline for the rest, dashed while investigating. For dark cards.
+- **`Band`**: a flat colour (`sky`, `sun`, `coral`, `amber`, `paper`, `fog`, `layer-1`, `layer-3`), its text, link and ring colours, and with `ground` the ground line.
+- **`Label`**: 14px, 700, 4px radius. `alarm` for Critical, `glow` for Diagnosed, `white` for Open, a `glow` outline for Warning, a white outline for the rest, dashed while investigating. For dark cards; on a coloured band the outlines take the band's text colour (`band-line`, `band-dashed`).
 - **Buttons**: `size="street"` is 46px tall with 16px text. `variant="line"` is a 2px outline in the band's text colour, `variant="chalk"` white on a dark card, `variant="solid"` the strongest one on a coloured band. `variant="band"` is the header's quiet icon button.
-- **`StreetTable`**: 16px text, a 3px rule under 14px headings, 1px `rule` between rows. Up to 700px each row stacks into a block, so nothing scrolls sideways; it keeps its table roles.
+- **`StreetTable`**: 16px text, a 3px rule under 14px headings, 1px `rule` between rows. Up to 700px each row stacks into a block, so nothing scrolls sideways; it keeps its table roles. The column headings are off screen then, so a cell that needs one carries it (`data-label`), and an empty one is left out (`data-none`).
+- **`StepRow`**: the dots, line and labels of a row of steps, shared by the run's step tracker and the action's steps.
 
 ### Header
 
@@ -579,20 +589,20 @@ The Inbox's drawing (`src/components/street/`, rules in `src/lib/street.ts`).
 - **Header:** the logo, then the name in the wordmark style (20px, 700, the band's text colour, underline on hover), as one link to the landing page (`/`), in the app and on the landing page alike. The Inbox is reached from the nav's Inbox link. Its accessible name is the name; the svg is `aria-hidden`. The logo is moved down 0.5px so it overhangs the name's cap height and baseline equally. At 390px both still fit on the header's first row. Should they ever not fit, show the logo alone and keep the name as the link's accessible name.
 - **Don't:** no other colours, no effects (shadow, glow, gradient, outline) and no animation. Never green. No blast imagery: no shock rings, rays, cracks or explosions. The street and the landing page may show cracks; the logo never does.
 
-### Tile
-- White (night: `tile-night`) with a 1px `line` border, 18px radius and 24px padding.
-- Its heading is h2 at the top left, with any meta (for example "Window 15:30 to 15:44 IST") at the top right in muted label size.
+### The answer and the trust ladder
+- **The short line** above the name (22px, 700) says how the answer stands:
 
-### Answer tile and the trust ladder
-- The tile's border is an SVG rect drawn over it, so the dash pattern, width and colour can animate.
-- A meta row at the top holds "Rank 1 of 2", the status tag and "Written by <model>". The model name comes from the API, never hard-coded.
-- Below it: the service name (display), with the category and confidence beside it, bottom-aligned to it, then the explanation.
-- **The explanation, split after its first sentence:** the first sentence is the lede (20px), and the rest follows directly below it (6px) at body size, 15px, always in full: it is never clamped or collapsed. The split uses `Intl.Segmenter` (sentence granularity), so a version ("1.5.0"), a time ("12:21:51Z") or a decimal never ends a sentence, and no word is changed or dropped. It is kept only when it is certain: the first part ends on `.`, `?` or `!`, the second starts with a capital letter and not with an evidence ID or a bracket, and the boundary is not inside an ID or a dotted or coloned number. Otherwise (one sentence, no `Intl.Segmenter`, an uncertain boundary) the whole explanation is the lede, as before. Only the answer tile splits; rank 2 rows keep one paragraph.
-- Then "Supporting evidence (n)" and "Contradicting evidence (n)". Each claim is a chip with its evidence ID followed by the claim text.
-  - Supporting evidence shows its first 3 items and a "Show all N" text button (`aria-expanded`, `aria-controls` on the list) when there are more; pressed, it shows them all and reads "Show first 3".
-  - Contradicting evidence is never collapsed, nor is "What we don't know".
-- Then the confidence breakdown, "Why cause, not correlation" and "Confirm by", then "What we don't know", then the review block. The "Review" text button sits at the right end of the meta row.
-- **The fold:** the order and spacing (24px padding, 16px gaps, 6px between evidence rows) put the service, cause, confidence, lede and first supporting item inside a 1280×640 window for a short explanation (the S7 answer: first item ends at y≈621). For long live answers this is not a requirement: the explanation is never clamped and the lede token stays 20px. Decided by Sushruth, 2026-12-22.
+| Status | Short line |
+|---|---|
+| proposed, evidence_verified, confirmed_by_remediation, remediation_inconclusive | It most likely started in |
+| human_confirmed | A person confirmed it started in |
+| human_corrected | A person corrected it to (the old service struck through beside the new one) |
+| human_rejected | A person rejected this answer |
+| unsupported | Not enough proof for |
+
+- **The service name** (display) is `glow`; ink when unsupported, muted when rejected. It stands on the trust line, which is as wide as the name: an SVG line, so its dashes, width and colour can animate.
+- Then the category and confidence (20px, 700), the explanation, the status tag, "Rank 1 of 2" and "Written by <model>", the responder's review if there is one, and the review block. The model name comes from the API, never hard-coded.
+- **The explanation, split after its first sentence:** the first sentence is the lede (20px), and the rest follows directly below it at 16px, always in full: it is never clamped or collapsed. The split uses `Intl.Segmenter` (sentence granularity), so a version ("1.5.0"), a time ("12:21:51Z") or a decimal never ends a sentence, and no word is changed or dropped. It is kept only when it is certain: the first part ends on `.`, `?` or `!`, the second starts with a capital letter and not with an evidence ID or a bracket, and the boundary is not inside an ID or a dotted or coloned number. Otherwise the whole explanation is the lede. Rank 2 rows keep one paragraph.
 
 | Status | Line |
 |---|---|
@@ -604,20 +614,44 @@ The Inbox's drawing (`src/components/street/`, rules in `src/lib/street.ts`).
 | unsupported, remediation_inconclusive | 2px dashed, `warning` |
 | human_rejected | 1.5px solid, `line-strong`; the service name and lede go muted |
 
-Each state also has a text tag in the meta row, with the same border and the state's name. Colour is never the only signal.
+Each state also has a text tag beside the rank, with the same border and the state's name. Colour is never the only signal.
+
+### The ground picture
+What the alerts were and where the answer says it started (`GroundPicture.tsx`, rules in `src/lib/ground.ts`). It is built from data, never from known names.
+
+- **One layer per service** of the incident, ordered from the shop front down by the service map's edges (longest path from a service nothing calls). The likely origin is always the bottom layer, wherever the map has it. Without edges the incident's own order stays, and the text does not claim another.
+- **Four layers at most:** the first three and the origin. A strip above the origin says "and N more".
+- **Labels:** "Alerting", or "Alerts ended" once none of that service's alerts fires; "Likely origin", "Corrected origin" when a person corrected the service, and ", no alert" after either when that service has none in the incident.
+- **The crack** (`glow`, outlines in `components/street/groundCrack.ts`) runs from the top to a star around the origin's building. An answer that is rejected or unsupported, and a run without one, has no star: the crack goes on out of the picture. The service map draws no origin then either.
+- **Healed:** when an action on the origin is verified, the crack closes from the bottom up over 1.3s, the star goes with it, and a line below says so. An alert that starts after that check opens it again. At once under reduced motion.
+- **Nothing shakes here.**
+- **Words:** the picture is one `role="img"` whose label gives the same facts. Under it, one sentence: how many alerts from which services were grouped into the incident, and which services stayed quiet ("No alerts from … so far" while any of its alerts still fires).
+- The page reads the incident again every 5 seconds until it is resolved (the event stream sends nothing when an alert joins), so the count and the services catch up. The Inbox reads its incidents, alerts and counts every 5 seconds too; rows already shown stay, so focus and scroll stay where they are.
+
+### The proof
+- **One card per citation**, a button that opens the drawer: the evidence ID with its verified mark, the kind of evidence, and the model's claim, unchanged, at 18px.
+- Supporting cards are `fog`, the first 3 until "Show all N" (`aria-expanded`, `aria-controls` on the list). Contradicting cards are `coral`, marked "Against", and never held back. The counts of both stand beside the heading.
+- Under the cards: the confidence breakdown, "Why cause, not correlation", "Confirm by".
+- In a rank 2 row the same citations stay chips with their claim beside them.
+
+### Suggested fix
+- The heading names the action for the four in the backend's catalogue: "Suggested fix: roll back payment", "restart", "scale", "revert the config of". Any other action keeps its own name under a plain "Suggested fix"; several are "Suggested fixes" with an h3 each.
+- Its status, risk and expected effect follow, and "Open the Actions tab". Dry-run and approval stay on that tab.
+- "Nothing changes until a person approves it." shows only while nobody has: proposed or dry-run done.
 
 ### Failed re-run
-- When the latest run ended without an answer (failed, or degraded with no hypotheses), the answer slot shows that run's failure tile first, then the earlier run's answer below it.
+- When the latest run ended without an answer (failed, or degraded with no hypotheses), the answer's band shows that run's failure first, then the earlier run's answer below it.
 - The earlier run is the newest other run that finished done or degraded, from `GET /api/incidents/{id}/investigations`, with its detail from `GET /api/investigations/{id}`. Nothing is fetched unless the latest run ended without an answer.
-- The earlier answer is the same answer tile, read-only: a first line "From the earlier run, started <IST time>", its own status tag, trust line, "Written by" and "What we don't know", and **no Review button and no review or approval controls**. Its accessible name is "Earlier answer, hypothesis 1", so it is never taken for the current answer.
-- Its chips open the drawer on the earlier run's evidence; the drawer's "Cited by" follows that run too.
-- **Everything else that still comes from an earlier run says so**, with the same words and time as the earlier answer's first line ("From the earlier run, started <IST time>", one function, `earlierRunLabel`), in 13px bold ink:
+- The earlier answer is the same answer, read-only: a first line "From the earlier run, started <IST time>", its own status tag, trust line and "Written by", and **no Review button and no review or approval controls**. Its accessible name is "Earlier answer, hypothesis 1", so it is never taken for the current answer.
+- The ground picture, the proof and "What we don't know" are the earlier run's too, each with the same line.
+- Its chips and cards open the drawer on the earlier run's evidence; the drawer's "Cited by" follows that run too.
+- **Everything else that still comes from an earlier run says so**, with the same words and time as the earlier answer's first line ("From the earlier run, started <IST time>", one function, `earlierRunLabel`), in bold ink:
   - the service map: the origin drawn is the earlier answer's service (the corrected one, if a person corrected it), with "Likely origin: From the earlier run, started …" under the graph, and the same words in the graph's `aria-label`. The topology's own origin is not drawn then: the backend takes it from the latest run's rank 1, which this run does not have. With no earlier answer, no origin is drawn.
-  - the proposed action, on the Diagnosis tab's tile, on the Actions tab's card and in its approval dialog. An action belongs to the run in its `investigation_id`; an action of an older run takes that run's start time, from the run list. An action whose `investigation_id` is missing, or is the latest run, has no label: nothing is guessed. Dry-run and approval work as before, as far as the backend allows them; the card's "Written by" is the earlier run's model.
+  - the proposed action, under "Suggested fix", on the Actions tab's card and in its approval dialog. An action belongs to the run in its `investigation_id`; an action of an older run takes that run's start time, from the run list. An action whose `investigation_id` is missing, or is the latest run, has no label: nothing is guessed. Dry-run and approval work as before, as far as the backend allows them; the card's "Written by" is the earlier run's model.
 - None of these labels shows unless the latest run ended without an answer.
 
-### Investigating tile
-- 2px dashed `line-strong` border and a "Not ready" tag. It shares the view-transition name `rt-answer` with the answer, so it morphs into it.
+### Investigating block
+- The heading "Investigating" with a dashed "Not ready" tag above it, no box. It shares the view-transition name `rt-answer` with the answer, so it morphs into it.
 - Step dots:
   - done: filled `ink-muted`
   - current: filled `cobalt`, with the label in bold ink
@@ -626,7 +660,7 @@ Each state also has a text tag in the meta row, with the same border and the sta
 
 ### Evidence chips
 - Mono at 13px and 500 weight, 24px tall, 1.5px border, 6px radius, ink text.
-- An evidence ID that is a link in a table row (the evidence tile, Signals) is 24px tall too, so it is as easy to hit as a chip.
+- An evidence ID that is a link in a table row (All the evidence, Signals) is 24px tall too, so it is as easy to hit as a chip.
 - Border by state:
   - verified: `healthy` border and a check icon
   - not verified: `line-strong` border and a warning-coloured alert icon
@@ -667,20 +701,50 @@ Each state also has a text tag in the meta row, with the same border and the sta
 ### Approve gate
 - The approve button stays disabled until the dry-run has returned and the person has typed the target's name exactly.
 - The dry-run result and the diff (`diff-bg`, removed in `diff-removed`, added in bold `diff-added`) sit above the input.
+- **The dialog** has a `sun` head with the action's title, then the diff, the target's name and the reason, and what is still missing in words. "Approve rollback" is the one `solid` button; "Don't approve" stays quiet.
 - There is no business logic in the browser. The gate reflects state the API returns.
 
 ### Action card
+Top to bottom (`ActionCard.tsx`, rules in `src/lib/actionSteps.ts`):
+
+1. **The band.** Before the end it is `sun`: what it does ("Roll back payment"), its status, risk and "Requires human approval", the expected effect, and "Nothing changes until a person approves it." while nobody has. Once it has ended:
+
+   | How it ended | Band | Shop |
+   |---|---|---|
+   | Verified | `sky` | mended and open, the crack closed |
+   | Not verified | `amber` | broken, the crack open |
+   | Failed | `coral` | broken, the crack open |
+   | Unknown | `amber` | none: nobody knows how it is |
+   | Blocked, cancelled | `fog` | none |
+
+2. **One row of steps** for its whole life: Dry-run, Approval, Running, Checking, Result. It reads only the backend's status. An approved action whose start is not known stands at Approval; a failed one at Running; a blocked or cancelled one where it was stopped. Dots, lines and `aria-current` are the step tracker's, and all five labels show at every width.
+3. **The current step**, its name as the h3: what is happening, any refusal, hold, expiry or lost answer, and one `solid` button. Block is a `line` button and Cancel a quiet one, at the right.
+4. **The parts**, two columns, one up to 900px: rationale, the action's target and parameters, the decision, the dry-run result.
+
+- **The finished band** has the landing page's shop in the app's own colours (`RepairScene.tsx`, a copy, so neither page loads the other's code). Its headline is the recovery sentence ("The services recovered: …"), then what was done, who approved it and when, the time from the first alert to verified, that this shows recovery and not that the action is why, and that the incident closes by itself (or is closed). Under the shop, a layer per service checked, the changed one at the bottom.
+- **The time from the first alert** is left out if either moment is missing, and on a replay: its alerts are from the captured telemetry and its action ran now.
+- **Not verified, unknown and failed** use the same size of band with the reason and "Next step". Never green, never the mended shop or a closed crack, whatever the status alone says.
+- **On every tab** a verified fix is one line under the incident title, "Fix verified at 18:18:44 IST", which opens the Actions tab.
 - **Who decided:** the person's name, matched by user id to the name a hypothesis review carries (`src/lib/people.ts`, shared with the Timeline): "Approved by SK (dev) at …". With no name it says when, not who: "Approved at 13 Dec 2026, 19:14:43 IST" (and "Blocked at …", "Cancelled at …"); the Timeline's line is "Rollback approved", its row's time saying when. Never an ID.
 - **While executing:** the status line says what the executor is doing (a rollback: "Rolling payment back to revision 27 and waiting for its new pods to be ready"), with "Since approval" and the elapsed time beside it in mono. The time ticks; the status line does not.
 - **While verifying:** "Time left to verify" never shows more than the whole window (`timeout_s`, else `deadline_at - started_at`). "Still blocking" lists the last failed check's problems only while `healthy_since` is not set.
-- **When verified:** a finished message at the top of the card, under its title: what was done, that the services recovered and how long they held, the time from the incident's first alert to verified (left out if either moment is missing), the check's own words, that recovery does not prove the action is why, and that the incident closes by itself about 10 minutes after its alerts stop. Not verified, unknown and failed stay in the outcome block lower down, never green.
+
+### Signals
+- One `StreetTable` per kind of evidence under a 22px title with its count; the title folds it. Kubernetes events start folded.
+- The last column is what rank 1 makes of it: "Supports", or "Against" in bold `critical-text`. The word is "Against" everywhere: here, on the proof cards, in "All the evidence" and in the drawer.
+- "Cited only" is a `line` button, `solid` while it is on.
+
+### Timeline
+- One 5px line down the page (`edge`, at night `line-strong`), times on the left in 700, each entry's headline at 19px, a day as an h3.
+- A mark per kind of event (`TimelineMark.tsx`), beside a word for the kind: a parcel for a change, the street's red "!" for an alert, a magnifier for the investigation, a person for a review, a switch for an action, a box for a check, ticked only when it passed. No mark is green.
+- Strict time order. A line says only what was known at its moment: "proposed" never says how it ended.
 
 ### Evidence drawer (non-modal)
 - A right-side overlay, `min(480px, 100vw)` wide. It is a **complementary landmark**: `<aside aria-label="Evidence detail">`.
 - **It starts below the sticky header** (`top: var(--rt-header-height)`, which TopNav publishes, 56px when unset) and runs to the bottom of the window, so the navigation and the theme switch stay visible and usable while it is open.
 - It is not modal:
   - There is no `aria-modal`, no focus trap and no click-to-close scrim.
-  - Where it is narrower than the window, the answer tile stays visible and usable beside it.
+  - Where it is narrower than the window, the answer stays visible and usable beside it.
 - **Where it is full width** (a window 480px wide or less, so phones): nothing is beside it, so `<main>` gets `inert` while it is open and loses it on close; the header is outside `<main>` and stays usable. It follows the window width while open. The page renders the drawer into `<body>` (a portal), outside `<main>`, so the drawer itself is never inert.
 - **Opening:** any evidence chip or evidence table row opens it, with the trigger getting `aria-controls` and `aria-expanded`.
   - On the first open, focus moves to the drawer title (the evidence ID, `tabindex="-1"`). It shows the global focus ring when it takes `:focus-visible` (a keyboard open), and usually none after a mouse open. The title is `self-start`, so the ring hugs the ID.
@@ -691,11 +755,10 @@ Each state also has a text tag in the meta row, with the same border and the sta
 - **Closing:** Esc (anywhere on the page) or the close button closes it and returns focus to the latest trigger.
 - **URL:** kept in sync as `?ev=E-C-001` through `history.replaceState`. Loading that URL opens the drawer on that item.
 - **Content, top to bottom:**
-  1. The ID in mono at 24px.
-  2. A meta row: Verified / Not verified / Not cited badge, type, service, time.
-  3. The full summary at 17px.
-  4. "Cited by": each claim that cites the item, with its hypothesis, a Supports badge (neutral) or a **Contradicts badge (critical tint and critical text, cross icon)**, whether the citation was verified, and the claim text.
-  5. "Raw item", by kind:
+  1. A `layer-3` head in the night values, in both themes: previous, next, count and close, the ID in mono at 34px, then the Verified / Not verified / Not cited badge, type, service and time.
+  2. The full summary at 18px. Each part below it starts with a 3px rule and a 22px heading.
+  3. "Cited by": each claim that cites the item, with its hypothesis, a Supports badge (neutral) or a **red "Against" badge (critical tint and critical text, cross icon)**, whether the citation was verified, and the claim text.
+  4. "Raw item", in mono, by kind:
      - change: key/value plus the image diff
      - k8s event: key/value
      - log cluster: key/value plus log lines
@@ -709,42 +772,41 @@ Each state also has a text tag in the meta row, with the same border and the sta
 - **Motion:** it slides in from the right over 200ms with the ease-out curve (`@starting-style` with `translateX(100%)`) and closes in 160ms. Under reduced motion it appears with no slide.
 
 ### Service map
-- An SVG with viewBox `0 18 362 234`, drawn 219px tall, anchored to the top of the tile under its heading. Node labels render at 14px: in the SVG they are 15 units scaled by 219/234.
-- The tile hugs its content and never stretches.
-- It never draws smaller than that scale, so the 15-unit labels stay 14px and the 14-unit "Likely origin" label 13px at every width. Where the tile is narrower than the graph (a 390px phone), the graph scrolls sideways inside its own `ScrollBox`; the page does not.
-- Its code is a lazy chunk. Until it loads, the tile shows its heading, filter line and the same 219px skeleton as while the topology loads, so nothing moves when the graph arrives.
+- An SVG with viewBox `0 18 362 234`, drawn 219px tall, under its heading in More detail. Node labels render at 14px: in the SVG they are 15 units scaled by 219/234.
+- It never draws smaller than that scale, so the 15-unit labels stay 14px and the 14-unit "Likely origin" label 13px at every width. Where its column is narrower than the graph (a 390px phone), the graph scrolls sideways inside its own `ScrollBox`; the page does not.
+- Its code is a lazy chunk. Until it loads, its place shows the heading, filter line and the same 219px skeleton as while the topology loads, so nothing moves when the graph arrives.
 - Nodes are filled with `tile` and have a 1.5px `line-strong` stroke when quiet.
 - **Alerting:** a 2.5px `warning` stroke.
 - **Likely origin, after the collapse:** a 3.5px `critical` stroke, `critical-tint` fill and a "Likely origin" label in `critical-text`. The error edges turn 2.5px `critical`.
 - The legend sits below the graph. The SVG has an `aria-label` describing the graph and the origin in words.
 
-### Alert storm tile
-- **While firing:** the count is shown at count size in `critical-text`, with alert rows landing one by one (time, severity icon, name, service, detail). Severity is shown by icon shape (filled square for critical, triangle for warning) as well as colour.
-- **After the collapse:** "1 incident" in ink, plus one sentence saying how many alerts from which services were grouped into which incident, and which services stayed quiet. While any of the incident's alerts still fires it says "No alerts from … so far" instead: more can still join.
-- The page reads the incident again every 5 seconds until it is resolved (the event stream sends nothing when an alert joins), so the count and the services catch up. The Inbox reads its incidents, alerts and counts every 5 seconds too; rows already shown stay, so focus and scroll stay where they are.
+### Alerts while a run is in progress
+- A `layer-3b` card with the heading "4 alerts, grouped into INC-0030. Looking for the cause.", with the real count and ID: the page is already that incident.
+- One row per alert, landing one by one (time, severity icon, name, service, detail). Severity is shown by icon shape (filled square for critical, triangle for warning) as well as colour.
+- When the answer arrives, this card becomes the ground picture (see Motion).
 
 ### Degraded banner
-- `warning-tint` fill with ink text and a warning icon, across the top of the board.
+- `warning-tint` fill with ink text and a warning icon, across the top of the answer's band.
 - It shows `degraded_reason` in plain words.
 - It is amber, never red, and never dismissable while the state holds.
 
 ### Step tracker
-A stepper in the incident header: Queued, Collecting, Scoring, Gemini, Verifying, Complete, joined by a 2px line. It is an ordered list; each step carries screen-reader text for its state, and the current one has `aria-current="step"`.
+A stepper in the incident header: Queued, Collecting, Scoring, Gemini, Verifying, Complete: 17px dots on a 5px line, labels below at 15px. The steps share the width; the last is as wide as its label. It is an ordered list; each step carries screen-reader text for its state, and the current one has `aria-current="step"`.
 
 | State | Dot | Line into the step | Label |
 |---|---|---|---|
-| Finished | filled `link` | solid `link` | `ink-muted` |
+| Finished | filled `link` | solid `link` | 600 `ink` |
 | Current | filled `link` with a ring (pulses, unless reduced motion) | solid `link`: the line is filled up to it | bold `ink` |
-| Waiting | hollow, `line-strong` ring | `line` | `ink-muted` |
+| Waiting | hollow, `line-strong` ring | the band's text colour at 20% | `ink-muted` |
 | Run complete | every dot and line filled `link` | | |
-| Failed | 16px `critical` dot with an X icon, at the step the run stopped at | solid up to it, nothing after | bold `critical-text` |
-| Degraded | Verifying is a 16px hollow ring with a minus (skipped, not done); the end is a 16px `warning` dot | dashed from Gemini on | the end reads "Degraded" |
+| Failed | `critical` dot with an X icon, at the step the run stopped at | solid up to it, nothing after | bold `critical-text` |
+| Degraded | Verifying is a hollow ring with a minus (skipped, not done); the end is a `warning` dot | dashed from Gemini on | the end reads "Degraded", bold `ink` |
 
 - Never green: the tracker reports progress, not verification.
 - A step is whole. The fill is all or nothing per step and moves only when a real step event arrives (a 300ms `ease-out` transform); there is no partial progress inside a step. A page opened on a finished run is already filled.
 - If a failed run's step is not known (the page opened after it ended), only the end is marked "Failed" and no earlier step is claimed.
 - Below 768px (so at 390px too) every dot and the line stay and only the focused step's label shows (the current step, the failed step, or the end of a finished run). The other labels stay for screen readers.
-- Dots and the filled line are `link` on the floor: at least 3:1 in both themes.
+- Dots and the filled line are `link` on `sky`: at least 3:1 in both themes.
 
 ### Theme switch
 - One 44px icon button in the header, the same quiet button as the user menu beside it: no fill at rest, an icon in the band's text colour, a faint hover fill and the focus ring.
@@ -803,7 +865,7 @@ This follows shadcn's Vite dark-mode guide (checked with Context7).
 - Focus is always visible (see Focus ring). The drawer's behaviour is described above.
 - Every control has `touch-action: manipulation` (no double-tap zoom delay), and scroll areas (scroll boxes, the drawer, dialogs, dropdowns, the tab row) contain their overscroll, so reaching an end does not scroll the page behind or swipe back.
 - Every route is a lazy chunk: the landing page, the app (its layout, Inbox, incident and 404 pages), Evaluation and Audit; the service map is one too, and React and the router have a chunk of their own, so the app's main chunk stays under 500 kB and the landing page loads none of the app. A lazy page is loaded before the router shows it, and on a first visit before the first paint, so no half-drawn page shows.
-- `prefers-reduced-motion`: the storm collapse jumps to its final state, the drawer appears without sliding, and the trust line changes without animating.
+- `prefers-reduced-motion`: the answer is there at once, the drawer appears without sliding, and the trust line changes without animating.
 - Check on the real projector before the demo. The preview's projector simulation is an approximation, not a measurement.
 
 ## Landing page
@@ -851,13 +913,13 @@ The page at `/` (`src/pages/LandingPage.tsx`), for judges and anyone seeing the 
 
 ## Do's and Don'ts
 
-- **Do** put the answer first: it is the largest tile and the only text at display size.
-- **Do** make every claim a chip with its evidence ID, and every chip open the drawer.
+- **Do** put the answer first: it is the only text at display size.
+- **Do** give every claim its evidence ID, on a proof card or a chip, and let both open the drawer.
 - **Do** show "Written by <model>" and a status tag on every AI-written block.
-- **Do** keep "What we don't know" visible inside the answer tile.
+- **Do** keep "What we don't know" visible, right after the proof.
 - **Do** use `-text` tokens for coloured text and the base tokens for strokes and icons.
 - **Don't** use green for anything outside its three places, or for any text.
-- **Don't** use white bordered tiles outside the incident board. On the street, cards are flat `layer-3` blocks on `layer-1`, and only for incidents.
+- **Don't** use white bordered tiles. Cards are flat blocks of a street colour, only for an incident on the Inbox, a citation in the proof and the alerts of a run in progress. Everything else stands on its band.
 - **Don't** add a hue for "AI". Trust is line style, and it is earned.
 - **Do** draw what the data says: a building, an alarm or a crack stands for something the text says too.
 - **Don't** draw for decoration, or show a state only in a drawing. The night moon is the one thing on the street that means nothing.
@@ -869,7 +931,7 @@ The page at `/` (`src/pages/LandingPage.tsx`), for judges and anyone seeing the 
 - **Approach:** intentional. Controls get short transitions; one moment is authored.
 - **Easing:**
   - ease-out `cubic-bezier(0.16, 1, 0.3, 1)` to enter and exit
-  - ease-in-out `cubic-bezier(0.65, 0, 0.35, 1)` to move (the tile fold, the dash closing)
+  - ease-in-out `cubic-bezier(0.65, 0, 0.35, 1)` to move (the alerts becoming the picture, the dash closing)
   - never ease-in on UI
 - **Duration:**
   - press 120ms
@@ -877,12 +939,11 @@ The page at `/` (`src/pages/LandingPage.tsx`), for judges and anyone seeing the 
   - drawer open 200ms, close 160ms
   - fold 560ms, land 520ms
   - the answer's cross-fade 200ms, inside the land
-  - alert rows staggered 60ms apart, only the first time an incident's storm is drawn: coming back to the tab does not replay it, and an alert that joins later lands at once
+  - alert rows staggered 60ms apart, only the first time an incident's alerts are drawn: coming back to the tab does not replay it, and an alert that joins later lands at once
 - **The one authored moment, storm to one answer:**
-  1. Alerts land one by one in the full-width storm tile while the count climbs in `critical-text`, the investigating tile walks its steps, and map nodes pick up the warning outline.
-  2. When the investigation reaches `done` (or `degraded`), one `document.startViewTransition` runs. The storm folds into "1 incident" at its slot (the top right), the investigating tile morphs into the answer through the shared `rt-answer` name (the two cross-fade in the first 200ms, so no text is seen twice), and rank 2 lands under the map, rising 6px as it fades in, as the alert rows do.
-  3. The origin node turns critical with its label.
-  4. About 900ms later the trust line's dashes close from proposed to evidence-verified.
+  1. The alerts land one by one on the right while the investigating block walks its steps on the left.
+  2. When the investigation reaches `done` (or `degraded`), one `document.startViewTransition` runs. The alerts become the ground picture (`rt-storm`) and the investigating block becomes the answer (`rt-answer`; the two cross-fade in the first 200ms, so no text is seen twice).
+  3. Once the answer has landed, its trust line closes from dashed to solid (`rt-trust-close`, 520ms). A status that is dashed stays dashed. It plays only for an answer that has just arrived, never on a page opened later.
 
   It is driven by the real SSE events (`investigation.step`, then `hypothesis.updated`), never by a timer in production.
 - **Landing page** (its own motion, in `src/components/landing/landing.css`; only `transform`, `opacity` and `clip-path` change, apart from the sky's colour):
@@ -891,8 +952,10 @@ The page at `/` (`src/pages/LandingPage.tsx`), for judges and anyone seeing the 
   - **The star** swells by 5% and back every 1.1s.
   - **The button:** the crack heals from the bottom up over 1.3s (`ease-in-out`); at 1.2s the two halves of the shop straighten over 700ms (`ease-out`) and the sky changes over 1s; at 1.6s the open shop fades in over 350ms. Transitions, so pressing again part-way reverses from where it is. The words change at once and are announced.
   - With reduced motion: no shake, no swelling, the crack is fully lit from the start, and the button shows its end state at once.
-- **After an approval:** the card brings its execution progress into view once, its top below the sticky header (the page's scroll padding): smooth, or instant under reduced motion. If the whole progress is already on screen below the header, the page stays still. If the person scrolls first (wheel, touch or a scroll key), it does not scroll, and it never scrolls again for that approval.
+- **After an approval:** the card brings its steps into view once, their top below the sticky header (the page's scroll padding): smooth, or instant under reduced motion. When the result arrives it brings the band that says how it ended into view the same way, once. If the target is already on screen below the header, the page stays still. If the person scrolls first (wheel, touch or a scroll key), it does not scroll. Nothing else scrolls the page for that approval.
+- **The fix is verified** while the page is open: the crack closes from the bottom up over 1.3s (`ease-in-out`), at 1.2s the shop straightens over 700ms (`ease-out`) and the sky changes over 1s, at 1.6s the open shop fades in over 350ms: the landing page's timing. Once per action, also when the result came while another tab was open. A page opened later, and reduced motion, show the end state at once.
 - **Step tracker:** its line fills over 300ms (`ease-out`, a transform) when a step event arrives, and the current dot's ring pulses gently. Neither runs under reduced motion.
+- **The ground picture:** its crack closes once, from the bottom up over 1.3s (`ease-in-out`), when the action is verified. Nothing shakes on the incident page.
 - **The street** (`street.css`; only `transform` and `clip-path` change):
   - A building shakes once, three 550ms turns, when its incident first appears in this visit, then only leans. Coming back to the Inbox does not replay it.
   - When its alerts stop it straightens once over 700ms (`ease-out`), and its crack closes from the bottom up over the same time.
@@ -905,18 +968,18 @@ The page at `/` (`src/pages/LandingPage.tsx`), for judges and anyone seeing the 
 
 | UI_RULES.md says | Becomes |
 |---|---|
-| No cards | Tiles only on the incident board (2026-12-15). **Since 2026-12-24: tiles on the incident board until it is rebuilt, and flat incident cards on the street. Decided by SK.** |
+| No cards | Tiles only on the incident board (2026-12-15). **Since 2026-12-24: no tiles. Flat cards for incidents, for proof and for the alerts of a running investigation. Decided by SK.** |
 | Dark only | Light is the default, night through the theme switch. There is no System option |
 | Nine colours | A token set with light and night values: neutrals, cobalt, link, critical, warning, healthy, each with `-text` and `-tint` roles where needed |
 | Atkinson Hyperlegible | Archivo (width axis) for UI and display, JetBrains Mono for mono |
-| 3px radius, no large radius | 18px tiles, 8px controls, 6px chips |
-| No hover transitions | Short hover and press transitions (120 to 160ms). The storm collapse and the street are the app's authored motion; the landing page has its own (see Motion) |
+| 3px radius, no large radius | 6px cards and chips, 8px controls |
+| No hover transitions | Short hover and press transitions (120 to 160ms). The storm becoming one answer, the street and the mended shop are the app's authored motion; the landing page has its own (see Motion) |
 
 These rules stay as they are:
 - Trust is shown by line style.
 - Green only for verified.
 - "Written by <model>" on every AI-written block.
-- Claims as chips.
+- Claims with their evidence ID, as cards or chips.
 - The approve gate.
 - Sentence case.
 - Mono only for raw values and IDs.
@@ -973,3 +1036,8 @@ These rules stay as they are:
 | 2026-12-24 | The app shares the landing page's look: big Archivo headings, flat colour bands, a black ground line, 5px outlines and simple drawings; dark is the same street at night. Starts with the shared parts and the Inbox (`docs/design/app-street/`) | Decided by SK. One product, one look. Replaces "Tiles only on the incident board" and "no decorative illustration". Kept: green only for verified things, 13px minimum text, 4.5:1 contrast, no gradients or glows, times in IST, and the logo never shows a crack |
 | 2026-12-24 | On the street a service shakes only while it has a firing alert in an unresolved incident, not for as long as the incident is open | Decided by SK. An incident stays open for 10 minutes after its alerts end, so the street kept shaking after the trouble had stopped |
 | 2026-12-24 | Night cobalt becomes `#86A6FF`, the same as night `link`; light ink becomes `#0C0F13`, the landing page's | From the approved designs. Both raise contrast |
+| 2026-12-24 | The incident page's header and Diagnosis tab join the street (`docs/design/app-street/incident.html`): bands instead of the 12-column tile board, the trust line under the service name instead of around a tile, the ground picture instead of "1 incident", and proof as cards | Requested as step 2A of the redesign. The trust ladder, green's three places and everything the old board showed are kept |
+| 2026-12-24 | The Inbox says "Investigation finished" instead of "answer ready", and "Closed earlier" instead of "Fixed earlier" | Requested with step 2A. The backend sets `diagnosed` after a degraded run without an answer too, and incidents also close by themselves |
+| 2026-12-24 | After a rejected or unsupported answer the service map draws no origin either | The ground picture above it has no star then; one page must not say both |
+| 2026-12-24 | The Signals, Timeline and Actions tabs, the approval dialog and the evidence drawer join the street. An action has one row of steps instead of a progress list, and opens with a band that says what it is or how it ended; a verified fix gets the landing page's shop, mended, and a line under the incident title on every tab | Requested as step 2B. The finished state was easy to miss. Adds the `amber` band and widens green's third place to the finished tag and the title line, border and check icon only |
+| 2026-12-24 | "Against" replaces "Contradicts" everywhere, and a replay says when its telemetry was captured, not when the run started | Requested with step 2B. One word for one thing; the run's start is not the time of what it read |

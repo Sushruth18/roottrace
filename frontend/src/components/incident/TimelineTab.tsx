@@ -1,5 +1,6 @@
 import { MechanismText } from '@/components/incident/CitationChip'
-import { Section, StateNote } from '@/components/layout/Section'
+import { TimelineMark } from '@/components/incident/TimelineMark'
+import { StateNote } from '@/components/layout/Section'
 import { Button } from '@/components/ui/button'
 import type { SelectEvidence } from '@/lib/openEvidence'
 import { formatIstClock } from '@/lib/time'
@@ -35,6 +36,7 @@ const KIND_LABELS: Record<TimelineEntry['kind'], string> = {
   investigation: 'Investigation',
   review: 'Review',
   action: 'Action',
+  check: 'Check',
 }
 
 /** An alert says its severity. Colour only marks a fault; the words carry the same meaning. */
@@ -44,7 +46,8 @@ function labelOf(entry: TimelineEntry): string {
 }
 
 const TONE_TEXT = { critical: 'text-critical-text', warning: 'text-warning-text' } as const
-const TONE_DOT = { critical: 'bg-critical', warning: 'bg-warning' } as const
+/** Time, mark, words. The line runs down the middle of the marks. */
+const ROW = 'grid grid-cols-[4.5rem_36px_minmax(0,1fr)] gap-x-4 max-[701px]:grid-cols-[4rem_36px_minmax(0,1fr)] max-[701px]:gap-x-2.5'
 
 export function TimelineTab({
   alerts,
@@ -66,37 +69,36 @@ export function TimelineTab({
 
   let body
   if (loading.length > 0) {
-    body = <StateNote>Loading timeline…</StateNote>
+    body = <StateNote className="py-0 text-[18px]">Loading timeline…</StateNote>
   } else if (entries.length === 0) {
     body =
       all.length > 0 && selectedService ? (
-        <div className="flex flex-col items-start gap-2">
-          <StateNote className="pb-0">
+        <div className="flex flex-col items-start gap-4">
+          <StateNote className="py-0 text-[18px]">
             No events involve <span translate="no">{selectedService}</span>.
           </StateNote>
-          <Button type="button" variant="outline" size="sm" onClick={onClearService}>
+          <Button type="button" variant="line" size="street" onClick={onClearService}>
             Show all services
           </Button>
         </div>
       ) : failed.length > 0 ? null : (
-        <StateNote>No events have been recorded for this incident yet.</StateNote>
+        <StateNote className="py-0 text-[18px]">No events have been recorded for this incident yet.</StateNote>
       )
   } else {
     body = (
-      <ol className="flex flex-col">
+      <ol className="relative flex flex-col before:absolute before:inset-y-0 before:left-[calc(4.5rem+16px+15.5px)] before:w-1.25 before:bg-edge dark:before:bg-line-strong max-[701px]:before:left-[calc(4rem+10px+15.5px)]">
         {withGaps(entries).map((row, index) => {
           if (row.type === 'day') {
             return (
-              <li key={`day-${row.date}`} className={cn('pb-1 text-[13px] font-bold text-ink-muted', index > 0 && 'pt-3')}>
-                {row.date}
+              <li key={`day-${row.date}`} className={cn(ROW, index > 0 && 'pt-4')}>
+                <span className="type-street-part col-start-3 pb-5">{row.date}</span>
               </li>
             )
           }
           if (row.type === 'gap') {
             return (
-              <li key={`gap-${index}`} className="grid grid-cols-[4.75rem_minmax(0,1fr)] gap-x-3">
-                <span aria-hidden />
-                <span className="border-l border-line py-1.5 pl-4 text-[13px] text-ink-muted italic">{row.label}</span>
+              <li key={`gap-${index}`} className={ROW}>
+                <span className="col-start-3 pb-7 text-base text-ink-muted italic">{row.label}</span>
               </li>
             )
           }
@@ -114,25 +116,28 @@ export function TimelineTab({
   }
 
   return (
-    <Section
-      title="Timeline"
-      description={loading.length === 0 && entries.length > 0 ? 'Times are IST. Each line says what was known at that moment.' : undefined}
-    >
+    <section className="flex flex-col gap-8">
+      <div className="flex flex-col gap-2.5">
+        <h2 className="type-street-heading">Timeline</h2>
+        {loading.length === 0 && entries.length > 0 ? (
+          <p className="text-[17px]">Times are IST. Each line says what was known at that moment.</p>
+        ) : null}
+      </div>
       {loading.length === 0 && failed.length > 0 ? (
-        <div className="flex flex-col items-start gap-2">
+        <div className="flex flex-col items-start gap-4">
           {failed.map((source) => (
-            <StateNote key={source.name} tone="critical" className="pb-0">
+            <StateNote key={source.name} tone="critical" className="py-0 text-[18px]">
               The {source.name} could not be loaded, so this timeline is incomplete
               {source.error instanceof Error ? `: ${source.error.message}` : '.'}
             </StateNote>
           ))}
-          <Button type="button" variant="outline" size="sm" onClick={() => failed.forEach((s) => void s.refetch())}>
+          <Button type="button" variant="line" size="street" onClick={() => failed.forEach((s) => void s.refetch())}>
             Try again
           </Button>
         </div>
       ) : null}
       {body}
-    </Section>
+    </section>
   )
 }
 
@@ -158,33 +163,30 @@ function EntryRow({
   )
 
   return (
-    <li className="grid grid-cols-[4.75rem_minmax(0,1fr)] gap-x-3">
-      <time dateTime={entry.at} className="pt-0.5 text-[13px] text-ink-muted tabular-nums">
+    <li className={cn(ROW, 'pb-7')}>
+      <time dateTime={entry.at} className="pt-1.25 text-[17px] leading-snug font-bold tabular-nums max-[701px]:text-[15px]">
         {formatIstClock(entry.at)}
       </time>
-      <div className="relative flex min-w-0 flex-col gap-0.5 border-l border-line pb-3 pl-4">
-        <span
-          aria-hidden
-          className={cn(
-            'absolute top-2 -left-[4.5px] size-2 rounded-full',
-            entry.tone ? TONE_DOT[entry.tone] : 'bg-line-strong',
-          )}
-        />
-        <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+      <TimelineMark entry={entry} />
+      <div className="flex min-w-0 flex-col gap-1 pt-1">
+        <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
           {/* The label names the kind. A headline that already starts with it ("Investigation started") needs none. */}
           {entry.headline.startsWith(labelOf(entry)) ? null : (
-            <span className={cn('text-[13px] font-bold', entry.tone ? TONE_TEXT[entry.tone] : 'text-ink-muted')}>
+            <span className={cn('text-base font-bold', entry.tone ? TONE_TEXT[entry.tone] : 'text-ink-muted')}>
               {labelOf(entry)}{' '}
             </span>
           )}
-          {text(entry.headline, cn('font-bold', entry.headline.startsWith(labelOf(entry)) && entry.tone && TONE_TEXT[entry.tone]))}
+          {text(
+            entry.headline,
+            cn('text-[19px] leading-snug font-extrabold', entry.headline.startsWith(labelOf(entry)) && entry.tone && TONE_TEXT[entry.tone]),
+          )}
         </p>
         {entry.details?.map((detail, i) => (
-          <p key={i} className="max-w-prose">
-            {text(detail, 'text-ink-muted')}
+          <p key={i} className="max-w-prose text-[17px] leading-normal">
+            {text(detail, 'text-[17px] leading-normal')}
           </p>
         ))}
-        {entry.writtenBy ? <p className="text-[13px] text-ink-muted">Written by {entry.writtenBy}</p> : null}
+        {entry.writtenBy ? <p className="text-[14px] text-ink-muted">Written by {entry.writtenBy}</p> : null}
       </div>
     </li>
   )

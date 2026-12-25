@@ -1,5 +1,5 @@
 // Run from frontend/: node --test "src/**/*.test.mjs"
-// The incident board, rendered on the S7 mock.
+// The Diagnosis tab, rendered on the S7 mock.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { after, before, test } from 'node:test'
@@ -24,9 +24,10 @@ before(async () => {
 })
 after(() => server.close())
 
-function render({ incident, investigation, topology, evidence, ...props } = {}) {
+function render({ incident, investigation, topology, evidence, actions, ...props } = {}) {
   const client = new QueryClient()
   client.setQueryData(['topology', mocks.s7IncidentId], topology ?? mocks.s7Topology)
+  if (actions) client.setQueryData(['actions', mocks.s7IncidentId], actions)
   if (evidence) {
     client.setQueryData(['evidence', mocks.s7Investigation.id, 'list', 'all', 'all'], evidence)
   }
@@ -66,8 +67,15 @@ const allAvailable = (coverage) =>
     ]),
   )
 
-/** The markup of the rank-1 answer tile. */
+/** The markup of the rank-1 answer. */
 const answer = (html) => html.slice(html.indexOf('aria-label="Hypothesis 1"')).split('</article>')[0]
+
+/** The markup of the section with this h2. */
+const under = (html, title) => {
+  const part = html.split('<section').find((s) => s.match(/<h2[^>]*>([^<]*)<\/h2>/)?.[1].replaceAll('&#x27;', "'") === title)
+  assert.ok(part, `no section "${title}"`)
+  return part.split('</section>')[0]
+}
 
 const button = (html, label) => {
   const match = [...html.matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].find(
@@ -76,15 +84,19 @@ const button = (html, label) => {
   return match && { disabled: / disabled=""/.test(match[1]) }
 }
 
-test('tiles come in the order they stack below 1100px', () => {
+test('the parts come in the order of the page', () => {
   const html = render()
   const order = [
     'aria-label="Hypothesis 1"',
-    'aria-label="Alert storm"',
+    'role="img" aria-label="From the shop front down: ',
+    '>4 alerts</b>',
+    '>The proof</h2>',
+    '>What we don&#x27;t know</h2>',
+    '>Suggested fix</h2>',
+    'aria-label="All the evidence"',
+    '>More detail</h2>',
+    'aria-label="Other possible causes"',
     'aria-label="Service map"',
-    'aria-label="Other hypotheses"',
-    'aria-label="Evidence"',
-    'aria-label="Proposed action"',
     'aria-label="Considered changes"',
     'aria-label="Investigation summary"',
     'aria-label="Gemini call log"',
@@ -94,9 +106,8 @@ test('tiles come in the order they stack below 1100px', () => {
   assert.deepEqual(at, [...at].sort((a, b) => a - b))
 })
 
-test('the storm tile says what was grouped and which services stayed quiet', () => {
+test('under the picture is what was grouped and which services stayed quiet', () => {
   const html = text(render())
-  assert.ok(html.includes('1incident'))
   assert.ok(html.includes('4 alerts from gateway, order and payment were grouped into INC-0001.'))
   assert.ok(html.includes('Auth, catalog, inventory and postgres stayed quiet.'))
 
@@ -104,15 +115,96 @@ test('the storm tile says what was grouped and which services stayed quiet', () 
   assert.ok(one.includes('1 alert from order was grouped into INC-0001.'))
 })
 
-test('the answer has a trust line, its evidence on both sides and what we do not know', () => {
-  const html = answer(render())
-  assert.ok(html.includes(`data-trust="${mocks.s7Investigation.hypotheses[0].status}"`))
-  assert.ok(text(html).includes('Rank 1 of 2'))
-  assert.match(html, /aria-label="E-T-002, contradicts, verified"/)
-  assert.ok(text(html).includes("What we don't know"))
-  assert.ok(text(html).includes(mocks.s7Investigation.uncertainty))
-  assert.ok(text(html).includes('Coverage: '))
-  assert.ok(text(html).includes('Verified share'))
+test('the answer has a trust line; its evidence on both sides and what we do not know follow', () => {
+  const html = render()
+  assert.ok(answer(html).includes(`data-trust="${mocks.s7Investigation.hypotheses[0].status}"`))
+  assert.ok(text(answer(html)).includes('Rank 1 of 2'))
+  const proof = text(under(html, 'The proof'))
+  assert.match(proof, /E-T-002TraceAgainst/)
+  assert.ok(proof.includes('Verified share'))
+  const unknowns = text(under(html, "What we don't know"))
+  assert.ok(unknowns.includes(mocks.s7Investigation.uncertainty))
+  assert.ok(unknowns.includes('Coverage: '))
+})
+
+const picture = (props) => render(props).match(/role="img" aria-label="([^"]*)"[^>]*>/)
+const starred = (html) => html.includes('data-ground-star')
+
+test('the ground picture: a layer per service, the likely origin at the bottom, and the same in words', () => {
+  const html = render()
+  assert.deepEqual([...html.matchAll(/data-layer="(\w+)"/g)].map((m) => m[1]), ['gateway', 'order', 'payment'])
+  assert.ok(starred(html))
+  assert.equal(
+    picture()[1],
+    'From the shop front down: gateway, alerting; order, alerting; payment, likely origin. One crack runs down to payment.',
+  )
+})
+
+test('the ground picture: an origin with no alert, and more than four services', () => {
+  assert.ok(picture({ incident: { services: ['order', 'gateway'] } })[1].includes('payment, likely origin, no alert.'))
+  const html = render({
+    incident: { services: ['payment', 'inventory', 'order', 'catalog', 'auth', 'gateway'], alert_count: 6 },
+  })
+  assert.equal([...html.matchAll(/data-layer=/g)].length, 4)
+  assert.ok(text(html).includes('and 2 more'))
+})
+
+test('the ground picture: corrected, rejected and unsupported answers', () => {
+  const corrected = render({ investigation: lead(CORRECTION) })
+  assert.match(corrected, /data-layer="order" data-origin="true"/)
+  assert.ok(text(corrected).includes('Corrected origin'))
+  for (const status of ['human_rejected', 'unsupported']) {
+    const html = render({ investigation: lead({ status }) })
+    assert.ok(!starred(html), `${status}: no star`)
+    assert.doesNotMatch(html, /data-origin/)
+    assert.match(html, /role="img" aria-label="[^"]*No likely origin\."/)
+    assert.doesNotMatch(mapOf(html), /data-look="origin"/, `${status}: the service map says the same`)
+  }
+})
+
+test('the ground picture: a verified action on the origin closes the crack', () => {
+  const action = {
+    ...mocks.s7ProposedAction,
+    status: 'verified',
+    verified_at: '2026-11-30T10:30:00Z',
+    verification: { outcome: 'verified' },
+  }
+  const html = render({ actions: [action] })
+  assert.match(html, /role="img"[^>]*data-healed="true"/)
+  assert.match(html, /aria-label="[^"]*The crack down to payment is closed\."/)
+  assert.ok(text(html).includes('The crack is closed: the fix on payment ran and passed its checks.'))
+  assert.doesNotMatch(render({ actions: [{ ...action, status: 'executed' }] }), /data-healed/)
+})
+
+test('the suggested fix has a plain title for the four known actions, and today\'s wording for any other', () => {
+  const first = mocks.s7ProposedAction
+  const titles = {
+    rollback_deployment: 'Suggested fix: roll back payment',
+    restart_deployment: 'Suggested fix: restart payment',
+    scale_deployment: 'Suggested fix: scale payment',
+    revert_configmap: 'Suggested fix: revert the config of payment',
+  }
+  for (const [action_id, title] of Object.entries(titles)) {
+    assert.ok(render({ actions: [{ ...first, action_id }] }).includes(`>${title}</h2>`), title)
+  }
+  const other = render({ actions: [{ ...first, action_id: 'drain_node' }] })
+  assert.ok(other.includes('>Suggested fix</h2>'))
+  assert.ok(other.includes('>Drain node on payment</h3>'))
+
+  const two = render({ actions: [first, { ...first, id: 'ACT-9', action_id: 'restart_deployment' }] })
+  assert.ok(two.includes('>Suggested fixes</h2>'))
+  assert.ok(two.includes('>Roll back payment</h3>') && two.includes('>Restart payment</h3>'))
+  assert.ok(text(render({ actions: [] })).includes('No remediation action has been proposed for this incident yet.'))
+  assert.ok(text(render()).includes('Loading actions…'))
+})
+
+test('"Nothing changes until a person approves it." only while nobody has', () => {
+  const says = (status) =>
+    text(render({ actions: [{ ...mocks.s7ProposedAction, status }] })).includes('Nothing changes until a person approves it.')
+  for (const status of ['proposed', 'dry_run_done']) assert.ok(says(status), status)
+  for (const status of ['approved', 'executing', 'executed', 'verified', 'verification_failed', 'blocked', 'cancelled', 'failed']) {
+    assert.ok(!says(status), status)
+  }
 })
 
 test('an item that both supports and contradicts the answer says so in the table', () => {
@@ -137,11 +229,10 @@ test('an item that both supports and contradicts the answer says so in the table
       },
     ],
   })
-  const table = html.slice(html.indexOf('aria-label="Evidence"'))
-  assert.ok(text(table.split('</section>')[0]).includes('Supports, contradicts'))
+  const table = html.slice(html.indexOf('aria-label="All the evidence"'))
+  assert.ok(text(table.split('</section>')[0]).includes('Supports, against'))
   // Nor may the paragraph mark it as verified support.
-  const prose = answer(html).split('Supporting evidence')[0]
-  assert.match(prose, /aria-label="E-L-001, contradicts"/)
+  assert.match(answer(html), /aria-label="E-L-001, contradicts"/)
 })
 
 test('a considered change is a plain reference: no check, no green, no verification wording', () => {
@@ -158,7 +249,7 @@ test('a considered change is a plain reference: no check, no green, no verificat
 })
 
 test('the coverage table starts closed behind a one-line summary; the unknowns stay in view', () => {
-  const html = answer(render())
+  const html = under(render(), "What we don't know")
   const details = html.match(/<details[^>]*>(?:(?!<\/details>)[\s\S])*Coverage:[\s\S]*?<\/details>/)[0]
   assert.doesNotMatch(details.match(/<details[^>]*>/)[0], /\sopen/, 'closed by default')
   assert.match(text(details.match(/<summary[\s\S]*?<\/summary>/)[0]), /^Coverage: \d+ gaps?$/)
@@ -169,7 +260,10 @@ test('the coverage table starts closed behind a one-line summary; the unknowns s
     assert.ok(text(open).includes(heading), heading)
   }
 
-  const none = answer(render({ investigation: { coverage: allAvailable(mocks.s7Investigation.coverage) } }))
+  const none = under(
+    render({ investigation: { coverage: allAvailable(mocks.s7Investigation.coverage) } }),
+    "What we don't know",
+  )
   assert.match(text(none.match(/<summary[\s\S]*?Coverage:[\s\S]*?<\/summary>/)[0]), /Coverage: all signals available/)
 })
 
@@ -186,10 +280,10 @@ const evidenceRows = (count) =>
     source_url: null,
   }))
 
-/** The Evidence tile's markup, and how many data rows it has. */
+/** The evidence table's markup, and how many data rows it has. */
 function evidenceTile(props) {
   const html = render(props)
-  const tile = html.slice(html.indexOf('aria-label="Evidence"')).split('</section>')[0]
+  const tile = html.slice(html.indexOf('aria-label="All the evidence"')).split('</section>')[0]
   const body = tile.match(/<tbody[\s\S]*<\/tbody>/)?.[0] ?? ''
   return { tile, rows: [...body.matchAll(/<tr[ >]/g)].length }
 }
@@ -227,12 +321,6 @@ test('an open item that is hidden opens the list; a visible one leaves it closed
 
   const unknown = evidenceTile({ evidence: evidenceRows(48), selectedEvidenceId: 'E-L-099' })
   assert.equal(unknown.rows, 12, 'an ID that is in no row changes nothing')
-})
-
-test('the action tile does not stretch beside a long table', () => {
-  const html = render({ evidence: evidenceRows(48) })
-  const tile = html.match(/<section aria-label="Proposed action" class="([^"]*)"/)[1]
-  assert.match(tile, /(^| )self-start( |$)/)
 })
 
 test('a corrected answer shows the correction and strikes through the original', () => {
@@ -293,7 +381,7 @@ test('the summary says it was written before a correction', () => {
   assert.ok(!text(render({ investigation: { hypotheses: second } })).includes(NOTE))
 })
 
-test('the review block is ordinary content at the end of the answer tile, sticky at no width', () => {
+test('the review block is ordinary content at the end of the answer, sticky at no width', () => {
   const html = render({ investigation: lead({ allowed_verdicts: undefined }) })
   const tile = answer(html)
   // No position utility pins anything in the board, bare or behind a breakpoint.
@@ -304,7 +392,7 @@ test('the review block is ordinary content at the end of the answer tile, sticky
   // It rests at the tile's bottom, and nothing else in the tile comes after it.
   const block = tile.match(/<div data-review-block[^>]*class="([^"]*)"|<div class="([^"]*)"[^>]*data-review-block/)
   assert.match((block?.[1] ?? block?.[2]) ?? '', /(^| )mt-auto( |$)/)
-  assert.ok(tile.indexOf('data-review-block') > tile.indexOf('Supporting evidence'))
+  assert.ok(tile.indexOf('data-review-block') > tile.indexOf('Rank 1 of 2'))
 })
 
 test('the "Review" button is in the Rank row only while review controls exist', () => {
@@ -343,24 +431,27 @@ test('filtering to a service without the answer keeps the map and offers a way b
   assert.ok(text(html).includes('The rank 1 answer is not about catalog.'))
   assert.ok(button(html, 'Show all hypotheses'))
   assert.ok(html.includes('aria-label="Service map"'))
-  assert.ok(html.includes('aria-label="Other hypotheses"'))
+  assert.ok(html.includes('aria-label="Other possible causes"'))
   assert.match(html, /aria-label="Filter by catalog" aria-pressed="true"/)
 })
 
 test('a running investigation holds the answer slot without claiming a finding', () => {
   const html = text(render({ investigation: { status: 'scoring', hypotheses: [] } }))
+  assert.ok(html.includes('4 alerts, grouped into INC-0001. Looking for the cause.'))
+  assert.ok(!html.includes('not yet one incident'))
   assert.ok(html.includes('Not ready'))
   assert.ok(html.includes('Nothing here is a finding yet.'))
   assert.ok(!html.includes('No hypotheses generated yet.'))
 })
 
-test('without an investigation the storm and map still show', () => {
+test('without an investigation the picture, the grouping sentence and the map still show', () => {
   const html = render({ investigation: null })
   assert.ok(text(html).includes('No investigation yet'))
-  assert.ok(html.includes('aria-label="Alert storm"'))
+  assert.match(html, /role="img" aria-label="[^"]*No likely origin\."/)
+  assert.ok(text(html).includes('were grouped into INC-0001.'))
   assert.ok(html.includes('aria-label="Service map"'))
-  // With no evidence beside it, the action tile takes the whole row.
-  assert.match(html, /<section aria-label="Proposed action" class="[^"]*col-\[1\/13\]/)
+  // With no unknowns beside it, the suggested fix has the whole width (street.css: a second half makes two columns).
+  assert.equal([...html.matchAll(/street-half /g)].length, 1)
 })
 
 test('every service is a focusable filter button, unknown ones included', () => {

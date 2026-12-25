@@ -10,10 +10,11 @@ import { ReviewBar } from '@/components/incident/ReviewBar'
 import { StatusTag, TrustLine } from '@/components/incident/TrustLine'
 import { FieldLabel } from '@/components/layout/Section'
 import { useAiTimes } from '@/lib/aiTextTimes'
+import { citationsOf } from '@/lib/citations'
 import { goToReviewBlock, hasReviewControls } from '@/lib/reviewBlock'
 import { capitalize, humanize } from '@/lib/statusStyles'
 import { formatIstDateTime } from '@/lib/time'
-import { TRUST_LINES, answerOf, type Answer } from '@/lib/trustLine'
+import { ANSWER_LINES, TRUST_LINES, answerOf, type Answer } from '@/lib/trustLine'
 import { splitLede } from '@/lib/ledeSplit'
 import { hasUnlistedChip } from '@/lib/unlistedChip'
 import { cn } from '@/lib/utils'
@@ -36,7 +37,7 @@ interface HypothesisProps {
 
 export function WrittenBy({ model }: { model: string | null }) {
   return (
-    <span className="text-[13px] text-ink-muted">
+    <span className="text-[15px] text-ink-muted">
       {model ? `Written by ${model}` : 'Model not reported'}
     </span>
   )
@@ -56,7 +57,7 @@ const categoryName = (category: string) => capitalize(humanize(category))
 
 function Breakdown({ breakdown }: { breakdown: ConfidenceBreakdown | null }) {
   if (!breakdown) {
-    return <p className="text-sm text-ink-muted">Confidence breakdown not reported by backend</p>
+    return <p className="text-base text-ink-muted">Confidence breakdown not reported by backend</p>
   }
   const percent = (share: number) => `${Math.round(share * 100)}%`
   const rows = [
@@ -67,11 +68,11 @@ function Breakdown({ breakdown }: { breakdown: ConfidenceBreakdown | null }) {
     ["Model's own label", breakdown.model_label],
   ]
   return (
-    <dl aria-label="Confidence breakdown" className="flex flex-wrap gap-x-6 gap-y-2">
+    <dl aria-label="Confidence breakdown" className="flex flex-wrap gap-x-8 gap-y-3">
       {rows.map(([label, value]) => (
         <div key={label}>
-          <dt className="text-[13px] text-ink-muted">{label}</dt>
-          <dd className="text-[15px] font-bold text-ink">{value}</dd>
+          <dt className="text-[14px] text-ink-muted">{label}</dt>
+          <dd className="text-[17px] font-bold text-ink">{value}</dd>
         </div>
       ))}
     </dl>
@@ -110,13 +111,13 @@ function CitationList({
         {title} ({citations.length})
       </FieldLabel>
       {citations.length === 0 ? (
-        <p className="text-sm text-ink-muted">{empty}</p>
+        <p className="text-base text-ink-muted">{empty}</p>
       ) : (
         <ul id={listId} className="flex flex-col gap-1.5">
           {shown.map((citation) => (
             <li
               key={`${citation.evidence_id}-${citation.claim}`}
-              className="flex items-baseline gap-2.5 text-[15px] leading-[1.4]"
+              className="flex items-baseline gap-2.5 text-base leading-[1.4]"
             >
               <CitationChip
                 evidenceId={citation.evidence_id}
@@ -136,7 +137,7 @@ function CitationList({
           aria-expanded={all}
           aria-controls={listId}
           onClick={() => setAll((open) => !open)}
-          className="self-start rounded-control px-1.5 py-0.5 text-[13px] font-bold text-link underline-offset-4 hover:underline"
+          className="self-start rounded-control px-1.5 py-0.5 text-[14px] font-bold text-link underline-offset-4 hover:underline"
         >
           {all ? `Show first ${collapseAfter}` : `Show all ${citations.length}`}
         </button>
@@ -145,69 +146,211 @@ function CitationList({
   )
 }
 
-/** Citations the checker knows about, and how each ID in the prose should look. */
-function citationsOf(hypothesis: HypothesisView, validEvidenceIds: ReadonlySet<string>) {
-  const known = (c: VerifiedCitation) =>
-    validEvidenceIds.has(c.evidence_id) && c.verification !== 'hallucinated'
-  const supporting = hypothesis.supporting_evidence.filter(known)
-  const contradicting = hypothesis.contradicting_evidence.filter(known)
-
-  const verificationById = new Map<string, CitationVerification>()
-  // An ID on both sides reads as the contradiction in the prose: never green there.
-  for (const c of [...supporting, ...contradicting]) {
-    if (!verificationById.has(c.evidence_id) || c.verification === 'contradicted') {
-      verificationById.set(c.evidence_id, c.verification)
-    }
-  }
-  return { supporting, contradicting, verificationById }
+/** The confidence breakdown, why it is a cause, and what would confirm it. */
+export function WhyBelieved({
+  hypothesis,
+  validEvidenceIds,
+  onSelectEvidence,
+  noteShown = false,
+}: Omit<HypothesisProps, 'model' | 'incidentId'> & {
+  /** The dashed chips are already explained above. */
+  noteShown?: boolean
+}) {
+  const { verificationById } = citationsOf(hypothesis, validEvidenceIds)
+  return (
+    <>
+      <Breakdown breakdown={hypothesis.confidence_breakdown} />
+      <div className="grid gap-x-10 gap-y-4 sm:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-1">
+          <FieldLabel>Why cause, not correlation</FieldLabel>
+          {hypothesis.causality_note ? (
+            <>
+              <MechanismText
+                text={hypothesis.causality_note}
+                validEvidenceIds={validEvidenceIds}
+                verificationById={verificationById}
+                onSelectEvidence={onSelectEvidence}
+                className="max-w-[60ch] text-base"
+              />
+              {!noteShown && hasUnlistedChip(hypothesis.causality_note, validEvidenceIds, verificationById) ? (
+                <UnlistedChipNote />
+              ) : null}
+            </>
+          ) : (
+            <p className="text-base text-ink-muted">Not reported by backend</p>
+          )}
+        </div>
+        <div className="flex min-w-0 flex-col gap-1">
+          <FieldLabel>Confirm by</FieldLabel>
+          <p className="max-w-[60ch] text-base wrap-anywhere text-ink">
+            {hypothesis.confirm_by ?? 'Not reported by backend'}
+          </p>
+        </div>
+      </div>
+    </>
+  )
 }
 
-/** The lede, then why it is believed; shared by the answer tile and the rank 2+ rows. */
+/** What a person said about it, when somebody has. */
+function ResponderReview({ hypothesis }: { hypothesis: HypothesisView }) {
+  if (!hypothesis.review && !hypothesis.review_note && !hypothesis.corrected_service) return null
+  return (
+    <div className="flex flex-col gap-1 border-l-3 border-ink-muted pl-4 text-base">
+      <p className="font-bold text-ink">Responder review</p>
+      {hypothesis.review ? (
+        <p className="text-[14px] text-ink-muted">
+          {hypothesis.review.user.name} at {formatIstDateTime(hypothesis.review.at)}
+        </p>
+      ) : null}
+      {hypothesis.corrected_service || hypothesis.corrected_category ? (
+        <p className="text-ink-muted">
+          Corrected to {hypothesis.corrected_service ?? 'unknown service'},{' '}
+          {hypothesis.corrected_category ? humanize(hypothesis.corrected_category) : 'unknown category'}
+        </p>
+      ) : null}
+      {hypothesis.review_note ? (
+        <p className="max-w-prose wrap-anywhere text-ink">{hypothesis.review_note}</p>
+      ) : null}
+    </div>
+  )
+}
+
+/** The answer: the rank-1 hypothesis on its dark band. What supports it is in the proof below (Proof.tsx). */
+export function HypothesisCard({
+  incidentId,
+  hypothesis,
+  model,
+  total,
+  validEvidenceIds,
+  onSelectEvidence,
+  readOnly = false,
+  closing = false,
+  label,
+  heading,
+}: HypothesisProps & {
+  total: number
+  /** An earlier run's answer, kept for reference: no Review button and no review controls. */
+  readOnly?: boolean
+  /** It has just arrived: its trust line closes once. */
+  closing?: boolean
+  /** The answer's accessible name; "Hypothesis <rank>" by default. */
+  label?: string
+  /** A line above the answer, such as which run it is from. */
+  heading?: React.ReactNode
+}) {
+  const answer: Answer = answerOf(hypothesis)
+  const { status } = hypothesis
+  const muted = TRUST_LINES[status].mutedText
+  const article = useRef<HTMLElement>(null)
+  const { verificationById } = citationsOf(hypothesis, validEvidenceIds)
+  const text = { validEvidenceIds, verificationById, onSelectEvidence }
+  const split = splitLede(hypothesis.mechanism)
+  const lede = cn('max-w-[27em] text-[20px] leading-normal', muted && 'text-ink-muted')
+
+  return (
+    <article
+      ref={article}
+      aria-label={label ?? `Hypothesis ${hypothesis.rank}`}
+      data-status={status}
+      className="@container flex min-w-0 flex-col gap-4.5"
+    >
+      {heading}
+
+      <div>
+        <p className="text-[22px] leading-[1.4] font-bold text-ink">{ANSWER_LINES[status]}</p>
+        <div className="flex flex-wrap items-end gap-x-5 gap-y-2">
+          {/* As wide as the name, which stands on its trust line. */}
+          <div className="min-w-0">
+            <h2
+              translate="no"
+              className={cn(
+                'type-display pb-2 wrap-anywhere',
+                muted ? 'text-ink-muted' : status === 'unsupported' ? 'text-ink' : 'text-glow',
+              )}
+            >
+              {answer.service}
+            </h2>
+            <TrustLine status={status} closing={closing} />
+          </div>
+          {answer.struckService ? (
+            <Struck className="text-[28px] wrap-anywhere">{answer.struckService}</Struck>
+          ) : null}
+        </div>
+        <p className="mt-4 text-[20px] leading-[1.4] font-bold text-ink">
+          <span>{categoryName(answer.category)}</span>
+          {answer.struckCategory ? (
+            <>
+              {' '}
+              <Struck className="text-[17px]">{categoryName(answer.struckCategory)}</Struck>
+            </>
+          ) : null}
+          . <span>{capitalize(hypothesis.confidence)} confidence</span>.
+        </p>
+      </div>
+
+      {split ? (
+        // The first sentence is the lede; the rest follows in full at body size.
+        <div className="flex flex-col gap-2">
+          <MechanismText {...text} text={split.first} className={lede} />
+          <MechanismText
+            {...text}
+            text={split.rest}
+            className={cn('max-w-[62ch] text-base leading-normal', muted && 'text-ink-muted')}
+          />
+        </div>
+      ) : (
+        <MechanismText {...text} text={hypothesis.mechanism} className={lede} />
+      )}
+      {hasUnlistedChip(hypothesis.mechanism, validEvidenceIds, verificationById) ? (
+        <UnlistedChipNote className="-mt-2" />
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[15px] text-ink">
+        <StatusTag status={status} />
+        <span>
+          Rank {hypothesis.rank} of {total}
+        </span>
+        <WrittenBy model={model} />
+        {!readOnly && hasReviewControls(hypothesis) ? (
+          <button
+            type="button"
+            onClick={() => goToReviewBlock(article.current)}
+            className="rounded-control px-1.5 py-0.5 font-bold text-link underline-offset-4 hover:underline"
+          >
+            Review
+          </button>
+        ) : null}
+      </div>
+
+      <ResponderReview hypothesis={hypothesis} />
+
+      {readOnly ? null : (
+        <ReviewBar key={hypothesis.id} incidentId={incidentId} hypothesis={hypothesis} last />
+      )}
+    </article>
+  )
+}
+
+/** Everything about a rank 2+ hypothesis, in its opened row. */
 function HypothesisBody({
   hypothesis,
   validEvidenceIds,
   onSelectEvidence,
-  large,
-}: Omit<HypothesisProps, 'model' | 'incidentId'> & { large: boolean }) {
+}: Omit<HypothesisProps, 'model' | 'incidentId'>) {
   const { supporting, contradicting, verificationById } = citationsOf(hypothesis, validEvidenceIds)
-  const muted = TRUST_LINES[hypothesis.status].mutedText
-  const text = { validEvidenceIds, verificationById, onSelectEvidence }
   // One note, under the first paragraph that has a dashed chip.
-  const ledeUnlisted = hasUnlistedChip(hypothesis.mechanism, validEvidenceIds, verificationById)
-  // Only the answer tile has a lede to split.
-  const split = large ? splitLede(hypothesis.mechanism) : null
-  const causalityUnlisted =
-    !ledeUnlisted && hasUnlistedChip(hypothesis.causality_note, validEvidenceIds, verificationById)
+  const unlisted = hasUnlistedChip(hypothesis.mechanism, validEvidenceIds, verificationById)
 
   return (
     <div className="flex flex-col gap-4">
-      {split ? (
-        // The first sentence is the lede; the rest follows in full at body size.
-        <div className="flex flex-col gap-1.5">
-          <MechanismText
-            {...text}
-            text={split.first}
-            className={cn('max-w-[62ch] text-[20px] leading-[1.45] font-[450]', muted && 'text-ink-muted')}
-          />
-          <MechanismText
-            {...text}
-            text={split.rest}
-            className={cn('max-w-[70ch] text-[15px] leading-normal', muted && 'text-ink-muted')}
-          />
-        </div>
-      ) : (
-        <MechanismText
-          {...text}
-          text={hypothesis.mechanism}
-          className={cn(
-            large
-              ? 'max-w-[62ch] text-[20px] leading-[1.45] font-[450]'
-              : 'max-w-prose text-[15px]',
-            muted && 'text-ink-muted',
-          )}
-        />
-      )}
-      {ledeUnlisted ? <UnlistedChipNote className="-mt-2" /> : null}
+      <MechanismText
+        text={hypothesis.mechanism}
+        validEvidenceIds={validEvidenceIds}
+        verificationById={verificationById}
+        onSelectEvidence={onSelectEvidence}
+        className={cn('max-w-prose text-base', TRUST_LINES[hypothesis.status].mutedText && 'text-ink-muted')}
+      />
+      {unlisted ? <UnlistedChipNote className="-mt-2" /> : null}
 
       <CitationList
         title="Supporting evidence"
@@ -226,145 +369,14 @@ function HypothesisBody({
           onSelectEvidence={onSelectEvidence}
         />
       ) : null}
-
-      <Breakdown breakdown={hypothesis.confidence_breakdown} />
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-1">
-          <FieldLabel>Why cause, not correlation</FieldLabel>
-          {hypothesis.causality_note ? (
-            <>
-              <MechanismText {...text} text={hypothesis.causality_note} />
-              {causalityUnlisted ? <UnlistedChipNote /> : null}
-            </>
-          ) : (
-            <p className="text-sm text-ink-muted">Not reported by backend</p>
-          )}
-        </div>
-        <div className="flex min-w-0 flex-col gap-1">
-          <FieldLabel>Confirm by</FieldLabel>
-          <p className="text-sm wrap-anywhere text-ink">
-            {hypothesis.confirm_by ?? 'Not reported by backend'}
-          </p>
-        </div>
-      </div>
-
-      {hypothesis.review || hypothesis.review_note || hypothesis.corrected_service ? (
-        <div className="flex flex-col gap-1 border-l-2 border-ink-muted pl-4 text-sm">
-          <p className="font-bold text-ink">Responder review</p>
-          {hypothesis.review ? (
-            <p className="text-[13px] text-ink-muted">
-              {hypothesis.review.user.name} at {formatIstDateTime(hypothesis.review.at)}
-            </p>
-          ) : null}
-          {hypothesis.corrected_service || hypothesis.corrected_category ? (
-            <p className="text-ink-muted">
-              Corrected to {hypothesis.corrected_service ?? 'unknown service'},{' '}
-              {hypothesis.corrected_category
-                ? humanize(hypothesis.corrected_category)
-                : 'unknown category'}
-            </p>
-          ) : null}
-          {hypothesis.review_note ? (
-            <p className="max-w-prose wrap-anywhere text-ink">{hypothesis.review_note}</p>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
-/** The answer: the rank-1 hypothesis, the largest tile, outlined by its trust line. */
-export function HypothesisCard({
-  incidentId,
-  hypothesis,
-  model,
-  total,
-  validEvidenceIds,
-  onSelectEvidence,
-  readOnly = false,
-  label,
-  heading,
-  children,
-}: HypothesisProps & {
-  total: number
-  /** An earlier run's answer, kept for reference: no Review button and no review controls. */
-  readOnly?: boolean
-  /** The tile's accessible name; "Hypothesis <rank>" by default. */
-  label?: string
-  /** A line above the meta row, such as which run this answer is from. */
-  heading?: React.ReactNode
-  children?: React.ReactNode
-}) {
-  const answer: Answer = answerOf(hypothesis)
-  const muted = TRUST_LINES[hypothesis.status].mutedText
-  const tile = useRef<HTMLElement>(null)
-
-  return (
-    <article
-      ref={tile}
-      aria-label={label ?? `Hypothesis ${hypothesis.rank}`}
-      data-status={hypothesis.status}
-      className="relative flex h-full min-w-0 flex-col gap-4 rounded-tile bg-tile p-6"
-    >
-      <TrustLine status={hypothesis.status} />
-
-      {heading}
-
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="text-[13px] font-bold text-ink">
-          Rank {hypothesis.rank} of {total}
-        </span>
-        <StatusTag status={hypothesis.status} />
-        <WrittenBy model={model} />
-        {!readOnly && hasReviewControls(hypothesis) ? (
-          <button
-            type="button"
-            onClick={() => goToReviewBlock(tile.current)}
-            className="ml-auto rounded-control px-1.5 py-0.5 text-[13px] font-bold text-link underline-offset-4 hover:underline"
-          >
-            Review
-          </button>
-        ) : null}
-      </div>
-
-      <div className="-mt-1 flex flex-wrap items-end gap-x-5 gap-y-1">
-        <h2
-          translate="no"
-          className={cn('type-display min-w-0 wrap-anywhere', muted ? 'text-ink-muted' : 'text-ink')}
-        >
-          {answer.service}
-        </h2>
-        {answer.struckService ? (
-          <Struck className="text-[28px] wrap-anywhere">{answer.struckService}</Struck>
-        ) : null}
-        <p className="text-[17px] font-bold text-ink">
-          {categoryName(answer.category)}
-          {answer.struckCategory ? (
-            <>
-              {' '}
-              <Struck className="text-[15px]">{categoryName(answer.struckCategory)}</Struck>
-            </>
-          ) : null}
-          <span className="block text-[15px] font-normal text-ink-muted">
-            {capitalize(hypothesis.confidence)} confidence
-          </span>
-        </p>
-      </div>
-
-      <HypothesisBody
+      <WhyBelieved
         hypothesis={hypothesis}
         validEvidenceIds={validEvidenceIds}
         onSelectEvidence={onSelectEvidence}
-        large
+        noteShown={unlisted}
       />
-
-      {children}
-
-      {readOnly ? null : (
-        <ReviewBar key={hypothesis.id} incidentId={incidentId} hypothesis={hypothesis} last />
-      )}
-    </article>
+      <ResponderReview hypothesis={hypothesis} />
+    </div>
   )
 }
 
@@ -381,7 +393,7 @@ export function HypothesisRow({
   return (
     <li>
       <details className="group">
-        <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3.5 gap-y-2 py-2 text-[15px] [&::-webkit-details-marker]:hidden">
+        <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3.5 gap-y-2 py-3 text-base [&::-webkit-details-marker]:hidden">
           <ChevronRightIcon
             className="size-4 shrink-0 text-ink-muted group-open:rotate-90"
             aria-hidden
@@ -404,7 +416,6 @@ export function HypothesisRow({
             hypothesis={hypothesis}
             validEvidenceIds={validEvidenceIds}
             onSelectEvidence={onSelectEvidence}
-            large={false}
           />
           <ReviewBar key={hypothesis.id} incidentId={incidentId} hypothesis={hypothesis} />
         </div>

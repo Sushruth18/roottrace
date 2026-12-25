@@ -1,4 +1,4 @@
-// The answer tile's order and what it collapses (DESIGN.md, Answer tile), the dashed-chip note,
+// The answer's order, the proof below it and what it collapses (DESIGN.md, The answer), the dashed-chip note,
 // and the read-only card that keeps an earlier run's answer on the page.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
 import { HypothesisCard, HypothesisRow } from '@/components/incident/HypothesisCard'
+import { Proof } from '@/components/incident/Proof'
 import { s7Investigation } from '@/mocks/s7'
 import type { HypothesisView, VerifiedCitation } from '@/types/api'
 
@@ -13,47 +14,49 @@ const lead = s7Investigation.hypotheses.find((h) => h.rank === 1) as HypothesisV
 const valid = new Set(s7Investigation.evidence_ids)
 const NOTE = /cited in the text but not listed as supporting evidence/
 
-function mount(fields: Partial<HypothesisView> = {}, props: { readOnly?: boolean; children?: React.ReactNode } = {}) {
+function mount(fields: Partial<HypothesisView> = {}, props: { readOnly?: boolean } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const hypothesis = { ...lead, allowed_verdicts: undefined, ...fields }
   return render(
     <QueryClientProvider client={client}>
       <HypothesisCard
         incidentId="INC-0001"
-        hypothesis={{ ...lead, allowed_verdicts: undefined, ...fields }}
+        hypothesis={hypothesis}
         model="gemini-test"
         total={2}
         validEvidenceIds={valid}
         onSelectEvidence={() => {}}
         readOnly={props.readOnly}
-      >
-        {props.children}
-      </HypothesisCard>
+      />
+      <Proof hypothesis={hypothesis} validEvidenceIds={valid} onSelectEvidence={() => {}} />
     </QueryClientProvider>,
   )
 }
 
 const tile = () => screen.getByRole('article', { name: /^Hypothesis 1/ })
-const list = (name: RegExp) => {
-  const label = within(tile()).getByText(name)
-  return label.closest('div')?.querySelector('ul') as HTMLUListElement
-}
+const proof = () => screen.getByRole('region', { name: 'The proof' })
+const cards = () => within(proof()).getAllByRole('listitem')
+const against = () => cards().filter((card) => within(card).queryByText('Against'))
 const cite = (id: string, claim: string): VerifiedCitation => ({
   evidence_id: id as VerifiedCitation['evidence_id'],
   claim,
   verification: 'verified',
 })
 
-describe('the answer tile, top to bottom', () => {
+describe('the answer and its proof, top to bottom', () => {
   it('puts service, cause and confidence, then the explanation, then the first evidence before the breakdown', () => {
     mount()
     const order = [
+      within(tile()).getByText('It most likely started in'),
       within(tile()).getByRole('heading', { level: 2, name: 'payment' }),
       within(tile()).getByText('Deployment regression'),
       within(tile()).getByText('High confidence'),
       within(tile()).getByText(/^Payment 1\.5\.0 mishandles/),
-      within(tile()).getByText(/^Supporting evidence/),
-      within(list(/^Supporting evidence/)).getAllByRole('listitem')[0],
-      tile().querySelector('dl[aria-label="Confidence breakdown"]') as HTMLElement,
+      within(proof()).getByRole('heading', { level: 2, name: 'The proof' }),
+      cards()[0],
+      proof().querySelector('dl[aria-label="Confidence breakdown"]') as HTMLElement,
+      within(proof()).getByText('Why cause, not correlation'),
+      within(proof()).getByText('Confirm by'),
     ]
     for (let i = 1; i < order.length; i++) {
       const follows = order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING
@@ -61,42 +64,69 @@ describe('the answer tile, top to bottom', () => {
     }
   })
 
-  it('uses the tighter 24px padding', () => {
-    mount()
-    expect(tile().className).toMatch(/\bp-6\b/)
-    expect(tile().className).not.toMatch(/\bp-8\b/)
+  it.each<[HypothesisView['status'], string]>([
+    ['proposed', 'It most likely started in'],
+    ['evidence_verified', 'It most likely started in'],
+    ['confirmed_by_remediation', 'It most likely started in'],
+    ['remediation_inconclusive', 'It most likely started in'],
+    ['human_confirmed', 'A person confirmed it started in'],
+    ['human_corrected', 'A person corrected it to'],
+    ['human_rejected', 'A person rejected this answer'],
+    ['unsupported', 'Not enough proof for'],
+  ])('%s: "%s"', (status, line) => {
+    mount({ status })
+    expect(tile().querySelector('p')?.textContent).toBe(line)
+    // The trust line is under the name, with the state's own style.
+    const name = within(tile()).getByRole('heading', { level: 2 })
+    expect(name.nextElementSibling?.getAttribute('data-trust')).toBe(status)
+  })
+
+  it('keeps the old service struck through beside a corrected one', () => {
+    mount({ status: 'human_corrected', corrected_service: 'order' })
+    expect(within(tile()).getByRole('heading', { level: 2 }).textContent).toBe('order')
+    expect(tile().querySelector('s')?.textContent).toBe("Model's original: payment")
   })
 })
 
-describe('supporting evidence', () => {
-  it('shows the first 3 of 5, with "Show all 5"', async () => {
+describe('the proof', () => {
+  it('shows the first 3 of 5 supporting, with "Show all 5"', async () => {
     mount()
-    expect(within(list(/^Supporting evidence \(5\)/)).getAllByRole('listitem')).toHaveLength(3)
+    expect(within(proof()).getByText('5 supporting, 1 against')).toBeTruthy()
+    expect(cards()).toHaveLength(3 + 1)
     const more = screen.getByRole('button', { name: 'Show all 5' })
     expect(more.getAttribute('aria-expanded')).toBe('false')
 
     await userEvent.click(more)
-    expect(within(list(/^Supporting evidence/)).getAllByRole('listitem')).toHaveLength(5)
+    expect(cards()).toHaveLength(5 + 1)
     expect(more.getAttribute('aria-expanded')).toBe('true')
+    expect(more.textContent).toBe('Show first 3')
     expect(document.activeElement).toBe(more)
   })
 
   it('has no button when there are 3 or fewer', () => {
     mount({ supporting_evidence: lead.supporting_evidence.slice(0, 3) })
     expect(screen.queryByRole('button', { name: /^Show all/ })).toBeNull()
-    expect(within(list(/^Supporting evidence \(3\)/)).getAllByRole('listitem')).toHaveLength(3)
+    expect(cards()).toHaveLength(3 + 1)
   })
 
-  it('never collapses contradicting evidence', () => {
+  it('never holds back a contradicting citation, and marks each one "Against"', () => {
     const many = ['E-M-001', 'E-M-002', 'E-M-003', 'E-L-001', 'E-T-001'].map((id) => cite(id, `against ${id}`))
     mount({ contradicting_evidence: many })
-    expect(within(list(/^Contradicting evidence \(5\)/)).getAllByRole('listitem')).toHaveLength(5)
+    expect(against()).toHaveLength(5)
     expect(screen.getAllByRole('button', { name: /^Show all/ })).toHaveLength(1)
   })
 
-  it('never collapses "What we don\'t know"', () => {
-    mount({}, { children: <section aria-label="What we don't know">gaps</section> })
-    expect(within(tile()).getByRole('region', { name: "What we don't know" })).toBeTruthy()
+  it("puts the model's claim on the card unchanged, with the citation's verified mark", () => {
+    mount({
+      supporting_evidence: [
+        cite('E-C-002', 'Payment went out, 1.5.0.'),
+        { ...cite('E-M-004', 'Ratio rose.'), verification: 'unverified' },
+      ],
+    })
+    const [first, second] = cards().map((card) => within(card).getByRole('button'))
+    expect(within(first).getByText('Payment went out, 1.5.0.')).toBeTruthy()
+    expect(within(first).getByText('Verified')).toBeTruthy()
+    expect(within(second).getByText('Not verified')).toBeTruthy()
   })
 })
 
@@ -117,9 +147,9 @@ describe('the dashed-chip note', () => {
     expect(chip.closest('p')?.nextElementSibling).toBe(screen.getByText(NOTE).closest('p'))
   })
 
-  it('appears once however many dashed chips there are', () => {
+  it('appears once in a paragraph, however many dashed chips it has', () => {
     mount({ mechanism: 'Rose (E-M-001), then (E-M-002).', causality_note: 'See E-M-001.' })
-    expect(screen.getAllByText(NOTE)).toHaveLength(1)
+    expect(within(tile()).getAllByText(NOTE)).toHaveLength(1)
   })
 
   it('is absent when every chip in the text is a listed citation, or there are none', () => {
@@ -161,9 +191,9 @@ describe('a read-only card (an earlier run)', () => {
     expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull()
   })
 
-  it('still opens evidence from its chips', () => {
+  it('still opens evidence from its proof', () => {
     mount({}, { readOnly: true })
-    expect(screen.getByRole('button', { name: 'E-C-002, verified' })).toBeTruthy()
+    expect(within(proof()).getByRole('button', { name: /^E-C-002 ?Change/ })).toBeTruthy()
   })
 })
 
@@ -176,7 +206,7 @@ describe('the explanation', () => {
     const rest = screen.getByText('Order then returns 5xx to gateway.').closest('p') as HTMLElement
     expect(lede(first)).toBe(true)
     expect(lede(rest)).toBe(false)
-    expect(rest.className).toMatch(/text-\[15px\]/)
+    expect(rest.className).toMatch(/\btext-base\b/)
     expect(first.nextElementSibling).toBe(rest)
     expect(first.textContent).toBe('Payment 1.5.0 fails at 17:51:51 IST E-C-002.')
     // The chip stays in its sentence.
@@ -206,7 +236,7 @@ describe('UTC times the model wrote', () => {
     }
     const stored = JSON.stringify(fields)
     mount(fields)
-    const text = tile().textContent ?? ''
+    const text = document.body.textContent ?? ''
     expect(text).toContain('Payment rolled out at 13 Dec 2026, 17:51:51 IST')
     expect(text).toContain('Errors began at 17:52:23 IST.')
     expect(text).toContain('Rollout at 17:51:51 IST')

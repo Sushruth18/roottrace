@@ -131,12 +131,11 @@ export function streetHeading(street: Street): string {
 const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine']
 const word = (count: number) => WORDS[count] ?? String(count)
 
-function answerPart(street: Street): string | null {
-  const ready = street.open.filter(({ incident }) => incident.status === 'diagnosed').length
-  if (ready === 0) return null
-  const total = street.open.length
-  const who = total === 1 ? 'It' : ready < total ? word(ready) : total === 2 ? 'Both' : 'All'
-  return `${who} ${total === 1 || ready === 1 ? 'has' : 'have'} an answer ready for you to check.`
+/** Never "an answer": the backend sets `diagnosed` after a degraded run too, which may have none. */
+function finishedPart(street: Street): string | null {
+  const finished = street.open.filter(({ incident }) => incident.status === 'diagnosed').length
+  if (finished === 0) return null
+  return finished === 1 ? 'One investigation has finished.' : `${word(finished)} investigations have finished.`
 }
 
 function stoppedPart(street: Street): string | null {
@@ -153,5 +152,5 @@ export function streetSentence(street: Street): string {
   if (street.open.length === 0) return 'No open incidents.'
   const first =
     !street.sure && street.shaking.length === 0 ? 'Which parts are shaking isn’t known right now.' : openCount(street)
-  return [first, answerPart(street), stoppedPart(street)].filter(Boolean).join(' ')
+  return [first, finishedPart(street), stoppedPart(street)].filter(Boolean).join(' ')
 }

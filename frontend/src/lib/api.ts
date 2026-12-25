@@ -61,6 +61,7 @@ import type {
   ReviewVerdict,
   Service,
   StartInvestigationResponse,
+  TelemetryInfo,
   Verdict,
   VerifiedCitation,
 } from '@/types/api'
@@ -189,6 +190,7 @@ interface RawInvestigationDetailOut {
   status: InvestigationStatus
   degraded_reason?: string | null
   mode: string | null
+  telemetry?: TelemetryInfo | null
   started_at: string | null
   finished_at: string | null
   error: string | null
@@ -336,6 +338,7 @@ export async function getInvestigation(id: string): Promise<Investigation> {
     incident_id: raw.incident_id,
     status: raw.status,
     mode: raw.mode,
+    telemetry: raw.telemetry ?? null,
     started_at: raw.started_at,
     finished_at: raw.finished_at,
     created_at: raw.started_at,

@@ -48,12 +48,12 @@ function setup() {
 }
 
 describe("clocks with no zone in AI-written text, on the incident's day", () => {
-  it('reads them in IST on the day of the incident, in the summary, the claims and the proposed action', async () => {
+  it('reads them in IST on the day of the incident, in the summary, the claims and the suggested fix', async () => {
     setup()
     const summary = await screen.findByRole('region', { name: 'Investigation summary' })
     expect(within(summary).getByText(`Checkout errors began at ${SHOWN} on payment.`)).toBeTruthy()
     expect(await screen.findByText(`payment image changed at ${SHOWN}.`)).toBeTruthy()
-    const action = screen.getByRole('region', { name: 'Proposed action' })
+    const action = screen.getByRole('region', { name: /^Suggested fix/ })
     expect(await within(action).findByText(`Errors stop by ${SHOWN}.`, { exact: false })).toBeTruthy()
   })
 })

@@ -7,7 +7,6 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
@@ -61,7 +60,8 @@ export function ApprovalDialog({
       }}
     >
       <DialogContent
-        className="max-h-[90vh] grid-cols-1 overflow-y-auto overscroll-contain sm:max-w-xl [&_*]:min-w-0"
+        data-band="paper"
+        className="max-h-[90vh] grid-cols-1 gap-0 overflow-y-auto overscroll-contain rounded-[6px] border-0 p-0 text-base sm:max-w-2xl [&_*]:min-w-0"
         onOpenAutoFocus={(event) => {
           // First focus on the title: a screen reader starts from what this dialog is, and Tab goes on from
           // the top instead of from the diff box half-way down.
@@ -77,16 +77,16 @@ export function ApprovalDialog({
           next?.focus({ preventScroll: succeeded })
         }}
       >
-        <DialogHeader>
+        <DialogHeader data-band="sun" className="gap-2.5 px-7 pt-7 pb-6 max-sm:px-5">
           {fromRun ? (
-            <p data-earlier-run="" className="text-[13px] font-bold text-ink">
+            <p data-earlier-run="" className="pr-8 text-base font-bold">
               {fromRun}
             </p>
           ) : null}
-          <DialogTitle ref={titleRef} tabIndex={-1} className="outline-none">
+          <DialogTitle ref={titleRef} tabIndex={-1} className="type-street-heading pr-8 outline-none">
             Approve {noun}
           </DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="text-[17px] leading-normal text-inherit">
             This approves the exact action below and starts it straight away. The approval is a
             signed token bound to the dry-run result; the executor accepts nothing else.
           </DialogDescription>
@@ -131,12 +131,12 @@ function ApprovalForm({
   }
 
   return (
-    <form onSubmit={submit} className="grid grid-cols-1 gap-5">
-      <section className="grid gap-2 border-y py-4 text-sm" aria-label="Action to approve">
-        <p className="font-bold text-foreground">
+    <form onSubmit={submit} className="grid grid-cols-1 gap-6 px-7 pt-6 pb-7 max-sm:px-5">
+      <section className="grid gap-3" aria-label="Action to approve">
+        <p className="type-street-part wrap-anywhere">
           {capitalize(humanize(action.action_id))} on {action.target}
         </p>
-        <p className="text-muted-foreground">
+        <p>
           {capitalize(action.risk)} risk
           {params.length > 0
             ? `, parameters ${params.map(([k, v]) => `${k} ${String(v)}`).join(', ')}`
@@ -146,10 +146,10 @@ function ApprovalForm({
       </section>
 
       <div className="grid gap-2">
-        <Label htmlFor={`approve-target-${action.id}`}>Type the target name to confirm</Label>
+        <Label className="text-[17px]" htmlFor={`approve-target-${action.id}`}>Type the target name to confirm</Label>
         <Input
           id={`approve-target-${action.id}`}
-          className="font-mono"
+          className="h-11.5 rounded-chip border-2 font-mono text-[17px]"
           placeholder="Service name"
           value={typedTarget}
           onChange={(e) => setTypedTarget(e.target.value)}
@@ -161,9 +161,10 @@ function ApprovalForm({
       </div>
 
       <div className="grid gap-2">
-        <Label htmlFor={`approve-reason-${action.id}`}>Reason for approving (required)</Label>
+        <Label className="text-[17px]" htmlFor={`approve-reason-${action.id}`}>Reason for approving (required)</Label>
         <Textarea
           id={`approve-reason-${action.id}`}
+          className="rounded-chip border-2 text-[17px]"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           disabled={pending}
@@ -171,7 +172,7 @@ function ApprovalForm({
       </div>
 
       {missing.length > 0 ? (
-        <ul aria-label="Still needed before you can approve" className="grid gap-1 text-sm text-muted-foreground">
+        <ul aria-label="Still needed before you can approve" className="grid gap-1 text-base">
           {missing.map((c) => (
             <li key={c.id} className="flex items-center gap-2">
               <CircleIcon aria-hidden="true" className="size-3.5 shrink-0" />
@@ -180,26 +181,26 @@ function ApprovalForm({
           ))}
         </ul>
       ) : (
-        <p className="flex items-center gap-2 text-sm text-foreground">
+        <p className="flex items-center gap-2 text-base font-bold">
           <CheckIcon aria-hidden="true" className="size-4 shrink-0" />
           Everything needed is in place.
         </p>
       )}
 
       {error ? (
-        <p role="alert" className="text-sm text-critical-text">
+        <p role="alert" className="text-base font-bold text-critical-text">
           {describeError(error)}
         </p>
       ) : null}
 
-      <DialogFooter>
-        <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
-          Don&apos;t approve
-        </Button>
-        <Button type="submit" disabled={!ready || pending}>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" variant="solid" size="street" disabled={!ready || pending}>
           {pending ? 'Approving…' : `Approve ${noun}`}
         </Button>
-      </DialogFooter>
+        <Button type="button" variant="band" size="street" onClick={onClose} disabled={pending}>
+          Don&apos;t approve
+        </Button>
+      </div>
     </form>
   )
 }

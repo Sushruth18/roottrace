@@ -49,11 +49,12 @@ export function DecisionForm({
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-3 border-l-2 border-line-strong pl-4">
+    <form onSubmit={submit} className="grid max-w-[46rem] gap-4 border-t-3 border-current pt-4">
       <div className="grid gap-2">
-        <Label htmlFor={inputId}>{COPY[decision].label}</Label>
+        <Label htmlFor={inputId} className="text-base">{COPY[decision].label}</Label>
         <Textarea
           id={inputId}
+          className="text-base"
           autoFocus
           value={reason}
           onChange={(e) => setReason(e.target.value)}
@@ -61,20 +62,21 @@ export function DecisionForm({
         />
       </div>
       {decide.isError ? (
-        <p id={`${inputId}-error`} role="alert" className="text-sm text-critical-text">
+        <p id={`${inputId}-error`} role="alert" className="text-base font-bold text-critical-text">
           {describeError(decide.error)}
         </p>
       ) : null}
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="ghost" onClick={back} disabled={decide.isPending}>
-          Back
-        </Button>
+      <div className="flex flex-wrap items-center gap-3">
         <Button
           type="submit"
-          variant={decision === 'block' ? 'destructive' : 'outline'}
+          size="street"
+          variant={decision === 'block' ? 'destructive' : 'line'}
           disabled={!ready || decide.isPending}
         >
           {decide.isPending ? 'Sending…' : COPY[decision].confirm}
+        </Button>
+        <Button type="button" variant="band" size="street" onClick={back} disabled={decide.isPending}>
+          Back
         </Button>
       </div>
     </form>

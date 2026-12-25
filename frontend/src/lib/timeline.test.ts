@@ -111,7 +111,7 @@ describe('only what was true then', () => {
 describe('the approval', () => {
   it('sits between "proposed" and "executed", with who and when', () => {
     const entries = build()
-    const actionEntries = entries.filter((e) => e.kind === 'action')
+    const actionEntries = entries.filter((e) => e.kind === 'action' || e.kind === 'check')
     expect(clock(actionEntries)).toEqual([
       '13:06:14 action-created',
       '13:44:43 action-approval',
@@ -163,7 +163,7 @@ describe('order and content', () => {
   it('runs oldest first and keeps the lifecycle order within one moment', () => {
     const at = new Date(Date.parse('2026-12-13T14:00:00Z')).toISOString()
     const same = { ...liveAction, created_at: at, executed_at: at, verified_at: at, latest_approval: { ...liveAction.latest_approval!, created_at: at } } as ActionRecord
-    const actionEntries = build({ actions: [same] }).filter((e) => e.kind === 'action')
+    const actionEntries = build({ actions: [same] }).filter((e) => e.kind === 'action' || e.kind === 'check')
     expect(actionEntries.map((e) => e.id.split('-')[1])).toEqual(['created', 'approval', 'executed', 'verified'])
     const times = build().map((e) => Date.parse(e.at))
     expect(times).toEqual([...times].sort((a, b) => a - b))

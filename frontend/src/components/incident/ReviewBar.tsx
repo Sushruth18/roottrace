@@ -22,12 +22,27 @@ import { FAULT_CATEGORIES, SERVICES } from '@/types/domain'
 interface ReviewBarProps {
   incidentId: string
   hypothesis: HypothesisView
-  /** The answer tile's block: the last part of the tile, resting at its bottom. */
+  /** The answer's own block, on its dark band. */
   last?: boolean
 }
 
-// In normal flow like any other content. In a tile taller than its content it rests at the bottom.
+// In normal flow like any other content, the last part of the answer.
 const LAST = 'mt-auto pt-1'
+
+/** Confirm, Correct and Reject: white on the answer's dark band, the usual ones in the list of other causes. */
+const VARIANTS = {
+  band: ['chalk', 'line', 'band'],
+  plain: ['solid', 'line', 'band'],
+} as const
+
+/** One word on the button; which hypothesis it is about is said to screen readers, as every rank has these. */
+function Verb({ rank, children }: { rank: number; children: string }) {
+  return (
+    <span>
+      {children} <span className="sr-only">hypothesis {rank}</span>
+    </span>
+  )
+}
 
 /** Review of one hypothesis. Confirm is one click; Correct and Reject open a form first. */
 export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarProps) {
@@ -45,6 +60,7 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
     category: FaultCategory | null
   } | null>(null)
   const id = useId()
+  const [first, second, third] = VARIANTS[last ? 'band' : 'plain']
 
   const reviewMutation = useReviewHypothesis(incidentId)
 
@@ -190,7 +206,7 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
         </div>
 
         <div className="flex flex-wrap gap-2.5">
-          <Button type="submit" disabled={!formComplete || reviewMutation.isPending}>
+          <Button type="submit" variant={first} size="street" disabled={!formComplete || reviewMutation.isPending}>
             {reviewMutation.isPending
               ? 'Saving review…'
               : openForm === 'correct'
@@ -199,7 +215,8 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
           </Button>
           <Button
             type="button"
-            variant="ghost"
+            variant={third}
+            size="street"
             onClick={() => {
               setClosed(openForm)
               setForm(null)
@@ -214,7 +231,7 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
 
   return (
     <div data-review-block="" className={cn('flex flex-col gap-3', last && LAST)}>
-      <p className="text-[13px] text-ink-muted">
+      <p className="max-w-[60ch] text-[14px] text-ink-muted">
         Review is optional. Rejecting stops its action from being dry-run or approved; correcting limits it to the service you choose.
       </p>
       {can('confirm') ? (
@@ -231,23 +248,27 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
       <div className="flex flex-wrap gap-2.5">
         <Button
           type="button"
+          variant={first}
+          size="street"
           disabled={!can('confirm') || reviewMutation.isPending}
           onClick={() => void submit('confirm')}
         >
-          {reviewMutation.isPending ? 'Saving review…' : `Confirm hypothesis ${rank}`}
+          {reviewMutation.isPending ? 'Saving review…' : <Verb rank={rank}>Confirm</Verb>}
         </Button>
         <Button
           type="button"
-          variant="outline"
+          variant={second}
+          size="street"
           autoFocus={closed === 'correct'}
           disabled={!can('correct') || reviewMutation.isPending}
           onClick={() => setForm('correct')}
         >
-          Correct hypothesis {rank}
+          <Verb rank={rank}>Correct</Verb>
         </Button>
         <Button
           type="button"
-          variant="ghost"
+          variant={third}
+          size="street"
           autoFocus={closed === 'reject'}
           disabled={!can('reject') || reviewMutation.isPending}
           onClick={() => setForm('reject')}

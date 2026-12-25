@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { LABEL_TONES, type LabelTone } from '@/components/street/labelTones'
 import { cn } from '@/lib/utils'
 
-/** A short tag on a dark card: severity or status. */
+/** A short tag on a dark card or a band: severity or status. */
 export function Label({ tone, children }: { tone: LabelTone; children: ReactNode }) {
   return (
     <span

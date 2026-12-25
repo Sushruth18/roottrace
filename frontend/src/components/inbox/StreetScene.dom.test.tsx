@@ -68,10 +68,10 @@ describe('two open incidents', () => {
     ),
   )
 
-  it('says it in words, with the answer ready only for the diagnosed one', async () => {
+  it('says it in words, with the investigation finished only for the diagnosed one', async () => {
     scene()
     await heading('4 of 7 parts are shaking.')
-    expect(screen.getByText('2 open incidents. One has an answer ready for you to check.')).toBeTruthy()
+    expect(screen.getByText('2 open incidents. One investigation has finished.')).toBeTruthy()
     expect(document.title).toMatch(/^Inbox/)
   })
 
@@ -105,7 +105,7 @@ describe('two open incidents', () => {
     await heading('4 of 7 parts are shaking.')
     const links = screen.getAllByRole('link')
     expect(links.map((l) => [l.textContent, l.getAttribute('href')])).toEqual([
-      ['See the answer for INC-0011', '/incidents/INC-0011'],
+      ['See the result for INC-0011', '/incidents/INC-0011'],
       ['Open the incident for INC-0019', '/incidents/INC-0019'],
     ])
     expect(screen.getByText('gateway and payment')).toBeTruthy()

@@ -195,6 +195,15 @@ export interface LlmCallsResponse {
   totals: LlmCallTotals
 }
 
+/** Where a run read its telemetry. captured_at is when a replay's telemetry was captured; null for a live run. */
+export interface TelemetryInfo {
+  source: 'live' | 'bundle'
+  bundle_run_id: string | null
+  captured_at: string | null
+  window_start: string | null
+  window_end: string | null
+}
+
 export interface InvestigationSummary {
   id: string
   status: InvestigationStatus
@@ -209,6 +218,7 @@ export interface Investigation {
   incident_id: string
   status: InvestigationStatus
   mode: string | null
+  telemetry?: TelemetryInfo | null
   started_at: string | null
   finished_at: string | null
   created_at: string | null

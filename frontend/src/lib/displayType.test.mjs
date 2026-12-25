@@ -6,12 +6,11 @@ const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8')
 const block = css.match(/@utility type-display \{([^}]*)\}/)?.[1] ?? ''
 const size = block.match(/font-size:\s*([^;]+);/)?.[1].trim() ?? ''
 
-test('display size keeps 64px on wide screens but shrinks so the longest service name fits a phone', () => {
-  // DESIGN.md: display is 64px. At 390px a 64px "inventory" in the wide cut broke mid-word.
-  const m = size.match(/^clamp\(\s*(\d+)px\s*,\s*([\d.]+)vw\s*,\s*64px\s*\)$/)
-  assert.ok(m, `font-size should be clamp(<min>px, <n>vw, 64px), got "${size}"`)
-  const [, minPx, vw] = m
-  const at390 = Math.max(Number(minPx), Math.min(64, (Number(vw) / 100) * 390))
-  assert.ok(at390 <= 48, `at 390px the display size is ${at390}px, "inventory" needs 48px or less`)
-  assert.ok(Number(minPx) >= 32, 'never below 32px')
+test('the answer\'s service name follows its own column, so the longest name fits a phone and stops at 120px', () => {
+  const m = size.match(/^clamp\(\s*(\d+)px\s*,\s*([\d.]+)cqi\s*,\s*120px\s*\)$/)
+  assert.ok(m, `font-size should be clamp(<min>px, <n>cqi, 120px), got "${size}"`)
+  const [, minPx, share] = m
+  // "inventory", the widest name, is 4.97 times its size in this cut (measured in Chrome).
+  assert.ok((Number(share) / 100) * 4.97 <= 1, `${share}% of the column is too large for "inventory"`)
+  assert.ok(Number(minPx) >= 32 && Number(minPx) * 4.97 <= 280, 'the smallest size fits a 320px phone')
 })

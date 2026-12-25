@@ -46,7 +46,7 @@ function setup(search = '') {
   return { client, router, user }
 }
 
-const board = () => screen.findByRole('region', { name: 'Evidence' })
+const board = () => screen.findByRole('region', { name: 'All the evidence' })
 const drawer = () => screen.getByRole('complementary', { name: 'Evidence detail' })
 const heading = () => within(drawer()).getByRole('heading', { level: 2 })
 const evParam = (router: ReturnType<typeof setup>['router']) =>
@@ -216,7 +216,7 @@ describe('closing', () => {
 
     await user.keyboard('{Escape}')
 
-    expect(focused()).toBe(within(await board()).getByRole('heading', { name: 'Evidence' }))
+    expect(focused()).toBe(within(await board()).getByRole('heading', { name: 'All the evidence' }))
   })
 
   it('with the opener gone and no evidence table on the page, focus goes to the selected tab', async () => {
@@ -224,7 +224,7 @@ describe('closing', () => {
     await board()
     await user.click(chip('E-C-002'))
     await user.click(screen.getByRole('tab', { name: 'Timeline' }))
-    expect(screen.queryByRole('region', { name: 'Evidence' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'All the evidence' })).toBeNull()
 
     await user.keyboard('{Escape}')
 

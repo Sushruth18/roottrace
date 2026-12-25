@@ -28,11 +28,16 @@ test('the alert rows land over --rt-dur-fade', () => {
   assert.match(rule('.rt-row-in'), /animation:\s*rt-row-in var\(--rt-dur-fade\) var\(--rt-ease-out\)/)
 })
 
-test('rank 2 lands with the rows motion, not a plain fade', () => {
-  assert.match(rule('::view-transition-new(rt-others)'), /animation:\s*rt-row-in var\(--rt-dur-land\) var\(--rt-ease-out\)/)
+test('the trust line closes after the answer has landed, once, and not with reduced motion', () => {
+  assert.match(
+    rule('.rt-trust-close'),
+    /animation:\s*rt-trust-close var\(--rt-dur-land\) var\(--rt-ease-in-out\) var\(--rt-dur-land\) backwards/,
+  )
+  const reduced = css.slice(css.lastIndexOf('.rt-row-in,\n  .rt-trust-close'))
+  assert.match(reduced, /^\.rt-row-in,\s*\.rt-trust-close \{\s*animation: none;/)
 })
 
-test('the Investigating tile and the answer cross-fade early, so no text shows twice during the morph', () => {
+test('the investigating block and the answer cross-fade early, so no text shows twice during the morph', () => {
   assert.match(css, /--rt-dur-swap:\s*200ms/)
   const fade = rule('::view-transition-old(rt-answer),\n::view-transition-new(rt-answer)')
   assert.match(fade, /animation-duration:\s*var\(--rt-dur-swap\)/)

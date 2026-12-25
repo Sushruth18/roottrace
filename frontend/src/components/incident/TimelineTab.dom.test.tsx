@@ -73,7 +73,7 @@ describe('the live INC-0017 timeline', () => {
     const order = entries()
       .map(entryText)
       .filter((text) => /Rollback/.test(text))
-      .map((text) => text.replace(/^\d\d:\d\d:\d\d/, '').replace(/^Action\s*/, ''))
+      .map((text) => text.replace(/^\d\d:\d\d:\d\d/, '').replace(/^(Action|Check)\s*/, ''))
     expect(order).toEqual([
       expect.stringMatching(/^Rollback proposed for payment/),
       expect.stringMatching(/^Rollback approved by SK \(dev\)/),

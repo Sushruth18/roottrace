@@ -759,3 +759,178 @@ def test_a_lone_series_that_ends_early_is_missing_data_too():
     items = [stopped, log("order", "connection refused calling payment")]
     key = "traffic_stopped"
     assert state(key, "payment", "dependency_unavailable", items) == "no_data"
+
+
+# ------------------------------------------------------------------ found on real data
+
+
+def test_one_abnormal_minute_is_neither_a_rise_nor_normal():
+    """An investigation started right after the alert has one bad minute: too few for an
+    onset (two are needed), but the metric did not stay normal."""
+    started = metric("payment", "errors", 68.7)
+    release = signs(
+        "payment",
+        "deployment_regression",
+        [rollout("payment"), started, metric("payment", "latency", 0.1)],
+    )
+    assert release["worse_after_release"].state == "not_seen"
+    slow = signs("payment", "cpu_saturation", [metric("payment", "latency", 9)])
+    assert slow["responses_slower"].state == "not_seen"
+    everywhere = [metric(s, "errors") for s in domain.SERVICES if s != "payment"]
+    quiet = signs("payment", "no_clear_fault", [started, *everywhere])
+    assert quiet["errors_normal"].state == "not_seen"
+
+
+@pytest.mark.parametrize(
+    ("first_error", "expected"), [("29:07", "no_data"), ("20:07", "speaks_against")]
+)
+def test_a_flat_metric_needs_two_minutes_of_trouble_to_speak_against(
+    first_error, expected
+):
+    """A rise takes two abnormal minutes to be seen. With less stored since the trouble
+    began, "did not rise" is missing data (the series here end at 10:30:00)."""
+    items = [
+        log("payment", "x failed", first=first_error),
+        metric("order", "latency", -0.9),
+    ]
+    got = signs("payment", "network_latency", items)
+    assert got["callers_slower"].state == expected
+
+
+# ------------------------------------------------------------------ second attack
+
+
+def calm(*services):
+    return [metric(s, m) for s in services for m in ("errors", "latency")]
+
+
+def test_a_database_step_is_the_services_own_when_other_users_stay_calm():
+    path = (
+        ("gateway", "GET /products", 502, 1, None),
+        ("catalog", "GET /products", 500, 2, 1),
+        ("catalog", "SELECT products", "error", 1, None),
+    )
+    items = [
+        rollout("catalog"),
+        versions("catalog", old=(400, 0.0), new=(300, 0.6)),
+        metric("catalog", "errors", 50, "20:00"),
+        *[request("error", *path) for _ in range(5)],
+    ]
+    alone = signs(
+        "catalog", "deployment_regression", items + calm("order", "inventory")
+    )
+    assert alone["trouble_starts_here"].state == "found"
+    assert alone["errors_on_new_version"].state == "found"
+    shared = [*items, metric("order", "errors", 50, "20:00"), *calm("inventory")]
+    # Others suffer too, or we do not know: it may be the database.
+    for evidence in (shared, items):
+        got = signs("catalog", "deployment_regression", evidence)
+        assert got["trouble_starts_here"].state == "not_seen"
+
+
+def test_a_blip_before_the_release_does_not_speak_against_it():
+    items = [
+        metric("payment", "latency", 3.5, "16:00"),
+        rollout("payment", at="19:30"),
+        metric("payment", "errors", 50, "20:00"),
+        versions("payment", new=(100, 0.5)),
+    ]
+    got = signs("payment", "deployment_regression", items)
+    assert got["new_version_before"].state == "not_seen"
+    assert got["errors_on_new_version"].state == "found"
+
+
+def test_a_timeout_for_a_sick_service_says_nothing_about_a_setting():
+    waits = log("order", "timeout calling payment", 200)
+    slow = calls("payment", own=(10.0, 700.0))
+    fast = calls("payment")
+    key = "logs_mention_setting"
+    assert state(key, "order", "config_error", [waits, slow]) == "not_seen"
+    assert state(key, "order", "config_error", [waits, fast]) == "found"
+    gone = log("order", "connection refused calling payment", 50)
+    assert state(key, "order", "config_error", [waits, gone, fast]) == "not_seen"
+    own = log("order", "invalid configuration value", 50)
+    assert state(key, "order", "config_error", [waits, slow, own]) == "found"
+
+
+def test_waiting_must_be_the_main_complaint_and_the_slowdown_real():
+    path = (("gateway", "POST /orders", 502, 1, None), ("order", "POST", 500, 2, 1))
+    base = [
+        metric("order", "errors", 50, "20:00"),
+        *[request("error", *path) for _ in range(5)],
+    ]
+    few = [
+        *base,
+        log("order", "KeyError", 500),
+        log("order", "timeout calling payment", 4),
+        metric("payment", "latency", 9, "20:00"),
+    ]
+    assert state("trouble_starts_here", "order", "config_error", few) == "found"
+    # Per call nothing got slower: that is the better measure than a p95 with z 4.
+    flat = [
+        *base,
+        log("order", "timeout calling payment", 200),
+        metric("payment", "latency", 4, "20:00"),
+        calls("payment"),
+    ]
+    assert state("trouble_starts_here", "order", "config_error", flat) == "found"
+
+
+def test_an_inner_step_is_no_unanswered_call():
+    path = (
+        ("payment", "POST /charge", 500, 1, 1),
+        ("payment", "compute_charge", "error", 1, None),
+    )
+    items = [request("error", *path) for _ in range(5)]
+    assert state("trouble_starts_here", "payment", "config_error", items) == "found"
+
+
+@pytest.mark.parametrize(
+    ("text", "service", "expected"),
+    [
+        ("could not save order: database connection refused", "inventory", "found"),
+        ("stock for order 7: too many connections to database", "inventory", "found"),
+        ("x failed: order: database connection refused", "inventory", "not_seen"),
+    ],
+)
+def test_a_shop_word_is_not_a_service_name(text, service, expected):
+    got = signs(service, "database_connectivity", [log(service, text)])
+    assert got["no_database_connection"].state == expected
+
+
+def test_a_message_is_about_the_service_that_failed_not_the_last_word():
+    text = "create_order failed: order: connection refused, payment not attempted"
+    items = [log("gateway", text)]
+    key = "callers_lose_contact"
+    assert state(key, "order", "dependency_unavailable", items) == "found"
+
+
+def test_a_few_deeper_failures_do_not_cancel_the_version_comparison():
+    items = [
+        rollout("order"),
+        versions("order", new=(100, 0.5)),
+        metric("order", "errors", 50, "20:00"),
+        request("error", *UNANSWERED),
+    ]
+    key = "errors_on_new_version"
+    assert state(key, "order", "deployment_regression", items) == "found"
+
+
+def test_stopped_traffic_needs_two_minutes_in_a_row():
+    points = [["10:10", 0], ["10:29", 0]]
+    apart = metric("payment", "traffic", -20, "10:00", points=points)
+    key = "traffic_stopped"
+    assert state(key, "payment", "dependency_unavailable", [apart]) != "found"
+
+
+def test_the_end_of_the_investigation_shows_that_all_series_stopped_early():
+    items = [metric(s, m) for s in domain.SERVICES for m in ("errors", "traffic")]
+    late = "2026-12-01T10:40:00Z"
+    judged = judge("payment", "no_clear_fault", items, FULL, [], until=late)
+    assert {s.key: s.state for s in judged.signs}["errors_normal"] == "no_data"
+
+
+def test_a_verdict_that_missing_data_could_turn_says_so_first():
+    text = compare(suspect(2, no_data=0), suspect(1, no_data=2)).text
+    assert text.startswith("On the signs we could check, the AI's answer fits")
+    assert compare(suspect(3), suspect(1)).text.startswith("The AI's answer fits")

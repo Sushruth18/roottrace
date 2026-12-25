@@ -79,6 +79,7 @@ def evidence_of(run_id: str) -> Evidence:
         pack.index.values(),
         pack.pack["coverage"],
         [*gaps_of(raw, baseline), *pack.data_gaps],
+        raw.window.end,
     )
 
 

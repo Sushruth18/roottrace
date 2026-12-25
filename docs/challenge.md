@@ -40,6 +40,10 @@ Code: `backend/app/challenge/` (`evidence.py` reads the items, `rules.py` holds 
 - **A series that ends early is missing data.** When a service vanishes, so do its metrics. A
   metric that stops before the end of the incident never speaks against a cause and never shows
   that all is normal: no_data.
+- **One abnormal minute is not "normal".** A metric change needs two abnormal minutes in a row. One
+  that was abnormal for less is not_seen: a stray spike, or trouble that had only just begun.
+  With less than a minute between the first sign of trouble and the last stored value, a metric
+  says nothing at all: no_data.
 - **"Did not rise" needs a metric that never moved.** We store only the direction in which it
   moved first. One that fell first may have risen later, so it is not_seen.
 - **No time of trouble, no trigger.** If no metric got worse and no new error message is
@@ -60,9 +64,11 @@ if it came 0 to 15 minutes before the trouble (1 minute of slack, metrics have 1
 
 - **Trouble starts here.** *Found*: at least half of the failed requests that pass through
   the service fail in it, or its own work became slower. A request that ends at the service's
-  unanswered call to another service, or at its database step, does not count: that is what a
-  caller of a sick service looks like. Nor does one count when the service's own error logs say
-  that it waits for another service and that one became slower. *Against*: at least 5
+  unanswered call to another service does not count: that is what a caller of a sick service looks
+  like. One that ends at its database step counts only if every other service that uses the
+  database is known to be calm. Nor does one count when the service's own error logs say
+  that it waits for another service and that one became slower (per call, if that is stored), and
+  this is what most of its error lines are about. *Against*: at least 5
   failed requests pass through it, all of them fail deeper in another service, and its own work
   is not slower. Why: the deepest error separates origin from symptom.
 - **Callers lose contact.** *Found*: error logs of a direct caller say that the service cannot
@@ -76,7 +82,7 @@ Four for every cause, so that counts can be compared.
 ### deployment_regression: a new version of the service brought the problem
 | Sign | Why | Found | Speaks against |
 |---|---|---|---|
-| A new version went out before the trouble | Without a new version it cannot be one | rollout to another image, 0 to 15 min before the service's trouble | the only such rollout came after the trouble began |
+| A new version went out before the trouble | Without a new version it cannot be one | rollout to another image, 0 to 15 min before the service's trouble | the only such rollout came after all of the service's trouble began |
 | Errors concentrate on the new version | The old version still works | new version has at least twice the error share of the old, and not all stored failed requests fail at something it calls (the old version may have served only before the trouble) | enough requests on both, and no such difference. Not when the service became slower without failing: the comparison knows errors only |
 | The trouble starts in this service | see above | see above | see above |
 | The service got worse after the release | A release of a service that stays healthy is harmless | its error share or response time first rose 0 to 15 min after the rollout | both stayed normal |
@@ -84,8 +90,8 @@ Four for every cause, so that counts can be compared.
 ### config_error: a wrong, missing or changed setting
 | Sign | Why | Found | Speaks against |
 |---|---|---|---|
-| A setting changed before the trouble | A changed setting is the usual trigger | ConfigMap change 0 to 15 min before the service's trouble | the only one came after the trouble began |
-| Its error logs mention a setting or a time limit | Code complains about the value it was given | such a log message in the window | - |
+| A setting changed before the trouble | A changed setting is the usual trigger | ConfigMap change 0 to 15 min before the service's trouble | the only one came after all of the service's trouble began |
+| Its error logs mention a setting or a time limit | Code complains about the value it was given | such a log message in the window; not a timeout for a service that became slower or cannot be reached | - |
 | The trouble starts in this service | see above | see above | see above |
 | The service got worse after the change | A setting that harms nothing is not the cause | as above, after the ConfigMap change | both stayed normal |
 
@@ -171,7 +177,8 @@ score is "equally well". Every sign counts the same. There are no weights, becau
 recordings we have could not justify any, and no percentage.
 
 - not_seen and no_data both add nothing. The text gives the counts, and says how many signs
-  could not be checked whenever those could change the outcome.
+  could not be checked whenever those could change the outcome. If the suspect that is behind
+  could catch up with them, the text starts with "On the signs we could check".
 - If not one sign of a suspect could be checked, we say that we cannot compare: missing
   data must not make a suspect look worse. The same goes for `unknown` and for an
   investigation without an AI answer.
@@ -253,6 +260,30 @@ on these recordings is no sign that the rules are right.
 Change 4 is the only one that turned a tie into a win. We noticed it in
 that recording, so do not count it as a success: without it the total before change 8 would have been 717 / 1 / 0.
 
+### Second attack and real data (rows 18 to 28)
+
+A second reviewer attacked the rules above, and we tried them on stored incidents. The totals stayed
+646 / 0 / 0 / 110: the same before and after these changes.
+
+| # | Change | Reason |
+|---|---|---|
+| 18 | One abnormal minute is not "stayed normal" | Found on a stored incident: the error share jumped in the last stored minute, and the right answer got a "speaks against" |
+| 19 | A flat metric needs two stored minutes since the trouble began to speak against | A rise could not have been seen sooner |
+| 20 | A failing database step is the service's own if the other users of the database are calm | A sick database hurts all of them. Row 8 was too strict |
+| 21 | A change speaks against only if it came after all of the service's trouble; the new version is the one of the latest rollout before that | A blip before a release made the release speak against itself |
+| 22 | A timeout for a service that is slower or gone says nothing about a setting | It is a symptom of the other service |
+| 23 | Row 17 needs a real slowdown per call, and most of the error lines | Four stray lines cancelled a true sign |
+| 24 | Only a bare HTTP step is an outgoing call | An inner step is the service's own work |
+| 25 | A service's name counts as "passed on" only where it is named as the speaker or as called | Some names are plain words ("could not save order") |
+| 26 | Row 9 needs at least 5 failed requests | One sample cancelled a clear version comparison |
+| 27 | Stopped traffic needs two minutes in a row; the end of the incident is the end of the investigation's window | Two minutes far apart are no outage; all series can stop together |
+| 28 | The text says first when missing signs could turn the outcome | "Fits better" was too strong |
+
+The reviewer also added one made-up item at a time to the 12 recordings (releases, settings, scaling,
+probe failures, stray logs; every service, 4 times): 190,512 comparisons. A wrong suspect never won. It drew
+level in r-20261206-004 and r-20261205-002 (mostly a harmless release of the failing service itself), in
+r-20261207-001 (a failed probe or a new log message), and where the added release itself fails.
+
 ### Now
 
 | Recording | Right answer | Score | better | equal | worse | cannot compare |
@@ -309,6 +340,17 @@ In 9 of the 646 pairs the right answer leads by a single sign:
 - A problem of the database fits "the database" and "a service that uses it" equally well: the
   signs are the same.
 - memory_exhaustion and cpu_saturation are capped at 3 signs, so a wrong suspect with 3 signs draws
-  level. A harmless settings change of a caller that times out is such a case.
+  level.
 - Only one recording has a harmless release, and not of a caller of the sick service.
 - A small rise under the 5 ms floor counts as "not clearly slower", even if it is a doubling.
+- **A caller that calls a wrong address looks like a missing service.** After a bad release or setting of
+  the caller, the healthy service it can no longer find gets 3 signs and the right answer 2. Then "the records
+  explain why it is gone" is not seen.
+- **A new version that crashes at start looks like a pod failure**, which then wins: the signs of a release
+  need metrics, and those vanish with the service. The other way round, a harmless release just before a
+  real pod failure speaks against the pod failure.
+- **A time limit set too short, while the called service is also a little slower**, loses two signs. We
+  do not use the values of settings.
+- A caller that only waits can show slower "own work" and get that sign.
+- Signs without data cannot be found, so a cause whose signs were not stored can fall behind a wrong one,
+  above all in older investigations. The text says so.

@@ -39,8 +39,10 @@ def judge(
     items: Iterable[Any],
     coverage: Mapping[str, Any] | None = None,
     data_gaps: Iterable[Any] | None = None,
+    until: Any = None,
 ) -> SuspectOut:
-    return judge_evidence(service, category, Evidence(items, coverage, data_gaps))
+    evidence = Evidence(items, coverage, data_gaps, until)
+    return judge_evidence(service, category, evidence)
 
 
 def judge_evidence(service: str, category: str, evidence: Evidence) -> SuspectOut:
@@ -134,6 +136,9 @@ def compare(answer: SuspectOut | None, challenger: SuspectOut) -> ComparisonOut:
         outcome, verdict = "equal", "Both suspects fit the evidence equally well."
         if not answer.found and not challenger.found:
             verdict = "Neither suspect fits: no expected sign was found for either."
+    trailing = challenger if lead > 0 else answer
+    if lead and trailing.no_data >= abs(lead):  # its missing signs could turn this
+        verdict = f"On the signs we could check, {verdict[0].lower()}{verdict[1:]}"
     text = f"{verdict} {counts}"
     unchecked = answer.no_data + challenger.no_data
     if unchecked and abs(lead) <= unchecked:
@@ -188,7 +193,12 @@ def challenge_investigation(
     items = session.scalars(
         select(EvidenceItem).where(EvidenceItem.investigation_id == investigation_id)
     )
-    evidence = Evidence(items, investigation.coverage, investigation.data_gaps)
+    evidence = Evidence(
+        items,
+        investigation.coverage,
+        investigation.data_gaps,
+        investigation.window_end,
+    )
     answer = None
     if top is not None:
         answer = {

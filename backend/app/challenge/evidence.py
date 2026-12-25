@@ -90,7 +90,7 @@ class Metric:
     baseline_mean: float | None
     window_mean: float | None
     points: tuple[tuple[datetime | None, float], ...]
-    complete: bool  # it runs to the end of the incident; a vanished service's does not
+    complete: bool  # enough of the incident is in it; a vanished service's stops early
 
     @property
     def rose(self) -> bool:
@@ -101,9 +101,15 @@ class Metric:
         return self.onset is not None and self.z < -rca_config.Z_THRESHOLD
 
     @property
+    def brief(self) -> bool:
+        """Abnormal, but for too few minutes to be an onset: a stray spike, or trouble
+        that had only just begun when the evidence was collected."""
+        return self.onset is None and abs(self.z) > rca_config.Z_THRESHOLD
+
+    @property
     def calm(self) -> bool:
         """It never moved. Not the same as "did not rise": z is the first direction."""
-        return self.onset is None and self.complete
+        return self.onset is None and not self.brief and self.complete
 
 
 @dataclass(frozen=True)
@@ -230,13 +236,18 @@ class Evidence:
         items: Iterable[Any],
         coverage: Mapping[str, Any] | None = None,
         data_gaps: Iterable[Any] | None = None,
+        until: datetime | None = None,
     ) -> None:
+        """`until`: the end of the investigation's window, when it is known."""
         read = [i for raw in items if (i := _item(raw)) is not None]
         self.items = sorted(read, key=lambda i: i.id)
         self._coverage = mapping(coverage)
         gaps = data_gaps if isinstance(data_gaps, (list, tuple)) else ()
         self._gaps = {g for g in gaps if isinstance(g, str)}
         self.requests = [r for i in self.items if (r := self._request(i)) is not None]
+        self._until = moment(until)
+        self._trouble: datetime | None = None  # read by metric(), so set after it
+        self._trouble = self._first_trouble()
 
     def of(self, kind: str, service: str | None = None) -> list[Item]:
         return [
@@ -303,9 +314,18 @@ class Evidence:
 
     # -------------------------------------------------------------- metrics
 
-    def _reaches_end(self, item: Item) -> bool:
+    def _covers_trouble(self, item: Item) -> bool:
+        """The series runs to the end of the incident, and for long enough after the
+        trouble began that a change could show."""
+        if item.ended is None:
+            return False
         ends = [i.ended for i in self.items if i.ended is not None]
-        return item.ended is not None and max(ends) - item.ended <= 2 * SLACK
+        end = max([*ends, self._until] if self._until else ends)
+        needed = (rca_config.CONSECUTIVE_POINTS - 1) * rca_config.GRID_STEP
+        began = self._trouble
+        return end - item.ended <= 2 * SLACK and (
+            began is None or item.ended - began >= needed
+        )
 
     def metric(self, service: str, signal: str) -> Metric | None:
         for item in self.of("metric", service):
@@ -327,7 +347,7 @@ class Evidence:
                 baseline_mean=number(mapping(item.data.get("baseline")).get("mean")),
                 window_mean=number(mapping(item.data.get("window")).get("mean")),
                 points=tuple((at, v) for at, v in values if v is not None),
-                complete=self._reaches_end(item),
+                complete=self._covers_trouble(item),
             )
         return None
 
@@ -441,21 +461,25 @@ class Evidence:
         service did. New log messages date it only when no metric does: a stray one can
         be older than the trouble."""
 
-        def measured(name: str) -> list[datetime]:
-            found = [self.metric(name, s) for s in (ERRORS, LATENCY)]
-            return [m.onset for m in found if m is not None and m.rose]
+        return min(self.trouble_onsets(service), default=None)
 
-        def logged(name: str) -> list[datetime]:
-            seen = [moment(i.data.get("first_seen")) for i in self.new_logs(name)]
-            return [t for t in seen if t is not None]
+    def trouble_onsets(self, service: str) -> list[datetime]:
+        """Every onset of the service itself, else the first one in the shop."""
+        own = self._measured(service) or self._logged(service)
+        return own or [t for t in [self._first_trouble()] if t is not None]
 
-        times = (
-            measured(service)
-            or logged(service)
-            or [t for s in SERVICES for t in measured(s)]
-            or [t for s in SERVICES for t in logged(s)]
-        )
+    def _first_trouble(self) -> datetime | None:
+        times = [t for s in SERVICES for t in self._measured(s)]
+        times = times or [t for s in SERVICES for t in self._logged(s)]
         return min(times, default=None)
+
+    def _measured(self, service: str) -> list[datetime]:
+        found = [self.metric(service, s) for s in (ERRORS, LATENCY)]
+        return [m.onset for m in found if m is not None and m.rose]
+
+    def _logged(self, service: str) -> list[datetime]:
+        seen = [moment(i.data.get("first_seen")) for i in self.new_logs(service)]
+        return [t for t in seen if t is not None]
 
 
 # A change can be the trigger 0 to 15 minutes before the trouble (prompt rule 3).

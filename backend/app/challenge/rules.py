@@ -56,6 +56,10 @@ UNREACHABLE: Final = (
     "connection failed",
     "connection reset",
 )
+# How the client step of an HTTP call is named; any other step is work of its own.
+OUTGOING_CALL = re.compile(
+    r"(?:HTTP )?(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)", re.IGNORECASE
+)
 TIMED_OUT: Final = ("timeout", "timed out", "deadline exceeded")
 NO_DB_CONNECTION: Final = (*DB_CONNECTION_LOG_KEYWORDS, *UNREACHABLE)
 OUT_OF_MEMORY = re.compile(r"OOMKill", re.IGNORECASE)
@@ -129,7 +133,7 @@ def _has(text: str, words: Iterable[str]) -> bool:
 
 def _reported(logs: list[Item], detail: str) -> Finding:
     """An error log sign: a few stray lines, as every restart leaves, are no sign."""
-    lines = sum(int(number(i.data.get("count_window")) or 0) for i in logs)
+    lines = _line_count(logs)
     if lines >= MIN_LOG_LINES:
         return found(detail, logs)
     return not_seen(
@@ -140,10 +144,16 @@ def _reported(logs: list[Item], detail: str) -> Finding:
 
 
 def _ends_early(name: str, service: str) -> str:
-    return (
-        f"The stored {name} of {service} stops before the end of the incident, or its "
-        "end is not known."
-    )
+    return f"The stored {name} of {service} covers too little of the incident to tell."
+
+
+def _unclear(name: str, services: Iterable[str], metrics: Iterable[Metric]) -> Finding:
+    metrics = list(metrics)
+    if any(m.brief for m in metrics):
+        what = "was abnormal for a moment only, too short to count as a change"
+    else:
+        what = "moved, but not clearly up"
+    return not_seen(f"The {name} of {_names(services)} {what}.", metrics)
 
 
 def _names(services: Iterable[str]) -> str:
@@ -168,11 +178,12 @@ def _changes(
     """Changes of that kind: those that fit before the trouble, those after it began,
     and all."""
     every = [c for c in ev.of("change", service) if wanted(c) and c.at is not None]
-    trouble = ev.trouble_start(service)
-    if trouble is None:
+    onsets = ev.trouble_onsets(service)
+    if not onsets:
         return [], [], every
-    fitting = [c for c in every if fits_before(c.at, trouble)]
-    return fitting, [c for c in every if c.at > trouble + SLACK], every
+    fitting = [c for c in every if fits_before(c.at, min(onsets))]
+    # After every onset: a weak first one can be a blip before the real trouble.
+    return fitting, [c for c in every if c.at > max(onsets) + SLACK], every
 
 
 def _change_before(
@@ -202,8 +213,8 @@ def _change_before(
             )
         if every:
             return not_seen(
-                f"A {what} of {service} is on record, but more than 15 minutes before "
-                "the trouble began.",
+                f"A {what} of {service} is on record, but not in the 15 minutes before "
+                "the first sign of trouble.",
                 every,
             )
         return absent(
@@ -232,11 +243,7 @@ def _worse_after(
             if not all(m.complete for m in stored):
                 return no_data(_ends_early("error share or response time", service))
             if not all(m.calm for m in stored):
-                return not_seen(
-                    f"The error share or response time of {service} moved, but not "
-                    "clearly up.",
-                    stored,
-                )
+                return _unclear("error share or response time", [service], stored)
             return against(
                 f"The error share and response time of {service} stayed normal.", stored
             )
@@ -265,7 +272,7 @@ def _worse_after(
 
 
 def _errors_on_new_version(ev: Evidence, service: str) -> Finding:
-    fitting, _, rollouts = _changes(ev, service, _new_image)
+    _, after, rollouts = _changes(ev, service, _new_image)
     splits = ev.of("version_split", service)
     if not splits:
         return absent(
@@ -282,7 +289,10 @@ def _errors_on_new_version(ev: Evidence, service: str) -> Finding:
         ratio = number(mapping(stats).get("ratio_5xx"))
         if requests is not None and ratio is not None:
             sides[version] = (requests, ratio)
-    image = text_of(max(fitting, key=lambda c: c.at).data.get("to")) if fitting else ""
+    # A rollout after all the trouble is likely a rollback: not the version in question.
+    releases = [c for c in rollouts if c not in after]
+    latest = max(releases, key=lambda c: c.at, default=None)
+    image = text_of(latest.data.get("to")) if latest else ""
     new = next(
         (
             v
@@ -306,7 +316,9 @@ def _errors_on_new_version(ev: Evidence, service: str) -> Finding:
             "old one"
         )
         passing = ev.failed([service])
-        if passing and not any(_fails_in(r, service) for r in passing):
+        if len(passing) >= rca_config.MIN_ERROR_TRACES and not any(
+            _fails_in(ev, r, service) for r in passing
+        ):
             return not_seen(
                 f"{worse}, but the stored failed requests fail at something it calls. "
                 "The old version may have served only before the trouble.",
@@ -325,7 +337,19 @@ def _errors_on_new_version(ev: Evidence, service: str) -> Finding:
 
 
 def _config_logs(ev: Evidence, service: str) -> Finding:
-    logs = [i for i in ev.logs(service) if _has(i.text, CONFIG_LOG_KEYWORDS)]
+    said = [i for i in ev.logs(service) if _has(i.text, CONFIG_LOG_KEYWORDS)]
+    sick = _sick_callees(ev, service)
+    logs = [
+        i
+        for i in said
+        if not (_has(i.text, TIMED_OUT) and _speaks_about(i.text, service) in sick)
+    ]
+    if said and not logs:
+        return not_seen(
+            f"Error logs of {service} mention a time limit only for calls to "
+            f"{_names(sorted(sick))}, which became slower or cannot be reached.",
+            said,
+        )
     if logs:
         return _reported(
             logs, f"Error logs of {service} mention a setting or a time limit."
@@ -348,39 +372,75 @@ def _unanswered_call(r: Request) -> bool:
         r.failed_at is last
         and len(r.steps) > 1
         and r.steps[-2].service == last.service
-        and not last.is_db
+        and OUTGOING_CALL.fullmatch(last.operation.strip()) is not None
     )
 
 
-def _fails_in(r: Request, service: str) -> bool:
-    """In the service itself, not in its call to a database or another service."""
+def _own_database_step(ev: Evidence, service: str) -> bool:
+    """A sick database hurts all who use it. If the others are known to be calm, the
+    failing step is this service's own."""
+    others = {c for d in ev.databases_of(service) for c in ev.callers(d)} - {service}
+    metrics = [ev.metric(c, s) for c in others for s in (ERRORS, LATENCY)]
+    return bool(metrics) and all(m is not None and m.calm for m in metrics)
+
+
+def _fails_in(ev: Evidence, r: Request, service: str) -> bool:
+    """In the service itself, not in its call to another service or a sick database."""
     step = r.failed_at
-    return step.service == service and not step.is_db and not _unanswered_call(r)
+    if step.service != service or _unanswered_call(r):
+        return False
+    return not step.is_db or _own_database_step(ev, service)
+
+
+def _line_count(logs: Iterable[Item]) -> int:
+    return sum(int(number(i.data.get("count_window")) or 0) for i in logs)
+
+
+def _slower(ev: Evidence, service: str) -> bool:
+    """Per call when that is stored: a p95 can move without a call taking longer."""
+    if calls := ev.call_time(service):
+        return bool(calls.own_rose or calls.lost_rose)
+    latency = ev.metric(service, LATENCY)
+    return latency is not None and latency.rose
+
+
+def _complaints(ev: Evidence, service: str, other: str, words: tuple) -> list[Item]:
+    return [
+        i
+        for i in ev.logs(service)
+        if _has(i.text, words) and _speaks_about(i.text, service) == other
+    ]
 
 
 def _waits_for(ev: Evidence, service: str) -> tuple[str, list[Item]] | None:
-    """A service that became slower and that this service's own logs say it cannot
+    """A service that became slower and that most error logs of this one say it cannot
     reach or waits too long for."""
+    total = _line_count(ev.logs(service))
     for other in SERVICES:
-        latency, calls = ev.metric(other, LATENCY), ev.call_time(other)
-        slower = (latency is not None and latency.rose) or (
-            calls is not None and (calls.own_rose or calls.lost_rose)
-        )
-        logs = [
-            i
-            for i in ev.logs(service)
-            if _has(i.text, (*UNREACHABLE, *TIMED_OUT))
-            and _speaks_about(i.text, service) == other
-        ]
-        lines = sum(int(number(i.data.get("count_window")) or 0) for i in logs)
-        if slower and lines >= MIN_LOG_LINES:
+        logs = _complaints(ev, service, other, (*UNREACHABLE, *TIMED_OUT))
+        lines = _line_count(logs)
+        if lines >= MIN_LOG_LINES and 2 * lines >= total and _slower(ev, other):
             return other, logs
     return None
 
 
+def _sick_callees(ev: Evidence, service: str) -> set[str]:
+    """Services whose slowness or absence explains this service's timeouts."""
+    return {
+        other
+        for other in SERVICES
+        if other != service
+        and (
+            _slower(ev, other)
+            or _line_count(_complaints(ev, service, other, UNREACHABLE))
+            >= MIN_LOG_LINES
+        )
+    }
+
+
 def _starts_here(ev: Evidence, service: str) -> Finding:
     passing = ev.failed([service])
-    here = [r for r in passing if _fails_in(r, service)]
+    here = [r for r in passing if _fails_in(ev, r, service)]
     deeper = [r for r in passing if r.failed_at.service != service]
     calls = ev.call_time(service)
     waits = _waits_for(ev, service) if here else None
@@ -419,10 +479,25 @@ def _starts_here(ev: Evidence, service: str) -> Finding:
     )
 
 
+def _reported_by_name(text: str, speaker: str | None) -> list[tuple[int, str]]:
+    """Services named as such: "b: refused" or "calling b". Some names are also plain
+    words of the shop."""
+    return [
+        (m.start(), s)
+        for s in SERVICES
+        if s != speaker
+        for m in re.finditer(
+            rf"(?:^|[:'\"]\s*){re.escape(s)}\s*:|\bcalling {re.escape(s)}(?![a-z])",
+            text,
+            re.IGNORECASE,
+        )
+    ]
+
+
 def _speaks_about(text: str, speaker: str | None) -> str | None:
     """A message can pass on another one ("a failed: b: timeout calling c"): the service
     named last is the one the failing call was for."""
-    named = [
+    named = _reported_by_name(text, speaker) or [
         (m.start(), s)
         for s in SERVICES
         if s != speaker
@@ -481,7 +556,7 @@ def _metric_rose(signal: str, name: str) -> Callable[[Evidence, str], Finding]:
         if not m.complete:
             return no_data(_ends_early(name, service))
         if not m.calm:
-            return not_seen(f"The {name} of {service} moved, but not clearly up.", [m])
+            return _unclear(name, [service], [m])
         return against(f"The {name} of {service} did not rise.", [m])
 
     return check
@@ -510,10 +585,7 @@ def _any_rose(ev: Evidence, services: Iterable[str], signal: str, name: str) -> 
     if early := [s for s, m in stored.items() if not m.complete]:
         return no_data(_ends_early(name, _names(early)))
     if not all(m.calm for m in stored.values()):
-        return not_seen(
-            f"The {name} of {_names(services)} moved, but not clearly up.",
-            stored.values(),
-        )
+        return _unclear(name, services, stored.values())
     return against(f"The {name} of {_names(services)} did not rise.", stored.values())
 
 
@@ -730,11 +802,14 @@ def _traffic_stopped(ev: Evidence, service: str) -> Finding:
     )
     # z is the first direction only, so the points decide.
     low = [
-        v <= STOPPED_SHARE * m.baseline_mean
+        at
         for at, v in m.points
-        if m.fell or (at is not None and began is not None and at >= began - SLACK)
+        if v <= STOPPED_SHARE * m.baseline_mean
+        and at is not None
+        and began is not None
+        and at >= began - SLACK
     ]
-    if any(a and b for a, b in pairwise(low)):
+    if any(b - a == rca_config.GRID_STEP for a, b in pairwise(low)):
         return found(f"Requests to {service} almost stopped arriving.", [m])
     if not m.complete:
         return no_data(_ends_early("traffic", service))
@@ -844,7 +919,7 @@ def _db_logs(
             for i in ev.logs(c)
             if _has(i.text, words)
             and (not about_db or _has(i.text, DB_WORDS))
-            and _speaks_about(i.text, c) in (None, *DATASTORES)  # not passed on
+            and all(s in DATASTORES for _, s in _reported_by_name(i.text, c))
         ]
         if logs:
             who = _names(sorted({i.service for i in logs}))
@@ -1000,7 +1075,7 @@ def _normal_everywhere(
             return no_data(f"The {name} is not stored for every service.")
         if early := [s for s, m in stored.items() if not m.complete]:
             return no_data(_ends_early(name, _names(early)))
-        if any(m.onset is not None for m in stored.values()):
+        if not all(m.calm for m in stored.values()):
             return not_seen(f"The {name} moved somewhere.", stored.values())
         return found(f"The {name} stayed normal in every service.", stored.values())
 

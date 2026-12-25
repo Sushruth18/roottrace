@@ -54,6 +54,10 @@ Hypocenter never uses the admin kubeconfig.
    saw (`stale_approval`) and that the rollback target has not changed. It sends one PATCH,
    inside a database fence so that two workers cannot both send it. A PATCH without an
    answer is never sent again; the worker reconciles by reading the cluster.
+   Approve, execute and the fence each check that the action's reason still stands: the cause
+   not rejected, corrected away or unsupported, no other cause confirmed, no newer investigation
+   with a different answer, the incident not resolved, not a version that an earlier rollback
+   already removed, and no edit of the pod template since the investigation ([executor.md](executor.md)).
 5. **Verification:** the service must stay healthy for `RT_VERIFY_STABLE_S` before the cause
    is marked `confirmed_by_remediation`.
 

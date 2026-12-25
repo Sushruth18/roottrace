@@ -1,5 +1,5 @@
 {
-  "run_id": "r-20261223-001",
+  "run_id": "r-20261225-001",
   "scenario_id": "S4",
   "target": "payment",
   "root_cause_service": "payment",
@@ -7,11 +7,11 @@
     "network_latency"
   ],
   "root_cause_change": null,
-  "injected_at": "2026-12-23T19:10:37.884Z",
-  "rollout_complete_at": "2026-12-23T19:10:41.172Z",
-  "cleared_at": "2026-12-23T19:15:44.964Z",
-  "baseline_start": "2026-12-23T19:07:36.715Z",
-  "observe_end": "2026-12-23T19:15:37.884Z",
+  "injected_at": "2026-12-25T05:50:06.591Z",
+  "rollout_complete_at": "2026-12-25T05:50:09.792Z",
+  "cleared_at": "2026-12-25T05:55:14.367Z",
+  "baseline_start": "2026-12-25T05:47:05.465Z",
+  "observe_end": "2026-12-25T05:55:06.591Z",
   "expected_symptom_services": [
     "order",
     "gateway"
@@ -22,12 +22,12 @@
     "delete:*"
   ],
   "before": {
-    "object": "networkchaos/exp-eab929f9",
+    "object": "networkchaos/exp-f1d131e0",
     "namespace": "chaos-testing",
     "present": false
   },
   "after": {
-    "object": "networkchaos/exp-eab929f9",
+    "object": "networkchaos/exp-f1d131e0",
     "namespace": "chaos-testing",
     "present": true,
     "action": "delay",
@@ -44,8 +44,8 @@
     "injected": true
   },
   "baseline_check": {
-    "window_start": "2026-12-23T18:25:00.000Z",
-    "window_end": "2026-12-23T19:10:36.716Z",
+    "window_start": "2026-12-25T05:05:00.000Z",
+    "window_end": "2026-12-25T05:50:05.466Z",
     "namespaces": [
       "shop"
     ],

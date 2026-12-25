@@ -1,6 +1,7 @@
-// After a person rejects the hypothesis an action was proposed for, the backend refuses its dry-run and its
-// approval (backend/app/actions/policy.py: 409 policy_denied, rule hypothesis_status_denied). Rejecting does
-// not change the action's own status. The mock store does the same.
+// After a person rejects the hypothesis an action was proposed for, the backend refuses its dry-run
+// (backend/app/actions/policy.py: 409 policy_denied, rule hypothesis_status_denied) and its approval
+// (backend/app/actions/reason.py: 409 action_reason_gone, checked first). Rejecting does not change the action's own
+// status. The mock store does the same.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ApiError } from '@/lib/apiError'
@@ -48,7 +49,7 @@ describe('an action whose hypothesis was rejected', () => {
     await vi.advanceTimersByTimeAsync(1000)
     await reject(store)
     const err = await refusal(store.mockApproveAction(s7ProposedAction.id, { typed_target: 'payment', reason: 'Go.' }))
-    expect(err.code).toBe('policy_denied')
+    expect(err.code).toBe('action_reason_gone')
   })
 
   it('keeps its own status: rejecting a hypothesis does not block the action', async () => {

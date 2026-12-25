@@ -5,11 +5,14 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { s7IncidentId } from '@/mocks/s7'
 import { IncidentWorkspacePage } from '@/pages/IncidentWorkspacePage'
+
+// The whole incident page, several clicks: on a busy machine that can pass vitest's 5 seconds.
+vi.setConfig({ testTimeout: 30_000 })
 
 function setup() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })

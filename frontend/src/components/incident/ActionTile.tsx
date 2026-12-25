@@ -5,6 +5,7 @@ import { LoadFailed, StateNote } from '@/components/layout/Section'
 import { Band } from '@/components/street/Band'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { notAllowedReason } from '@/lib/actionReason'
 import { actionPhase } from '@/lib/actionState'
 import { fixPhrase } from '@/lib/actionStory'
 import { useAiTimes } from '@/lib/aiTextTimes'
@@ -66,6 +67,7 @@ export function ActionTile({
         <ul className="flex w-full flex-col divide-y divide-current/40">
           {actions.map((action) => {
             const fromRun = runLabelFor(earlierRuns, action.investigation_id)
+            const whyNot = notAllowedReason(action)
             return (
               <li key={action.id} className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0">
                 {fromRun ? (
@@ -90,7 +92,9 @@ export function ActionTile({
                     {aiTimes(action.expected_effect)}
                   </p>
                 ) : null}
-                {awaitsApproval(action) ? (
+                {whyNot ? (
+                  <p className="max-w-[28em] text-[18px] font-bold wrap-anywhere">{whyNot}</p>
+                ) : awaitsApproval(action) ? (
                   <p className="text-[18px] font-bold">Nothing changes until a person approves it.</p>
                 ) : null}
               </li>

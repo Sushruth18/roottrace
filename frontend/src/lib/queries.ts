@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { isInFlight } from '@/lib/actionState'
+import { canCancel, isInFlight } from '@/lib/actionState'
 import { AUDIT_PAGE_SIZE, type AuditUrlFilters } from '@/lib/auditView'
 import { USE_MOCKS } from '@/lib/config'
 import {
@@ -211,6 +211,8 @@ export function useReviewHypothesis(incidentId: string) {
     }) => reviewHypothesis(hypothesisId, payload),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.incident(incidentId) })
+      // A review can stop an action, and only the server says so.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.actions(incidentId) })
       void queryClient.invalidateQueries({ queryKey: ['investigation'] })
       void queryClient.invalidateQueries({ queryKey: ['incidents'] })
       void queryClient.invalidateQueries({ queryKey: queryKeys.topology(incidentId) })
@@ -220,19 +222,22 @@ export function useReviewHypothesis(incidentId: string) {
   })
 }
 
-/** While an action runs, ask again every few seconds in case the event stream dropped (reads only). */
-const IN_FLIGHT_POLL_MS = 5000
+/** While an action is open or runs, ask again every few seconds (reads only). */
+const ACTION_POLL_MS = 5000
+
+/** Open, and the server allows it. Nothing on the stream says when that ends (a resolved incident, another rollback). */
+const mayGoOn = (action: ActionRecord) => canCancel(action) && action.still_allowed !== false
 
 /**
  * How often to re-read the actions: `streamPollMs` while the event stream is down (nothing else would say
- * they changed), else every few seconds while one runs, else not at all.
+ * they changed), else every few seconds while one runs or may still be approved or started, else not at all.
  */
 export function actionsPollMs(
   data: readonly ActionRecord[] | null | undefined,
   streamPollMs: number,
 ): number | false {
   if (streamPollMs > 0) return streamPollMs
-  return data?.some(isInFlight) ? IN_FLIGHT_POLL_MS : false
+  return data?.some((a) => isInFlight(a) || mayGoOn(a)) ? ACTION_POLL_MS : false
 }
 
 /** `pollMs` is the page's polling while the event stream is down (0 while it is up). */

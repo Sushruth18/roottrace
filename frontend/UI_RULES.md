@@ -55,6 +55,7 @@ Stack: Vite + React 19 + TypeScript, Tailwind v4, shadcn/ui (radix-nova), react-
 - "What we don't know" is always visible, never a tooltip.
 - An action has one row of steps (Dry-run, Approval, Running, Checking, Result) from the backend's status, one main button, and says "Nothing changes until a person approves it." while that is true.
 - "Requires human approval" until a person decided, then "Approved by a person"; "Approval expired" once it ran out; none of these on a blocked or cancelled action. Say "Confirmed by remediation" once.
+- A blocked action says the server's reason and that it is final. While the server says an action is not allowed any more (`still_allowed` false), show `not_allowed_reason` and no dry-run, Approve or Execute. Never work this out in the page. `newer_run_note` is ordinary text and takes nothing away.
 - One row of steps per tab: with the investigation finished, the Actions tab shows only the action's.
 - Approve stays disabled until the dry-run has returned and the target's name is typed.
 - Degraded mode shows the amber banner with the reason.

@@ -19,6 +19,9 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 
 // Role queries over six tables are slow in jsdom; the default second is not enough for the first one.
 configure({ asyncUtilTimeout: 8000 })
+// So the test has to have longer than a wait. On a busy machine one of these can pass vitest's 5 seconds, and a test
+// that is cut off goes on running: it then clicks around in the next test's page and fails that one too.
+vi.setConfig({ testTimeout: 30_000 })
 
 const items = s7EvidenceItems
 const rank1 = s7Investigation.hypotheses.find((h) => h.rank === 1)!

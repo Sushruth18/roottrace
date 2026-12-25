@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type RefObject } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { CheckIcon, CircleIcon } from 'lucide-react'
 
 import { DiffView } from '@/components/actions/DryRunPanel'
@@ -13,9 +13,11 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { finalLine, reasonGoneSentence } from '@/lib/actionReason'
 import { approvalConditions, canApprove } from '@/lib/actionState'
 import { describeError } from '@/lib/describeError'
 import { actionNoun, capitalize, humanize } from '@/lib/statusStyles'
+import { cn } from '@/lib/utils'
 import type { ActionRecord } from '@/types/api'
 
 interface ApprovalDialogProps {
@@ -37,6 +39,10 @@ interface ApprovalDialogProps {
   succeeded: boolean
   /** "From the earlier run, started …" when an earlier run proposed the action. */
   fromRun?: string | null
+  /** Why the server does not allow the action any more: also while the form is open. */
+  held?: string | null
+  /** An investigation is running: Re-run is not available until it ends. */
+  runInProgress?: boolean
 }
 
 export function ApprovalDialog({
@@ -53,9 +59,16 @@ export function ApprovalDialog({
   focusAfterSuccess,
   succeeded,
   fromRun = null,
+  held = null,
+  runInProgress = false,
 }: ApprovalDialogProps) {
   const noun = actionNoun(action.action_id)
   const titleRef = useRef<HTMLHeadingElement>(null)
+  // Refused for good: nothing typed here can change it, so the form gives way to the server's sentence.
+  const gone = reasonGoneSentence(error) ?? (pending ? null : held)
+  useEffect(() => {
+    if (open && gone) titleRef.current?.focus()
+  }, [open, gone])
   return (
     <Dialog
       open={open}
@@ -78,7 +91,7 @@ export function ApprovalDialog({
           event.preventDefault()
           // After a success the card brings its progress into view itself (once, and not if the person
           // scrolls first), so this focus must not scroll the page somewhere else.
-          const next = (succeeded ? focusAfterSuccess() : null) ?? opener.current
+          const next = (succeeded || gone ? focusAfterSuccess() : null) ?? opener.current
           next?.focus({ preventScroll: succeeded })
         }}
       >
@@ -89,14 +102,21 @@ export function ApprovalDialog({
             </p>
           ) : null}
           <DialogTitle ref={titleRef} tabIndex={-1} className="type-street-heading pr-8 outline-none">
-            Approve {noun}
+            {gone ? 'Not approved' : `Approve ${noun}`}
           </DialogTitle>
-          <DialogDescription className="text-[17px] leading-normal text-inherit">
-            This approves the exact action below and starts it straight away. The approval is a
-            signed token bound to the dry-run result; the executor accepts nothing else.
+          <DialogDescription role={gone ? 'alert' : undefined} className={cn('text-[17px] leading-normal text-inherit', gone && 'font-bold wrap-anywhere')}>
+            {gone ??
+              'This approves the exact action below and starts it straight away. The approval is a signed token bound to the dry-run result; the executor accepts nothing else.'}
           </DialogDescription>
         </DialogHeader>
-        {open ? (
+        {open && gone ? (
+          <div className="grid justify-items-start gap-6 px-7 pt-6 pb-7 text-[17px] leading-normal max-sm:px-5">
+            <p>{finalLine(runInProgress)}</p>
+            <Button type="button" variant="solid" size="street" onClick={onClose}>
+              Close
+            </Button>
+          </div>
+        ) : open ? (
           <ApprovalForm
             action={action}
             openedHash={openedHash}

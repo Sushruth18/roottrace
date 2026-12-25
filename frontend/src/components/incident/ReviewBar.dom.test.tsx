@@ -26,7 +26,7 @@ describe('ReviewBar', () => {
       </QueryClientProvider>,
     )
     expect(screen.getByText(/Review is optional/).textContent).toBe(
-      'Review is optional. Rejecting stops its action from being dry-run or approved; correcting limits it to the service you choose.',
+      'Review is optional. Rejecting stops its action from being dry-run or approved; correcting the service or the category stops an action that was suggested for the old cause.',
     )
   })
 })

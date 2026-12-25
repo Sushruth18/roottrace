@@ -14,6 +14,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useAiTimes } from '@/lib/aiTextTimes'
 import { actionPhase, approvalExpiry, canBlock, canCancel, canRequestDryRun, dryRunReturned } from '@/lib/actionState'
+import { finalLine, notAllowedReason, reasonGoneSentence, serverBlockReason } from '@/lib/actionReason'
 import { actionBand } from '@/lib/actionSteps'
 import { fixPhrase } from '@/lib/actionStory'
 import { ApiError } from '@/lib/apiError'
@@ -42,7 +43,7 @@ export function ActionCard({
   people,
   firstAlertAt = null,
   incidentClosed = false,
-  heldBecause = null,
+  runInProgress = false,
   fresh = false,
   onResultShown,
 }: {
@@ -56,8 +57,8 @@ export function ActionCard({
   firstAlertAt?: string | null
   /** The backend has closed the incident already. */
   incidentClosed?: boolean
-  /** Why the server will neither dry-run nor approve it (its hypothesis was rejected, say): neither is offered. */
-  heldBecause?: string | null
+  /** An investigation is running: Re-run is not available until it ends. */
+  runInProgress?: boolean
   /** Its result arrived while the page was open and has not been shown yet. */
   fresh?: boolean
   onResultShown?: () => void
@@ -92,7 +93,15 @@ export function ActionCard({
   const bringProgressIntoView = useBringIntoViewOnce(progressSectionRef, phase)
   // The result opens the card, above what the approval brought into view: it is brought in once too.
   const bringResultIntoView = useBringIntoViewOnce(resultRef, phase)
-  const dryRun = useDryRunRequest(action, Boolean(heldBecause))
+  // The server refused the approval or the start for good. The record says so once it is read again.
+  const goneNow =
+    phase === 'dry_run_done' || phase === 'approved'
+      ? (reasonGoneSentence(approveFlow.error) ?? reasonGoneSentence(refusal))
+      : null
+  // Nothing that takes the action further is offered while this is set. Cancel and Block are.
+  const held = goneNow ?? notAllowedReason(action)
+  const blockReason = serverBlockReason(action)
+  const dryRun = useDryRunRequest(action, held)
   const expiry = approvalExpiry(action, now, refusal?.code ?? null)
 
   /** What the attempt to start ended with: started, refused (the server said why), or not known. */
@@ -144,14 +153,15 @@ export function ActionCard({
   // otherwise, Execute is not offered. An approval that ran out cannot start anything.
   // The card may still read "dry-run done" if every read since the approval is on its way.
   const unknownStart = startCheck.state.kind === 'checking' && (phase === 'approved' || phase === 'dry_run_done')
-  const canExecute = phase === 'approved' && !expiry.expired && !unknownStart
+  const canExecute = phase === 'approved' && !expiry.expired && !unknownStart && !held
   const executeError =
-    phase === 'approved' && !expiry.expired && !executeNow.isPending ? refusal : null
-  const notStarted = phase === 'approved' && !expiry.expired && startCheck.state.kind === 'checked'
+    phase === 'approved' && !expiry.expired && !executeNow.isPending && !held ? refusal : null
+  const notStarted = phase === 'approved' && !expiry.expired && !held && startCheck.state.kind === 'checked'
 
   const params = Object.entries(action.params ?? {})
-  const canOpenApproval = phase === 'dry_run_done' && dryRunReturned(action) && !unknownStart && !heldBecause
-  const canBlockNow = canBlock(action) && !unknownStart
+  const canOpenApproval = phase === 'dry_run_done' && dryRunReturned(action) && !unknownStart && !held
+  const canBlockNow = canBlock(action) && !unknownStart && !goneNow
+  const canCancelNow = canCancel(action) && !goneNow
   // With nothing else to do, Cancel is the way on: a button like the others, not quiet text at the far right.
   const onlyCancel = !dryRun.canRequest && !canOpenApproval && !canExecute && !canBlockNow
   const toggleDecision = (next: 'block' | 'cancel') => setDecision((cur) => (cur === next ? null : next))
@@ -166,6 +176,13 @@ export function ActionCard({
     const active = document.activeElement
     if (active === null || active === document.body) approveRef.current?.focus()
   }, [canOpenApproval])
+  // The button for the next step goes when the server stops allowing it: focus goes to the step's name, above why.
+  const wasHeld = useRef(Boolean(held))
+  useEffect(() => {
+    const became = Boolean(held) && !wasHeld.current
+    wasHeld.current = Boolean(held)
+    if (became) takeFocusIfLost(progressRef.current)
+  }, [held])
 
   const ended = ['verified', 'not_verified', 'unknown', 'failed'].includes(phase)
   const decided = phase === 'blocked' || phase === 'cancelled'
@@ -211,6 +228,7 @@ export function ActionCard({
           people={people}
           firstAlertAt={firstAlertAt}
           incidentClosed={incidentClosed}
+          runInProgress={runInProgress}
           fresh={fresh}
           onShown={onResultShown}
         />
@@ -233,7 +251,7 @@ export function ActionCard({
               </p>
               {writtenBy && action.expected_effect ? <p className="text-[14px]">Expected effect written by {writtenBy}</p> : null}
             </div>
-            {canBlock(action) ? <p className="text-[18px] font-bold">Nothing changes until a person approves it.</p> : null}
+            {canBlock(action) && !held ? <p className="text-[18px] font-bold">Nothing changes until a person approves it.</p> : null}
           </StreetColumn>
         </Band>
       )}
@@ -246,6 +264,7 @@ export function ActionCard({
             sectionRef={progressSectionRef}
             approvalExpired={expiry.expired}
             startUnknown={unknownStart}
+            held={held}
           >
             <div className="flex flex-col gap-5 text-[17px] leading-normal empty:hidden">
               <DryRunNotes dryRun={dryRun} />
@@ -255,6 +274,9 @@ export function ActionCard({
               ) : null}
 
               {expiry.expired ? <ApprovalExpired at={expiry.at} byServer={expiry.by === 'server'} refusal={refusal} nowMs={now} /> : null}
+
+              {/* The server's words. It stops nothing, so it is ordinary text. */}
+              {action.newer_run_note ? <p className="max-w-prose wrap-anywhere">{action.newer_run_note}</p> : null}
 
               {notStarted ? (
                 <p className="max-w-prose">
@@ -270,9 +292,10 @@ export function ActionCard({
                 </p>
               ) : null}
 
-              {heldBecause ? <p className="max-w-prose font-bold">{heldBecause}</p> : null}
+              {blockReason ? <p className="max-w-prose text-[18px] wrap-anywhere">{asSentence(blockReason)}</p> : null}
+              {phase === 'blocked' || goneNow ? <p className="max-w-prose">{finalLine(runInProgress)}</p> : null}
 
-              {!onlyCancel || canCancel(action) ? (
+              {!onlyCancel || canCancelNow ? (
                 <div className="flex flex-wrap items-center gap-3">
                   {dryRun.canRequest ? (
                     <Button type="button" variant="solid" size="street" disabled={dryRun.pending} onClick={dryRun.request}>
@@ -303,7 +326,7 @@ export function ActionCard({
                         Block action
                       </Button>
                     ) : null}
-                    {canCancel(action) ? (
+                    {canCancelNow ? (
                       <Button
                         ref={cancelRef}
                         type="button"
@@ -320,7 +343,7 @@ export function ActionCard({
               ) : null}
               {dryRun.canRequest && !dryRun.refusal ? <p>Approval needs a dry-run first.</p> : null}
 
-              {decision && (decision === 'block' ? canBlock(action) : canCancel(action)) ? (
+              {decision && (decision === 'block' ? canBlockNow : canCancelNow) ? (
                 <DecisionForm
                   key={decision}
                   action={action}
@@ -399,6 +422,8 @@ export function ActionCard({
         onClose={() => setApprovalOpen(false)}
         opener={approveRef}
         fromRun={fromRun}
+        held={held}
+        runInProgress={runInProgress}
         succeeded={approveFlow.isSuccess}
         focusAfterSuccess={() => progressRef.current ?? cardRef.current}
       />

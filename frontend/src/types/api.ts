@@ -407,6 +407,12 @@ export interface ActionRecord {
   executed_at?: string | null
   verified_at?: string | null
   created_at: string
+  /** Read-only, worked out by the server on every read: may it still be approved or run? Missing on an older backend. */
+  still_allowed?: boolean
+  /** Why not, in one sentence. Set only when `still_allowed` is false. */
+  not_allowed_reason?: string | null
+  /** Set while the action is open and a newer run ended without a supported answer. It stops nothing. */
+  newer_run_note?: string | null
 }
 
 export interface ApproveActionPayload {

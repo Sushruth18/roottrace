@@ -1,6 +1,7 @@
 import type { Ref } from 'react'
 
 import { Part } from '@/components/incident/Part'
+import { serverBlockReason } from '@/lib/actionReason'
 import { actionPhase } from '@/lib/actionState'
 import { approverName, type PeopleById } from '@/lib/people'
 import { formatIstDateTime } from '@/lib/time'
@@ -29,8 +30,18 @@ export function DecisionRecord({
   const phase = actionPhase(action)
   const who = approval ? approverName(people, approval.user_id) : null
 
+  // Why is said above, at the step it stands at.
+  const byServer = serverBlockReason(action) !== null ? 'Blocked by the server' : null
+
   if (!approval) {
     if (phase !== 'blocked') return null
+    if (byServer) {
+      return (
+        <Part title="Decision">
+          <p ref={textRef} tabIndex={-1} className="text-[17px] font-bold text-ink">{byServer}</p>
+        </Part>
+      )
+    }
     return (
       <Part title="Decision">
 <div className="flex flex-col gap-1 text-base">
@@ -44,6 +55,7 @@ export function DecisionRecord({
   return (
     <Part title="Decision">
 <div className="flex flex-col gap-1 text-base">
+      {byServer ? <p className="text-[17px] font-bold text-ink">{byServer}</p> : null}
       <p ref={textRef} tabIndex={-1} className="text-[17px] font-bold text-ink">
         {DECISION_WORDS[approval.decision]}
         {who ? ` by ${who}` : null}
@@ -53,7 +65,7 @@ export function DecisionRecord({
         </span>
       </p>
       {approval.reason ? (
-        <p className="max-w-prose wrap-anywhere text-ink">Reason: {approval.reason}</p>
+        <p className="max-w-prose wrap-anywhere text-ink">{byServer ? 'Reason for approving' : 'Reason'}: {approval.reason}</p>
       ) : (
         <p className="text-ink-muted">No reason was recorded.</p>
       )}

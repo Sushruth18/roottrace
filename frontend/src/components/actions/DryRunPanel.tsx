@@ -120,7 +120,7 @@ export function DiffView({ action }: { action: ActionRecord }) {
 
 /** What came of asking, until the result is stored on the action. */
 export function DryRunNotes({ dryRun }: { dryRun: DryRunRequest }) {
-  const { canRequest, refusal, queued, pending, error, slow } = dryRun
+  const { canRequest, refusalToShow: refusal, queued, pending, error, slow } = dryRun
   return (
     <>
       {canRequest ? (

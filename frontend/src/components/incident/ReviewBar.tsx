@@ -68,7 +68,9 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
 
   const allowed = hypothesis.allowed_verdicts
   const locked = allowed !== undefined && allowed.length === 0
-  const can = (verdict: ReviewVerdict) => !allowed || allowed.includes(verdict)
+  // An answer without proof, or without a cause, names nothing to confirm: it can only be corrected or rejected.
+  const confirmable = hypothesis.status !== 'unsupported' && hypothesis.fault_category !== 'unknown'
+  const can = (verdict: ReviewVerdict) => (verdict !== 'confirm' || confirmable) && (!allowed || allowed.includes(verdict))
   // The server can withdraw a verdict while its form is open.
   const openForm = form && can(form) ? form : null
 
@@ -241,7 +243,7 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
   return (
     <div data-review-block="" className={cn('flex flex-col gap-3', last && LAST)}>
       <p className="max-w-[60ch] text-[14px] text-ink-muted">
-        Review is optional. Rejecting stops its action from being dry-run or approved; correcting limits it to the service you choose.
+        Review is optional. Rejecting stops its action from being dry-run or approved; correcting the service or the category stops an action that was suggested for the old cause.
       </p>
       {can('confirm') ? (
         <div className="grid gap-1.5">
@@ -255,18 +257,20 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
         </div>
       ) : null}
       <div className="flex flex-wrap gap-2.5">
+        {confirmable ? (
+          <Button
+            type="button"
+            variant={first}
+            size="street"
+            disabled={!can('confirm') || reviewMutation.isPending}
+            onClick={() => void submit('confirm')}
+          >
+            {reviewMutation.isPending ? 'Saving review…' : <Verb rank={rank}>Confirm</Verb>}
+          </Button>
+        ) : null}
         <Button
           type="button"
-          variant={first}
-          size="street"
-          disabled={!can('confirm') || reviewMutation.isPending}
-          onClick={() => void submit('confirm')}
-        >
-          {reviewMutation.isPending ? 'Saving review…' : <Verb rank={rank}>Confirm</Verb>}
-        </Button>
-        <Button
-          type="button"
-          variant={second}
+          variant={confirmable ? second : first}
           size="street"
           autoFocus={closed === 'correct'}
           disabled={!can('correct') || reviewMutation.isPending}

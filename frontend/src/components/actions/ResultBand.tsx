@@ -3,6 +3,7 @@ import { AlertTriangleIcon, CheckIcon, XIcon } from 'lucide-react'
 
 import { Band, StreetColumn } from '@/components/street/Band'
 import { RepairGround, RepairShop } from '@/components/street/RepairScene'
+import { REASON_GONE_CODE } from '@/lib/actionReason'
 import { actionBand } from '@/lib/actionSteps'
 import { actionPhase, latestSamples } from '@/lib/actionState'
 import { doneLine, firstAlertToVerified, recoveredLine } from '@/lib/actionStory'
@@ -22,6 +23,8 @@ interface ResultBandProps {
   firstAlertAt?: string | null
   /** The backend has closed the incident already. */
   incidentClosed?: boolean
+  /** An investigation is running: Re-run is not available until it ends. */
+  runInProgress?: boolean
   /** The result arrived while the page was open: the crack closes and the shop opens, once. */
   fresh?: boolean
   onShown?: () => void
@@ -142,6 +145,7 @@ function splitHeadline(line: string): [string, string | null] {
 
 const NOT_APPLIED = 'Nothing was changed in the cluster.'
 const RERUN = 'choose Re-run investigation to get a new suggestion.'
+const WAIT_FOR_RUN = 'wait for the investigation that is running. It may suggest a new action.'
 const MAYBE_APPLIED = 'The change may have been applied. Check the Deployment before doing anything else.'
 const NO_NEXT_STEP = 'No next step was recorded. Check the other ranked hypotheses before trying again.'
 
@@ -149,7 +153,7 @@ const NO_NEXT_STEP = 'No next step was recorded. Check the other ranked hypothes
  * Not verified, unknown and failed: the same band in a warning colour, with the reason and the next step. Never
  * green, never the mended shop or a closed crack. Unknown draws nothing: nobody knows how the shop is.
  */
-function OutcomeBand({ action, fromRun, ref }: ResultBandProps) {
+function OutcomeBand({ action, fromRun, runInProgress = false, ref }: ResultBandProps) {
   const phase = actionPhase(action)
   const failed = phase === 'failed'
   const unknown = phase === 'unknown'
@@ -159,11 +163,13 @@ function OutcomeBand({ action, fromRun, ref }: ResultBandProps) {
   const Icon = failed ? XIcon : AlertTriangleIcon
 
   const reason = failed
-    ? [result?.reason, result?.code ? `(${result.code})` : null].filter(Boolean).join(' ') || 'No reason was recorded.'
+    ? [result?.reason, result?.code && result.code !== REASON_GONE_CODE ? `(${result.code})` : null].filter(Boolean).join(' ') || 'No reason was recorded.'
     : (v?.reason ?? (unknown ? 'Recovery could not be checked.' : 'Recovery was not confirmed.'))
   const nextStep = failed
     ? refused
-      ? RERUN
+      ? runInProgress
+        ? WAIT_FOR_RUN
+        : RERUN
       : MAYBE_APPLIED
     : (v?.next_step ?? NO_NEXT_STEP)
 

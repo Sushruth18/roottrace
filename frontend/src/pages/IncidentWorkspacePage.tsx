@@ -366,7 +366,12 @@ function Workspace() {
           </TabsContent>
 
           <TabsContent value="actions" className="flex flex-col text-base">
-            <ActionsTab incidentId={incident.id} earlierRuns={earlierRuns} freshFixes={freshFixes} />
+            <ActionsTab
+              incidentId={incident.id}
+              earlierRuns={earlierRuns}
+              freshFixes={freshFixes}
+              runInProgress={runIsActive(run)}
+            />
           </TabsContent>
         </Tabs>
 

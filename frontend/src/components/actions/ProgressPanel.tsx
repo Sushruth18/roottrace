@@ -185,6 +185,7 @@ export function ProgressPanel({
   sectionRef,
   approvalExpired = false,
   startUnknown = false,
+  held = null,
   children,
 }: {
   action: ActionRecord
@@ -195,6 +196,8 @@ export function ProgressPanel({
   approvalExpired?: boolean
   /** A start got no answer: the card says that, so the status line does not ask for an approval. */
   startUnknown?: boolean
+  /** Why the server will not take it further: said here, instead of asking for a dry-run or an approval. */
+  held?: string | null
   /** What a person can do at this step, and anything that went wrong. */
   children?: ReactNode
 }) {
@@ -220,12 +223,12 @@ export function ProgressPanel({
         </h3>
         <p role="status" className="max-w-prose text-[18px] leading-normal font-bold">
           {phase === 'approved' && approvalExpired
-            ? 'Approved, but the approval has expired. Nothing will start.'
+            ? (held ?? 'Approved, but the approval has expired. Nothing will start.')
             : phase === 'executing'
               ? `Executing. ${executingLine(action)}`
               : phase === 'dry_run_done' && startUnknown
                 ? null
-                : ANNOUNCEMENT[phase]}
+                : (held ?? ANNOUNCEMENT[phase])}
         </p>
         {approvedAt ? <SinceApproval approvedAt={approvedAt} /> : null}
         {phase === 'verifying' ? <VerifyingDetails action={action} /> : null}

@@ -5,7 +5,6 @@ import { NoActionNote } from '@/components/actions/NoActionNote'
 import { LoadFailed, RefreshFailed, StateNote } from '@/components/layout/Section'
 import { Band, StreetColumn } from '@/components/street/Band'
 import { Skeleton } from '@/components/ui/skeleton'
-import { hypothesisHoldLine } from '@/lib/actionPolicy'
 import { actionsInOrder } from '@/lib/actionSteps'
 import { firstAlertAt } from '@/lib/actionStory'
 import { runLabelFor, type EarlierRuns } from '@/lib/earlierAnswer'
@@ -29,12 +28,15 @@ export function ActionsTab({
   incidentId,
   earlierRuns = null,
   freshFixes,
+  runInProgress = false,
 }: {
   incidentId: string
   /** Set after a re-run ended without an answer: an action an earlier run proposed says so. */
   earlierRuns?: EarlierRuns | null
   /** From the page, which stays open while this tab is not: a result that arrived meanwhile still plays once here. */
   freshFixes?: FreshFixes
+  /** An investigation is running: Re-run is not available until it ends. */
+  runInProgress?: boolean
 }) {
   const { data: actions, isLoading, isError, error, refetch } = useActions(incidentId)
   const seenHere = useFreshFixes(actions)
@@ -85,13 +87,6 @@ export function ActionsTab({
   const people = peopleById([investigation.data, earlierRuns?.earlier])
   // A replay's alerts are from the captured bundle, its action ran now: the time between them means nothing.
   const firstAlert = investigation.data?.mode === 'bundle' ? null : firstAlertAt(incident.data?.alerts)
-  const hypotheses = [...(investigation.data?.hypotheses ?? []), ...(earlierRuns?.earlier?.hypotheses ?? [])]
-  /** Before approval, a hypothesis the server's policy refuses holds its action: the card says why. */
-  const holdLine = (action: (typeof actions)[number]) => {
-    if (action.status !== 'proposed' && action.status !== 'dry_run_done') return null
-    const hypothesis = hypotheses.find((h) => h.id === action.hypothesis_id)
-    return hypothesis ? hypothesisHoldLine(hypothesis, action.target) : null
-  }
 
   return (
     <div className="flex flex-1 flex-col">
@@ -121,7 +116,7 @@ export function ActionsTab({
               people={people}
               firstAlertAt={firstAlert}
               incidentClosed={incident.data?.incident.status === 'resolved'}
-              heldBecause={holdLine(action)}
+              runInProgress={runInProgress}
               fresh={isFresh(action.id)}
               onResultShown={() => shown(action.id)}
             />

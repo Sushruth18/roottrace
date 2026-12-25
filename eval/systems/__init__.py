@@ -1,8 +1,9 @@
 """Systems under test. Each answers one bundle with the same model and schema.
 
-A system has: name, uses_gemini, max_attempts, prompt_version, prompt_sha256(),
-estimate(source, raw, derived) -> Estimate (offline) and
-answer(job, source, raw, derived, context) -> Outcome.
+A system has: name, uses_gemini, max_attempts, estimate(source, raw, derived) ->
+Estimate (offline) and answer(job, source, raw, derived, context) -> Outcome. One that
+uses Gemini also has prompt_version and prompt_sha256(); one that does not has a title
+and a rules_version.
 """
 
 from __future__ import annotations
@@ -12,7 +13,6 @@ from dataclasses import dataclass
 
 from alerts import DerivedAlerts
 from answer import AlertsUsed, Answer, Call, Tokens
-
 from app.ai.gemini_client import GeminiClient
 from app.ai.llm_calls import InMemorySink, LlmCall
 from app.ai.llm_config import GeminiSettings

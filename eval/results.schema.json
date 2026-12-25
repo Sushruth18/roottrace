@@ -18,6 +18,16 @@
     "git_dirty": {"type": "boolean"},
     "k": {"type": "integer", "minimum": 1},
     "b1_token_cap": {"type": "integer"},
+    "answers_per_run": {
+      "description": "Per system. Absent when k holds for every system.",
+      "type": "object",
+      "additionalProperties": {"type": "integer", "minimum": 0}
+    },
+    "rules": {
+      "description": "Systems without a model: the version of their rules.",
+      "type": "object",
+      "additionalProperties": {"type": "string"}
+    },
     "prompts": {
       "type": "object",
       "additionalProperties": {

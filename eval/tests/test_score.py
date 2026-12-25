@@ -86,10 +86,8 @@ def test_a_job_with_no_answer_file_is_a_missing_row(tmp_path):
     [
         ("no_clear_fault", "high", True, False),
         ("no_clear_fault", "low", True, False),
-        ("unknown", "low", True, False),
         ("pod_failure", "low", True, False),
         ("pod_failure", "medium", False, True),
-        ("unknown", "high", False, True),
     ],
 )
 def test_the_no_cause_control(tmp_path, category, level, correct, false_positive):
@@ -99,6 +97,27 @@ def test_the_no_cause_control(tmp_path, category, level, correct, false_positive
     assert (row.control_correct, row.false_positive) == (correct, false_positive)
     assert row.correct_top1 is None  # not in M1 or M2
     assert summary(result, "RT")["false_positives"]["total"] == 2
+
+
+@pytest.mark.parametrize("level", ["low", "medium", "high"])
+@pytest.mark.parametrize("system", ["RT", "B1", "A0"])
+def test_unknown_is_scored_alike_for_every_system_and_confidence(
+    tmp_path, system, level
+):
+    runs = (syn.NO_CAUSE, syn.S7_SECOND, syn.HARMLESS)
+    said = [syn.answer(r, system, ("catalog", "unknown", level)) for r in runs]
+    others = [
+        a for a in syn.default_answers() if a.system != system or a.run_id not in runs
+    ]
+    result = scored(
+        tmp_path, answers=[*others, *said], systems=sorted({"RT", "B1", system})
+    )
+    control, fault, harmless = (rows(result)[(r, system)] for r in runs)
+    assert (control.control_correct, control.false_positive) == (True, False)
+    assert fault.correct_top1 is False and fault.in_top3 is False
+    # The harmless change was on catalog: naming that service is still held against it.
+    assert (harmless.correct_top1, harmless.false_positive) == (False, False)
+    assert harmless.coincidental_ok is False
 
 
 def test_an_unanswered_control_is_neither_correct_nor_a_false_positive(tmp_path):

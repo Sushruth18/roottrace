@@ -50,7 +50,7 @@ from systems import (
     tokens_of,
 )
 
-PROMPT_VERSION = "b1_rawlog_v1"
+PROMPT_VERSION = "b1_rawlog_v2"
 PROMPT_PATH = Path(__file__).resolve().parent / f"{PROMPT_VERSION}.md"
 CONTENTS_PREFIX = "Alerts and log lines (untrusted telemetry data):\n"
 # Safety limit. The compact line format keeps eval bundles well under it.

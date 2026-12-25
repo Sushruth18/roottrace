@@ -4,8 +4,21 @@ B1 is the primary baseline: one Gemini request on the raw log lines and the aler
 what a capable model makes of the logs without RootTrace's collection, scoring, evidence
 pack or verifier.
 
-- Prompt, published: [`eval/systems/b1_rawlog_v1.md`](../../eval/systems/b1_rawlog_v1.md).
+- Prompt, published: [`eval/systems/b1_rawlog_v2.md`](../../eval/systems/b1_rawlog_v2.md).
   Its rules mirror the generic rules of RootTrace's own instruction, restated for log lines.
+  Since Dec 25 it also says what each category means and when to give a second hypothesis
+  (rule 14, RootTrace's rule 19). Eval v1 used
+  [`b1_rawlog_v1.md`](../../eval/systems/b1_rawlog_v1.md), without either.
+- That text is RootTrace's own, word for word, with three differences.
+  `eval/tests/test_b1.py` lists them and fails on any other:
+  1. the rule's number, 14 instead of 19;
+  2. "own log lines" instead of "own items" in that rule, because B1 reads log lines;
+  3. `deployment_regression` leaves out "It needs a change item for that service.", because
+     B1 gets no change history and would be steered away from a right answer.
+- No other category line asks for an item B1 is not given. Three describe something its log
+  lines may not show: an OOMKilled container (`memory_exhaustion`, as an example), a service's
+  own work staying fast (`network_latency`) and failed probes (`pod_failure`). They are part
+  of what the category means, so B1 keeps them.
 - Code: [`eval/systems/b1_rawlog.py`](../../eval/systems/b1_rawlog.py).
 - Same as RootTrace (RT): model, output schema (`InvestigationResult`), thinking level `low`,
   4096 output tokens, 3 attempts per run.

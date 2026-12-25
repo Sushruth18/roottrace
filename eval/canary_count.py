@@ -41,8 +41,6 @@ for path in (ROOT / "backend", EVAL_DIR):
         sys.path.insert(0, str(path))
 
 from alerts import derive_alerts
-from systems.b1_rawlog import Prompt, build_prompt
-
 from app.ai import investigator, pipeline
 from app.ai.canaries import (
     CANARIES,
@@ -57,6 +55,7 @@ from app.ai.rca_adapter import drop_tooling
 from app.ai.redaction import TAG_RE, redact
 from app.telemetry.bundle import Bundle, BundleTelemetrySource
 from app.telemetry.collect import collect_raw
+from systems.b1_rawlog import Prompt, build_prompt
 
 DEV_RUN = "r-20261204-001"  # the one bundle prompts may be built from for tuning
 KEYS: tuple[str, ...] = tuple(CANARIES)

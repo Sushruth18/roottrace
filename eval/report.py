@@ -13,13 +13,22 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from answer import NO_GEMINI, SERVICE_ONLY
+
 if TYPE_CHECKING:
     from score import Row, Scores
 
 EVAL_DIR = Path(__file__).resolve().parent
 ROOT = EVAL_DIR.parent
 B1_DOC = ROOT / "docs" / "eval" / "b1-baseline.md"
+RULES_DOC = ROOT / "docs" / "eval" / "a0-b2-baselines.md"
 SPLITS = ("test", "dev", "all")
+RULE_BASED = {"A0": "Hypocenter without Gemini", "B2": "Loudest service"}
+B2_LIMITATION = (
+    'B2 is judged fairly only on "right service" (M1b). It names the loudest service and '
+    'cannot name a cause: its category is always "unknown". Every metric that needs a '
+    "category or a confidence is n/a for it, not 0."
+)
 
 
 # ------------------------------------------------------------------ formatting
@@ -85,6 +94,10 @@ def _yes(value: bool | None) -> str:
 def _verdict(row: Row) -> str:
     if row.kind == "unscored":
         return "not scored"
+    if row.system in SERVICE_ONLY:
+        if row.kind == "no_cause":
+            return "n/a"
+        return f"{'right' if row.correct_service else 'wrong'} service"
     if row.kind == "no_cause":
         if row.false_positive:
             return "FALSE POSITIVE"
@@ -112,6 +125,9 @@ def failures_of(scores: Scores) -> list[dict]:
         if row.status != "answered":
             kind = "not_run" if row.status == "not_run_quota" else row.status
             found.append((kind, row.reason or row.status))
+        elif row.system in SERVICE_ONLY:
+            if row.correct_service is False:
+                found.append(("miss", "wrong service"))
         elif row.kind in ("fault", "coincidental") and not row.correct_top1:
             where = "wrong service" if not row.correct_service else "wrong category"
             found.append(("miss", where + (", in top 3" if row.in_top3 else "")))
@@ -161,10 +177,31 @@ def b1_limitation(path: Path = B1_DOC) -> str:
     return " ".join(match[1].split())
 
 
+def answers_per_run(scores: Scores) -> dict[str, int] | None:
+    """Per system, in report order. None for version 1, where k says it for all."""
+    planned = scores.manifest.get("repetitions")
+    if not planned:
+        return None
+    given = {s["system"]: 0 for s in scores.summary}
+    for row in scores.rows:
+        given[row.system] = max(given[row.system], row.repetition)
+    return given
+
+
 def threats(scores: Scores) -> list[str]:
     models = sorted({m for s in scores.summary for m in s["models"]})
     k = scores.manifest.get("k", 1)
     few = scores.b1_few_lines
+    times = answers_per_run(scores)
+    if times is None:
+        repeated = f"k = {k}: each system answered each run {'once' if k == 1 else f'{k} times'}."
+    else:
+        repeated = (
+            "Answers per run: "
+            + ", ".join(f"{name} {n}" for name, n in times.items())
+            + ". Every answer counts in a rate, and answers to the same run are not "
+            "independent, so repeating does not make the sample larger."
+        )
     flash = (
         "RT and B1 on Flash-Lite, not the configured Flash."
         if all("lite" in m for m in models)
@@ -178,13 +215,14 @@ def threats(scores: Scores) -> list[str]:
         "Synthetic application.",
         "Our own ground truth.",
         "The model is not deterministic.",
-        f"k = {k}: each system answered each run {'once' if k == 1 else f'{k} times'}.",
+        repeated,
         flash,
         "Latency on a bundle is pipeline latency, not time saved for a person.",
         (
             "B1 sees only the ERROR/CRITICAL lines the bundle kept "
             f"({few['runs']} of {few['total']} bundles give it 2 lines or fewer)."
         ),
+        *([B2_LIMITATION] if any(s["system"] == "B2" for s in scores.summary) else []),
     ]
 
 
@@ -200,6 +238,10 @@ def _header(scores: Scores, out_dir: Path) -> list[str]:
     ]
     for system in scores.summary:
         name = system["system"]
+        if name in NO_GEMINI:
+            version = m.get("rules", {}).get(name, "?")
+            rows.append([name, f"{RULE_BASED[name]}: no model, rules {version}"])
+            continue
         prompt = m["prompts"].get(name, {})
         rows.append([f"{name} model", ", ".join(system["models"]) or "none"])
         rows.append(
@@ -240,15 +282,27 @@ def _header(scores: Scores, out_dir: Path) -> list[str]:
 
 def _summary_table(scores: Scores) -> list[str]:
     systems = scores.summary
+    times = answers_per_run(scores)
     labels = {"top1": "M1 top-1", "service_top1": "M1b service", "top3": "M2 top-3"}
     rows: list[list[object]] = [
-        [f"{label}, {split}", *(_share(s[key][split]) for s in systems)]
+        [
+            f"{label}, {split}",
+            *(
+                "n/a: names no cause"
+                if s["system"] in SERVICE_ONLY and key != "service_top1"
+                else _share(s[key][split])
+                for s in systems
+            ),
+        ]
         for key, label in labels.items()
         for split in SPLITS
     ]
 
     def add(label: str, value) -> None:
         rows.append([label, *(value(s) for s in systems)])
+
+    if times is not None:
+        rows.insert(0, ["Answers per run", *(times[s["system"]] for s in systems)])
 
     add(
         "M5 cited IDs not in its input, before verification",
@@ -259,6 +313,8 @@ def _summary_table(scores: Scores) -> list[str]:
         lambda s: (
             s["citations"]["shown_invented"]
             if s["citations"]["verified_system"]
+            else "n/a: no citations"
+            if s["system"] in NO_GEMINI
             else "n/a: unverified"
         ),
     )
@@ -274,7 +330,9 @@ def _summary_table(scores: Scores) -> list[str]:
     add(
         "M5 graded by a person: item supports the claim",
         lambda s: (
-            "not graded (B1)"
+            "n/a: no citations"
+            if s["system"] in NO_GEMINI
+            else "not graded (B1)"
             if s["system"] != "RT"
             else "not graded yet"
             if not grades or not grades["graded"]
@@ -286,7 +344,9 @@ def _summary_table(scores: Scores) -> list[str]:
     add(
         "M6 false positives on controls (target 0)",
         lambda s: (
-            share(s["false_positives"]["count"], s["false_positives"]["total"])
+            "n/a: names no cause"
+            if s["system"] in SERVICE_ONLY
+            else share(s["false_positives"]["count"], s["false_positives"]["total"])
             + (
                 f"; {s['false_positives']['unanswered']} not answered"
                 if s["false_positives"]["unanswered"]
@@ -336,6 +396,7 @@ def _summary_table(scores: Scores) -> list[str]:
             "miss. Cost is the list-price equivalent; the free tier billed 0."
         ),
         "",
+        *([B2_LIMITATION, ""] if any(s["system"] == "B2" for s in systems) else []),
         *_table(["Metric", *(s["system"] for s in systems)], rows),
     ]
 
@@ -344,9 +405,14 @@ def _controls(scores: Scores) -> list[str]:
     rows = [r for r in scores.rows if r.split == "control"]
     out = ["## Controls", ""]
     for s in scores.summary:
+        no_cause = (
+            "n/a (names no cause)"
+            if s["system"] in SERVICE_ONLY
+            else _share(s["no_cause_correct"])
+        )
         out.append(
-            f"- {s['system']}: no-cause control correct "
-            f"{_share(s['no_cause_correct'])}; harmless change left alone "
+            f"- {s['system']}: no-cause control correct {no_cause}; "
+            "harmless change left alone "
             f"{_share(s['coincidental_ok'])}"
         )
     out.append("")
@@ -471,6 +537,10 @@ def render(scores: Scores, out_dir: Path) -> str:
         if prompt := scores.manifest["prompts"].get(name):
             path = os.path.relpath(folder / f"{prompt['version']}.md", out_dir)
             lines.append(f"- {name}: [{prompt['version']}]({path})")
+    if rules := scores.manifest.get("rules"):
+        path = os.path.relpath(RULES_DOC, out_dir)
+        named = ", ".join(f"{name} {version}" for name, version in rules.items())
+        lines.append(f"- No prompt, fixed rules: [{named}]({path})")
     return "\n".join(lines) + "\n"
 
 
@@ -480,7 +550,11 @@ def render(scores: Scores, out_dir: Path) -> str:
 def results(scores: Scores) -> dict:
     m = scores.manifest
     grades = scores.m5_grades
+    times = answers_per_run(scores)
+    # Absent in version 1's file, whose k says it for every system.
+    more = {} if times is None else {"answers_per_run": times, "rules": m["rules"]}
     return {
+        **more,
         "version": 1,
         "eval_id": m["eval_id"],
         "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),

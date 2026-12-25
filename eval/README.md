@@ -1,7 +1,7 @@
 # Evaluation
 
-Every system answers the same frozen telemetry bundle with the same Gemini model and the
-same output schema. A scorer compares the answers with the sealed ground truth, which is
+Every system answers the same frozen telemetry bundle; those that ask Gemini use the same
+model and output schema. A scorer compares the answers with the sealed ground truth, which is
 read only after all answers exist. Every run goes into the report, misses and crashes too.
 
 The order is **run_eval -> validate the ground truth -> score (which writes the report)**.
@@ -18,6 +18,10 @@ uv run --project backend python eval/run_eval.py --systems RT,B1 --runs core --d
 
 # The evaluation.
 uv run --project backend python eval/run_eval.py --systems RT,B1 --runs core --k 1 --model light
+
+# Version 2: four systems on the sealed set. A dry run opens the bundles too.
+uv run --project backend python eval/run_eval.py --systems RT,B1,A0,B2 --runs v2 --k 2 \
+    --model light --dry-run
 ```
 
 Commit first: the answers carry the git SHA, and `git_dirty` in the manifest says if the
@@ -25,9 +29,9 @@ code differed from it.
 
 | Option | Meaning |
 |---|---|
-| `--systems` | `RT` (the full pipeline), `B1` (raw-log baseline, [docs](../docs/eval/b1-baseline.md)) |
-| `--runs` | `core`, `dev`, or IDs from [runs.yaml](runs.yaml) |
-| `--k` | repetitions per Gemini system |
+| `--systems` | `RT` (the full pipeline), `B1` (raw-log baseline, [docs](../docs/eval/b1-baseline.md)), `A0` (Hypocenter without Gemini) and `B2` (loudest service), both [fixed rules](../docs/eval/a0-b2-baselines.md) |
+| `--runs` | `core`, `dev`, `v2`, or IDs from [runs.yaml](runs.yaml) |
+| `--k` | repetitions per Gemini system. `A0` and `B2` always answer once: rules do not vary |
 | `--model` | `light` (`RT_MODEL_LIGHT`) or `investigate` (`RT_MODEL_INVESTIGATE`) |
 | `--max-calls N` | at most N HTTP requests; a job starts only if its full attempt budget fits (RT 3, B1 1) |
 | `--out DIR` | default `eval/answers/<UTC date>-<model>-<git sha>/` |
@@ -71,12 +75,25 @@ uv run --project backend python eval/run_eval.py --systems RT,B1 --runs core --k
     --model light --resume --out eval/answers/<eval_id>
 ```
 
-Resume is refused if the model, a prompt, the B1 cap, the call settings or `--no-gemini`
+`A0` and `B2` need no quota, no key and no pacing: a quota stop leaves them running.
+
+Resume is refused if the model, a prompt, the rules of A0 or B2, the B1 cap, the call settings or `--no-gemini`
 differ from the first invocation. A changed git SHA is noted in the manifest.
 
 Pacing: no rolling minute has more than 200,000 estimated input tokens, and B1 calls are at
 least 65 s apart. The quota day resets at midnight Pacific (1:30 pm IST). Limits:
 [model decision](../docs/ai/model-decision-2026-12-07.md).
+
+## Run sets
+
+| Set in runs.yaml | What | Split |
+|---|---|---|
+| `core` | eval v1's 12 runs, now practice runs | per fault type the first is dev, the later ones test |
+| `v2` | 10 sealed runs. They existed while the prompt was being tuned, but nobody opened them | every run with a cause is test |
+| `dev_tuning` | the first tuning run | never scored |
+
+A report covers the whole of each set its answers come from, so a run nobody answered shows
+as missing. Controls keep the split `control` in every set.
 
 ## Score and report
 
@@ -124,8 +141,13 @@ used for Prometheus alerts: it holds only what was still active at capture.
 
 ```bash
 uv run --project backend pytest eval/tests
+uv run --project backend ruff check eval   # from the repo root: import order depends on it
+
+# The same tests in about 40 s, one process per file:
+ls eval/tests/test_*.py | xargs -P 6 -n 1 uv run --project backend pytest -q
 ```
 
-They are not part of `make rt-test`. They read the dev bundle only and send nothing. Do not
+They are not part of `make rt-test`. They read practice bundles only and send nothing.
+`test_v1_unchanged.py` holds version 1's report to what it was before version 2 existed. Do not
 run `ruff format` on the `eval/` folder itself: it also rewrites code blocks in
 `eval/bundles/README.md`. Pass the `.py` files.

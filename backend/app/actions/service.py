@@ -12,6 +12,14 @@ from sqlalchemy.orm import Session
 
 from app.actions.hashing import compute_action_hash
 from app.actions.policy import HypothesisContext, PolicyDecision, evaluate_policy
+from app.actions.reason import (
+    REASON_GONE_CODE,
+    VERSION_REMOVED_RULE,
+    ReasonGone,
+    find_reason_gone,
+    reason_gone,
+    record_refusal,
+)
 from app.actions.schemas import ActionOut, ApprovalOut
 from app.actions.tokens import (
     TokenVerificationError,
@@ -21,6 +29,7 @@ from app.actions.tokens import (
 from app.config import Settings, get_settings
 from app.core import audit, events
 from app.db.models import Action, Approval, Hypothesis, Incident, Job, Review, User
+from app.reviews.newer_runs import newer_runs
 from app.workers.jobs import enqueue
 
 MAX_REASON_CHARS: Final[int] = 2000
@@ -69,6 +78,18 @@ class PolicyDeniedError(RuntimeError):
     def __init__(self, decision: PolicyDecision) -> None:
         self.decision = decision
         super().__init__(decision.reason or "action denied by policy")
+
+
+class ActionReasonGoneError(RuntimeError):
+    """Raised when the cause, investigation or incident behind an action is gone.
+
+    The refusal is already written to the session (status, result, audit row), so the
+    caller must commit, not roll back.
+    """
+
+    def __init__(self, gone: ReasonGone) -> None:
+        self.rule = gone.rule
+        super().__init__(gone.message)
 
 
 class ActionHashMismatchError(RuntimeError):
@@ -142,6 +163,59 @@ def _load_hypothesis_context(
     )
 
 
+def _policy_decision(session: Session, action: Action) -> PolicyDecision:
+    return evaluate_policy(
+        action_id=action.action_id,
+        target=action.target,
+        params=action.params,
+        hypothesis=_load_hypothesis_context(session, action.hypothesis_id),
+        require_hypothesis=action.hypothesis_id is not None,
+    )
+
+
+def _refuse_if_reason_gone(
+    session: Session,
+    action: Action,
+    *,
+    attempted: str,
+    user: User,
+    now: datetime | None = None,
+) -> None:
+    """Block an action whose reason is gone, audit it and raise ActionReasonGoneError."""
+    gone = reason_gone(session, action)
+    if gone is None:
+        return
+
+    previous_status = action.status
+    action.status = "blocked"
+    action.approval_token = None
+    action.approval_token_expires_at = None
+    action.lease_token = None
+    action.result = {
+        "outcome": "refused",
+        "code": REASON_GONE_CODE,
+        "reason": gone.message,
+    }
+    session.flush()
+    record_refusal(
+        session,
+        action,
+        gone,
+        attempted=attempted,
+        previous_status=previous_status,
+        user_id=user.id,
+        at=now,
+    )
+    events.publish(
+        session,
+        action.incident_id,
+        events.ACTION_UPDATED,
+        events.action_updated_payload(str(action.id), action.status),
+        at=now,
+    )
+    raise ActionReasonGoneError(gone)
+
+
 def approval_to_out(approval: Approval) -> ApprovalOut:
     return ApprovalOut(
         id=str(approval.id),
@@ -157,8 +231,62 @@ def approval_to_out(approval: Approval) -> ApprovalOut:
     )
 
 
-def _serialize_action_row(action: Action, latest: Approval | None) -> ActionOut:
+_OVER: Final[dict[str, str]] = {
+    "blocked": "This action was blocked.",
+    "cancelled": "This action was cancelled.",
+    "executing": "This action is already running.",
+    "executed": "This action has already run.",
+    "verified": "This action has already run.",
+    "verification_failed": "This action has already run.",
+    "failed": "This action failed and cannot be started again.",
+}
+_NEWER_WITHOUT_ANSWER: Final = "A newer investigation ended without a supported answer."
+
+
+def _why_not_allowed(session: Session, action: Action) -> str | None:
+    """Why the action can no longer be approved or run, as the server would answer."""
+    if action.status in _OVER:
+        result = action.result or {}
+        if result.get("code") == REASON_GONE_CODE:
+            return result["reason"]
+        return _OVER[action.status]
+
+    gone = find_reason_gone(session, action)
+    if gone is not None:
+        return gone.message
+    dry_run = action.dry_run_diff or {}
+    if dry_run.get("refused") == VERSION_REMOVED_RULE:
+        return dry_run["reason"]
+    policy = _policy_decision(session, action)
+    if not policy.allowed:
+        return f"The action policy refuses it: {policy.reason}."
+    expires_at = action.approval_token_expires_at
+    if action.status == "approved" and (
+        not action.approval_token
+        or expires_at is None
+        or expires_at <= datetime.now(UTC)
+    ):
+        return "The approval is no longer valid, so this action cannot run."
+    return None
+
+
+def _newer_run_note(session: Session, action: Action) -> str | None:
+    if action.status in _OVER or action.investigation_id is None:
+        return None
+    newer = newer_runs(session, action.investigation_id)
+    if not newer or newer[0].supported or newer[0].turned_down:
+        return None
+    return _NEWER_WITHOUT_ANSWER
+
+
+def _serialize_action_row(
+    session: Session, action: Action, latest: Approval | None
+) -> ActionOut:
+    not_allowed_reason = _why_not_allowed(session, action)
     return ActionOut(
+        still_allowed=not_allowed_reason is None,
+        not_allowed_reason=not_allowed_reason,
+        newer_run_note=_newer_run_note(session, action),
         id=str(action.id),
         incident_id=action.incident_id,
         hypothesis_id=str(action.hypothesis_id) if action.hypothesis_id else None,
@@ -197,7 +325,7 @@ def serialize_action(session: Session, action_id: uuid.UUID) -> ActionOut | None
         .order_by(Approval.created_at.desc(), Approval.id.desc())
         .limit(1)
     ).first()
-    return _serialize_action_row(action, latest)
+    return _serialize_action_row(session, action, latest)
 
 
 def get_action(session: Session, action_id: uuid.UUID | str) -> ActionOut:
@@ -231,7 +359,7 @@ def list_incident_actions(session: Session, incident_id: str) -> list[ActionOut]
     for approval in approvals:
         latest_by_action.setdefault(approval.action_id, approval)
     return [
-        _serialize_action_row(action, latest_by_action.get(action.id))
+        _serialize_action_row(session, action, latest_by_action.get(action.id))
         for action in actions
     ]
 
@@ -252,14 +380,7 @@ def queue_dry_run_action(
             action.status, "dry_run", DRY_RUN_ALLOWED_STATUSES
         )
 
-    hyp_ctx = _load_hypothesis_context(session, action.hypothesis_id)
-    policy_decision = evaluate_policy(
-        action_id=action.action_id,
-        target=action.target,
-        params=action.params,
-        hypothesis=hyp_ctx,
-        require_hypothesis=action.hypothesis_id is not None,
-    )
+    policy_decision = _policy_decision(session, action)
     if not policy_decision.allowed:
         raise PolicyDeniedError(policy_decision)
 
@@ -289,7 +410,8 @@ def approve_action(
     computes/verifies ``action_hash``, stores the single-use HMAC token on
     ``Action.approval_token`` (with expiry), inserts an append-only ``approvals``
     row, records a hash-chained ``audit_log`` row, and publishes ``action.updated``.
-    Does NOT commit, return the raw token, or execute the action.
+    Does NOT commit, return the raw token, or execute the action. An action whose
+    reason is gone is blocked instead (``ActionReasonGoneError``).
 
     Prototype limitation: the API and worker share ``RT_APPROVAL_HMAC_KEY``, so
     the worker could also create valid HMAC tokens. Asymmetric Ed25519 key
@@ -314,15 +436,9 @@ def approve_action(
         raise ActionValidationError(
             f"typed_target {clean_target!r} does not match action target {action.target!r}"
         )
+    _refuse_if_reason_gone(session, action, attempted="approve", user=user, now=now)
 
-    hyp_ctx = _load_hypothesis_context(session, action.hypothesis_id)
-    policy_decision = evaluate_policy(
-        action_id=action.action_id,
-        target=action.target,
-        params=action.params,
-        hypothesis=hyp_ctx,
-        require_hypothesis=action.hypothesis_id is not None,
-    )
+    policy_decision = _policy_decision(session, action)
     if not policy_decision.allowed:
         raise PolicyDeniedError(policy_decision)
 
@@ -406,9 +522,9 @@ def queue_execute_action(
     Validates that a non-expired, hash-consistent approval token is stored on the
     row, transitions status to ``executing``, enqueues ``execute_action`` with
     ``max_attempts=1`` (no automatic retries and no token in ``job.payload``),
-    and publishes ``action.updated``. Does NOT commit.
+    and publishes ``action.updated``. Does NOT commit. An action whose reason is gone
+    is blocked instead (``ActionReasonGoneError``).
     """
-    del user  # approver role enforced by route dependency; token carries approver claim
     settings = settings or get_settings()
     if settings.approval_hmac_key is None:
         raise RuntimeError("RT_APPROVAL_HMAC_KEY is not configured")
@@ -418,6 +534,7 @@ def queue_execute_action(
         raise InvalidActionTransitionError(
             action.status, "execute", EXECUTE_ALLOWED_STATUSES
         )
+    _refuse_if_reason_gone(session, action, attempted="execute", user=user, now=now)
 
     stored_token = action.approval_token
     expires_at = action.approval_token_expires_at

@@ -23,12 +23,20 @@ from sqlalchemy import select, update
 
 from app.actions.fencing import (
     Observation,
+    ReasonGoneFenced,
     action_patch_fence,
     default_observe_action,
     is_fenced_error,
     is_observe_error,
 )
 from app.actions.hashing import compute_action_hash
+from app.actions.reason import (
+    REASON_GONE_CODE,
+    find_reason_gone,
+    record_refusal,
+    service_changed,
+    version_already_removed,
+)
 from app.ai.gemini_client import circuit_state
 from app.config import Settings, get_settings
 from app.core import events
@@ -232,7 +240,22 @@ def dry_run_action_handler(
             if locked is None or locked.status != "proposed":
                 return
             locked.dry_run_diff = preview.ui_diff()
-            if preview.ok:
+            gone = (
+                version_already_removed(session, locked, preview.expected)
+                or service_changed(session, locked)
+                if preview.ok
+                else None
+            )
+            if gone is not None:
+                locked.dry_run_diff = {"refused": gone.rule, "reason": gone.message}
+                record_refusal(
+                    session,
+                    locked,
+                    gone,
+                    attempted="dry_run",
+                    previous_status=locked.status,
+                )
+            elif preview.ok:
                 locked.action_hash = preview.action_hash or compute_action_hash(locked)
                 locked.status = "dry_run_done"
             # On refusal, status remains "proposed" so approval is blocked while
@@ -282,7 +305,11 @@ def _handle_fenced_execution(
             locked.status = "failed"
             locked.result = {
                 "outcome": "refused",
-                "code": "fenced_lock_contention",
+                "code": (
+                    REASON_GONE_CODE
+                    if isinstance(exc, ReasonGoneFenced)
+                    else "fenced_lock_contention"
+                ),
                 "reason": reason,
             }
         else:
@@ -462,6 +489,19 @@ def execute_action_handler(
                 return
 
             locked_action.lease_token = None
+            # The executor may refuse first, in its own words (the Deployment is not
+            # what was approved). If the reason is gone, that is what to tell.
+            gone = (
+                find_reason_gone(session, locked_action)
+                if outcome == "refused" and locked_action.patch_sent_at is None
+                else None
+            )
+            if gone is not None:
+                result_dict = {
+                    "outcome": "refused",
+                    "code": REASON_GONE_CODE,
+                    "reason": gone.message,
+                }
             locked_action.result = result_dict
             if outcome == "succeeded":
                 locked_action.status = "executed"

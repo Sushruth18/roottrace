@@ -142,6 +142,16 @@ def _seed_investigation_with_hypothesis(
             {"verdict": "reject", "note": "No supporting telemetry"},
             "human_rejected",
         ),
+        (
+            "unsupported",
+            {
+                "verdict": "correct",
+                "corrected_service": "order",
+                "corrected_category": "config_error",
+                "note": "The order timeout was lowered",
+            },
+            "human_corrected",
+        ),
     ],
 )
 def test_allowed_review_transitions_and_read_side(
@@ -159,7 +169,7 @@ def test_allowed_review_transitions_and_read_side(
     expected_allowed = {
         "evidence_verified": ["confirm", "correct", "reject"],
         "proposed": ["correct"],
-        "unsupported": ["reject"],
+        "unsupported": ["correct", "reject"],
     }[start_status]
     assert before_hyp["allowed_verdicts"] == expected_allowed
 
@@ -355,7 +365,7 @@ def test_review_409_not_finished_stale_and_invalid_transition(client, sessions):
         inv_detail = test_client.get(f"/api/investigations/{inv_id}").json()
         assert inv_detail["hypotheses"][0]["allowed_verdicts"] == []
 
-    # Stale investigation (two finished investigations for same incident)
+    # Stale investigation (a newer one found a different cause)
     t_stale = NOW + timedelta(minutes=40)
     inc_id, old_inv_id, old_hyp_id = _seed_investigation_with_hypothesis(
         sessions, settings, inv_status="done", created_at=t_stale
@@ -364,7 +374,7 @@ def test_review_409_not_finished_stale_and_invalid_transition(client, sessions):
         sessions,
         settings,
         incident_id=inc_id,
-        inv_status="degraded",
+        category="config_error",  # only a different answer makes the older one stale
         created_at=t_stale + timedelta(minutes=3),
     )
     stale_resp = test_client.post(
@@ -389,7 +399,7 @@ def test_review_409_not_finished_stale_and_invalid_transition(client, sessions):
     assert r_unsup.json()["error"] == {
         "code": "invalid_transition",
         "message": r_unsup.json()["error"]["message"],
-        "allowed_verdicts": ["reject"],
+        "allowed_verdicts": ["correct", "reject"],
     }
 
     _, _, hyp_prop = _seed_investigation_with_hypothesis(
@@ -425,6 +435,31 @@ def test_review_409_not_finished_stale_and_invalid_transition(client, sessions):
     assert r_twice.status_code == 409
     assert r_twice.json()["error"]["code"] == "invalid_transition"
     assert r_twice.json()["error"]["allowed_verdicts"] == []
+
+
+def test_an_unknown_answer_can_be_corrected_but_not_confirmed(client, sessions):
+    test_client, settings = client
+    _seed_user(sessions)
+    _, inv_id, hyp_id = _seed_investigation_with_hypothesis(
+        sessions, settings, hyp_status="unsupported", category="unknown"
+    )
+    url = f"/api/hypotheses/{hyp_id}/review"
+
+    confirm = test_client.post(url, json={"verdict": "confirm"})
+    assert confirm.status_code == 409
+    assert confirm.json()["error"]["code"] == "invalid_transition"
+
+    correct = {
+        "verdict": "correct",
+        "corrected_service": "payment",
+        "corrected_category": "deployment_regression",
+        "note": "The 1.5.0 rollout broke rounding",
+    }
+    assert test_client.post(url, json=correct).status_code == 200
+    (hyp,) = test_client.get(f"/api/investigations/{inv_id}").json()["hypotheses"]
+    assert hyp["status"] == "human_corrected"
+    assert hyp["category"] == "unknown"  # the AI's own answer is kept
+    assert hyp["review"]["corrected_category"] == "deployment_regression"
 
 
 # ------------------------------------------------------------------ concurrency & audit chain

@@ -71,6 +71,9 @@ class Controller:
             return None
         now = self.clock()
         started = parse_iso(item.get("injected_at") or item.get("started_at"))
+        if (item["phase"] == "injecting" and item["id"] != CATALOG_ROLLOUT
+                and not item.get("injected_at")):
+            started = None  # inject.py is still checking the baseline: nothing changed yet
         expires = parse_iso(item.get("expires_at"))
         return {**{k: v for k, v in item.items() if k != "before"},
                 "elapsed_s": round(now - started) if started else None,
@@ -260,7 +263,13 @@ class Controller:
             fault = self.store.get("fault")
             open_run = self._open_run()
             if fault and fault["phase"] in BUSY or self._restoring():
-                pass  # a job owns it
+                # A job owns it. inject.py notes the injection time before it waits for the
+                # rollout (up to a minute): show it from then on.
+                if (fault and fault["phase"] == "injecting" and not fault.get("injected_at")
+                        and open_run and open_run.get("injected_at")
+                        and self.backend.owns(open_run)):
+                    self.store.set(fault={**fault, "run_id": open_run["run_id"],
+                                          "injected_at": open_run["injected_at"]})
             elif fault and open_run is None:
                 self._cleared(fault, fault.get("run_id"), "outside the console",
                               f"{fault['id']} cleared outside the console")

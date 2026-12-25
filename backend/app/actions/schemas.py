@@ -54,6 +54,12 @@ class ActionOut(BaseModel):
     verified_at: datetime | None = None
     created_at: datetime
     latest_approval: ApprovalOut | None = None
+    # Read-only, computed on every read by the check that approve and execute use:
+    # can this action still be approved or run now, and if not, why (one sentence)?
+    still_allowed: bool
+    not_allowed_reason: str | None
+    # Set while the action is open and a newer run ended without a supported answer.
+    newer_run_note: str | None
 
 
 class ApproveActionResponse(BaseModel):

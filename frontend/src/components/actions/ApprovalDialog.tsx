@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type RefObject } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { CheckIcon, CircleIcon } from 'lucide-react'
 
 import { DiffView } from '@/components/actions/DryRunPanel'
@@ -7,16 +7,17 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { finalLine, reasonGoneSentence } from '@/lib/actionReason'
 import { approvalConditions, canApprove } from '@/lib/actionState'
 import { describeError } from '@/lib/describeError'
 import { actionNoun, capitalize, humanize } from '@/lib/statusStyles'
+import { cn } from '@/lib/utils'
 import type { ActionRecord } from '@/types/api'
 
 interface ApprovalDialogProps {
@@ -26,6 +27,9 @@ interface ApprovalDialogProps {
   openedHash: string | null
   pending: boolean
   error: Error | null
+  /** Kept by the card, so closing the dialog does not lose it. The typed target name is not. */
+  reason: string
+  onReasonChange: (reason: string) => void
   onSubmit: (values: { typedTarget: string; reason: string }) => void
   onClose: () => void
   /** The button that opened the dialog: it gets focus back when the dialog closes. */
@@ -35,6 +39,10 @@ interface ApprovalDialogProps {
   succeeded: boolean
   /** "From the earlier run, started …" when an earlier run proposed the action. */
   fromRun?: string | null
+  /** Why the server does not allow the action any more: also while the form is open. */
+  held?: string | null
+  /** An investigation is running: Re-run is not available until it ends. */
+  runInProgress?: boolean
 }
 
 export function ApprovalDialog({
@@ -43,15 +51,24 @@ export function ApprovalDialog({
   openedHash,
   pending,
   error,
+  reason,
+  onReasonChange,
   onSubmit,
   onClose,
   opener,
   focusAfterSuccess,
   succeeded,
   fromRun = null,
+  held = null,
+  runInProgress = false,
 }: ApprovalDialogProps) {
   const noun = actionNoun(action.action_id)
   const titleRef = useRef<HTMLHeadingElement>(null)
+  // Refused for good: nothing typed here can change it, so the form gives way to the server's sentence.
+  const gone = reasonGoneSentence(error) ?? (pending ? null : held)
+  useEffect(() => {
+    if (open && gone) titleRef.current?.focus()
+  }, [open, gone])
   return (
     <Dialog
       open={open}
@@ -61,7 +78,8 @@ export function ApprovalDialog({
       }}
     >
       <DialogContent
-        className="max-h-[90vh] grid-cols-1 overflow-y-auto overscroll-contain sm:max-w-xl [&_*]:min-w-0"
+        data-band="paper"
+        className="max-h-[90vh] grid-cols-1 gap-0 overflow-y-auto overscroll-contain rounded-[6px] border-0 p-0 text-base sm:max-w-2xl [&_*]:min-w-0"
         onOpenAutoFocus={(event) => {
           // First focus on the title: a screen reader starts from what this dialog is, and Tab goes on from
           // the top instead of from the diff box half-way down.
@@ -73,30 +91,39 @@ export function ApprovalDialog({
           event.preventDefault()
           // After a success the card brings its progress into view itself (once, and not if the person
           // scrolls first), so this focus must not scroll the page somewhere else.
-          const next = (succeeded ? focusAfterSuccess() : null) ?? opener.current
+          const next = (succeeded || gone ? focusAfterSuccess() : null) ?? opener.current
           next?.focus({ preventScroll: succeeded })
         }}
       >
-        <DialogHeader>
+        <DialogHeader data-band="sun" className="gap-2.5 px-7 pt-7 pb-6 max-sm:px-5">
           {fromRun ? (
-            <p data-earlier-run="" className="text-[13px] font-bold text-ink">
+            <p data-earlier-run="" className="pr-8 text-base font-bold">
               {fromRun}
             </p>
           ) : null}
-          <DialogTitle ref={titleRef} tabIndex={-1} className="outline-none">
-            Approve {noun}
+          <DialogTitle ref={titleRef} tabIndex={-1} className="type-street-heading pr-8 outline-none">
+            {gone ? 'Not approved' : `Approve ${noun}`}
           </DialogTitle>
-          <DialogDescription>
-            This approves the exact action below and starts it straight away. The approval is a
-            signed token bound to the dry-run result; the executor accepts nothing else.
+          <DialogDescription role={gone ? 'alert' : undefined} className={cn('text-[17px] leading-normal text-inherit', gone && 'font-bold wrap-anywhere')}>
+            {gone ??
+              'This approves the exact action below and starts it straight away. The approval is a signed token bound to the dry-run result; the executor accepts nothing else.'}
           </DialogDescription>
         </DialogHeader>
-        {open ? (
+        {open && gone ? (
+          <div className="grid justify-items-start gap-6 px-7 pt-6 pb-7 text-[17px] leading-normal max-sm:px-5">
+            <p>{finalLine(runInProgress)}</p>
+            <Button type="button" variant="solid" size="street" onClick={onClose}>
+              Close
+            </Button>
+          </div>
+        ) : open ? (
           <ApprovalForm
             action={action}
             openedHash={openedHash}
             pending={pending}
             error={error}
+            reason={reason}
+            onReasonChange={onReasonChange}
             onSubmit={onSubmit}
             onClose={onClose}
           />
@@ -111,12 +138,16 @@ function ApprovalForm({
   openedHash,
   pending,
   error,
+  reason,
+  onReasonChange,
   onSubmit,
   onClose,
-}: Pick<ApprovalDialogProps, 'action' | 'openedHash' | 'pending' | 'error' | 'onSubmit' | 'onClose'>) {
-  // State lives here, so every opening starts empty.
+}: Pick<
+  ApprovalDialogProps,
+  'action' | 'openedHash' | 'pending' | 'error' | 'reason' | 'onReasonChange' | 'onSubmit' | 'onClose'
+>) {
+  // State lives here, so every opening starts with an empty target name.
   const [typedTarget, setTypedTarget] = useState('')
-  const [reason, setReason] = useState('')
   const noun = actionNoun(action.action_id)
 
   const conditions = approvalConditions({ action, openedHash, typedTarget, reason })
@@ -131,12 +162,12 @@ function ApprovalForm({
   }
 
   return (
-    <form onSubmit={submit} className="grid grid-cols-1 gap-5">
-      <section className="grid gap-2 border-y py-4 text-sm" aria-label="Action to approve">
-        <p className="font-bold text-foreground">
+    <form onSubmit={submit} className="grid grid-cols-1 gap-6 px-7 pt-6 pb-7 max-sm:px-5">
+      <section className="grid gap-3" aria-label="Action to approve">
+        <p className="type-street-part wrap-anywhere">
           {capitalize(humanize(action.action_id))} on {action.target}
         </p>
-        <p className="text-muted-foreground">
+        <p>
           {capitalize(action.risk)} risk
           {params.length > 0
             ? `, parameters ${params.map(([k, v]) => `${k} ${String(v)}`).join(', ')}`
@@ -146,10 +177,10 @@ function ApprovalForm({
       </section>
 
       <div className="grid gap-2">
-        <Label htmlFor={`approve-target-${action.id}`}>Type the target name to confirm</Label>
+        <Label className="text-[17px]" htmlFor={`approve-target-${action.id}`}>Type the target name to confirm</Label>
         <Input
           id={`approve-target-${action.id}`}
-          className="font-mono"
+          className="h-11.5 rounded-chip border-2 font-mono text-[17px]"
           placeholder="Service name"
           value={typedTarget}
           onChange={(e) => setTypedTarget(e.target.value)}
@@ -161,17 +192,18 @@ function ApprovalForm({
       </div>
 
       <div className="grid gap-2">
-        <Label htmlFor={`approve-reason-${action.id}`}>Reason for approving (required)</Label>
+        <Label className="text-[17px]" htmlFor={`approve-reason-${action.id}`}>Reason for approving (required)</Label>
         <Textarea
           id={`approve-reason-${action.id}`}
+          className="rounded-chip border-2 text-[17px]"
           value={reason}
-          onChange={(e) => setReason(e.target.value)}
+          onChange={(e) => onReasonChange(e.target.value)}
           disabled={pending}
         />
       </div>
 
       {missing.length > 0 ? (
-        <ul aria-label="Still needed before you can approve" className="grid gap-1 text-sm text-muted-foreground">
+        <ul aria-label="Still needed before you can approve" className="grid gap-1 text-base">
           {missing.map((c) => (
             <li key={c.id} className="flex items-center gap-2">
               <CircleIcon aria-hidden="true" className="size-3.5 shrink-0" />
@@ -180,26 +212,26 @@ function ApprovalForm({
           ))}
         </ul>
       ) : (
-        <p className="flex items-center gap-2 text-sm text-foreground">
+        <p className="flex items-center gap-2 text-base font-bold">
           <CheckIcon aria-hidden="true" className="size-4 shrink-0" />
           Everything needed is in place.
         </p>
       )}
 
       {error ? (
-        <p role="alert" className="text-sm text-critical-text">
+        <p role="alert" className="text-base font-bold text-critical-text">
           {describeError(error)}
         </p>
       ) : null}
 
-      <DialogFooter>
-        <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
-          Don&apos;t approve
-        </Button>
-        <Button type="submit" disabled={!ready || pending}>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" variant="solid" size="street" disabled={!ready || pending}>
           {pending ? 'Approving…' : `Approve ${noun}`}
         </Button>
-      </DialogFooter>
+        <Button type="button" variant="band" size="street" onClick={onClose} disabled={pending}>
+          Don&apos;t approve
+        </Button>
+      </div>
     </form>
   )
 }

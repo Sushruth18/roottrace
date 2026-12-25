@@ -3,7 +3,7 @@ import type { KeyboardEvent } from 'react'
 
 import { MAP_HEIGHT_PX, MapPlaceholder, ServiceMapFrame } from '@/components/incident/ServiceMapFrame'
 import { ScrollBox } from '@/components/layout/ScrollBox'
-import { StateNote } from '@/components/layout/Section'
+import { LoadFailed, StateNote } from '@/components/layout/Section'
 import {
   Table,
   TableBody,
@@ -287,7 +287,7 @@ export function ServiceMap({
   earlier = null,
   className,
 }: ServiceMapProps) {
-  const { data: fetched, isLoading, isError, error } = useTopology(incidentId)
+  const { data: fetched, isLoading, isError, error, refetch } = useTopology(incidentId)
   const reported =
     fetched && withholdOrigin
       ? {
@@ -316,9 +316,7 @@ export function ServiceMap({
       {isLoading ? (
         <MapPlaceholder />
       ) : isError ? (
-        <StateNote tone="critical">
-          {error instanceof Error ? error.message : 'The service map could not be loaded.'}
-        </StateNote>
+        <LoadFailed error={error} fallback="The service map could not be loaded." onRetry={() => void refetch()} />
       ) : !topology ? (
         <StateNote>Service topology is not available from the backend yet.</StateNote>
       ) : (

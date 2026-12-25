@@ -1,6 +1,6 @@
-// After a person rejects the hypothesis an action was proposed for, the server refuses its dry-run and its
-// approval (backend/app/actions/policy.py), while the action's own status stays proposed or dry_run_done.
-// The card offers neither, says why in one line, and does not call the action blocked: it is not.
+// After a person rejects the hypothesis an action was proposed for, the action's own status stays proposed or
+// dry_run_done, and the server says it is no longer allowed (still_allowed, not_allowed_reason).
+// The card offers neither dry-run nor approval, says why in one line, and does not call the action blocked: it is not.
 // The investigation comes from the mock store (rejected there); only the action list is fixed here.
 import { render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -18,7 +18,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 }))
 
 const rank1 = s7Investigation.hypotheses.find((h) => h.rank === 1)!
-const LINE = 'A person rejected hypothesis 1, so the server will not dry-run or approve this action.'
+const LINE = 'The cause was rejected, so this action can no longer run.'
 
 beforeAll(async () => {
   await reviewHypothesis(rank1.id, { verdict: 'reject', note: 'Catalog was quiet.' })
@@ -35,7 +35,7 @@ function setup(action: ActionRecord) {
 }
 
 const ofRejected = (over: Partial<ActionRecord>) =>
-  makeAction({ hypothesis_id: rank1.id, investigation_id: s7Investigation.id, ...over })
+  makeAction({ hypothesis_id: rank1.id, investigation_id: s7Investigation.id, still_allowed: false, not_allowed_reason: LINE, ...over })
 
 describe('an action whose hypothesis was rejected', () => {
   it('offers no dry-run while it is proposed, and says why', async () => {

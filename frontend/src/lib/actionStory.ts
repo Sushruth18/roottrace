@@ -97,3 +97,20 @@ export function firstAlertAt(alerts: readonly { started_at: string }[] | undefin
   }
   return first
 }
+
+/** What the action would do, as an instruction, for the four in backend/app/actions/catalog.py. Null for any other. */
+export function fixPhrase(action: Pick<ActionRecord, 'action_id' | 'target'>): string | null {
+  const { target } = action
+  switch (action.action_id) {
+    case 'rollback_deployment':
+      return `roll back ${target}`
+    case 'restart_deployment':
+      return `restart ${target}`
+    case 'scale_deployment':
+      return `scale ${target}`
+    case 'revert_configmap':
+      return `revert the config of ${target}`
+    default:
+      return null
+  }
+}

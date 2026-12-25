@@ -12,6 +12,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+NO_GEMINI = ("A0", "B2")  # rules only: no model, no cost, one answer per run
+SERVICE_ONLY = ("B2",)  # names a service, never a cause: judged on the service
+
 Status = Literal["answered", "degraded", "failed", "not_run_quota"]
 Level = Literal["low", "medium", "high"]
 
@@ -23,7 +26,9 @@ class _Model(BaseModel):
 class Confidence(_Model):
     score: float
     level: Level
-    source: Literal["computed", "model label, not computed"]
+    source: Literal[
+        "computed", "model label, not computed", "fixed by rule, not computed"
+    ]
 
 
 class Hypothesis(_Model):
@@ -103,7 +108,7 @@ class Answer(_Model):
     run_id: str
     system: str
     repetition: int
-    model: str
+    model: str | None  # None: no model (NO_GEMINI)
     status: Status
     degraded: bool = False
     degraded_reason: str | None = None
@@ -116,6 +121,7 @@ class Answer(_Model):
     hallucinated_dropped: int | None = None  # verified systems only
     # Only when degraded: the scorer's ranking. Not hypotheses, not scored as any.
     rule_based_ranking: list[RankedCandidate] = []
+    rule: str | None = None  # NO_GEMINI: what decided the answer
     tokens: Tokens = Tokens()
     calls: list[Call] = []
     latency_s: float | None = None  # without pacing waits

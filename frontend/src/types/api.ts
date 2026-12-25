@@ -195,6 +195,15 @@ export interface LlmCallsResponse {
   totals: LlmCallTotals
 }
 
+/** Where a run read its telemetry. captured_at is when a replay's telemetry was captured; null for a live run. */
+export interface TelemetryInfo {
+  source: 'live' | 'bundle'
+  bundle_run_id: string | null
+  captured_at: string | null
+  window_start: string | null
+  window_end: string | null
+}
+
 export interface InvestigationSummary {
   id: string
   status: InvestigationStatus
@@ -209,6 +218,7 @@ export interface Investigation {
   incident_id: string
   status: InvestigationStatus
   mode: string | null
+  telemetry?: TelemetryInfo | null
   started_at: string | null
   finished_at: string | null
   created_at: string | null
@@ -256,6 +266,8 @@ export interface PostAlertResponse {
 export interface ListAlertsParams {
   since?: string
   status?: AlertStatus
+  /** Newest first, 100 unless asked, 500 at most. */
+  limit?: number
 }
 
 export interface InboxStats {
@@ -395,6 +407,12 @@ export interface ActionRecord {
   executed_at?: string | null
   verified_at?: string | null
   created_at: string
+  /** Read-only, worked out by the server on every read: may it still be approved or run? Missing on an older backend. */
+  still_allowed?: boolean
+  /** Why not, in one sentence. Set only when `still_allowed` is false. */
+  not_allowed_reason?: string | null
+  /** Set while the action is open and a newer run ended without a supported answer. It stops nothing. */
+  newer_run_note?: string | null
 }
 
 export interface ApproveActionPayload {
@@ -439,13 +457,14 @@ export interface EvalSystemSummary {
   top1: EvalSplits
   service_top1: EvalSplits
   top3: EvalSplits
+  /** The control measures are null for a system they do not apply to. */
   false_positives: {
     count: number
     total: number
     unanswered: number
-  }
-  no_cause_correct: EvalCount
-  coincidental_ok: EvalCount
+  } | null
+  no_cause_correct: EvalCount | null
+  coincidental_ok: EvalCount | null
   citations: {
     verified_system: boolean
     cited: number
@@ -544,6 +563,10 @@ export interface EvalResults {
   git_sha: string
   git_dirty: boolean
   k: number
+  /** Answers per run of each system; absent when k holds for all. A system without a model gives one. */
+  answers_per_run?: Record<string, number>
+  /** The version of the rules of each system without a model. */
+  rules?: Record<string, string>
   b1_token_cap: number
   prompts: Record<string, { version: string; sha256: string }>
   summary: EvalSystemSummary[]

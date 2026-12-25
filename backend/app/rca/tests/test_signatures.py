@@ -14,7 +14,7 @@ from app.rca.signatures import (
     log_signatures,
     platform_signatures,
 )
-from app.rca.types import LogTemplate
+from app.rca.types import ChangeRecord, LogTemplate
 from app.telemetry.models import ContainerStatus, K8sEvent, Pod
 
 WS = datetime(2026, 12, 3, 10, 0, tzinfo=UTC)
@@ -57,6 +57,65 @@ def pod(name: str, app: str | None, **container) -> Pod:
         owner=None,
         containers=[c],
     )
+
+
+PROBE = "Readiness probe failed: connection refused"
+
+
+def rollout(service="payment", at=WS + timedelta(minutes=3), kind="rollout"):
+    return ChangeRecord(service=service, kind=kind, at=at)
+
+
+@pytest.mark.parametrize(
+    ("seconds", "changes", "counts"),
+    [
+        (0, [rollout()], False),
+        (11, [rollout()], False),
+        (120, [rollout()], False),
+        (121, [rollout()], True),
+        (-1, [rollout()], True),  # before the rollout: the old pod
+        (11, [rollout("order")], True),  # another service's rollout
+        (11, [rollout(kind="configmap")], True),  # starts no pod by itself
+        (11, [], True),
+    ],
+)
+def test_a_probe_that_fails_while_a_new_pod_starts_is_no_signature(
+    seconds, changes, counts
+):
+    at = WS + timedelta(minutes=3, seconds=seconds)
+    found = platform_signatures(
+        [event("Unhealthy", PROBE, at=at)], [], SERVICES, WS, changes
+    )
+    assert [s.kind for s in found] == (["probe_failed"] if counts else [])
+
+
+def test_a_probe_that_goes_on_failing_after_a_rollout_counts():
+    ev = event("Unhealthy", PROBE, at=WS + timedelta(minutes=3, seconds=11))
+    ev = ev.model_copy(update={"last_at": WS + timedelta(minutes=8), "count": 30})
+    assert len(platform_signatures([ev], [], SERVICES, WS, [rollout()])) == 1
+
+
+@pytest.mark.parametrize(
+    ("first_at", "counts"),
+    [
+        (WS - timedelta(hours=2), False),  # merged with an old one: out of the window
+        (WS + timedelta(minutes=1), True),  # already failing before the rollout
+    ],
+)
+def test_a_merged_probe_event_is_judged_by_what_the_window_shows(first_at, counts):
+    ev = event("Unhealthy", PROBE, at=WS + timedelta(minutes=3, seconds=20))
+    ev = ev.model_copy(update={"first_at": first_at, "count": 4})
+    found = platform_signatures([ev], [], SERVICES, WS, [rollout()])
+    assert len(found) == counts
+
+
+def test_other_signatures_right_after_a_rollout_still_count():
+    evs = [
+        event("BackOff", "Back-off restarting failed container"),
+        event("Failed", "Failed to pull image shop:payment-9"),
+    ]
+    found = platform_signatures(evs, [], SERVICES, WS, [rollout()])
+    assert {s.kind for s in found} == {"back_off_restart", "image_pull"}
 
 
 def test_every_hint_is_a_category_value():

@@ -42,7 +42,7 @@ test('the first alert time is labelled "first signal"', () => {
   assert.ok(!html.includes('opened '))
 })
 
-test('the title is not capped at 34 characters: it can use the room up to the Re-run button', () => {
+test('the title is not capped at 34 characters: it has the whole width of the header', () => {
   const incident = {
     id: 'INC-0007',
     title: 'HighErrorRate and HighLatency on payment, with checkout failures across order and gateway',
@@ -62,8 +62,6 @@ test('the title is not capped at 34 characters: it can use the room up to the Re
   const h1 = html.match(/<h1 class="([^"]*)"/)[1]
   assert.doesNotMatch(h1, /max-w-/)
   assert.match(h1, /wrap-anywhere/, 'a long unbroken word still wraps on a small screen')
-  // The title's column takes the free space and wraps the button below it only when it must.
-  const column = html.match(/<div class="([^"]*)"><div class="flex flex-wrap items-center gap-2">/)[1]
-  assert.match(column, /(^| )min-w-0( |$)/)
-  assert.match(column, /(^| )grow( |$)|(^| )flex-1( |$)/)
+  // The title has a line of its own, as wide as the header: nothing sits beside it.
+  assert.match(html, /<\/div><h1 /)
 })

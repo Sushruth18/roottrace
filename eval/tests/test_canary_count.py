@@ -8,10 +8,9 @@ from pathlib import Path
 
 import canary_count
 import pytest
+from app.ai.canaries import CANARIES
 from canary_count import KEYS, LOCATIONS, PLANTS, SealedPath, main, run_planted
 from helpers import DEV_BUNDLE, DEV_RUN, ROOT
-
-from app.ai.canaries import CANARIES
 
 
 def _no_value_in(text: str) -> None:

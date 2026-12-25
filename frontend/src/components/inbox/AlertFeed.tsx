@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { AlertRow } from '@/components/inbox/AlertRow'
-import { RefreshFailed, Section, StateNote } from '@/components/layout/Section'
+import { RefreshFailed, RetryButton, StateNote } from '@/components/layout/Section'
 import { Button } from '@/components/ui/button'
 import { useAlerts, useIncidents } from '@/lib/queries'
 import { useNow } from '@/lib/useNow'
@@ -13,7 +13,8 @@ export const FEED_PAGE_SIZE = 10
 /** How often the age of an alert is looked at again: "not grouped yet" turns into "not part of an incident". */
 const CLOCK_MS = 30_000
 
-export function AlertFeed({ className }: { className?: string }) {
+/** Every alert the Inbox has, ten at a time. Its heading is LatestAlerts'. */
+export function AlertFeed() {
   const { data: alerts, isPending, isError, error, refetch } = useAlerts()
   // Same query as the unfiltered incident list, so usually already cached.
   const { data: incidents } = useIncidents()
@@ -53,7 +54,7 @@ export function AlertFeed({ className }: { className?: string }) {
   }
 
   return (
-    <Section title="Alert feed" className={className}>
+    <div className="flex flex-col gap-4">
       {isError && alerts ? <RefreshFailed what="alerts" error={error} onRetry={() => void refetch()} /> : null}
       {isPending ? (
         <StateNote>Loading alerts…</StateNote>
@@ -62,15 +63,13 @@ export function AlertFeed({ className }: { className?: string }) {
           <StateNote tone="critical" className="pb-0">
             {error instanceof Error ? error.message : 'Alerts could not be loaded.'}
           </StateNote>
-          <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>
-            Try again
-          </Button>
+          <RetryButton onRetry={() => void refetch()} />
         </div>
       ) : total === 0 ? (
         <StateNote>No alerts received yet.</StateNote>
       ) : (
         <>
-          <ul ref={list} className="flex flex-col divide-y">
+          <ul ref={list} className="flex flex-col divide-y divide-rule border-t-3 border-current">
             {visible.map((alert) => (
               <AlertRow
                 key={alert.id}
@@ -92,6 +91,6 @@ export function AlertFeed({ className }: { className?: string }) {
           </div>
         </>
       )}
-    </Section>
+    </div>
   )
 }

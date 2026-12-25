@@ -14,8 +14,9 @@ See `backend/README.md` ("TG's AI code") for dependencies, settings and tests.
 | `confidence.py` | Final confidence with frozen weights: `compute()`. Pure |
 | `investigator.py` | `investigate()`: collect -> score -> pack -> Gemini -> verify, called by MS's runner |
 | `rca_adapter.py`, `pack_collect.py` | `RawTelemetry` -> scorer inputs (and the baseline rule), pack inputs, coverage, data gaps |
+| `devrun.py`, `bundle_alerts.py` | One dev investigation of a practice recording, with the evaluation's alert list. `DEV_RUNS` holds the 13 practice runs; any other recording is refused before it is opened |
 | `llm_db_sink.py` | `llm_calls` rows, combined with the JSONL log |
-| `prompts/investigate_v0.md` | System instruction v0 (blueprint rules; TG tunes it on Dec 5) |
+| `prompts/` | System instructions v0 to v3; `PROMPT_VERSION` says which is sent ([log](../../../docs/ai/prompt-log.md)) |
 | `scripts/` | Dev tools: `show_pack`, `build_fixture_from_live`, `investigate_live`, older live checks |
 
 ## Evidence pack rules (`build_pack`)
@@ -29,7 +30,8 @@ See `backend/README.md` ("TG's AI code") for dependencies, settings and tests.
 | still above 24,000 | whole metric, log, trace, k8s event items: lowest score, then oldest. Kept: the strongest of each type per service, and k8s events about a rollout, OOMKilled, CrashLoopBackOff or a config change |
 | still above 24,000 | returned with `over_budget=True` and `data_gaps: ["evidence trimmed; pack still over the 24K budget"]` |
 
-Never trimmed: alerts, changes, coverage, candidates, version splits, notes. `trimmed`
+Never trimmed: alerts, changes, coverage, candidates, version splits, notes, the time lost
+between services, pod statuses. `trimmed`
 counts dropped items per type, plus `log_examples` for cut lines. The investigator must
 add `data_gaps` to its own.
 
@@ -44,6 +46,32 @@ add `data_gaps` to its own.
   flagged pack sections. `suspicious_sections` and `data_gaps` appear only when non-empty.
 - Ties are broken by item content, so input order never changes the bytes. `notes` keep
   the order given.
+
+### Time lost between services, and pod status
+
+Added Dec 25: five practice runs were missed because the deciding evidence was recorded but
+not in the pack. The new items keep the shape of the metric and k8s_event items, so the
+database, the API contract and the page did not change.
+
+| Item | Holds | Source |
+|---|---|---|
+| metric "`<caller>` calls `<service>`: median time lost between caller and service per call ...", one per called service. The summary gives the medians before and during, and the service's own work | `callers`; `baseline` and `window` with `mean`, `median`, `samples`; `window.max` | means and counts from `rca.edge_gaps`; the rest from the same traces. Own work is the median self time, as `self_ms` in a trace: without database calls |
+| `lost_from_caller_ms` on a span of a trace item | the same measure for that one call | the trace |
+| k8s_event "`<reason>` on Pod/... (pod status)", one per rca signature read from a pod status | `source: pod_status`, `reason`, `exit_code`, `restart_count`, `last_at`, `last_message` | `rca.platform_signatures`, which ignores a termination from before the scoring start |
+
+- Healthy connections are included: they show which one is not the problem. Fewer than 5
+  samples before or during (`MIN_GAP_SAMPLES`): no item.
+- The median stands next to the mean because one stuck call of 2 s moves the mean of 50.
+- A negative value means that the caller stopped waiting before the service was done.
+- The summary states numbers and no conclusion. Prompt rule 17 names these items by the words
+  "time lost between caller and service", so keep them in it.
+- The candidates note says that T does not include this time: in a slow-network incident T
+  points at the caller. The score itself is unchanged.
+- The gap items have rank score 0 and their own list, so they never take one of a service's
+  three metric places.
+- A pod status item has **no `at`**. V3 reads `at` as when the cause began, and Kubernetes
+  keeps only the latest termination: with several restarts the right answer would fail V3.
+- Its text never says "restart", which V2 looks for in `pod_failure`.
 
 ## Investigator (decisions)
 
@@ -129,13 +157,15 @@ remediation state, and executes nothing.
 |---|---|---|
 | V1 | Every ID is in the pack (exact match) | Dropped, counted once in `hallucinated_dropped`, removed from free text as `[removed ID]` |
 | V2 | The claim type fits the category (table below) | Unsupported |
-| V3 | Cause onset <= symptom onset + 60 s | Contradiction, Unsupported |
-| V4 | The service has an anomaly of its own: A > 0.3 (z > 3), O > 0, self-time rose or K; for `network_latency` also the client-server gap | Contradiction, Unsupported |
+| V3 | Cause onset <= symptom onset + 60 s. A restart, back-off or OOMKilled event gives no cause onset: Kubernetes reports it after the failure | Contradiction, Unsupported |
+| V4 | The service has an anomaly of its own: A > 0.3 (z > 3), O > 0, self-time rose or K; for `network_latency` also the client-server gap, by the same test as V2. "Self-time rose" is on means, as in rca's T | Contradiction, Unsupported |
 | V5 | `deployment_regression` with both versions: new error share >= 2x old (or old <= 0.5% and new above it) | Contradiction, Unsupported. On success the V item is added as support |
-| V6 | Rank-1 action: in the catalog, targets the suspected service, passes policy | Action blocked; status unchanged |
+| V6 | Rank-1 action: in the catalog, targets the suspected service, passes policy | Action blocked; status unchanged. An unsupported answer and `no_clear_fault` carry no action at all |
 
 A hypothesis is `unsupported` when no supporting citation survives V1, or V2, V3, V4
-or V5 fails; otherwise `evidence_verified`. A rule that cannot be judged returns
+or V5 fails, and always when its category is `unknown`, which names no cause to verify;
+otherwise `evidence_verified`. An `unsupported` answer is at most `low` (score 0.449; the
+breakdown still shows the uncapped parts) and carries no action. A rule that cannot be judged returns
 `None` (not applicable). Contradictions the model lists count when the item belongs to
 the suspected service or a symptom service; they lower the score but do not change the
 status.
@@ -149,16 +179,16 @@ supporting citations that passed V1 count.
 | Category | Passes when | Whose rule |
 |---|---|---|
 | `deployment_regression` | C rollout with a changed image, or a K `ScalingReplicaSet`/rollout event, of the service | blueprint |
-| `memory_exhaustion` | K OOMKilled event, or a memory M item with z > 3 (the pack has no limits, so saturation means abnormal growth) | blueprint |
+| `memory_exhaustion` | K OOMKilled event or pod status, or a memory M item with z > 3 (the pack has no limits, so saturation means abnormal growth) | blueprint |
 | `config_error` | C ConfigMap change, or an L template with a `CONFIG_LOG_KEYWORDS` word | blueprint |
-| `network_latency` | rca: client-server gap into the service rose by max(5 ms, 20%) and its added self-time is 0. A T item alone has no baseline | blueprint |
+| `network_latency` | rca, by medians: the client-server gap into the service rose by max(5 ms, 20%), with at least 5 calls before and during, and no operation's own time rose by that much. A T item alone has no baseline | blueprint; medians and 5 calls ours (Dec 25) |
 | `pod_failure` | K CrashLoopBackOff, BackOff or restart event | blueprint |
 | `cpu_saturation` | CPU M item with z > 3 | ours |
 | `dependency_unavailable` | K failure event, scale to 0, or a direct caller's L item naming the service as refused, unavailable or unknown host (the one exception to "belongs") | ours |
 | `database_connectivity` | L connection error of the service; for `postgres` also a direct caller's database connection error, or a K failure event | ours |
 | `database_slow_query` | L slow-query or statement-timeout item, or a T item whose largest self-time is a database span of the service | ours |
-| `no_clear_fault` | not applicable (V3, V4, V5 neither) | ours |
-| `unknown` | not applicable (V3 and V4 still run) | ours |
+| `no_clear_fault` | not applicable (V3, V4, V5 neither); carries no action | ours |
+| `unknown` | not applicable (V3 and V4 still run); always `unsupported` | ours |
 
 `CONFIG_LOG_KEYWORDS`: timeout(s), timed out, config, configuration, env, environment
 variable, setting(s), invalid value, missing value. Whole words; `_` and digits are
@@ -180,7 +210,7 @@ boundaries.
   a side: not applicable.
 - No catalog module exists yet: `DEFAULT_CATALOG` has the blueprint's four actions,
   only `rollback_deployment` supported. delete and scale to 0 are refused whatever the
-  catalog says. An action on an unsupported rank-1 hypothesis is blocked. `policy` is
+  catalog says. An unsupported or `no_clear_fault` rank-1 hypothesis carries no action. `policy` is
   the hook for MS: `(ActionRequest) -> reason | None`, it can only block.
 - Every change in the pack gets one verdict. The enum has no "not assessed", so a
   missing one is `insufficient_evidence` and listed in `not_assessed`.
@@ -218,6 +248,19 @@ medium 0.45-0.70, high above 0.70.
 
 - V3/V5 onsets from rca.onsets, Dec 7; bug seen on dev run r-20261205-004 (INC-0007);
   thresholds and weights unchanged.
+
+### Known limits of the network check
+
+On means, until Dec 25, the check passed 11 wrong services on the 13 practice runs and
+rejected the right one in two of the three network runs, because a few stuck calls move a
+mean. On medians it passes payment in all three, and one wrong service:
+
+- **auth in the no-fault control `r-20261207-001` passes.** Its median rose from 7.1 to
+  12.9 ms over 52 calls, just above the 5 ms floor. It passed on means too. It matters only
+  if the model blames auth's network there. Accepted: the floor is not tuned on practice runs.
+- **A real network fault with fewer than 5 recorded calls, before or during, is marked
+  `unsupported`.** One or two stuck calls would otherwise set the median: catalog passed that
+  way in four practice runs.
 
 ## Deferred
 

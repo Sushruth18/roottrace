@@ -71,7 +71,9 @@ export function SubmitAlertDialog() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline">Add alert</Button>
+        <Button variant="line" size="street">
+          Add alert
+        </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>

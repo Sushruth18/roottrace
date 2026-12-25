@@ -52,9 +52,9 @@ describe('closing the full-width drawer', () => {
       async (user: ReturnType<typeof userEvent.setup>) =>
         user.click(screen.getByRole('button', { name: /^Close/ })),
     ],
-  ])('with %s gives focus back to the chip after the page stopped being inert', async (_, close) => {
+  ])('with %s gives focus back to the proof card after the page stopped being inert', async (_, close) => {
     const user = setup()
-    const chip = (await screen.findAllByRole('button', { name: 'E-C-002, verified' }))[0]
+    const chip = (await screen.findAllByRole('button', { name: /^E-C-002 ?Change/ }))[0]
     await user.click(chip)
     await screen.findByRole('complementary', { name: 'Evidence detail' })
     expect(main().hasAttribute('inert')).toBe(true)

@@ -23,6 +23,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.actions.hashing import MissingExpectedStateError
+from app.actions.reason import REASON_GONE_CODE
 from app.actions.schemas import (
     ActionDecisionResponse,
     ActionOut,
@@ -34,6 +35,7 @@ from app.actions.schemas import (
 from app.actions.service import (
     ActionHashMismatchError,
     ActionNotFoundError,
+    ActionReasonGoneError,
     ActionValidationError,
     ApprovalTokenUnavailableError,
     IncidentNotFoundError,
@@ -60,6 +62,9 @@ ResponderOrApproverDep = Annotated[User, Depends(require_role("responder", "appr
 
 
 def _error_for_exception(session: Session, exc: Exception) -> JSONResponse:
+    if isinstance(exc, ActionReasonGoneError):
+        session.commit()  # the refusal itself: blocked, with its audit row
+        return error_response(409, REASON_GONE_CODE, str(exc), rule=exc.rule)
     session.rollback()
     if isinstance(exc, (ActionNotFoundError, IncidentNotFoundError)):
         return error_response(404, "not_found", str(exc))
@@ -169,6 +174,7 @@ def post_approve_action(
         )
     except (
         ActionNotFoundError,
+        ActionReasonGoneError,
         ActionValidationError,
         InvalidActionTransitionError,
         PolicyDeniedError,
@@ -206,6 +212,7 @@ def post_execute_action(
         )
     except (
         ActionNotFoundError,
+        ActionReasonGoneError,
         InvalidActionTransitionError,
         ApprovalTokenUnavailableError,
         ActionHashMismatchError,

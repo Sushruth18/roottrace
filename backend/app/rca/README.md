@@ -24,6 +24,7 @@ Tests: `cd backend && uv run pytest app/rca/tests` (not in `testpaths` yet).
 | REFINE_BEFORE / REFINE_AFTER | 120 s / 60 s | grid minute is too coarse; rate[1m] lags the first errors |
 | MIN_ERROR_TRACES, MIN_VERSION_SPANS | 5, 5 | below this, flag low_sample / version verdict inconclusive |
 | SELF_TIME_MIN_ADDED_MS, SELF_TIME_MIN_REL | 5 ms, 20 % | T noise floor, hand-set before the evaluation |
+| PROBE_STARTUP_GRACE | 2 min | a new pod fails its probes until it is up |
 | CHANGE_DECAY, CHANGE_PROXIMITY_MAX, EARLINESS_SPAN | 5 min, 30 min, 180 s | blueprint |
 
 ## Deliberate deviations from the blueprint
@@ -31,10 +32,13 @@ Tests: `cd backend && uv run pytest app/rca/tests` (not in `testpaths` yet).
   max(5 ms, 20 % of baseline); an operation new in the incident has baseline 0.
 - Edge gap (client − matching server duration) is reported per callee, not in T or the score;
   matched client spans are left out of T. A client timeout with no server child stays in T.
+- Medians of the edge gaps and of the added self-time are reported next to the means, for the
+  verifier's network check. They are not in T or the score.
 - Onset: metric onset refined to the service's own event onset in [−120 s, +60 s]. A series
   that starts in the window (new pods) or lacks a baseline uses the event onset alone;
   all-`no_anomaly` services ignore their error events (background noise).
-- K counts only Kubernetes events and pod statuses (experiment-tooling events dropped). Log
+- K counts only Kubernetes events and pod statuses (experiment-tooling events dropped). A
+  probe that fails only within 2 min after a rollout of the same service does not count. Log
   templates are reported as log signatures with an advisory hint, never in K or the score.
 - One error origin per trace, from `telemetry.jaeger.error_origin`; a client timeout without a
   callee server span blames the caller (D handles it). Version error rate uses entry spans only.

@@ -20,7 +20,7 @@ function CrackDrawing({ fill }: { fill: string }) {
 }
 
 /**
- * The crack behind the three layers: an ink copy, and a yellow one on top, clipped to as far as the reader has
+ * The crack behind the three layers: a dark copy, and a yellow one on top, clipped to as far as the reader has
  * scrolled. The scroll handler writes only clip-path, straight to the element, so scrolling renders nothing.
  * With reduced motion landing.css overrides the clip and the crack is fully lit.
  */
@@ -49,7 +49,7 @@ export function Crack() {
 
   return (
     <div ref={box} className="land-crack" aria-hidden="true">
-      <CrackDrawing fill="var(--rt-land-ink)" />
+      <CrackDrawing fill="var(--rt-land-drawn)" />
       <div ref={lit} className="land-crack-lit" data-crack-lit="">
         <CrackDrawing fill="var(--rt-land-glow)" />
       </div>

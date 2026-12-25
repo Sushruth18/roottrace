@@ -524,7 +524,7 @@ def test_hmac_token_round_trip_and_rejection_cases():
             verify_approval_token(bad, hmac_key=KEY, now=NOW)
 
     # 5. Invalid signature / wrong key / base64url-string signing must fail
-    tampered_sig = sig_b64[:-1] + ("A" if sig_b64[-1] != "A" else "B")
+    tampered_sig = sig_b64[:-1] + ("A" if sig_b64[-1] != "A" else "E")
     with pytest.raises(TokenVerificationError) as exc_sig:
         verify_approval_token(f"{payload_b64}.{tampered_sig}", hmac_key=KEY, now=NOW)
     assert exc_sig.value.code == "invalid_signature"

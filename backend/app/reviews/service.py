@@ -13,15 +13,15 @@ from sqlalchemy.orm import Session
 
 from app.core import audit, domain, events
 from app.db.models import Hypothesis, Investigation, Review, User
+from app.reviews.newer_runs import FINISHED_INVESTIGATION_STATUSES, is_reviewable
 
 MAX_NOTE_CHARS: Final[int] = 2000
-FINISHED_INVESTIGATION_STATUSES: Final[tuple[str, ...]] = ("done", "degraded")
 
 # Single source of truth for allowed human review verdicts by hypothesis status.
 ALLOWED_VERDICTS: Final[dict[str, tuple[str, ...]]] = {
     "proposed": ("correct",),
     "evidence_verified": ("confirm", "correct", "reject"),
-    "unsupported": ("reject",),
+    "unsupported": ("correct", "reject"),
     "human_confirmed": (),
     "human_rejected": (),
     "human_corrected": (),
@@ -49,7 +49,7 @@ class InvestigationNotFinishedError(RuntimeError):
 
 
 class StaleInvestigationError(RuntimeError):
-    """Raised when the investigation is not the latest finished one for its incident."""
+    """Raised when a newer investigation replaced this one's answer (newer_runs)."""
 
 
 class InvalidReviewTransitionError(RuntimeError):
@@ -164,22 +164,9 @@ def review_hypothesis(
             f"investigation {hypothesis.investigation_id} is {status_label}"
         )
 
-    latest_finished_id = session.scalar(
-        select(Investigation.id)
-        .where(
-            Investigation.incident_id == investigation.incident_id,
-            Investigation.status.in_(FINISHED_INVESTIGATION_STATUSES),
-        )
-        .order_by(
-            Investigation.finished_at.desc().nulls_last(),
-            Investigation.created_at.desc(),
-            Investigation.id.desc(),
-        )
-        .limit(1)
-    )
-    if latest_finished_id != investigation.id:
+    if not is_reviewable(session, investigation):
         raise StaleInvestigationError(
-            f"investigation {investigation.id} is not the latest finished investigation for {investigation.incident_id}"
+            f"a newer investigation replaced the answer of investigation {investigation.id} for {investigation.incident_id}"
         )
 
     allowed = ALLOWED_VERDICTS.get(hypothesis.status, ())

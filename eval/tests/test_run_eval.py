@@ -10,6 +10,7 @@ import run_eval as harness
 from answer import Answer, current_answers, load_answer, save_answer
 from app.ai import investigator
 from helpers import (
+    ANSWER,
     DEV_BUNDLE,
     DEV_RUN,
     ROOT,
@@ -86,6 +87,14 @@ def test_every_job_gets_an_answer_and_a_manifest(evaluate):
     assert manifest["b1_token_cap"] == 210_000
     # The console shows counts, nothing a system said.
     assert not any("payment" in line for line in logged)
+
+
+def test_an_action_on_no_clear_fault_is_recorded_as_blocked(evaluate):
+    said = json.loads(json.dumps(ANSWER))
+    said["hypotheses"][0]["fault_category"] = "no_clear_fault"
+    _, answers, _ = evaluate(Transport(said), runs=RUNS[:1], systems=[RT()])
+    (action,) = answers[(RUNS[0], "RT")].proposed_actions
+    assert (action.action_id, action.status) == ("rollback_deployment", "blocked")
 
 
 def test_purposes_and_the_call_log(evaluate, tmp_path):

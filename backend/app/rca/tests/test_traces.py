@@ -152,6 +152,33 @@ def test_t_is_zero_when_nothing_added_and_gap_stays_out_of_t():
     assert gaps["order"].network_gap_ms_added == 0.0
 
 
+def test_medians_stand_next_to_the_means_and_one_stuck_call_moves_only_the_mean():
+    base = [request(i) for i in range(5)]  # payment: 20 ms of its own, gap 4 ms
+    inc = [request(10 + i) for i in range(4)] + [request(20, pay_ms=60.0, gap_ms=9.0)]
+    r = added_self_time_shares(base, inc)
+    assert r.added_ms["payment"] == 8.0  # the mean, as before
+    assert r.added_median_ms["payment"] == 0.0
+    gaps = {g.callee: g for g in edge_gaps(base, inc)}
+    assert math.isclose(gaps["payment"].network_gap_ms_added, 2.8)  # the mean moved
+    assert gaps["payment"].baseline_median_ms == 4.0
+    assert gaps["payment"].incident_median_ms == 4.0
+
+
+def test_added_median_uses_the_same_floors_as_the_mean():
+    base = [request(i, pay_ms=100.0) for i in range(5)]
+    for pay_ms, added in ((115.0, 0.0), (125.0, 25.0)):  # the floor is 20% of 100
+        inc = [request(10 + i, pay_ms=pay_ms) for i in range(5)]
+        assert added_self_time_shares(base, inc).added_median_ms["payment"] == added
+
+
+def test_medians_without_a_baseline():
+    inc = [request(1, pay_ms=60.0)]
+    assert set(added_self_time_shares([], inc).added_median_ms.values()) == {0.0}
+    gaps = {g.callee: g for g in edge_gaps([], inc)}
+    assert gaps["payment"].baseline_median_ms is None
+    assert gaps["payment"].incident_median_ms == 4.0
+
+
 def test_missing_baseline_is_flagged():
     r = added_self_time_shares([], [request(1, pay_ms=60.0)])
     assert r.baseline_traces_missing

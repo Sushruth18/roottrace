@@ -1,7 +1,8 @@
 // What the Audit page needs beyond the API calls: filters kept in the URL, the backend's 422 wording split
 // per field, links from an entry to where it happened, and a safe merge of loaded pages.
 import type { ApiError } from '@/lib/apiError'
-import type { AuditLogEntry } from '@/types/api'
+import { formatIstDate } from '@/lib/time'
+import type { AuditActor, AuditLogEntry, AuditVerifyResult } from '@/types/api'
 
 /** One request asks for this many entries. Older ones come with "Load older entries". */
 export const AUDIT_PAGE_SIZE = 50
@@ -114,4 +115,79 @@ export function uniqueNewestFirst(entries: readonly AuditLogEntry[]): AuditLogEn
   const byId = new Map<number, AuditLogEntry>()
   for (const entry of entries) if (!byId.has(entry.id)) byId.set(entry.id, entry)
   return [...byId.values()].sort((a, b) => b.id - a.id)
+}
+
+/** What the check of the whole log has established so far. Only a reply that says valid is `intact`. */
+export type ChainState =
+  | { kind: 'checking' }
+  | { kind: 'failed'; error: unknown }
+  | { kind: 'broken'; at: number | null; checked: number }
+  | { kind: 'intact'; checked: number }
+
+export function chainState(check: {
+  isFetching: boolean
+  isError: boolean
+  error: unknown
+  data: AuditVerifyResult | undefined
+}): ChainState {
+  if (check.isFetching || (!check.isError && !check.data)) return { kind: 'checking' }
+  if (check.isError || !check.data) return { kind: 'failed', error: check.error }
+  const { valid, broken_at_id, checked_entries } = check.data
+  return valid ? { kind: 'intact', checked: checked_entries } : { kind: 'broken', at: broken_at_id ?? null, checked: checked_entries }
+}
+
+/**
+ * How the line is drawn at an entry. The check walks from the oldest entry and stops at the first that does not
+ * match, so older ones passed and newer ones were never looked at.
+ */
+export type LineState = 'checked' | 'unchecked' | 'broken'
+
+export function lineState(chain: ChainState, id: number): LineState {
+  if (chain.kind === 'intact') return 'checked'
+  if (chain.kind !== 'broken' || chain.at === null || id > chain.at) return 'unchecked'
+  return id === chain.at ? 'broken' : 'checked'
+}
+
+/** The backend's events in plain words. An event that is not here is shown by its raw name. */
+const EVENT_TITLES: Record<string, string> = {
+  'alert.received': 'Alert received',
+  'incident.created': 'Incident opened',
+  'investigation.started': 'Investigation started',
+  'llm.called': 'AI model called',
+  'hypothesis.proposed': 'Cause proposed',
+  'hypothesis.updated': 'Cause updated',
+  'hypothesis.reviewed': 'Cause reviewed',
+  'action.proposed': 'Fix proposed',
+  'action.dry_run_requested': 'Dry-run requested',
+  'action.dry_run': 'Dry-run',
+  'action.approved': 'Fix approved',
+  'action.blocked': 'Fix blocked',
+  'action.cancelled': 'Fix cancelled',
+  'action.executed': 'Fix run', // whatever came of it: the payload has the outcome
+  'action.observed': 'Cluster read',
+  'action.verification_started': 'Check of the fix started',
+  'action.verified': 'Check of the fix passed',
+  'action.verification_failed': 'Check of the fix not passed',
+}
+export const eventTitle = (event: string): string | null => (Object.hasOwn(EVENT_TITLES, event) ? EVENT_TITLES[event] : null)
+
+const ACTOR_NAMES: Record<AuditActor, string> = { user: 'A person', system: 'System', gemini: 'Gemini', executor: 'Executor' }
+export const actorName = (actor: string): string => (ACTOR_NAMES as Record<string, string | undefined>)[actor] ?? actor
+
+export interface AuditDay {
+  /** "13 Dec 2026", in India. */
+  day: string
+  entries: AuditLogEntry[]
+}
+
+/** The entries by their day in India, in the order given. */
+export function groupByIstDay(entries: readonly AuditLogEntry[]): AuditDay[] {
+  const days: AuditDay[] = []
+  for (const entry of entries) {
+    const day = formatIstDate(entry.at)
+    const last = days.at(-1)
+    if (last?.day === day) last.entries.push(entry)
+    else days.push({ day, entries: [entry] })
+  }
+  return days
 }

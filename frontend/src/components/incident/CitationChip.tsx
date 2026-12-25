@@ -3,6 +3,8 @@ import { AlertTriangleIcon, CheckIcon, GitCommitHorizontalIcon, XIcon } from 'lu
 
 import { useEvidenceTrigger, type SelectEvidence } from '@/lib/openEvidence'
 import { useAiTimes } from '@/lib/aiTextTimes'
+import { evidenceKind } from '@/lib/evidenceFormat'
+import { capitalize } from '@/lib/statusStyles'
 import { cn } from '@/lib/utils'
 import type { CitationVerification } from '@/types/api'
 
@@ -39,7 +41,7 @@ function chipState(verification: CitationVerification | undefined, contradicts: 
 }
 
 const CHIP =
-  'inline-flex h-6 shrink-0 items-center gap-1 rounded-chip border-[1.5px] px-1.5 align-baseline font-mono text-[13px] font-medium whitespace-nowrap text-ink transition-[background-color,translate] duration-[120ms] hover:bg-link-tint active:translate-y-px aria-expanded:bg-link-tint aria-expanded:outline-2 aria-expanded:outline-offset-1 aria-expanded:outline-link aria-expanded:outline-solid'
+  'inline-flex h-6 shrink-0 items-center gap-1 rounded-chip border-[1.5px] px-1.5 align-baseline font-mono text-[13px] font-medium whitespace-nowrap text-ink transition-[background-color,translate] duration-[120ms] hover:bg-link-tint active:translate-y-px aria-expanded:bg-link-tint aria-expanded:outline-2 aria-expanded:outline-offset-1 aria-expanded:outline-link'
 
 export interface CitationChipProps {
   evidenceId: string
@@ -96,6 +98,49 @@ export function CitationChip({
     >
       {state ? <state.Icon className={cn('size-3 shrink-0', state.tint)} aria-hidden /> : null}
       <span>{evidenceId}</span>
+    </button>
+  )
+}
+
+/** One piece of the proof: the claim in the model's words, on a card that opens the evidence. */
+export function ProofCard({
+  evidenceId,
+  claim,
+  verification,
+  contradicts = false,
+  onSelect,
+}: Pick<CitationChipProps, 'evidenceId' | 'verification' | 'contradicts' | 'onSelect'> & { claim: string }) {
+  const trigger = useEvidenceTrigger(evidenceId)
+  const state = chipState(verification, contradicts)
+  return (
+    <button
+      type="button"
+      {...trigger}
+      onClick={(event) => onSelect(evidenceId, verification, event.currentTarget)}
+      className={cn(
+        'flex size-full flex-col items-start gap-2.5 rounded-chip px-5 pt-4.5 pb-5.5 text-left transition-[translate] duration-[120ms] hover:underline hover:decoration-2 hover:underline-offset-4 active:translate-y-px aria-expanded:outline-3 aria-expanded:outline-offset-2 aria-expanded:outline-link',
+        contradicts ? 'bg-coral text-on-coral' : 'bg-fog text-ink',
+      )}
+    >
+      <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[14px] leading-[1.4]">
+        <span
+          translate="no"
+          className={cn(
+            'inline-flex h-6 items-center gap-1 rounded-chip border-[1.5px] px-1.5 font-mono font-medium whitespace-nowrap',
+            contradicts ? 'border-current' : state?.border,
+          )}
+        >
+          {state ? <state.Icon className={cn('size-3 shrink-0', contradicts ? undefined : state.tint)} aria-hidden /> : null}
+          {evidenceId}
+        </span>
+        <span>{evidenceKind(evidenceId)}</span>
+        {contradicts ? <b>Against</b> : null}
+        {/* Verified is the green border and the tick; anything less is written out. */}
+        <span className={verification === 'unverified' ? undefined : 'sr-only'}>
+          {contradicts ? (verification === 'unverified' ? 'Not verified' : 'Verified') : capitalize(state?.word ?? 'not verified')}
+        </span>
+      </span>
+      <span className="text-[18px] leading-[1.35] font-bold wrap-anywhere">{claim}</span>
     </button>
   )
 }

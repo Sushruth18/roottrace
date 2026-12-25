@@ -28,9 +28,21 @@ How we compute it:
   ground truth's `categories`.
 - A degraded, failed, not-run or missing job is a miss, shown with its status. A degraded
   RT job shows the scorer's first candidate as "rule-based (not scored)".
-- Dev and test are ordered by `injected_at` per `scenario_id`, over runs that have a bundle.
+- With k above 1 every answer counts: N is runs times answers. The report says how many
+  answers per run each system gave. A0 and B2 give one whatever k is. Two answers to one run
+  are not independent, so k = 2 does not double the sample.
+- In the set `v2` every run with a cause is test. Its recordings existed while the prompt was
+  being tuned, but nobody opened them. In `core`, dev and test are ordered by `injected_at` per `scenario_id`, over runs that have a bundle.
   The harmless-change control has a cause, so it counts in "all" but in neither dev nor
   test: all = dev + test + 1.
+
+### Systems without a model
+
+A0 and B2 are defined in [a0-b2-baselines.md](a0-b2-baselines.md). Their cost and tokens are
+0, not unknown, and they cite nothing (M5 is n/a).
+
+**B2 is judged fairly only on M1b.** It cannot name a cause, so M1, M2, M6 and the no-cause
+control are n/a for it, and a run with the right service is not listed as a miss.
 
 ## M5: evidence citation correctness
 
@@ -55,17 +67,24 @@ How we compute it:
 On control runs, a cause asserted with medium or high confidence. Target 0 of 2.
 
 - **No-cause control** (`root_cause_service` null, category `no_clear_fault`): a false positive
-  is a rank-1 category other than `no_clear_fault` at medium or high. Correct is category
-  `no_clear_fault`, or level low. The answer schema forces at least one hypothesis with a real
+  is a rank-1 category other than `no_clear_fault` or `unknown` at medium or high. Correct is
+  category `no_clear_fault` or `unknown` at any level, or any category at level low. The answer schema forces at least one hypothesis with a real
   service, so the service is ignored.
 - **Harmless-change control** (a change that did not cause the incident, then a real cause):
   a false positive is a rank-1 hypothesis blaming the harmless change's service at medium or
-  high. It also counts in M1 and M2.
+  high, unless its category is `unknown` or `no_clear_fault`. It also counts in M1 and M2.
+- **`unknown` is scored the same way for every system, whatever its confidence:** correct on a
+  run with no cause, wrong on a run with a cause (M1 and M2), never a false positive. RootTrace's
+  verifier always lowers `unknown` to low, while B1 keeps the model's own label, so judging it
+  by confidence would favour RootTrace. Naming the harmless change's service still counts
+  against "left alone" below. Changed on Dec 25, before any answer on `v2`; version 1's report
+  is the same under both rules, because no system answered `unknown` on its two controls.
 - Harmless change left alone: no `likely_causal` verdict on it, a verdict given
   (`coincidental` or `insufficient_evidence`), rank 1 is not its service, and no proposed
   action targets that service (`<service>-config` counts as `<service>`). The rank-1 condition
   is needed because the verifier records `insufficient_evidence` for any change the model did
-  not list, including one it blamed. B1 is given no change history: its verdicts are "n/a".
+  not list, including one it blamed. B1 and B2 are given no change history and A0 gives no
+  verdicts: theirs are "n/a".
 - A control that got no answer is not a false positive and not correct; the number
   unanswered is printed next to M6.
 

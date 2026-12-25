@@ -4,11 +4,13 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import type { AuditFieldErrors, AuditFilterKey, AuditUrlFilters } from '@/lib/auditView'
+import { actorName, type AuditFieldErrors, type AuditFilterKey, type AuditUrlFilters } from '@/lib/auditView'
+import { cn } from '@/lib/utils'
 import { AUDIT_ACTORS } from '@/types/domain'
 
 const DEBOUNCE_MS = 350
 const ALL_ACTORS = 'all'
+const FIELD = 'h-11.5 rounded-chip border-2 border-current bg-paper px-3.5 text-base'
 
 /**
  * A text field that follows the URL but writes to it only after typing pauses. When the URL changes from
@@ -57,17 +59,17 @@ function Field({
   const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <Label htmlFor={id} className="text-[13px] font-bold text-muted-foreground">
+      <Label htmlFor={id} className="text-[15px] font-bold">
         {label}
       </Label>
       {children(describedBy)}
       {error ? (
-        <p id={errorId} className="text-sm text-critical-text">
+        <p id={errorId} className="text-base text-critical-text">
           {error}
         </p>
       ) : null}
       {hint ? (
-        <p id={hintId} className="text-[13px] text-muted-foreground">
+        <p id={hintId} className="text-[14px] text-ink-muted">
           {hint}
         </p>
       ) : null}
@@ -99,6 +101,7 @@ function TextFilter({
       {(describedBy) => (
         <Input
           id={id}
+          className={FIELD}
           value={draft}
           placeholder={placeholder}
           autoComplete="off"
@@ -113,7 +116,7 @@ function TextFilter({
 }
 
 /**
- * Actor, entity, search and since. Actor is a closed set in the backend (a database constraint), so its menu
+ * Who (actor), what (entity), search and since. Actor is a closed set in the backend (a database constraint), so its menu
  * is complete; entity is free text, so it is a text field and is not filled from the rows loaded so far.
  */
 export function AuditFilters({
@@ -127,29 +130,31 @@ export function AuditFilters({
   onChange: (key: AuditFilterKey, value: string) => void
   onClear: () => void
 }) {
+  const firstField = useRef<HTMLButtonElement>(null)
   const actor = filters.actor ?? ALL_ACTORS
   const knownActor = actor === ALL_ACTORS || (AUDIT_ACTORS as readonly string[]).includes(actor) // a URL may name any actor
   const anyFilter = Object.keys(filters).length > 0
 
   return (
-    <div className="mb-6 flex flex-col gap-4">
-      <div className="grid gap-x-4 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Field id="audit-filter-actor" label="Actor" error={errors?.actor}>
+    <div className="flex flex-col gap-4">
+      <div className="grid gap-4 min-[500px]:grid-cols-2 min-[901px]:grid-cols-4">
+        <Field id="audit-filter-actor" label="Who" error={errors?.actor}>
           {(describedBy) => (
             <Select value={actor} onValueChange={(next) => onChange('actor', next === ALL_ACTORS ? '' : next)}>
               <SelectTrigger
+                ref={firstField}
                 id="audit-filter-actor"
-                className="w-full"
+                className={cn(FIELD, 'w-full data-[size=default]:h-11.5')}
                 aria-invalid={errors?.actor ? true : undefined}
                 aria-describedby={describedBy}
               >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={ALL_ACTORS}>All actors</SelectItem>
+                <SelectItem value={ALL_ACTORS}>Everyone</SelectItem>
                 {AUDIT_ACTORS.map((name) => (
                   <SelectItem key={name} value={name}>
-                    {name.charAt(0).toUpperCase() + name.slice(1)}
+                    {actorName(name)}
                   </SelectItem>
                 ))}
                 {knownActor ? null : <SelectItem value={actor}>{actor}</SelectItem>}
@@ -159,8 +164,9 @@ export function AuditFilters({
         </Field>
         <TextFilter
           name="entity"
-          label="Entity"
-          hint="Exact name, for example action"
+          label="What"
+          placeholder="For example action"
+          hint="The entity's exact name"
           value={filters.entity ?? ''}
           error={errors?.entity}
           onCommit={onChange}
@@ -168,7 +174,8 @@ export function AuditFilters({
         <TextFilter
           name="q"
           label="Search"
-          hint="Event, entity ID or payload text"
+          placeholder="Event, ID or text"
+          hint="In the event, entity ID or payload"
           value={filters.q ?? ''}
           error={errors?.q}
           onCommit={onChange}
@@ -176,7 +183,8 @@ export function AuditFilters({
         <TextFilter
           name="since"
           label="Since (IST)"
-          hint="For example 2026-12-13 or 2026-12-13T13:00"
+          placeholder="2026-12-13"
+          hint="A day, or a time: 2026-12-13T13:00"
           value={filters.since ?? ''}
           error={errors?.since}
           onCommit={onChange}
@@ -184,7 +192,16 @@ export function AuditFilters({
       </div>
       {anyFilter ? (
         <div>
-          <Button type="button" variant="outline" onClick={onClear}>
+          <Button
+            type="button"
+            variant="line"
+            size="street"
+            onClick={() => {
+              onClear()
+              // This button goes with the filters: on to the first of them.
+              firstField.current?.focus()
+            }}
+          >
             Clear filters
           </Button>
         </div>

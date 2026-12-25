@@ -1,7 +1,9 @@
+import { useId } from 'react'
 import { AlertTriangleIcon, ChevronRightIcon, CircleXIcon } from 'lucide-react'
 
 import { MechanismText, UnlistedChipNote } from '@/components/incident/CitationChip'
 import { FieldLabel } from '@/components/layout/Section'
+import { Band } from '@/components/street/Band'
 import { Badge } from '@/components/ui/badge'
 import {
   Table,
@@ -60,7 +62,7 @@ function Coverage({ coverage }: { coverage: Investigation['coverage'] }) {
 
   return (
     <details className="group">
-      <summary className="flex cursor-pointer list-none items-center gap-2 text-[13px] font-bold text-ink-muted [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-center gap-2 text-[14px] font-bold text-ink-muted [&::-webkit-details-marker]:hidden">
         <ChevronRightIcon className="size-4 shrink-0 group-open:rotate-90" aria-hidden />
         {gaps === 0 ? 'Coverage: all signals available' : `Coverage: ${gaps} ${gaps === 1 ? 'gap' : 'gaps'}`}
       </summary>
@@ -99,14 +101,18 @@ interface UncertaintyPanelProps {
   investigation: Investigation
   validEvidenceIds: ReadonlySet<string>
   onSelectEvidence: (evidenceId: string, verification?: CitationVerification) => void
+  /** Which run this is from, when it is not the latest. */
+  fromRun?: string | null
 }
 
-/** "What we don't know", a section of the answer tile. Always visible, never a tooltip. */
+/** "What we don't know". Always visible, never a tooltip. */
 export function UncertaintyPanel({
   investigation,
   validEvidenceIds,
   onSelectEvidence,
+  fromRun = null,
 }: UncertaintyPanelProps) {
+  const headingId = useId()
   const aiTimes = useAiTimes()
   const missing = investigation.hypotheses.flatMap((h) =>
     (h.missing_evidence ?? []).map((item) => ({
@@ -117,25 +123,25 @@ export function UncertaintyPanel({
   )
 
   return (
-    <section className="flex flex-col gap-4 border-t border-line pt-4">
-      <h3 className="flex items-center gap-1.5 text-[13px] font-bold text-warning-text">
-        <AlertTriangleIcon className="size-3.5 shrink-0 text-warning" aria-hidden />
+    <Band as="section" tone="fog" aria-labelledby={headingId} className="street-half flex flex-col gap-5">
+      <h2 id={headingId} className="type-street-heading">
         What we don't know
-      </h3>
+      </h2>
+      {fromRun ? <p className="text-base font-bold">{fromRun}</p> : null}
 
       <div className="flex flex-col gap-1">
         <FieldLabel>Key uncertainty</FieldLabel>
-        <p className="max-w-[72ch] text-[15px] wrap-anywhere text-ink">
-          {investigation.uncertainty ?? 'Not reported by backend'}
+        <p className="max-w-[30em] text-[18px] wrap-anywhere text-ink">
+          {investigation.uncertainty ? aiTimes(investigation.uncertainty) : 'Not reported by backend'}
         </p>
       </div>
 
       <div className="flex flex-col gap-1">
         <FieldLabel>Data gaps ({investigation.data_gaps.length})</FieldLabel>
         {investigation.data_gaps.length === 0 ? (
-          <p className="text-sm text-ink-muted">No gaps in telemetry reported.</p>
+          <p className="text-base text-ink-muted">No gaps in telemetry reported.</p>
         ) : (
-          <ul className="list-disc pl-5 text-[15px] text-ink">
+          <ul className="list-disc pl-5 text-[17px] text-ink">
             {investigation.data_gaps.map((gap) => (
               <li key={gap}>
                 <MechanismText
@@ -143,7 +149,7 @@ export function UncertaintyPanel({
                   text={gap}
                   validEvidenceIds={validEvidenceIds}
                   onSelectEvidence={onSelectEvidence}
-                  className="text-[15px]"
+                  className="text-[17px]"
                 />
               </li>
             ))}
@@ -157,12 +163,12 @@ export function UncertaintyPanel({
       <div className="flex flex-col gap-1">
         <FieldLabel>Missing evidence ({missing.length})</FieldLabel>
         {missing.length === 0 ? (
-          <p className="text-sm text-ink-muted">No missing evidence listed.</p>
+          <p className="text-base text-ink-muted">No missing evidence listed.</p>
         ) : (
-          <ul className="list-disc pl-5 text-[15px] text-ink">
+          <ul className="list-disc pl-5 text-[17px] text-ink">
             {missing.map((item) => (
               <li key={`${item.rank}-${item.text}`} className="wrap-anywhere">
-                <span className="mr-2 text-[13px] text-ink-muted">
+                <span className="mr-2 text-[14px] text-ink-muted">
                   Rank {item.rank}, <span translate="no">{item.service}</span>
                 </span>
                 {aiTimes(item.text)}
@@ -173,6 +179,6 @@ export function UncertaintyPanel({
       </div>
 
       <Coverage coverage={investigation.coverage} />
-    </section>
+    </Band>
   )
 }

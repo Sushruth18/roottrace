@@ -18,8 +18,15 @@ const buttonVariants = cva(
         destructive:
           "border-[1.5px] border-destructive bg-transparent text-critical-text hover:bg-critical-tint",
         link: "text-primary underline-offset-4 hover:underline",
+        // The street (DESIGN.md): these take the colour of the band they are on, or stand out from it.
+        line: "border-2 border-current bg-transparent text-inherit hover:bg-current/10 aria-expanded:bg-current/10",
+        chalk: "bg-on-layer text-drawn hover:bg-on-layer/85",
+        solid: "bg-solid text-on-solid hover:bg-solid/85",
+        band: "bg-transparent text-inherit hover:bg-current/10 aria-expanded:bg-current/10 disabled:border-current disabled:text-inherit",
       },
       size: {
+        street: "h-11.5 gap-2 rounded-chip px-5 text-base",
+        "icon-street": "size-11 [&_svg:not([class*='size-'])]:size-5",
         default:
           "h-10 gap-2 px-4 text-[15px] has-data-[icon=inline-end]:pr-3 has-data-[icon=inline-start]:pl-3",
         xs: "h-6 gap-1 rounded-[min(var(--radius-md),10px)] px-2 text-[13px] in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",

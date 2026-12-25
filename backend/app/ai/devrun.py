@@ -13,7 +13,8 @@ no database. Writes .local/devruns/<UTC>-<prompt version>-<model>/ (git-ignored)
     verified.json     the verifier's result
     citations.md      every citation, one row each
 
-Only the bundles in DEV_RUNS: a prompt must never be tuned on an evaluation run.
+Only the bundles in DEV_RUNS, the 13 practice runs. The sealed test set is refused
+before a file is opened: a prompt must never be tuned on it.
 A run sends at most ONE HTTP request (no retry, no repair) and a ledger caps the
 total per model role. It never uses the demo reserve.
 """
@@ -34,13 +35,13 @@ from typing import Any
 from pydantic import BaseModel
 
 from app.ai import investigator, pipeline, verifier
+from app.ai.bundle_alerts import alerts_of
 from app.ai.evidence_pack import EvidencePack
 from app.ai.gemini_client import GeminiClient
 from app.ai.llm_calls import SENT_STATUSES, InMemorySink, JsonlSink
 from app.ai.llm_config import REPO_ROOT, GeminiSettings
 from app.ai.llm_db_sink import CombinedSink
 from app.ai.llm_policy import AttemptBudget, CircuitBreaker, GeminiUnavailable
-from app.ai.pack_inputs import AlertInfo
 from app.ai.prompting import (
     CONTENTS_PREFIX,
     PROMPT,
@@ -48,13 +49,31 @@ from app.ai.prompting import (
     load_prompt,
     payload_problems,
 )
+from app.ai.rca_adapter import drop_tooling
 from app.ai.redaction import redact
 from app.ai.schemas import InvestigationResult, cited_evidence_ids
 from app.rca.anomaly import floor_minute
 from app.rca.types import RcaResult
 from app.telemetry.bundle import BundleTelemetrySource
+from app.telemetry.collect import collect_raw
 
-DEV_RUNS = ("r-20261204-001",)
+# The tuning run and the 12 practice runs of eval v1. A later recording is sealed: a
+# prompt tuned on it could no longer be tested on it.
+DEV_RUNS = (
+    "r-20261204-001",
+    "r-20261205-001",
+    "r-20261205-002",
+    "r-20261205-003",
+    "r-20261206-002",
+    "r-20261206-003",
+    "r-20261206-004",
+    "r-20261206-005",
+    "r-20261206-007",
+    "r-20261206-008",
+    "r-20261206-009",
+    "r-20261207-001",
+    "r-20261207-002",
+)
 CALL_LIMITS = {"light": 6, "investigate": 1}
 BUNDLE_DIR = REPO_ROOT / "eval" / "bundles"
 OUT_ROOT = REPO_ROOT / ".local" / "devruns"
@@ -82,19 +101,8 @@ def build(bundle: str) -> tuple[EvidencePack, RcaResult, datetime]:
             f"{bundle!r} is not a dev run; allowed: {', '.join(DEV_RUNS)}"
         )
     source = BundleTelemetrySource.from_file(BUNDLE_DIR / f"{bundle}.json.gz")
-    first: dict[tuple[str, str], AlertInfo] = {}
-    for a in sorted(source.prom_alerts(), key=lambda a: (a.active_at, a.name)):
-        service = a.labels.get("service_name")
-        first.setdefault(
-            (a.name, service),
-            AlertInfo(
-                name=a.name,
-                service=service,
-                severity=a.labels.get("severity", "warning"),
-                first_fired_at=a.active_at,
-            ),
-        )
-    evidence = pipeline.build_evidence(source, list(first.values()))
+    raw, _ = drop_tooling(collect_raw(source, source.window()))
+    evidence = pipeline.build_evidence(source, alerts_of(source, raw))
     return evidence.pack, evidence.rca, evidence.scoring_start
 
 

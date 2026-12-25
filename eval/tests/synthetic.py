@@ -26,7 +26,6 @@ from answer import (
     Truncation,
     save_answer,
 )
-
 from app.telemetry.bundle import Bundle, BundleWindow, K8sSection, write_bundle
 
 T0 = datetime(2026, 11, 1, 10, 0, tzinfo=UTC)

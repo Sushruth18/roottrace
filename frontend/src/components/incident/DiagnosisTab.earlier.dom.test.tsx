@@ -74,9 +74,11 @@ describe('a failed re-run with an earlier answer', () => {
   it("keeps the earlier run's \"What we don't know\" and opens its evidence through its own handler", async () => {
     const onSelectEarlierEvidence = vi.fn()
     mount({ investigation: failed, earlier, onSelectEarlierEvidence })
-    const card = within(earlierCard() as HTMLElement)
-    expect(card.getByText("What we don't know")).toBeTruthy()
-    await userEvent.click(card.getByRole('button', { name: 'E-C-002, verified' }))
+    const unknowns = screen.getByRole('region', { name: "What we don't know" })
+    expect(within(unknowns).getByText(LABEL)).toBeTruthy()
+    const proof = screen.getByRole('region', { name: 'The proof' })
+    expect(within(proof).getByText(LABEL)).toBeTruthy()
+    await userEvent.click(within(proof).getByRole('button', { name: /^E-C-002 ?Change/ }))
     expect(onSelectEarlierEvidence).toHaveBeenCalledWith('E-C-002', 'verified', expect.any(HTMLElement))
   })
 
@@ -109,7 +111,7 @@ describe('a run with its own answer', () => {
 
 const LABEL = 'From the earlier run, started 5 Dec 2026, 19:43:00 IST'
 const mapTile = () => screen.getByRole('region', { name: 'Service map' })
-const actionTile = () => screen.getByRole('region', { name: 'Proposed action' })
+const actionTile = () => screen.getByRole('region', { name: /^Suggested fix/ })
 
 describe('what still comes from the earlier run', () => {
   // The map is a lazy chunk. On a cold run its first import can take longer than findBy waits (1 s), so it
@@ -150,7 +152,7 @@ describe('what still comes from the earlier run', () => {
 
   it('labels nothing when the run has its own answer', async () => {
     mount({ investigation: s7Investigation, earlier })
-    await within(actionTile()).findByText(/Rollback deployment on payment/)
+    await screen.findByRole('heading', { name: 'Suggested fix: roll back payment' })
     await within(mapTile()).findByRole('group', { name: /^Service map:/ })
     expect(screen.queryByText(/From the earlier run/)).toBeNull()
   })

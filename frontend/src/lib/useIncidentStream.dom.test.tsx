@@ -168,6 +168,31 @@ describe('useIncidentStream when the browser gives up', () => {
   })
 })
 
+describe('what may stop an action', () => {
+  const send = (event: string, data: object) =>
+    act(() => {
+      const raw = JSON.stringify({ id: '1', incident_id: 'INC-0017', event, data, at: '2026-12-13T14:00:00Z' })
+      FakeEventSource.all[0].listeners.get(event)!.forEach((fn) => fn({ data: raw } as MessageEvent))
+    })
+  const ACTIONS = JSON.stringify(queryKeys.actions('INC-0017'))
+
+  it.each([
+    ['a review', 'hypothesis.updated', { investigation_id: 'inv-1', hypothesis_id: 'hyp-1', rank: 1, status: 'human_rejected' }],
+    ['a run that ended', 'investigation.step', { investigation_id: 'inv-2', step: 'done', status: 'done' }],
+  ])('%s reads the actions again', (_name, event, data) => {
+    const { invalidate } = setup()
+    send(event, data)
+    expect(invalidatedKeys(invalidate)).toContain(ACTIONS)
+  })
+
+  it('a step on the way does not', () => {
+    const { invalidate } = setup()
+    send('investigation.step', { investigation_id: 'inv-2', step: 'gemini', status: 'gemini' })
+    expect(invalidatedKeys(invalidate)).toContain(JSON.stringify(queryKeys.investigation('inv-2')))
+    expect(invalidatedKeys(invalidate)).not.toContain(ACTIONS)
+  })
+})
+
 describe('actionsPollMs', () => {
   const idle = [makeAction({ status: 'dry_run_done' })]
   const running = [makeAction({ status: 'executing' })]
@@ -182,8 +207,14 @@ describe('actionsPollMs', () => {
     expect(actionsPollMs(running, 3000)).toBe(3000)
   })
 
-  it('does not poll when the stream is up and nothing is in flight', () => {
-    expect(actionsPollMs(idle, 0)).toBe(false)
+  it('polls an open action the server allows: nothing on the stream says when it stops allowing it', () => {
+    expect(actionsPollMs(idle, 0)).toBe(5000)
+    expect(actionsPollMs([makeAction({ status: 'approved', still_allowed: true })], 0)).toBe(5000)
+  })
+
+  it('does not poll when the stream is up and nothing is open or in flight', () => {
+    expect(actionsPollMs([makeAction({ status: 'dry_run_done', still_allowed: false })], 0)).toBe(false)
+    expect(actionsPollMs([makeAction({ status: 'blocked' }), makeAction({ status: 'verified' })], 0)).toBe(false)
     expect(actionsPollMs(null, 0)).toBe(false)
   })
 })

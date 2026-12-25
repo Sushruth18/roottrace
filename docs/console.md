@@ -20,7 +20,8 @@ build step, so it works offline.
 - **Hypocenter never reads the console.** Nothing scrapes it, it exports no telemetry (no
   OpenTelemetry; `make console` sets `OTEL_SDK_DISABLED=true`), and its words (fault, S7,
   chaos) stay in this page, its log and `.local/console/`. The console reads Hypocenter's
-  `GET /api/incidents` (and `GET /api/incidents/{id}` once per new incident); it never writes
+  `GET /api/incidents` (and `GET /api/incidents/{id}` until it knows when the incident was
+  created); it never writes
   to Hypocenter's API or database. If the API is down, the incident events are skipped.
 - **Localhost only.** It binds 127.0.0.1 (other hosts are refused at start-up) and answers only
   `Host: 127.0.0.1` or `localhost`. Every POST needs the header `X-Console: 1` (403 without
@@ -90,8 +91,11 @@ come from the same file (5 %, 800 ms).
 | ok (green) | none of those; the only place the console uses green |
 | unknown (grey) | no metrics |
 
-Restarts in 15 min come from the pods' restart counts as the console has watched them (plus a
-termination the pod reports, while it has watched for less than 15 min).
+Restarts in 15 min come from the start times the pod reports (its two latest instances), its
+creation time and the restart counts the console has watched. After a break (page closed, console
+restarted) they may not tell how many restarts fell in the window: `restarts_15m` is then null
+and the tile shows no number, only "restarted in the last 15 min" (`restarted_15m`) if at least
+one did.
 
 ## API
 
@@ -108,8 +112,30 @@ termination the pod reports, while it has watched for less than 15 min).
 
 Version changes come from each deployment's revision as the console sees it change (a rollback
 reuses an old ReplicaSet, so creation times cannot tell); "rollback" is added when the
-ReplicaSet is older than the revision it replaced. "Incident opened" is when Hypocenter received
-the incident's first alert.
+ReplicaSet is older than the revision it replaced.
+
+### Timers and timeline
+
+- The fault and catalog timers tick in the page every second. Each `/api/status` reply only
+  corrects them, so a late or failed poll does not stop them, and they never run backwards. The
+  fault timer shows "–" for the few seconds between the click and the change itself (inject.py's
+  baseline check): `elapsed_s` is null until then.
+- The timeline shows the active fault from the click on, with "waiting…" for what has not
+  happened; the injection time appears once inject.py has made the change, before the rollout is
+  complete.
+- A cleared run stays on the timeline, with all its times, for 10 minutes; then the timeline is
+  empty ("Inject a fault to start the timeline") until the next fault. The events list keeps it.
+- "Incident opened" is when Hypocenter created the incident. Its API has no field for that and
+  its audit log no `incident.created` entry (that event is only a line in the API's log), but an
+  incident is created on receiving its first alert that can open one, so the console takes the
+  earliest `received_at` in `GET /api/incidents/{id}` that is not of a k8s warning. Those (a
+  failing probe) are held and join the incident later. If `can_open_incident` in
+  `backend/app/ingest/alerts.py` changes, change `HELD_ALERT` in `chaos/console/monitor.py`.
+- If the API does not give it, the console uses the moment it first saw the incident, labelled
+  "first seen by the console" (`incident_first_seen`). An incident that was already there when the
+  console started looking gets no time on the timeline.
+- A step that came before the one on its left (S1's pod event opens the incident before any
+  Prometheus alert fires) has no gap between them.
 
 ## Demo layout
 

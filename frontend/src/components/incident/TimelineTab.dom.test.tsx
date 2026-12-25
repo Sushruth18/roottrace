@@ -68,12 +68,17 @@ describe('the live INC-0017 timeline', () => {
     expect(screen.getAllByText('13 Dec 2026')).toHaveLength(1)
   })
 
+  it('has the day as a heading under the tab\'s own', () => {
+    show()
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['13 Dec 2026'])
+  })
+
   it('puts the human approval between "proposed" and "executed"', () => {
     show()
     const order = entries()
       .map(entryText)
       .filter((text) => /Rollback/.test(text))
-      .map((text) => text.replace(/^\d\d:\d\d:\d\d/, '').replace(/^Action\s*/, ''))
+      .map((text) => text.replace(/^\d\d:\d\d:\d\d/, '').replace(/^(Action|Check)\s*/, ''))
     expect(order).toEqual([
       expect.stringMatching(/^Rollback proposed for payment/),
       expect.stringMatching(/^Rollback approved by SK \(dev\)/),

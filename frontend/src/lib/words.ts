@@ -1,7 +1,12 @@
-/** "gateway", "gateway and order", "gateway, order and payment". */
-export function listNames(names: readonly string[]): string {
+/** "gateway", "gateway and order", "gateway, order and payment"; or with "or". */
+export function listNames(names: readonly string[], joiner: 'and' | 'or' = 'and'): string {
   if (names.length < 2) return names.join('')
-  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+  return `${names.slice(0, -1).join(', ')} ${joiner} ${names[names.length - 1]}`
+}
+
+/** "1 alert", "4 alerts". */
+export function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`
 }
 
 /** 48 s, 7 min 48 s, 1 h 3 min. Null for a negative or unreadable span. */

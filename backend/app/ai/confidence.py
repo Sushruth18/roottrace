@@ -10,13 +10,14 @@ g  Gemini's own label: low 0.2, medium 0.6, high 0.9
 
 Clamped to [0, 1] and rounded half-up to 3 decimals (decimal arithmetic, so binary
 float error never moves a score across a level boundary). Level: low below 0.45,
-medium 0.45 to 0.70 inclusive, high above 0.70.
+medium 0.45 to 0.70 inclusive, high above 0.70. An unsupported answer is capped at the
+top of low (at_most_low); its breakdown still shows the uncapped parts.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 from types import MappingProxyType
 from typing import Any, Final
@@ -42,6 +43,7 @@ SIGNAL_TYPES: Final = ("metrics", "logs", "traces", "events")
 
 MEDIUM_FROM: Final = Decimal("0.45")  # below: low
 MEDIUM_TO: Final = Decimal("0.70")  # above: high
+LOW_MAX: Final = MEDIUM_FROM - Decimal("0.001")
 
 
 @dataclass(frozen=True)
@@ -81,6 +83,11 @@ def coverage_share(row: Mapping[str, str] | None) -> float:
 
 def _round3(value: Decimal) -> Decimal:
     return value.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+
+
+def at_most_low(confidence: Confidence) -> Confidence:
+    score = min(confidence.score, float(LOW_MAX))
+    return replace(confidence, score=score, level="low")
 
 
 def compute(

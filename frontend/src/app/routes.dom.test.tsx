@@ -85,8 +85,8 @@ describe('links into the app', () => {
 
   it.each([
     ['Inbox', '/inbox', 'Inbox'],
-    ['Evaluation', '/evaluation', 'Evaluation'],
-    ['Audit', '/audit', 'Audit'],
+    ['Evaluation', '/evaluation', 'How often is it right?'],
+    ['Audit', '/audit', 'The line is unbroken.'],
   ])('the landing page’s menu opens %s without reloading the page', async (name, url, heading) => {
     const router = await open('/')
     fireEvent.click(within(await screen.findByRole('navigation', { name: 'Main' })).getByRole('link', { name }))

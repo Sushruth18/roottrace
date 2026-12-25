@@ -15,13 +15,13 @@ from answer import (
     ProposedAction,
     RankedCandidate,
 )
-
 from app.ai import investigator, pipeline
 from app.ai.evidence_pack import estimate_tokens
 from app.ai.llm_policy import AttemptBudget
 from app.ai.prompting import PROMPT_VERSION, load_prompt
 from app.telemetry.collect import RawTelemetry
 from app.telemetry.source import TelemetrySource
+
 from systems import (
     NOT_SENT,
     Context,
@@ -90,6 +90,8 @@ def _verified_fields(result: pipeline.PipelineResult) -> dict:
     items = {item["id"]: item for item in result.pack.pack["evidence"]}
     said = result.response.proposed_action
     action = verified.hypotheses[0].action
+    # No verdict on a proposed action: an unsupported answer or no_clear_fault has none.
+    refused = "none" if said.action_id == "none" else "blocked"
     return {
         "hypotheses": [
             Hypothesis(
@@ -119,7 +121,7 @@ def _verified_fields(result: pipeline.PipelineResult) -> dict:
             ProposedAction(
                 action_id=said.action_id,
                 target=said.target,
-                status="none" if action is None else action.status,
+                status=refused if action is None else action.status,
             )
         ],
         "hallucinated_dropped": verified.hallucinated_dropped,

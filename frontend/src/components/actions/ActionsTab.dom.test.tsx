@@ -92,19 +92,17 @@ afterEach(() => {
 
 describe('action card', () => {
   it.each([
-    'proposed',
-    'dry_run_done',
-    'approved',
-    'executing',
-    'executed',
-    'verified',
-    'verification_failed',
-    'failed',
-    'blocked',
-    'cancelled',
-  ] as const)('always says a human must approve it (%s)', async (status) => {
+    ['proposed', 'Requires human approval'],
+    ['dry_run_done', 'Requires human approval'],
+    ['approved', 'Approved by a person'],
+    ['executing', 'Approved by a person'],
+    ['executed', 'Approved by a person'],
+    ['verified', 'Approved by a person'],
+    ['verification_failed', 'Approved by a person'],
+    ['failed', 'Approved by a person'],
+  ] as const)('says a human must approve it, or that a person did (%s)', async (status, badge) => {
     setup([makeAction({ status })])
-    expect(await screen.findByText('Requires human approval')).toBeTruthy()
+    expect(await screen.findByText(badge)).toBeTruthy()
   })
 
   it('shows the action, target, params, rationale, expected effect and risk', async () => {
@@ -438,7 +436,7 @@ describe('block and cancel', () => {
     ['failed', false, false],
   ] as const)('%s: block %s, cancel %s', async (status, block, cancel) => {
     setup([makeAction({ status, latest_approval: APPROVAL })])
-    await screen.findByText('Requires human approval')
+    await screen.findByText(/^(Requires human approval|Approved by a person)$/)
     expect(!!screen.queryByRole('button', { name: 'Block action' })).toBe(block)
     expect(!!screen.queryByRole('button', { name: 'Cancel action' })).toBe(cancel)
   })
@@ -472,7 +470,7 @@ describe('progress', () => {
 
   it('follows the backend status and nothing else', async () => {
     const { client } = setup([approvedRecord])
-    await screen.findByText('Requires human approval')
+    await screen.findByText('Approved by a person')
     expect(within(progress()).getByRole('status').textContent).toMatch(/approved/i)
 
     act(() => client.setQueryData(queryKeys.actions(s7IncidentId), [executingRecord]))
@@ -488,7 +486,7 @@ describe('progress', () => {
 
   it('shows current values against the thresholds while verifying', async () => {
     setup([makeAction({ status: 'executed', ...EXECUTED, latest_approval: APPROVAL, verification: verification() })])
-    await screen.findByText('Requires human approval')
+    await screen.findByText('Approved by a person')
     const text = progress().textContent ?? ''
     expect(text).toContain('61.7%')
     expect(text).toMatch(/needs.*1%/i)
@@ -504,7 +502,7 @@ describe('progress', () => {
         verification: verification({ deadline_at: LONG_PAST }),
       }),
     ])
-    await screen.findByText('Requires human approval')
+    await screen.findByText('Approved by a person')
     expect(within(progress()).getByRole('timer').textContent).toBe('0:00')
     expect(within(progress()).getByRole('status').textContent).toMatch(/verifying/i)
     expect(progress().textContent).toMatch(/waiting for the backend/i)
@@ -630,7 +628,7 @@ describe('outcome', () => {
         verification: verification({ outcome: 'unknown', reason: 'no data' }),
       }),
     ])
-    await screen.findByText('Requires human approval')
+    await screen.findByText('Approved by a person')
     expect(screen.queryAllByText('Confirmed by remediation')).toHaveLength(0)
     expect(screen.getByRole('heading', { name: 'Unknown' })).toBeTruthy()
     expect(healthyMarks().length).toBe(0)

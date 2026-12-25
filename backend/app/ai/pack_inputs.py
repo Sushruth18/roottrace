@@ -132,6 +132,25 @@ class MetricCandidate(_Evidence):
     )
 
 
+class CallGapCandidate(_Evidence):
+    """Time lost between a called service and its callers (rca.edge_gaps): the caller's
+    measured duration minus the service's own. A metric item of its own: it never
+    competes with the service's signals for a place in the pack."""
+
+    service: Services = Field(description="The called service.")
+    callers: list[Services] = Field(min_length=1)
+    baseline_mean_ms: float
+    baseline_median_ms: float
+    window_mean_ms: float
+    window_median_ms: float
+    window_max_ms: float
+    baseline_samples: int = Field(ge=1)
+    window_samples: int = Field(ge=1)
+    # The service's own work in the same calls (self time, as self_ms in a trace item).
+    baseline_own_median_ms: float
+    window_own_median_ms: float
+
+
 class LogExample(_Input):
     line: str
     trace_id: str | None = None
@@ -160,6 +179,9 @@ class SpanStep(_Input):
     # app.telemetry Span.is_error when the collector has it. `status` carries the HTTP
     # code when there is one, which hides a span marked ERROR with a code below 500.
     is_error: bool | None = None
+    # The caller's measured time minus this service's own, for this one call. None when
+    # there is no caller, or the call has no client span.
+    lost_from_caller_ms: float | None = None
 
 
 class TraceCandidate(_Evidence):
@@ -179,6 +201,19 @@ class K8sEventCandidate(_Evidence):
     first_at: AwareDatetime
     last_at: AwareDatetime
     message: str = ""
+
+
+class PodStatusCandidate(_Evidence):
+    """A platform signature read from a pod's status, not from an event. Kubernetes
+    keeps only the latest termination, so `last_at` is never when the trouble began."""
+
+    service: Services
+    reason: str = Field(description='e.g. "OOMKilled" or "CrashLoopBackOff".')
+    object: str = Field(description='e.g. "Pod/payment-7c9f5d-x2k8p".')
+    message: str
+    restart_count: int = Field(ge=0, description="Since the pod was created.")
+    exit_code: int | None = None
+    last_at: AwareDatetime | None = None
 
 
 class ChangedKey(_Input):
@@ -228,8 +263,10 @@ class PackInputs(_Input):
     coverage: dict[Services, ServiceCoverage] = Field(default_factory=dict)
     candidates: list[CandidateScore] = Field(default_factory=list)
     metrics: list[MetricCandidate] = Field(default_factory=list)
+    call_gaps: list[CallGapCandidate] = Field(default_factory=list)
     logs: list[LogTemplateCandidate] = Field(default_factory=list)
     traces: list[TraceCandidate] = Field(default_factory=list)
     events: list[K8sEventCandidate] = Field(default_factory=list)
+    pod_statuses: list[PodStatusCandidate] = Field(default_factory=list)
     changes: list[ChangeCandidate] = Field(default_factory=list)
     version_splits: list[VersionSplitCandidate] = Field(default_factory=list)

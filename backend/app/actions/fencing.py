@@ -16,6 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session
 
+from app.actions.reason import reason_gone
 from app.db.models import Action
 from app.db.session import SessionFactory
 
@@ -24,6 +25,10 @@ logger = logging.getLogger(__name__)
 
 class Fenced(RuntimeError):
     """Raised when the worker has lost its lease before issuing a Kubernetes PATCH."""
+
+
+class ReasonGoneFenced(Fenced):
+    """Raised when the action's reason went away before its PATCH: nothing was sent."""
 
 
 class ObserveError(RuntimeError):
@@ -127,8 +132,9 @@ def _lock_action_nowait(session: Session, action_id: uuid.UUID) -> Action | None
 class ActionExecutionFence(AbstractContextManager[None]):
     """Reusable database-backed fence around the Kubernetes PATCH step.
 
-    Acquires ``SELECT ... FOR UPDATE NOWAIT``, validates ownership/status/lease
-    and ``patch_sent_at IS NULL``, keeps the row lock active while the caller
+    Acquires ``SELECT ... FOR UPDATE NOWAIT``, validates ownership/status/lease,
+    ``patch_sent_at IS NULL`` and that the action's reason still stands
+    (``app.actions.reason``), keeps the row locks active while the caller
     sends the Kubernetes PATCH, sets ``patch_sent_at = now()`` and commits on
     clean return, and rolls back leaving ``patch_sent_at`` NULL on exception.
     Never held open during rollout waiting.
@@ -180,6 +186,11 @@ class ActionExecutionFence(AbstractContextManager[None]):
                 raise self._fenced_cls(
                     f"action {self._action_id} already has patch_sent_at set"
                 )
+            # Last, and only for a PATCH not yet sent. Its locks are held until __exit__,
+            # so a rejection waits for the PATCH instead of slipping in beside it.
+            gone = reason_gone(session, action)
+            if gone is not None:
+                raise ReasonGoneFenced(gone.message)
             self._session = session
             self._action = action
         except BaseException:

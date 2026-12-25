@@ -82,10 +82,11 @@ More detail: [docs/architecture.md](docs/architecture.md), [docs/security.md](do
   the Google GenAI SDK. The SDK's own retries are off. Ours are bounded: at most 3 attempts,
   and one repair attempt for invalid output counts as one of the 3. A circuit breaker, a
   per-minute limit and a daily cap stop runaway calls.
-- Gemini receives the system instruction (`backend/app/ai/prompts/investigate_v1.md`) and
-  the evidence pack as JSON: summaries of the telemetry with a few example log lines, not
-  the raw streams, all redacted first ([DATA_PROVENANCE.md](DATA_PROVENANCE.md)). The output
-  must match the `InvestigationResult` schema.
+- Gemini receives the system instruction (`backend/app/ai/prompts/investigate_v3.md` in the
+  live app; the Dec 10 result was made with `investigate_v1.md`) and the evidence pack as
+  JSON: summaries of the telemetry with a few example log lines, not the raw streams, all
+  redacted first ([DATA_PROVENANCE.md](DATA_PROVENANCE.md)). The output must match the
+  `InvestigationResult` schema.
 - Gemini does not decide anything on its own. The fixed-rule verifier checks every citation
   (rules V1 to V6, `backend/app/ai/verifier.py`), and a person reviews the result.
 - If Gemini cannot answer, the investigation is marked `degraded` and the rule-based
@@ -109,8 +110,6 @@ The steps follow the Google SRE book's advice on troubleshooting and incident re
 - [Emergency Response](https://sre.google/sre-book/emergency-response/) and
   [Postmortem Culture](https://sre.google/sre-book/postmortem-culture/): keep a record of
   what was done and why. Every review, approval and action goes into the audit log.
-
-TODO: these links were not opened while writing; check that each one still resolves.
 
 ## Results
 
@@ -170,9 +169,17 @@ and recovery was verified after 30 s of stable checks. Source:
 - **Known weak spots:** network delay is blamed on the caller; memory exhaustion reads as
   pod failure; a harmless change near the incident can be blamed.
 - **Measured failures on 2026-12-10** ([docs/eval/r3-2026-12-10.md](docs/eval/r3-2026-12-10.md)):
-  `/api/health` always reports the Gemini circuit breaker as "closed", because the breaker
-  lives in the worker process. The UI banner and green citation chips failed checks that
-  day. TODO: confirm whether the later frontend work fixed the banner and the chips.
+  `/api/health` always reported the Gemini circuit breaker as "closed", the UI's degraded
+  banner did not show its reason, and verified citation chips were green, text included. All
+  three have changed since. Checked in the code and its tests on 2026-12-24; the live test of
+  2026-12-10 was not repeated:
+  - The banner shows the backend's reason. Without a reason it still says "ranking below is
+    rule-based only", but the UI does not show that ranking.
+  - A verified chip is green only in its border and check icon; the ID is in the normal text
+    colour. The check behind it is a fixed rule, not the model.
+  - `/api/health` shows the worker's own breaker state, which the worker reports every 15 s,
+    or "unknown" without a recent report. Forced test failures (`RT_GEMINI_FAULT`) use a
+    separate breaker that it does not show.
 - **Metrics can miss the last seconds of a live window.** Metric series and error counts
   stop at the window's last whole minute. Error log lines and changes are read to the exact
   second, and trace searches end 15 seconds earlier (`backend/app/telemetry/collect.py`).
@@ -232,7 +239,7 @@ make chaos-mesh-install   # Chaos Mesh, for the network-delay fault
 ```bash
 make rt-db rt-migrate rt-seed
 make rt-api               # API on 127.0.0.1:8000
-make rt-worker            # jobs: alert polling, investigations, the executor
+make rt-worker            # jobs: alert polling, investigations, the executor (3 threads; CONCURRENCY=n)
 make rt-watcher           # change watcher
 ```
 
@@ -297,4 +304,4 @@ docs/             design notes, evaluation reports, runbooks
 scripts/          machine setup, tool checks, helpers
 ```
 
-Who built what: [CONTRIBUTIONS.md](CONTRIBUTIONS.md). No licence has been chosen yet.
+Who built what: [CONTRIBUTIONS.md](CONTRIBUTIONS.md). Licence: [MIT](LICENSE).

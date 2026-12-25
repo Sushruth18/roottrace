@@ -37,7 +37,8 @@ up (no local Gemini tokenizer). build_pack never fails on size:
    stays, and so does every k8s event about a rollout, OOMKilled, CrashLoopBackOff
    or a config change;
 3. still above it, the pack is returned with over_budget=True and a data gap.
-Alerts, changes, coverage, candidates, version splits and notes are never trimmed.
+Alerts, changes, coverage, candidates, version splits, notes, the time lost between
+services and pod statuses are never trimmed.
 
 This module reads no files: never eval/, .local/ or ground truth.
 """
@@ -55,11 +56,13 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.ai.pack_inputs import (
+    CallGapCandidate,
     ChangeCandidate,
     K8sEventCandidate,
     LogTemplateCandidate,
     MetricCandidate,
     PackInputs,
+    PodStatusCandidate,
     SpanStep,
     TraceCandidate,
     VersionSplitCandidate,
@@ -79,7 +82,8 @@ CANDIDATES_SHOWN = 5
 CANDIDATES_LABEL = "heuristic prior"
 CANDIDATES_NOTE = (
     "Deterministic scores from RootTrace's scorer. A prior, not evidence: "
-    "cite evidence IDs only."
+    "cite evidence IDs only. T counts only time spent inside a service: it does not "
+    "include time lost between a caller and the service it calls."
 )
 METRICS_PER_SERVICE = 3
 SERIES_POINTS = 20  # 1-minute points
@@ -439,6 +443,57 @@ def _metric_drafts(
     return _top_per_service(drafts, METRICS_PER_SERVICE)
 
 
+def _gap_summary(g: CallGapCandidate) -> str:
+    """One sentence with the numbers and no conclusion. Rule 17 of the prompt names the
+    item by the words "time lost between caller and service"."""
+    callers = sorted(set(g.callers))
+    return (
+        f"{' and '.join(callers)} {'calls' if len(callers) == 1 else 'call'} "
+        f"{g.service}: median time lost between caller and service per call "
+        f"{g.baseline_median_ms:.1f} ms before, {g.window_median_ms:.1f} ms during "
+        f"the incident; {g.service}'s own work {g.baseline_own_median_ms:.1f} ms "
+        f"before, {g.window_own_median_ms:.1f} ms during"
+    )
+
+
+def _call_gap_drafts(
+    gaps: list[CallGapCandidate], window: tuple[datetime, datetime]
+) -> list[_Draft]:
+    """Metric items beside the per-service cap, and never dropped: there is at most one
+    per service. Same rank tuple as _metric_drafts, so that the two sort together."""
+    return [
+        _draft(
+            "metric",
+            service=g.service,
+            summary=_gap_summary(g),
+            data={
+                "unit": "ms",
+                "callers": sorted(set(g.callers)),
+                "baseline": {
+                    "mean": g.baseline_mean_ms,
+                    "median": g.baseline_median_ms,
+                    "samples": g.baseline_samples,
+                },
+                "window": {
+                    "mean": g.window_mean_ms,
+                    "median": g.window_median_ms,
+                    "max": g.window_max_ms,
+                    "samples": g.window_samples,
+                },
+            },
+            at=None,
+            rank=(-g.rank_score, g.service, _time_key(None), "time lost"),
+            ts_start=window[0],
+            ts_end=window[1],
+            query=g.query,
+            source_url=g.source_url,
+            rank_score=g.rank_score,
+            keep=True,
+        )
+        for g in gaps
+    ]
+
+
 def _log_drafts(
     logs: list[LogTemplateCandidate], window: tuple[datetime, datetime]
 ) -> tuple[list[_Draft], int]:
@@ -494,7 +549,12 @@ def _log_drafts(
 
 def _span(s: SpanStep) -> list[Any]:
     attrs = _drop_none(
-        {"duration_ms": s.duration_ms, "self_ms": s.self_ms, "version": s.version}
+        {
+            "duration_ms": s.duration_ms,
+            "self_ms": s.self_ms,
+            "lost_from_caller_ms": s.lost_from_caller_ms,
+            "version": s.version,
+        }
     )
     if s.is_error and not _status_says_error(s.status):
         attrs["error"] = True  # the status shown does not say so
@@ -647,6 +707,37 @@ def _event_drafts(events: list[K8sEventCandidate]) -> tuple[list[_Draft], int]:
             )
         )
     return drafts, len(events) - len(merged)
+
+
+def _pod_status_drafts(statuses: list[PodStatusCandidate]) -> list[_Draft]:
+    """k8s_event items without `at`: the verifier reads `at` as when a cause began, and
+    a pod status only knows the latest termination (data.last_at)."""
+    return [
+        _draft(
+            "k8s_event",
+            service=p.service,
+            summary=f"{p.reason} on {p.object} (pod status)",
+            data={
+                "source": "pod_status",
+                "object": p.object,
+                "reason": p.reason,
+                "exit_code": p.exit_code,
+                "restart_count": p.restart_count,
+                "last_at": _iso(p.last_at),
+                "last_message": p.message,
+            },
+            at=None,
+            # As _event_drafts' key, so that the two sort together.
+            rank=(-p.rank_score, p.service, _time_key(p.last_at), p.reason, p.object),
+            ts_start=p.last_at,
+            ts_end=p.last_at,
+            query=p.query,
+            source_url=p.source_url,
+            rank_score=p.rank_score,
+            keep=True,
+        )
+        for p in statuses
+    ]
 
 
 def _tag_of(image: str | None) -> str | None:
@@ -982,7 +1073,18 @@ def build_pack(inputs: PackInputs) -> EvidencePack:
         notes.append(f"{older} older change{'' if older == 1 else 's'} omitted")
 
     fixed = _fixed_sections(inputs, notes)
-    kept = [*change_d, *event_d, *metric_d, *log_d, *trace_d, *split_d]
+    gap_d = _call_gap_drafts(inputs.call_gaps, window)
+    status_d = _pod_status_drafts(inputs.pod_statuses)
+    kept = [
+        *change_d,
+        *event_d,
+        *status_d,
+        *metric_d,
+        *gap_d,
+        *log_d,
+        *trace_d,
+        *split_d,
+    ]
     trimmed = dict.fromkeys(TRIMMABLE_TYPES, 0)
 
     def size() -> int:

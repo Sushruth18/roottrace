@@ -20,6 +20,8 @@ const ORDER: Record<string, number> = {
   verifying: 4,
 }
 const OUTCOMES: readonly string[] = ['done', 'degraded', 'failed']
+/** The step ends the run. */
+export const isRunOutcome = (step: string) => OUTCOMES.includes(step)
 
 export const STEP_LABELS: Record<RunStep, string> = {
   collecting: 'Collecting telemetry',

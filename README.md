@@ -239,7 +239,7 @@ make chaos-mesh-install   # Chaos Mesh, for the network-delay fault
 ```bash
 make rt-db rt-migrate rt-seed
 make rt-api               # API on 127.0.0.1:8000
-make rt-worker            # jobs: alert polling, investigations, the executor
+make rt-worker            # jobs: alert polling, investigations, the executor (3 threads; CONCURRENCY=n)
 make rt-watcher           # change watcher
 ```
 

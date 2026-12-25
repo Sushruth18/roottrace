@@ -26,6 +26,7 @@ from .monitor import (
     HTTP_SERVICES,
     Monitor,
     _container,
+    _named_container,
     _pod_ready,
     _revision,
 )
@@ -332,7 +333,14 @@ class Controller:
                                   "fix": None})
                 continue
             template = deployment["spec"]["template"]
-            image = _container(template, want["container"])["image"]
+            container = _named_container(template, want["container"])
+            if container is None:
+                diffs.append({"key": f"missing:{name}:{want['container']}", "kind": "missing",
+                              "service": name,
+                              "text": f"deployment {name} has no container {want['container']!r}",
+                              "fix": None})
+                continue
+            image = container["image"]
             if image != want["image"]:
                 diffs.append({"key": f"version:{name}", "kind": "version", "service": name,
                               "text": f"{name} on {image}, deploy/shop has {want['image']}",
@@ -340,6 +348,8 @@ class Controller:
                                       "container": want["container"], "image": want["image"],
                                       "commit_annotation": self._commit_for(
                                           name, want, replicasets, template)}})
+            if name == "order":
+                diffs += self._order_env_diffs(name, want, container)
         try:
             live = {o["metadata"]["name"]: o.get("data") or {} for o in
                     self.monitor.sources.kube_json("get", "configmaps", "-n", "shop")["items"]}
@@ -390,6 +400,57 @@ class Controller:
             log.info("baseline check: %s", "clean" if not diffs else
                      "; ".join(d["text"] for d in diffs))
         return result
+
+    @staticmethod
+    def _order_env_diffs(name: str, want: dict, container: dict) -> list[dict]:
+        expected = (want.get("env") or {}).get("PAYMENT_TIMEOUT_MS")
+        live = next(
+            (e for e in container.get("env") or [] if e.get("name") == "PAYMENT_TIMEOUT_MS"),
+            None,
+        )
+        if expected is None and live is None:
+            return []
+        if (expected is not None and live is not None
+                and live.get("valueFrom") == expected.get("valueFrom")
+                and live.get("value") == expected.get("value")):
+            return []
+        if expected is None and live is not None:
+            if (live.get("valueFrom") is None and "value" in live
+                    and str(live.get("value")) == "40"):
+                return [{
+                    "key": f"env:{name}:PAYMENT_TIMEOUT_MS",
+                    "kind": "env",
+                    "service": name,
+                    "text": (f"{name} container {want['container']} sets "
+                             "PAYMENT_TIMEOUT_MS='40', deploy/shop has none"),
+                    "fix": {
+                        "kind": "env",
+                        "deployment": name,
+                        "container": want["container"],
+                        "name": "PAYMENT_TIMEOUT_MS",
+                        "value": "40",
+                    },
+                }]
+            detail = (
+                " via valueFrom"
+                if live.get("valueFrom") is not None
+                else f"={live.get('value')!r}"
+            )
+            return [{
+                "key": f"env:{name}:PAYMENT_TIMEOUT_MS",
+                "kind": "env",
+                "service": name,
+                "text": (f"{name} container {want['container']} sets PAYMENT_TIMEOUT_MS"
+                         f"{detail} (not '40' from S8; deploy/shop has none)"),
+                "fix": None,
+            }]
+        return [{
+            "key": f"env:{name}:PAYMENT_TIMEOUT_MS",
+            "kind": "env",
+            "service": name,
+            "text": f"{name} container {want['container']} differs on PAYMENT_TIMEOUT_MS",
+            "fix": None,
+        }]
 
     def _commit_for(self, name: str, want: dict, replicasets: list[dict],
                     template: dict) -> str | None:

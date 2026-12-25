@@ -1,6 +1,7 @@
 """Fixtures: a fake cluster behind inject.kubectl, a fake Prometheus/Jaeger behind
 inject.http_get_json (quiet unless a test says otherwise), and state/ground truth in tmp_path."""
 
+import copy
 import json
 import sys
 from pathlib import Path
@@ -31,6 +32,18 @@ class FakeCluster:
         # The catalog deployment, next to the payment one above (C2).
         self.catalog = {"image": "shoplite:catalog-2.3.0",
                         "annotation": "e207e70 catalog: release 2.3.0", "revision": 1}
+        self.order = {
+            "image": "shoplite:order-2.0.1",
+            "annotation": "e207e70 order: release 2.0.1",
+            "revision": 1,
+            "envFrom": [{"configMapRef": {"name": "order-config"}}],
+            "env": [
+                {"name": "POD_NAME", "valueFrom": {"fieldRef": {"fieldPath": "metadata.name"}}},
+                {"name": "POD_NAMESPACE", "valueFrom": {"fieldRef": {"fieldPath": "metadata.namespace"}}},
+                {"name": "DB_PASSWORD", "valueFrom": {"secretKeyRef": {"name": "shoplite-db", "key": "order"}}},
+            ],
+            "extra_containers": [],
+        }
         self.config = {"PAYMENT_TIMEOUT_MS": "1500", "LOG_LEVEL": "INFO"}
         self.restarts = 0
         self.chaos: dict[str, dict] = {}  # name -> object, all in one namespace
@@ -172,6 +185,57 @@ class FakeCluster:
         if args[:2] == ("rollout", "restart"):
             self.restarts += 1
             self.revision += 1
+            if len(args) > 2 and args[2] == "deployment/order":
+                self.order["revision"] += 1
+            return ""
+        if args[:3] == ("get", "deployment", "order"):
+            containers = [
+                {
+                    "name": "order",
+                    "image": self.order["image"],
+                    "envFrom": copy.deepcopy(self.order["envFrom"]),
+                    "env": copy.deepcopy(self.order["env"]),
+                },
+                *copy.deepcopy(self.order["extra_containers"]),
+            ]
+            return json.dumps({
+                "metadata": {
+                    "name": "order",
+                    "annotations": {
+                        "deployment.kubernetes.io/revision": str(self.order["revision"]),
+                    },
+                },
+                "spec": {"template": {
+                    "metadata": {"annotations": {
+                        "roottrace.io/commit": self.order["annotation"],
+                    }},
+                    "spec": {"containers": containers},
+                }},
+            })
+        if args[:3] == ("patch", "deployment", "order"):
+            assert args[args.index("--type") + 1] == "strategic"
+            template = json.loads(args[args.index("-p") + 1])["spec"]["template"]
+            notes = (template.get("metadata") or {}).get("annotations") or {}
+            if "roottrace.io/commit" in notes:
+                self.order["annotation"] = notes["roottrace.io/commit"]
+            for c_patch in (template.get("spec") or {}).get("containers") or []:
+                if c_patch.get("name") != "order":
+                    continue
+                if "image" in c_patch:
+                    self.order["image"] = c_patch["image"]
+                if "envFrom" in c_patch:
+                    self.order["envFrom"] = copy.deepcopy(c_patch["envFrom"])
+                for entry in c_patch.get("env") or []:
+                    env_list = self.order["env"]
+                    idx = next((i for i, e in enumerate(env_list) if e["name"] == entry["name"]), None)
+                    if entry.get("$patch") == "delete":
+                        if idx is not None:
+                            env_list.pop(idx)
+                    elif idx is not None:
+                        env_list[idx] = copy.deepcopy(entry)
+                    else:
+                        env_list.append(copy.deepcopy(entry))
+            self.order["revision"] += 1
             return ""
         if args[:3] == ("get", "deployment", "catalog"):
             return json.dumps({

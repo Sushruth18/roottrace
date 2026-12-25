@@ -8,6 +8,7 @@ import json
 import re
 import socket
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -473,7 +474,7 @@ def test_console_binds_loopback_only(capsys):
 def test_faults_catalog(client):
     body = client.get("/api/faults").json()
     ids = [f["id"] for f in body["faults"]]
-    assert ids == ["S7", "S4", "S1", "S3", "S6", "catalog-rollout"]
+    assert ids == ["S7", "S4", "S1", "S3", "S6", "S8", "catalog-rollout"]
     for fault in body["faults"]:
         assert fault["description"] and fault["symptom"] and fault["target"]
     assert [f["id"] for f in body["faults"] if f["coexists"]] == ["catalog-rollout"]
@@ -1018,3 +1019,697 @@ def test_lasts_from_params():
     assert catalog.lasts_s(catalog.BY_ID["S1"], {"hold_s": "120"}) == 120
     assert catalog.lasts_s(catalog.BY_ID["S1"], None) == 300
     assert catalog.lasts_s(catalog.BY_ID["S7"], None) is None
+
+
+# ----------------------------------------------------------------------------- S8 Deployment timeout
+class _SyncedOrderKube(FakeKube):
+    """FakeKube whose order Deployment and order-config mirror FakeCluster live state."""
+
+    def __init__(self, cluster):
+        super().__init__()
+        self.cluster = cluster
+        self.order_missing = False
+        self.hide_order_container = False
+
+    def _shop(self) -> dict:
+        data = super()._shop()
+        items = data["items"]
+        idx = next(i for i, o in enumerate(items)
+                   if o["kind"] == "Deployment" and o["metadata"]["name"] == "order")
+        if self.order_missing:
+            items.pop(idx)
+            return {"items": items}
+        dep = json.loads(self.cluster.kubectl("get", "deployment", "order", "-n", "shop"))
+        if self.hide_order_container:
+            dep["spec"]["template"]["spec"]["containers"] = [
+                {"name": "helper", "image": "sidecar:1.0.0", "env": []}
+            ]
+        items[idx] = {
+            "kind": "Deployment",
+            "metadata": {"name": "order", **dep["metadata"]},
+            "spec": {"replicas": self.deployments["order"]["replicas"], **dep["spec"]},
+            "status": {"conditions": [{"type": "Progressing",
+                                       "lastUpdateTime": "2026-12-02T14:31:03Z"}]},
+        }
+        return {"items": items}
+
+    def __call__(self, *args: str) -> str:
+        if args[1] == "configmaps":
+            self.calls.append(args)
+            if self.down:
+                raise monitor.SourceDown("kubectl: connection refused")
+            merged = {**self.configmaps["order-config"], **self.cluster.config}
+            cfg = {**self.configmaps, "order-config": merged}
+            return json.dumps({"items": [{"metadata": {"name": n}, "data": d}
+                                         for n, d in cfg.items()]})
+        return super().__call__(*args)
+
+
+class _RealS8Env:
+    def __init__(self, tmp_path: Path, cluster, monkeypatch):
+        self.kube = _SyncedOrderKube(cluster)
+        self.http = FakeHttp()
+        self.cluster = cluster
+        self.state_dir = inject.LOCAL_DIR / "console"
+        self.runs_dir = self.state_dir / "runs"
+        self.eval_gt = tmp_path / "eval" / "ground_truth"
+        monkeypatch.setattr(inject, "EVAL_DIR", tmp_path / "eval")
+        monkeypatch.setattr(inject, "DEFAULT_GT_DIR", self.eval_gt)
+        self.sources = Sources(kubectl=self.kube, http_get=self.http,
+                               prometheus_url=FakeHttp.PROM, api_url=FakeHttp.API, ttl_s=0,
+                               clock=time.time)
+        self.backend = InjectorBackend(self.runs_dir)
+
+    def app(self):
+        return create_app(sources=self.sources, backend=self.backend, state_dir=self.state_dir,
+                          runner=lambda job: job(), allowed_hosts=("testserver",),
+                          clock=time.time)
+
+    def client(self) -> TestClient:
+        return TestClient(self.app())
+
+
+@pytest.fixture
+def s8_console(tmp_path, cluster, monkeypatch):
+    return _RealS8Env(tmp_path, cluster, monkeypatch)
+
+
+def test_s8_catalog_entry_distinct_from_s6(client):
+    faults = {f["id"]: f for f in client.get("/api/faults").json()["faults"]}
+    assert "S8" in faults and "S6" in faults
+    s8_meta, s6_meta = faults["S8"], faults["S6"]
+    assert s8_meta["target"] == "order"
+    assert s8_meta["coexists"] is False and s8_meta["lasts_s"] is None
+    assert "PAYMENT_TIMEOUT_MS=40" in s8_meta["description"]
+    assert "Deployment" in s8_meta["description"]
+    assert "order-config" in s8_meta["description"] and "unchanged" in s8_meta["description"]
+    assert s6_meta["description"] == "Set PAYMENT_TIMEOUT_MS=40 in order-config and restart order."
+    assert s8_meta["title"] != s6_meta["title"] and s8_meta["description"] != s6_meta["description"]
+
+
+def test_s8_confirmation_flow_ui_contract_and_param_rejection(s8_console):
+    """Verify index.html uses dynamic /api/faults confirmation for all non-coexisting faults and
+    cannot execute POST without clicking Inject; browser JS execution is not available here."""
+    with s8_console.client() as c:
+        html = c.get("/").text
+        assert "/api/faults" in html
+        assert "ask({ kind: \"inject\", id: f.id })" in html
+        assert "Inject ${f.id} into ${f.target}?" in html
+        assert "S.confirm = null" in html
+        assert "`/api/faults/${encodeURIComponent(c.id)}/inject`" in html
+
+        bad = c.post("/api/faults/S8/inject", headers=HEADERS,
+                     json={"params": {"payment_timeout_ms": "30"}})
+        assert bad.status_code == 400
+        assert c.get("/api/status").json()["fault"] is None
+        assert s8_console.cluster.patches == []
+
+
+def test_s8_console_inject_updates_state_and_targets_order_deployment(s8_console):
+    with s8_console.client() as c:
+        res = c.post("/api/faults/S8/inject", headers=HEADERS)
+        assert res.status_code == 202
+        fault = res.json()["fault"]
+        run_id = fault["run_id"]
+        assert (fault["id"], fault["scenario"], fault["target"], fault["phase"]) == (
+            "S8", "S8", "order", "active")
+        assert run_id.endswith("-901")
+        assert {"name": "PAYMENT_TIMEOUT_MS", "value": "40"} in s8_console.cluster.order["env"]
+        assert s8_console.cluster.config["PAYMENT_TIMEOUT_MS"] == "1500"
+        assert (s8_console.runs_dir / f"{run_id}.json").is_file()
+        assert not s8_console.eval_gt.exists()
+        events = c.get("/api/events").json()["events"]
+        assert any(e["kind"] == "inject" and e["fault"] == "S8" for e in events)
+
+
+def test_s8_active_fault_restrictions_and_catalog_coexistence(s8_console):
+    with s8_console.client() as c:
+        assert c.post("/api/faults/S8/inject", headers=HEADERS).status_code == 202
+        conflict_s6 = c.post("/api/faults/S6/inject", headers=HEADERS)
+        assert conflict_s6.status_code == 409
+        assert "one fault at a time" in conflict_s6.json()["detail"]
+        conflict_s7 = c.post("/api/faults/S7/inject", headers=HEADERS)
+        assert conflict_s7.status_code == 409
+        # catalog-rollout coexists with S8, only once.
+        assert c.post("/api/faults/catalog-rollout/inject", headers=HEADERS).status_code == 202
+        assert c.post("/api/faults/catalog-rollout/inject", headers=HEADERS).status_code == 409
+
+        assert c.post("/api/faults/clear", headers=HEADERS).status_code == 202
+        assert c.post("/api/faults/S6/inject", headers=HEADERS).status_code == 202
+        conflict_s8 = c.post("/api/faults/S8/inject", headers=HEADERS)
+        assert conflict_s8.status_code == 409
+
+
+def test_s8_manual_clear_removes_override_and_records_timeline(s8_console):
+    with s8_console.client() as c:
+        run_id = c.post("/api/faults/S8/inject", headers=HEADERS).json()["fault"]["run_id"]
+        clear_res = c.post("/api/faults/clear", headers=HEADERS)
+        assert clear_res.status_code == 202
+        body = clear_res.json()
+        assert body["fault"] is None
+        assert body["last_cleared"]["id"] == "S8"
+        assert body["last_cleared"]["how"] == "console clear"
+        assert all(e["name"] != "PAYMENT_TIMEOUT_MS" for e in s8_console.cluster.order["env"])
+        assert s8_console.backend.open_run() is None
+        gt = json.loads((s8_console.runs_dir / f"{run_id}.json").read_text())
+        assert gt["cleared_at"]
+        timeline = c.get("/api/events").json()["timeline"]
+        assert timeline["fault"] == "S8" and timeline["cleared_how"] == "console clear"
+
+
+def test_s8_reconcile_active_while_present_then_rollback_without_duplicate_mutation(s8_console):
+    with s8_console.client() as c:
+        run_id = c.post("/api/faults/S8/inject", headers=HEADERS).json()["fault"]["run_id"]
+        assert s8_console.cluster.order["revision"] == 2
+
+        # Override still present with "40": stays active across reconcile polls.
+        poll1 = c.get("/api/status").json()
+        assert poll1["fault"]["id"] == "S8" and poll1["fault"]["phase"] == "active"
+        assert poll1["last_cleared"] is None
+
+        # Simulate RootTrace rollback removing PAYMENT_TIMEOUT_MS and advancing revision.
+        s8_console.cluster.order["env"] = [
+            e for e in s8_console.cluster.order["env"] if e["name"] != "PAYMENT_TIMEOUT_MS"
+        ]
+        s8_console.cluster.order["revision"] += 1
+        patches_before = len(s8_console.cluster.patches)
+        calls_before = len(s8_console.cluster.calls)
+
+        poll2 = c.get("/api/status").json()
+        assert poll2["fault"] is None
+        assert poll2["last_cleared"]["id"] == "S8"
+        assert poll2["last_cleared"]["how"] == "rollback"
+        assert len(s8_console.cluster.patches) == patches_before
+        assert not [call for call in s8_console.cluster.calls[calls_before:]
+                    if call[0] in ("patch", "rollout")]
+        assert s8_console.cluster.config == {"PAYMENT_TIMEOUT_MS": "1500", "LOG_LEVEL": "INFO"}
+        assert s8_console.backend.open_run() is None
+        gt = json.loads((s8_console.runs_dir / f"{run_id}.json").read_text())
+        assert gt["cleared_at"] and "cleared outside the injector" in gt["notes"]
+        events = c.get("/api/events").json()["events"]
+        assert any(e["kind"] == "clear" and e["how"] == "rollback"
+                   and "cleared by rollback" in e["text"] for e in events)
+
+
+def test_s8_reconcile_adopts_and_closes_rollback_after_console_restart(s8_console):
+    with s8_console.client() as c:
+        run_id = c.post("/api/faults/S8/inject", headers=HEADERS).json()["fault"]["run_id"]
+    # Simulate console state loss on restart while inject_state.json retains open_run["befores"].
+    (s8_console.state_dir / "state.json").unlink()
+    s8_console.cluster.order["env"] = [
+        e for e in s8_console.cluster.order["env"] if e["name"] != "PAYMENT_TIMEOUT_MS"
+    ]
+    s8_console.cluster.order["revision"] += 1
+    patches_before = len(s8_console.cluster.patches)
+    with s8_console.client() as c:
+        status = c.get("/api/status").json()
+    assert status["fault"] is None
+    assert status["last_cleared"] == {
+        "id": "S8", "run_id": run_id, "at": status["last_cleared"]["at"], "how": "rollback"}
+    assert len(s8_console.cluster.patches) == patches_before
+    assert s8_console.backend.open_run() is None
+
+
+@pytest.mark.parametrize("changed", [
+    {"name": "PAYMENT_TIMEOUT_MS", "value": "200"},
+    {"name": "PAYMENT_TIMEOUT_MS", "valueFrom": {"configMapKeyRef": {"name": "other", "key": "K"}}},
+])
+def test_s8_reconcile_external_modification_is_not_rollback(s8_console, caplog, changed):
+    with s8_console.client() as c:
+        run_id = c.post("/api/faults/S8/inject", headers=HEADERS).json()["fault"]["run_id"]
+        s8_console.cluster.order["env"] = [
+            changed if e["name"] == "PAYMENT_TIMEOUT_MS" else e
+            for e in s8_console.cluster.order["env"]
+        ]
+        patches_before = len(s8_console.cluster.patches)
+        with caplog.at_level("WARNING", logger="console"):
+            status = c.get("/api/status").json()
+        assert status["fault"]["id"] == "S8" and status["fault"]["phase"] == "active"
+        assert status["last_cleared"] is None
+        assert len(s8_console.cluster.patches) == patches_before
+        assert any("reconcile S8:" in rec.message for rec in caplog.records)
+        assert {"name": "PAYMENT_TIMEOUT_MS", **{k: v for k, v in changed.items() if k != "name"}} in s8_console.cluster.order["env"]
+        # Manual clear also refuses to delete the externally modified value.
+        c.post("/api/faults/clear", headers=HEADERS)
+        assert len(s8_console.cluster.patches) == patches_before
+        after_clear = c.get("/api/status").json()
+        assert after_clear["fault"]["id"] == "S8" and "clear failed" in after_clear["fault"]["error"]
+        assert s8_console.backend.open_run()["run_id"] == run_id
+
+
+def test_s8_reconcile_failed_deployment_read_leaves_fault_active(s8_console, caplog, monkeypatch):
+    with s8_console.client() as c:
+        run_id = c.post("/api/faults/S8/inject", headers=HEADERS).json()["fault"]["run_id"]
+        patches_before = len(s8_console.cluster.patches)
+
+        # Case 1: kubectl get deployment order raises InjectError.
+        original = inject.kubectl
+        monkeypatch.setattr(
+            inject, "kubectl",
+            lambda *a, **kw: (_ for _ in ()).throw(inject.InjectError("apiserver unavailable"))
+            if a[:3] == ("get", "deployment", "order") else original(*a, **kw),
+        )
+        with caplog.at_level("WARNING", logger="console"):
+            status1 = c.get("/api/status").json()
+        assert status1["fault"]["id"] == "S8" and status1["fault"]["phase"] == "active"
+        assert status1["last_cleared"] is None
+
+        # Case 2: Deployment missing the expected order container.
+        monkeypatch.setattr(
+            inject, "kubectl",
+            lambda *a, **kw: json.dumps({"metadata": {"annotations": {}},
+                                         "spec": {"template": {"spec": {"containers": []}}}})
+            if a[:3] == ("get", "deployment", "order") else original(*a, **kw),
+        )
+        status2 = c.get("/api/status").json()
+        assert status2["fault"]["id"] == "S8" and status2["last_cleared"] is None
+        assert len(s8_console.cluster.patches) == patches_before
+        assert s8_console.backend.open_run()["run_id"] == run_id
+
+
+def test_s8_repeated_reconcile_emits_no_duplicate_events_or_mutations(s8_console):
+    with s8_console.client() as c:
+        c.post("/api/faults/S8/inject", headers=HEADERS)
+        s8_console.cluster.order["env"] = [
+            e for e in s8_console.cluster.order["env"] if e["name"] != "PAYMENT_TIMEOUT_MS"
+        ]
+        s8_console.cluster.order["revision"] += 1
+        patches_before = len(s8_console.cluster.patches)
+
+        for _ in range(5):
+            status = c.get("/api/status").json()
+            assert status["fault"] is None
+            assert status["last_cleared"]["how"] == "rollback"
+        assert len(s8_console.cluster.patches) == patches_before
+        clear_events = [e for e in c.get("/api/events").json()["events"] if e["kind"] == "clear"]
+        assert len(clear_events) == 1
+
+
+def test_s8_repeated_inject_after_rollback_then_manual_clear(s8_console):
+    with s8_console.client() as c:
+        first_id = c.post("/api/faults/S8/inject", headers=HEADERS).json()["fault"]["run_id"]
+        s8_console.cluster.order["env"] = [
+            e for e in s8_console.cluster.order["env"] if e["name"] != "PAYMENT_TIMEOUT_MS"
+        ]
+        s8_console.cluster.order["revision"] += 1
+        assert c.get("/api/status").json()["fault"] is None
+
+        second = c.post("/api/faults/S8/inject", headers=HEADERS)
+        assert second.status_code == 202
+        second_id = second.json()["fault"]["run_id"]
+        assert second_id != first_id and second_id.endswith("-902")
+        assert {"name": "PAYMENT_TIMEOUT_MS", "value": "40"} in s8_console.cluster.order["env"]
+
+        assert c.post("/api/faults/clear", headers=HEADERS).status_code == 202
+        final_status = c.get("/api/status").json()
+        assert final_status["fault"] is None
+        assert final_status["last_cleared"]["how"] == "console clear"
+        assert all(e["name"] != "PAYMENT_TIMEOUT_MS" for e in s8_console.cluster.order["env"])
+        assert s8_console.cluster.config == {"PAYMENT_TIMEOUT_MS": "1500", "LOG_LEVEL": "INFO"}
+        assert s8_console.backend.open_run() is None
+
+
+def test_s8_console_local_only_persistence_never_touches_eval(tmp_path, cluster, monkeypatch):
+    eval_gt = tmp_path / "eval" / "ground_truth"
+    monkeypatch.setattr(inject, "EVAL_DIR", tmp_path / "eval")
+    monkeypatch.setattr(inject, "DEFAULT_GT_DIR", eval_gt)
+    outside_runs = tmp_path / "outside-console" / "runs"
+
+    with pytest.raises(inject.InjectError, match="local-only"):
+        InjectorBackend(outside_runs).inject("S8", "order", None)
+    assert not outside_runs.exists()
+    assert not eval_gt.exists()
+
+    local_runs = inject.LOCAL_DIR / "console" / "runs"
+    result = InjectorBackend(local_runs).inject("S8", "order", None)
+    assert (local_runs / f"{result['run_id']}.json").is_file()
+    assert not eval_gt.exists()
+    InjectorBackend(local_runs).clear(result["run_id"])
+
+
+def test_s8_existing_s6_and_baseline_check_preserved(s8_console):
+    with s8_console.client() as c:
+        res = c.post("/api/faults/S6/inject", headers=HEADERS,
+                     json={"params": {"payment_timeout_ms": "30"}})
+        assert res.status_code == 202
+        assert s8_console.cluster.config["PAYMENT_TIMEOUT_MS"] == "30"
+        assert c.post("/api/faults/clear", headers=HEADERS).status_code == 202
+        assert s8_console.cluster.config["PAYMENT_TIMEOUT_MS"] == "1500"
+        assert c.post("/api/baseline/check", headers=HEADERS).json()["clean"] is True
+
+
+# ----------------------------------------------------------------------------- S8 baseline (Phase 1D)
+def test_s8_catalog_wording_has_no_unverified_rate(client):
+    faults = {f["id"]: f for f in client.get("/api/faults").json()["faults"]}
+    s8_sym = faults["S8"]["symptom"]
+    assert "half" not in s8_sym.lower()
+    assert "%" not in s8_sym
+    assert "payment timeout" in s8_sym.lower()
+    assert "gateway 5xx" in s8_sym.lower()
+    assert ("rolling back" in s8_sym.lower() or "rollback" in s8_sym.lower())
+    assert "order" in s8_sym.lower()
+    # S6 must remain unchanged.
+    assert faults["S6"]["description"] == "Set PAYMENT_TIMEOUT_MS=40 in order-config and restart order."
+    assert faults["S6"]["symptom"].startswith("about half")
+
+
+def test_s8_baseline_healthy_order_deployment_is_clean(s8_console):
+    with s8_console.client() as c:
+        check = c.post("/api/baseline/check", headers=HEADERS).json()
+        assert check["clean"] is True
+        assert check["differences"] == []
+        assert "DB_PASSWORD" not in json.dumps(check)
+        assert "shoplite-db" not in json.dumps(check)
+
+
+def test_s8_baseline_detects_leftover_override_without_open_run(s8_console):
+    s8_console.cluster.order["env"].append({"name": "PAYMENT_TIMEOUT_MS", "value": "40"})
+    with s8_console.client() as c:
+        assert c.get("/api/status").json()["fault"] is None
+        check = c.post("/api/baseline/check", headers=HEADERS).json()
+        assert check["clean"] is False
+        [diff] = check["differences"]
+        assert diff["key"] == "env:order:PAYMENT_TIMEOUT_MS"
+        assert diff["kind"] == "env"
+        assert diff["service"] == "order"
+        assert "order" in diff["text"] and "PAYMENT_TIMEOUT_MS" in diff["text"]
+        assert "40" in diff["text"]
+        assert diff["fix"] == {
+            "kind": "env",
+            "deployment": "order",
+            "container": "order",
+            "name": "PAYMENT_TIMEOUT_MS",
+            "value": "40",
+        }
+        serialized = json.dumps(check)
+        for secret in ("POD_NAME", "POD_NAMESPACE", "DB_PASSWORD", "shoplite-db"):
+            assert secret not in serialized
+
+
+def test_s8_baseline_restore_removes_override_waits_rollout_and_preserves_env_configmap(s8_console):
+    base_env = list(s8_console.cluster.order["env"])
+    base_cfg = dict(s8_console.cluster.config)
+    s8_console.cluster.order["env"].append({"name": "PAYMENT_TIMEOUT_MS", "value": "40"})
+    with s8_console.client() as c:
+        c.post("/api/baseline/check", headers=HEADERS)
+        calls_before = len(s8_console.cluster.calls)
+        res = c.post("/api/baseline/restore", headers=HEADERS)
+        assert res.status_code == 202 and res.json()["started"] is True
+
+        cluster_calls = s8_console.cluster.calls[calls_before:]
+        assert ("get", "deployment", "order", "-n", "shop", "-o", "json") in cluster_calls
+        patch_calls = [call for call in cluster_calls if call[0] == "patch"]
+        assert len(patch_calls) == 1
+        assert patch_calls[0][:7] == ("patch", "deployment", "order", "-n", "shop", "--type", "strategic")
+        payload = json.loads(patch_calls[0][patch_calls[0].index("-p") + 1])
+        assert payload == {"spec": {"template": {"spec": {"containers": [{
+            "name": "order",
+            "env": [{"name": "PAYMENT_TIMEOUT_MS", "$patch": "delete"}],
+        }]}}}}
+        assert ("rollout", "status", "deployment/order", "-n", "shop", "--timeout=300s") in cluster_calls
+        assert not [call for call in cluster_calls if "configmap" in call]
+
+        assert s8_console.cluster.order["env"] == base_env
+        assert s8_console.cluster.order["envFrom"] == [{"configMapRef": {"name": "order-config"}}]
+        assert s8_console.cluster.order["image"] == "shoplite:order-2.0.1"
+        assert s8_console.cluster.order["annotation"] == "e207e70 order: release 2.0.1"
+        assert s8_console.cluster.config == base_cfg
+
+        status = c.get("/api/status").json()
+        assert status["restore"]["phase"] == "done"
+        assert status["restore"]["failed"] == []
+        assert status["restore"]["done"]
+        assert c.post("/api/baseline/check", headers=HEADERS).json()["clean"] is True
+
+
+def test_s8_baseline_multi_container_targets_named_order_container_only(s8_console):
+    sidecar = {"name": "helper", "image": "sidecar:1.0.0",
+               "env": [{"name": "PAYMENT_TIMEOUT_MS", "value": "40"},
+                       {"name": "KEEP", "value": "1"}]}
+    s8_console.cluster.order["extra_containers"] = [sidecar]
+    # Make sidecar index 0 and order index 1 inside kube shop_objects() and FakeCluster.
+    original_kube = s8_console.kube._shop
+
+    def sidecar_first():
+        shop = original_kube()
+        dep = next(o for o in shop["items"]
+                   if o["kind"] == "Deployment" and o["metadata"]["name"] == "order")
+        dep["spec"]["template"]["spec"]["containers"].reverse()
+        return shop
+
+    s8_console.kube._shop = sidecar_first
+    with s8_console.client() as c:
+        # Sidecar has PAYMENT_TIMEOUT_MS=40, order does not -> baseline is healthy.
+        healthy = c.post("/api/baseline/check", headers=HEADERS).json()
+        assert healthy["clean"] is True
+
+        # Now order (at index 1) gets PAYMENT_TIMEOUT_MS=40 -> detected & restored without touching sidecar.
+        s8_console.cluster.order["env"].append({"name": "PAYMENT_TIMEOUT_MS", "value": "40"})
+        chk = c.post("/api/baseline/check", headers=HEADERS).json()
+        assert chk["clean"] is False
+        assert [d["key"] for d in chk["differences"]] == ["env:order:PAYMENT_TIMEOUT_MS"]
+        assert c.post("/api/baseline/restore", headers=HEADERS).json()["started"] is True
+        assert s8_console.cluster.order["extra_containers"] == [sidecar]
+        assert all(e["name"] != "PAYMENT_TIMEOUT_MS" for e in s8_console.cluster.order["env"])
+        assert c.post("/api/baseline/check", headers=HEADERS).json()["clean"] is True
+
+
+def test_s8_baseline_check_and_restore_idempotent(s8_console):
+    s8_console.cluster.order["env"].append({"name": "PAYMENT_TIMEOUT_MS", "value": "40"})
+    with s8_console.client() as c:
+        first = c.post("/api/baseline/check", headers=HEADERS).json()
+        second = c.post("/api/baseline/check", headers=HEADERS).json()
+        assert first["differences"] == second["differences"]
+        assert s8_console.cluster.patches == []
+
+        assert c.post("/api/baseline/restore", headers=HEADERS).json()["started"] is True
+        patches_after = len(s8_console.cluster.patches)
+        calls_after = len(s8_console.cluster.calls)
+
+        clean = c.post("/api/baseline/check", headers=HEADERS).json()
+        assert clean["clean"] is True
+        again = c.post("/api/baseline/restore", headers=HEADERS).json()
+        assert again == {"started": False, "fixes": [], "left": []}
+        assert len(s8_console.cluster.patches) == patches_after
+        assert not [call for call in s8_console.cluster.calls[calls_after:]
+                    if call[0] in ("patch", "rollout")]
+
+
+def test_s8_baseline_restore_when_override_already_removed_is_noop(s8_console):
+    s8_console.cluster.order["env"].append({"name": "PAYMENT_TIMEOUT_MS", "value": "40"})
+    with s8_console.client() as c:
+        chk = c.post("/api/baseline/check", headers=HEADERS).json()
+        assert chk["differences"][0]["fix"]["kind"] == "env"
+        # External actor removes the override before restore runs.
+        s8_console.cluster.order["env"] = [
+            e for e in s8_console.cluster.order["env"] if e["name"] != "PAYMENT_TIMEOUT_MS"
+        ]
+        patches_before = len(s8_console.cluster.patches)
+        calls_before = len(s8_console.cluster.calls)
+
+        res = c.post("/api/baseline/restore", headers=HEADERS)
+        assert res.status_code == 202 and res.json()["started"] is True
+        assert len(s8_console.cluster.patches) == patches_before
+        assert not [call for call in s8_console.cluster.calls[calls_before:]
+                    if call[0] in ("patch", "rollout")]
+        status = c.get("/api/status").json()
+        assert status["restore"]["phase"] == "done" and status["restore"]["failed"] == []
+        assert c.post("/api/baseline/check", headers=HEADERS).json()["clean"] is True
+
+
+@pytest.mark.parametrize("other_entry", [
+    {"name": "PAYMENT_TIMEOUT_MS", "value": "200"},
+    {"name": "PAYMENT_TIMEOUT_MS",
+     "valueFrom": {"secretKeyRef": {"name": "ext-secret", "key": "pw-key"}}},
+])
+def test_s8_baseline_external_value_or_valuefrom_not_deleted(s8_console, other_entry):
+    # Case 1: Present at Check baseline -> reported non-restorable (fix is None), never leaks secrets.
+    s8_console.cluster.order["env"].append(other_entry)
+    with s8_console.client() as c:
+        chk = c.post("/api/baseline/check", headers=HEADERS).json()
+        assert chk["clean"] is False
+        [diff] = chk["differences"]
+        assert diff["key"] == "env:order:PAYMENT_TIMEOUT_MS"
+        assert diff["kind"] == "env" and diff["fix"] is None
+        assert "ext-secret" not in json.dumps(chk) and "pw-key" not in json.dumps(chk)
+        rest = c.post("/api/baseline/restore", headers=HEADERS).json()
+        assert rest["started"] is False and rest["left"] == [diff["text"]]
+        assert s8_console.cluster.patches == []
+
+    # Case 2: Changed from "40" to external value/valueFrom BETWEEN check and restore -> refused.
+    s8_console.cluster.order["env"] = [
+        e for e in s8_console.cluster.order["env"] if e["name"] != "PAYMENT_TIMEOUT_MS"
+    ] + [{"name": "PAYMENT_TIMEOUT_MS", "value": "40"}]
+    with s8_console.client() as c:
+        assert c.post("/api/baseline/check", headers=HEADERS).json()["differences"][0]["fix"]["kind"] == "env"
+        s8_console.cluster.order["env"] = [
+            other_entry if e["name"] == "PAYMENT_TIMEOUT_MS" else e
+            for e in s8_console.cluster.order["env"]
+        ]
+        c.post("/api/baseline/restore", headers=HEADERS)
+        assert s8_console.cluster.patches == []
+        status = c.get("/api/status").json()
+        assert status["restore"]["phase"] == "failed"
+        assert any("modified externally" in f for f in status["restore"]["failed"])
+        assert other_entry in s8_console.cluster.order["env"]
+
+
+def test_s8_baseline_missing_resources_and_failed_reads(s8_console):
+    with s8_console.client() as c:
+        # 1. Kubernetes read down.
+        s8_console.kube.down = True
+        down = c.post("/api/baseline/check", headers=HEADERS).json()
+        assert down["clean"] is False
+        assert any(d["kind"] == "unchecked" and d["fix"] is None for d in down["differences"])
+        assert c.post("/api/baseline/restore", headers=HEADERS).json()["started"] is False
+
+        # 2. Deployment/order missing.
+        s8_console.kube.down = False
+        s8_console.kube.order_missing = True
+        missing_dep = c.post("/api/baseline/check", headers=HEADERS).json()
+        assert missing_dep["clean"] is False
+        assert any(d["key"] == "missing:order" and d["fix"] is None for d in missing_dep["differences"])
+
+        # 3. Deployment/order present without order container.
+        s8_console.kube.order_missing = False
+        s8_console.kube.hide_order_container = True
+        missing_ctr = c.post("/api/baseline/check", headers=HEADERS).json()
+        assert missing_ctr["clean"] is False
+        assert any(d["key"] == "missing:order:order" and d["fix"] is None
+                   for d in missing_ctr["differences"])
+        assert c.post("/api/baseline/restore", headers=HEADERS).json()["started"] is False
+        assert s8_console.cluster.patches == []
+
+        # 4. order container disappears between check and restore.
+        s8_console.kube.hide_order_container = False
+        s8_console.cluster.order["env"].append({"name": "PAYMENT_TIMEOUT_MS", "value": "40"})
+        assert c.post("/api/baseline/check", headers=HEADERS).json()["differences"][0]["fix"]["kind"] == "env"
+        original_kubectl = inject.kubectl
+        try:
+            inject.kubectl = (lambda *a, **kw:
+                              json.dumps({"metadata": {"annotations": {}},
+                                          "spec": {"template": {"spec": {"containers": []}}}})
+                              if a[:3] == ("get", "deployment", "order")
+                              else original_kubectl(*a, **kw))
+            c.post("/api/baseline/restore", headers=HEADERS)
+        finally:
+            inject.kubectl = original_kubectl
+        status = c.get("/api/status").json()
+        assert status["restore"]["phase"] == "failed"
+        assert status["restore"]["failed"]
+        assert s8_console.cluster.patches == []
+
+
+def test_s8_baseline_restore_rollout_failure_preserves_recoverability(s8_console, monkeypatch):
+    s8_console.cluster.order["env"].append({"name": "PAYMENT_TIMEOUT_MS", "value": "40"})
+    with s8_console.client() as c:
+        c.post("/api/baseline/check", headers=HEADERS)
+        s8_console.cluster.fail_rollout = True
+        c.post("/api/baseline/restore", headers=HEADERS)
+        status = c.get("/api/status").json()
+        assert status["restore"]["phase"] == "failed"
+        assert any("rollout status failed" in f for f in status["restore"]["failed"])
+        events = c.get("/api/events").json()["events"]
+        assert any(e["kind"] == "restore" and "FAILED" in e["text"] for e in events)
+
+        # Recover: restore once cluster rollout recovers (re-plant override if patch didn't land).
+        s8_console.cluster.fail_rollout = False
+        if all(e["name"] != "PAYMENT_TIMEOUT_MS" for e in s8_console.cluster.order["env"]):
+            assert c.post("/api/baseline/check", headers=HEADERS).json()["clean"] is True
+        else:
+            c.post("/api/baseline/check", headers=HEADERS)
+            assert c.post("/api/baseline/restore", headers=HEADERS).json()["started"] is True
+            assert c.get("/api/status").json()["restore"]["phase"] == "done"
+            assert c.post("/api/baseline/check", headers=HEADERS).json()["clean"] is True
+
+
+def test_s8_existing_baseline_checks_and_restores_unaffected(s8_console):
+    s8_console.kube.roll("payment", "shoplite:payment-1.5.0", "2026-12-08T10:00:01Z")
+    s8_console.cluster.image = "shoplite:payment-1.5.0"
+    s8_console.cluster.annotation = "a1b2c3d payment: bad release"
+    s8_console.cluster.config["PAYMENT_TIMEOUT_MS"] = "40"
+    s8_console.cluster.order["env"].append({"name": "PAYMENT_TIMEOUT_MS", "value": "40"})
+    s8_console.kube.networkchaos = ["exp-1234abcd"]
+    s8_console.cluster.chaos["exp-1234abcd"] = {}
+    with s8_console.client() as c:
+        chk = c.post("/api/baseline/check", headers=HEADERS).json()
+        keys = {d["key"] for d in chk["differences"]}
+        assert keys == {
+            "version:payment",
+            "config:order-config:PAYMENT_TIMEOUT_MS",
+            "env:order:PAYMENT_TIMEOUT_MS",
+            "network",
+        }
+        assert c.post("/api/baseline/restore", headers=HEADERS).json()["started"] is True
+        s8_console.kube.deployments["payment"]["image"] = "shoplite:payment-1.4.0"
+        s8_console.kube.networkchaos = []
+        status = c.get("/api/status").json()
+        assert status["restore"]["phase"] == "done"
+        assert c.post("/api/baseline/check", headers=HEADERS).json()["clean"] is True
+
+
+def test_s8_full_lifecycle_regressions(s8_console):
+    with s8_console.client() as c:
+        # Lifecycle 1a: Healthy -> S8 inject -> manual clear -> Healthy.
+        assert c.post("/api/baseline/check", headers=HEADERS).json()["clean"] is True
+        assert c.post("/api/faults/S8/inject", headers=HEADERS).status_code == 202
+        mid = c.post("/api/baseline/check", headers=HEADERS).json()
+        assert {d["key"] for d in mid["differences"]} == {"run", "env:order:PAYMENT_TIMEOUT_MS"}
+        assert c.post("/api/faults/clear", headers=HEADERS).status_code == 202
+        assert c.post("/api/baseline/check", headers=HEADERS).json()["clean"] is True
+
+        # Lifecycle 1b: Healthy -> S8 inject -> simulated external rollback -> reconcile -> Healthy.
+        assert c.post("/api/faults/S8/inject", headers=HEADERS).status_code == 202
+        s8_console.cluster.order["env"] = [
+            e for e in s8_console.cluster.order["env"] if e["name"] != "PAYMENT_TIMEOUT_MS"
+        ]
+        s8_console.cluster.order["revision"] += 1
+        assert c.get("/api/status").json()["last_cleared"]["how"] == "rollback"
+        assert c.post("/api/baseline/check", headers=HEADERS).json()["clean"] is True
+
+        # Lifecycle 2: Leftover override without active run -> Check -> Restore -> Healthy.
+        s8_console.cluster.order["env"].append({"name": "PAYMENT_TIMEOUT_MS", "value": "40"})
+        assert c.post("/api/baseline/check", headers=HEADERS).json()["clean"] is False
+        assert c.post("/api/baseline/restore", headers=HEADERS).json()["started"] is True
+        assert c.post("/api/baseline/check", headers=HEADERS).json()["clean"] is True
+
+
+def test_s8_baseline_local_only_no_eval_writes_or_db_access(s8_console):
+    s8_console.cluster.order["env"].append({"name": "PAYMENT_TIMEOUT_MS", "value": "40"})
+    with s8_console.client() as c:
+        assert c.post("/api/baseline/check", headers=HEADERS).json()["clean"] is False
+        rest = c.post("/api/baseline/restore", headers=HEADERS).json()
+        assert rest["started"] is True
+        assert c.post("/api/baseline/check", headers=HEADERS).json()["clean"] is True
+    assert not s8_console.eval_gt.exists()
+    assert not s8_console.runs_dir.exists()
+    assert inject.load_state() == {"open": None}
+    assert s8_console.http.urls == []
+
+
+def test_s8_baseline_ui_renders_arbitrary_diffs_dynamically(s8_console):
+    """Verify index.html renders baseline diffs by .kind/.text/.fix without filtering out 'env'."""
+    with s8_console.client() as c:
+        html = c.get("/").text
+        assert "chk.differences.map" in html
+        assert "chk.differences" in html and "d.kind" in html
+        assert 'd.fix ? "restore puts back" : "left as is"' in html
+        assert 'ask({ kind: "restore" })' in html
+
+
+def test_s8_reconcile_after_failed_clear_rollout_does_not_misclassify_rollback(s8_console):
+    with s8_console.client() as c:
+        run_id = c.post("/api/faults/S8/inject", headers=HEADERS).json()["fault"]["run_id"]
+        s8_console.cluster.fail_rollout = True
+        c.post("/api/faults/clear", headers=HEADERS)
+        status1 = c.get("/api/status").json()
+        assert status1["fault"] is not None
+        assert status1["fault"]["id"] == "S8" and status1["fault"]["run_id"] == run_id
+        assert status1["last_cleared"] is None
+        assert s8_console.backend.open_run()["run_id"] == run_id
+
+        s8_console.cluster.fail_rollout = False
+        c.post("/api/faults/clear", headers=HEADERS)
+        status2 = c.get("/api/status").json()
+        assert status2["fault"] is None
+        assert status2["last_cleared"]["how"] == "console clear"

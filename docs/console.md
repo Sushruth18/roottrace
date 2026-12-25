@@ -42,12 +42,14 @@ build step, so it works offline.
 | S1 | inventory admin call: exits, start-up fails for 300 s | inventory CrashLoopBackOff, 500/502 on orders | by itself after 300 s |
 | S3 | order admin call: 340 KiB per paid order kept | order OOMKilled about every 2 min | by itself after 600 s; Clear calls DELETE /state |
 | S6 | order-config `PAYMENT_TIMEOUT_MS=40`, order restarted | about half the orders fail on payment timeouts | Clear |
+| S8 | Deployment `order` container `order` explicit env `PAYMENT_TIMEOUT_MS=40` (`order-config` unchanged) | Payment timeouts may cause order failures and gateway 5xx responses | Clear, or rollback of `order` |
 | catalog-rollout | catalog 2.3.0 -> 2.3.1 + release note (C2's first step) | nothing | Undo |
 
-One fault at a time: a second gets 409, and so does any fault while `inject.py` has an open
-run (the console and the command line share `.local/inject_state.json`). The catalog rollout
-does not take that slot, so it can run next to one fault. Clicking a button opens a confirm
-panel in the page; nothing happens until Inject is pressed.
+- **S6 vs. S8:** `S6` modifies ConfigMap `order-config` (optional `payment_timeout_ms` param) and restarts `order`; `S8` adds an explicit `PAYMENT_TIMEOUT_MS="40"` env override on the `order` container inside `Deployment/order` (fixed at `40` ms) while leaving `order-config` at `"1500"`. Because `S8` changes `Deployment/order`'s pod template, rolling back `Deployment/order` restores the previous template without touching `order-config`.
+- **Confirmation & Clear:** Pressing the `S8` button opens the existing confirmation panel (nothing changes in the cluster until **Inject** is pressed, and **Cancel** aborts without calling `POST /api/faults/S8/inject`). Manual **Clear** removes only the explicit `PAYMENT_TIMEOUT_MS` entry via strategic-merge `$patch: delete` and waits for `Deployment/order` rollout.
+- **Local-only persistence:** `S8` run records are restricted strictly to `.local/` (`.local/console/runs/` from the console; `.local/ground_truth/` from `inject.py` directly) and never write into `eval/`.
+
+One fault at a time: a second gets 409, and so does any fault while `inject.py` has an open run (`S8` shares this slot too; `.local/inject_state.json`). The catalog rollout does not take that slot, so it can run next to one fault. Clicking a button opens a confirm panel in the page; nothing happens until Inject is pressed.
 
 Before injecting, the console runs inject.py's quiet-baseline check with `capture=False`: as
 for `inject.py run` without `--capture`, a noisy baseline only gives a warning (logged, and
@@ -61,7 +63,11 @@ At start-up and on every status poll the console compares its state
 - Its own S7 run is open but payment is back on 1.4.0 (Hypocenter's executor rolled it back):
   "cleared by rollback". The console closes the run (notes `cleared_at` in the dev run's
   ground truth, frees inject.py's slot) **without touching the cluster**, and never rolls back
-  again. The same applies to S6 if `PAYMENT_TIMEOUT_MS` is back.
+  again. The same applies to S6 if `PAYMENT_TIMEOUT_MS` is back, and to `S8` if the explicit
+  `PAYMENT_TIMEOUT_MS` entry on `Deployment/order` container `order` is gone (except when a
+  console clear already deleted it and is still waiting on rollout, or when an external actor
+  replaced it with a different value or `valueFrom`, which leaves the fault active without
+  overwriting or misclassifying it as rollback).
 - A run cleared with `inject.py clear` while the console was running or stopped: forgotten.
 - A run started from the command line (`inject.py`, `batch.py`): shown, never cleared from
   here (its ground truth may be an eval run's).
@@ -69,14 +75,23 @@ At start-up and on every status poll the console compares its state
 ## Baseline
 
 **Check baseline** lists what differs from `deploy/shop` and from no fault: an open run,
-images, `<service>-config` values, NetworkChaos objects in chaos-testing, PodNetworkChaos
-left in shop, order's admin `/state` (read with `kubectl exec`), and pods not ready.
+images, `order` container `order`'s explicit `PAYMENT_TIMEOUT_MS` override (matched by container
+name against `deploy/shop/order.yaml`, flagging `"40"` as restorable and any other explicit value
+or `valueFrom` reference as non-restorable without deleting it or exposing `valueFrom` secrets),
+`<service>-config` values, NetworkChaos objects in chaos-testing, PodNetworkChaos left in shop,
+order's admin `/state` (read with `kubectl exec`), missing Deployments/containers, and pods not ready.
 **Restore baseline** works only from a check made in the last 10 minutes, once per check.
 It clears the open run with `inject.clear()`, checks again, then puts the rest back through
 inject.py's handlers: image + release note (the newest ReplicaSet with the baseline image),
+removing a leftover `PAYMENT_TIMEOUT_MS="40"` override on `Deployment/order` container `order`
+(leaving `order-config` and unrelated env vars/containers untouched, waiting for rollout),
 ConfigMap value + restart, delete NetworkChaos + PodNetworkChaos cleanup, order's
 `DELETE /state`. Pods not ready (S1) are reported, not restarted: the switch ends by itself,
 and `kubectl -n shop rollout restart deployment/inventory` is the emergency fix.
+
+*(Note: `S8` injection, rollback reconciliation, and baseline checks/restoration have been
+verified against fake cluster/telemetry suites only; live `kind-roottrace` cluster execution,
+browser UI interaction, and end-to-end remediation remain pending live verification.)*
 
 ## Health
 

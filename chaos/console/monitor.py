@@ -74,8 +74,8 @@ def load_rules(path: Path = RULES_FILE) -> dict[str, dict]:
 
 
 def load_baseline(shop_dir: Path = SHOP_DIR) -> dict:
-    """What deploy/shop says: each Deployment's container image and replicas, and the data
-    of each <service>-config ConfigMap."""
+    """What deploy/shop says: each Deployment's container image, replicas, and expected
+    PAYMENT_TIMEOUT_MS entry, plus the data of each <service>-config ConfigMap."""
     deployments, configmaps = {}, {}
     for path in sorted(shop_dir.glob("*.yaml")):
         for doc in yaml.safe_load_all(path.read_text()):
@@ -83,9 +83,22 @@ def load_baseline(shop_dir: Path = SHOP_DIR) -> dict:
                 continue
             name = (doc.get("metadata") or {}).get("name")
             if doc.get("kind") == "Deployment":
-                container = doc["spec"]["template"]["spec"]["containers"][0]
-                deployments[name] = {"container": container["name"], "image": container["image"],
-                                     "replicas": doc["spec"].get("replicas", 1)}
+                containers = doc["spec"]["template"]["spec"]["containers"]
+                container = next((c for c in containers if c.get("name") == name), containers[0])
+                timeout_env = next(
+                    (e for e in container.get("env") or []
+                     if e.get("name") == "PAYMENT_TIMEOUT_MS"),
+                    None,
+                )
+                deployments[name] = {
+                    "container": container["name"],
+                    "image": container["image"],
+                    "replicas": doc["spec"].get("replicas", 1),
+                    "env": ({"PAYMENT_TIMEOUT_MS": {
+                        "value": timeout_env.get("value"),
+                        "valueFrom": timeout_env.get("valueFrom"),
+                    }} if timeout_env is not None else {}),
+                }
             elif doc.get("kind") == "ConfigMap" and name.endswith("-config"):
                 configmaps[name] = {k: str(v) for k, v in (doc.get("data") or {}).items()}
     return {"deployments": deployments, "configmaps": configmaps}
@@ -116,9 +129,14 @@ def _revision(obj: dict) -> int:
         return 0
 
 
+def _named_container(template: dict, name: str) -> dict | None:
+    containers = (template.get("spec") or {}).get("containers") or []
+    return next((c for c in containers if c.get("name") == name), None)
+
+
 def _container(template: dict, name: str) -> dict:
     containers = template["spec"]["containers"]
-    return next((c for c in containers if c["name"] == name), containers[0])
+    return _named_container(template, name) or containers[0]
 
 
 def _pod_ready(pod: dict) -> bool:

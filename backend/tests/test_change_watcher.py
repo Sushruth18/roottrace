@@ -28,6 +28,7 @@ from app.ingest.change_watcher import (
     Watcher,
     template_key,
 )
+from app.telemetry.changes import env_changes
 from app.telemetry.k8s import WatchEvent
 
 NEW_COMMIT = "a1b2c3d payment: refactor currency rounding"
@@ -231,6 +232,65 @@ def test_a_generation_already_recorded_is_not_written_again(sessions) -> None:
     other.deployments["payment"] = ChangeTracker._seen(base)
     other.handle(event("deployments", changed, 30))
     assert len(rows(sessions)) == 1 and other.log.written == 0
+
+
+def with_env(base, *entries, bump: bool = True):
+    """`base` with these env entries added to its first container."""
+    item = deployment(base, bump=bump)
+    container = item["spec"]["template"]["spec"]["containers"][0]
+    container["env"] = [*container.get("env", []), *entries]
+    return item
+
+
+def test_env_change_records_plain_values_and_never_value_from(sessions) -> None:
+    tracker = start(sessions)
+    base = named("deployments", "order")
+    secret = {"secretKeyRef": {"name": "shoplite-db", "key": "password"}}
+    changed = with_env(
+        base,
+        {"name": "PAYMENT_TIMEOUT_MS", "value": "40"},
+        {"name": "FROM_SECRET", "valueFrom": secret},
+    )
+    tracker.handle(event("deployments", changed, 10))
+
+    (row,) = rows(sessions)
+    assert row.kind == "rollout"
+    assert "PAYMENT_TIMEOUT_MS" not in row.old["env"]["order"]
+    assert row.new["env"]["order"]["PAYMENT_TIMEOUT_MS"] == "40"
+    assert row.new["env"]["order"]["FROM_SECRET"] is None  # the name only
+    assert "shoplite-db" not in str(row.new["env"])
+
+
+@pytest.mark.parametrize("replicas", [None, 3])
+def test_row_written_without_env_is_no_change_after_a_restart(
+    sessions, replicas
+) -> None:
+    """With nothing else different: no row. With a real change (scale) at the same
+    time: that change only, and no env is reported as added."""
+    base = with_env(
+        named("deployments", "order"),
+        {"name": "PAYMENT_TIMEOUT_MS", "value": "40"},
+        bump=False,
+    )
+    start(sessions, deployments=[base]).handle(
+        event("deployments", deployment(base, image="shoplite:order-2.0.2"), 10)
+    )
+    with sessions.begin() as session:  # as the watcher wrote rows before env
+        row = session.scalars(select(ChangeEvent)).one()
+        row.old = {k: v for k, v in row.old.items() if k != "env"}
+        row.new = {k: v for k, v in row.new.items() if k != "env"}
+
+    live = deployment(base, image="shoplite:order-2.0.2", replicas=replicas, bump=False)
+    live["metadata"]["generation"] += 2
+    start(sessions, deployments=[live], at=at(100))
+
+    later = rows(sessions)[1:]
+    if replicas is None:
+        assert later == []
+    else:
+        (caught,) = later
+        assert caught.kind == "scale" and caught.old["env"] is None
+        assert env_changes(caught.old, caught.new) == []
 
 
 def test_configmap_keys_and_full_snapshot(sessions) -> None:

@@ -180,7 +180,7 @@ supporting citations that passed V1 count.
 |---|---|---|
 | `deployment_regression` | C rollout with a changed image, or a K `ScalingReplicaSet`/rollout event, of the service | blueprint |
 | `memory_exhaustion` | K OOMKilled event or pod status, or a memory M item with z > 3 (the pack has no limits, so saturation means abnormal growth) | blueprint |
-| `config_error` | C ConfigMap change, or an L template with a `CONFIG_LOG_KEYWORDS` word | blueprint |
+| `config_error` | C ConfigMap change, or a C rollout that lists a changed env variable, or an L template with a `CONFIG_LOG_KEYWORDS` word | blueprint; env rollout added for env-only changes |
 | `network_latency` | rca, by medians: the client-server gap into the service rose by max(5 ms, 20%), with at least 5 calls before and during, and no operation's own time rose by that much. A T item alone has no baseline | blueprint; medians and 5 calls ours (Dec 25) |
 | `pod_failure` | K CrashLoopBackOff, BackOff or restart event | blueprint |
 | `cpu_saturation` | CPU M item with z > 3 | ours |

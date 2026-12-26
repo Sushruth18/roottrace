@@ -36,9 +36,14 @@ no reason to.
 | `scale` | only `spec.replicas` changed | Deployment state | none | none |
 | `configmap` | the data of a `<service>-config` ConfigMap changed | `{data}` / `{data, changed_keys}`: the full data on both sides | none | none |
 
-**Deployment state** is `{images, annotations, template_hash, restarted_at, replicas}` on both sides.
+**Deployment state** is `{images, annotations, template_hash, restarted_at, replicas, env}` on both sides.
 `new` also has `generation`, `observed_generation`, `uid` and, once known, `replicaset` and
 `replicaset_created`.
+
+`env` is `{container: {name: value}}` with plain values only; a `valueFrom` entry is stored as its
+name with `null`, never its value or reference. A row written before `env` was recorded has none, and
+no env change is reported against it. Plain values are stored whole (in the database and in bundles);
+the evidence pack shows only allowlisted names and hashes the rest.
 
 - `at` is when the watcher received the change (UTC); for a catch-up change, see "Catch-up".
 - One Deployment generation is one row. If several things changed in it, the kind is the first of

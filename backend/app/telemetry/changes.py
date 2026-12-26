@@ -8,7 +8,9 @@ module only reads it. `TelemetrySource.changes(start, end)` is what collectors c
     rollout, restart, scale   the Deployment's state before and after:
                               {images{container: image}, annotations{} (pod template,
                               without restartedAt), template_hash, restarted_at,
-                              replicas}. `new` also has generation,
+                              replicas, env{container: {name: value}}}. A valueFrom
+                              env has value null; rows written before env was
+                              recorded have no env. `new` also has generation,
                               observed_generation, uid and, once known, replicaset and
                               replicaset_created.
     configmap                 old {data{}}, new {data{}, changed_keys[], uid,
@@ -41,7 +43,36 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+_FROM_REFERENCE = "(from a reference)"  # a valueFrom env: its value is not recorded
+
 ChangeKind = Literal["rollout", "configmap", "scale", "restart"]
+
+
+def env_changes(
+    old: dict[str, Any], new: dict[str, Any]
+) -> list[tuple[str, str | None, str | None]]:
+    """(key, old value, new value) of every env added, removed or changed between two
+    Deployment states, None being "not set". The key is "env.NAME", or
+    "env.CONTAINER.NAME" when there are several containers. A state without env
+    (an older row) says nothing."""
+    before, after = old.get("env"), new.get("env")
+    if before is None or after is None:
+        return []
+    containers = sorted({*before, *after})
+    out = []
+    for container in containers:
+        was, now = before.get(container) or {}, after.get(container) or {}
+        prefix = "env." if len(containers) == 1 else f"env.{container}."
+        for name in sorted({*was, *now}):
+            a, b = (
+                (side[name] if side[name] is not None else _FROM_REFERENCE)
+                if name in side
+                else None
+                for side in (was, now)
+            )
+            if a != b:
+                out.append((prefix + name, a, b))
+    return out
 
 
 class Change(_UTCModel):
@@ -71,8 +102,8 @@ class Change(_UTCModel):
 
     def changed_keys(self) -> list[str]:
         """What differs, sorted. ConfigMap: the data keys. Deployment: any of
-        "image", "replicas", "restartedAt", template annotation names, and
-        "template" when only another part of the pod template changed."""
+        "image", "replicas", "restartedAt", template annotation names, "env.NAME",
+        and "template" when only another part of the pod template changed."""
         if self.kind == "configmap":
             keys = self.new.get("changed_keys")
             if keys is None:
@@ -89,6 +120,7 @@ class Change(_UTCModel):
             keys.append("restartedAt")
         before, after = old.get("annotations") or {}, new.get("annotations") or {}
         keys += [k for k in {*before, *after} if before.get(k) != after.get(k)]
+        keys += [key for key, _, _ in env_changes(old, new)]
         if not keys and old.get("template_hash") != new.get("template_hash"):
             keys.append("template")
         return sorted(keys)
@@ -163,7 +195,11 @@ def to_pack_change(
     else:
         if change.kind == "rollout":
             old_image, new_image = change.image("old"), change.image("new")
-            if change.old.get("images") == change.new.get("images"):
+            keys += [
+                ChangedKey(key=k, old=a, new=b)
+                for k, a, b in env_changes(change.old, change.new)
+            ]
+            if not keys and change.old.get("images") == change.new.get("images"):
                 # Same image: say that something else in the pod template changed.
                 keys.append(ChangedKey(key="template"))
         if change.old.get("replicas") != change.new.get("replicas"):

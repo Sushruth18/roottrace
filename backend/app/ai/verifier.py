@@ -358,9 +358,18 @@ def _memory_exhaustion(c: _Claim) -> list[str]:
     return c.event(_OOM_EVENT) + c.saturated("memory")
 
 
+def _changed_env(item: Item) -> bool:
+    """A rollout that lists an env variable added, removed or changed ("env.NAME")."""
+    return _data(item).get("kind") == "rollout" and any(
+        key.startswith("env.") for key in _data(item).get("keys") or {}
+    )
+
+
 def _config_error(c: _Claim) -> list[str]:
     changed = [
-        i["id"] for i in c.own_of("change") if _data(i).get("kind") == "configmap"
+        i["id"]
+        for i in c.own_of("change")
+        if _data(i).get("kind") == "configmap" or _changed_env(i)
     ]
     return changed + c.log(CONFIG_LOG_KEYWORDS)
 
@@ -436,7 +445,7 @@ V2_RULES: Final[Mapping[str, tuple[Callable[[_Claim], list[str]] | None, str]]] 
             ),
             "config_error": (
                 _config_error,
-                "a ConfigMap change or a config-related log template of the service",
+                "a ConfigMap or env change, or a config-related log template of the service",
             ),
             "memory_exhaustion": (
                 _memory_exhaustion,

@@ -21,6 +21,7 @@ from app.rca.types import (
     SelfTimeShares,
     ServiceOnset,
 )
+from app.telemetry.changes import Change, to_pack_change
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 T0 = datetime(2026, 11, 30, 10, 0, tzinfo=UTC)
@@ -1029,3 +1030,97 @@ def test_s7_deterministic():
     assert first == second
     assert repr(first) == repr(second)
     assert pack.pack == s7_pack().pack  # inputs are not modified
+
+
+# ------------------------------------------------------------------ S8 end to end
+
+
+def order_rollout_pack(*, env_new: str | None, new_image: str):
+    """A rollout of order as the watcher records it, built into a real pack."""
+    old_image = "shoplite:order-2.0.1"
+    before = {"POD_NAME": None}
+    after = before if env_new is None else {**before, "PAYMENT_TIMEOUT_MS": env_new}
+    side = {"replicas": 1, "restarted_at": None, "annotations": {}}
+    change = Change(
+        id="x",
+        service="order",
+        kind="rollout",
+        at=T0 + timedelta(minutes=7),
+        object_kind="Deployment",
+        object_name="order",
+        old={
+            **side,
+            "images": {"order": old_image},
+            "env": {"order": before},
+            "template_hash": "a",
+        },
+        new={
+            **side,
+            "images": {"order": new_image},
+            "env": {"order": after},
+            "template_hash": "b",
+        },
+    )
+    return build_pack(
+        PackInputs(
+            incident={
+                "incident_id": "INC-0001",
+                "window_start": T0,
+                "window_end": T0 + timedelta(minutes=15),
+                "alerts": [
+                    {
+                        "name": "HighErrorRate",
+                        "service": "gateway",
+                        "severity": "critical",
+                        "first_fired_at": T0 + timedelta(minutes=9),
+                    }
+                ],
+            },
+            changes=[to_pack_change(change)],
+        )
+    )
+
+
+def order_config_error(pack) -> vf.VerifiedHypothesis:
+    result = answer(
+        hyp(
+            suspected_service="order",
+            fault_category="config_error",
+            related_change_ids=["E-C-001"],
+        ),
+        symptom_services=["gateway"],
+        proposed_action=action(target="order"),
+    )
+    rca = make_rca(scores("order", A=0.9, O=1.0))
+    return run(pack, result, rca).hypotheses[0]
+
+
+def test_s8_env_rollout_backs_config_error_and_allows_rollback() -> None:
+    pack = order_rollout_pack(env_new="40", new_image="shoplite:order-2.0.1")
+    (change,) = pack.pack["evidence"]
+    assert "env PAYMENT_TIMEOUT_MS (not set) -> 40" in change["summary"]
+
+    checked = order_config_error(pack)
+    assert (checked.status, checked.status_reason) == ("evidence_verified", None)
+    assert {r.rule: r.passed for r in checked.rules} == {
+        "V1": True,
+        "V2": True,
+        "V3": True,
+        "V4": True,
+        "V5": None,  # deployment regressions only
+        "V6": True,
+    }
+    assert checked.contradictions == ()
+    assert (checked.action.action_id, checked.action.target) == (
+        "rollback_deployment",
+        "order",
+    )
+    assert checked.action.status == "proposed"
+
+
+def test_image_only_rollout_does_not_back_config_error() -> None:
+    pack = order_rollout_pack(env_new=None, new_image="shoplite:order-2.1.0")
+    checked = order_config_error(pack)
+    assert rule(checked, "V2") is False
+    assert checked.status == "unsupported"
+    assert checked.action is None  # an unsupported hypothesis carries no action

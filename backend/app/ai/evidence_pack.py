@@ -750,7 +750,16 @@ def _tag_of(image: str | None) -> str | None:
 def _change_summary(c: ChangeCandidate, keys: dict[str, Any]) -> str:
     if c.kind == "rollout":
         old, new = _tag_of(c.old_image), _tag_of(c.new_image)
-        text = f"{c.object} rollout: image {old} -> {new}"
+        env = [
+            f"env {key.removeprefix('env.')} {value.get('from', '(not set)')} -> "
+            f"{value.get('to', '(not set)')}"
+            for key, value in keys.items()
+            if key.startswith("env.")
+        ]
+        what = f"image {old} -> {new}"
+        if env and c.old_image == c.new_image:
+            what = ", ".join(env)
+        text = f"{c.object} rollout: {what}"
         return f"{text}, revision {c.revision}" if c.revision is not None else text
     if c.kind == "configmap":
         return f"{c.object} edited: {', '.join(sorted(keys)) or 'no keys listed'}"

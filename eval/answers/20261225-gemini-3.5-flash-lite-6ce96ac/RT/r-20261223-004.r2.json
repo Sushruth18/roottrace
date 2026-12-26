@@ -1,0 +1,117 @@
+{
+  "run_id": "r-20261223-004",
+  "system": "RT",
+  "repetition": 2,
+  "model": "gemini-3.5-flash-lite",
+  "status": "answered",
+  "degraded": false,
+  "degraded_reason": null,
+  "prompt_version": "investigate_v3",
+  "prompt_sha256": "795210d6e269e58f1f1bb0e55ff97966cf57bdca4473d67cfe6f900c885eaea1",
+  "hypotheses": [
+    {
+      "rank": 1,
+      "service": "order",
+      "category": "config_error",
+      "confidence": {
+        "score": 0.985,
+        "level": "high",
+        "source": "computed"
+      },
+      "status": "evidence_verified"
+    }
+  ],
+  "citations": [
+    {
+      "hypothesis_rank": 1,
+      "id": "E-C-002",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "ConfigMap/order-config was edited to change PAYMENT_TIMEOUT_MS from 1500 to 40.",
+      "item": "change | order | ConfigMap/order-config edited: PAYMENT_TIMEOUT_MS | at 2026-12-23T22:03:39Z | {\"keys\":{\"PAYMENT_TIMEOUT_MS\":{\"from\":\"1500\",\"to\":\"40\"}},\"kind\":\"configmap\",\"object\":\"ConfigMap/order-config\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-001",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Order logs show timeout calling payment.",
+      "item": "log_cluster | order | New template 'timeout calling payment' | {\"count_prior_window\":0,\"count_window\":500,\"examples\":[{\"line\":\"timeout calling payment\",\"trace_id\":\"88d834e1eedc8330421e5e4c9517d12f\"},{\"line\":\"timeout calling payment\",\"trace_id\":\"f28e1ce5588634db1772fdb3c3e3ca59\"}],\"first_seen\":\"2026-12-23T22:03:51Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-002",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway logs show create_order failed due to timeout calling payment.",
+      "item": "log_cluster | gateway | New template 'create_order failed: order: HTTP <*> timeout calling payment' | {\"count_prior_window\":0,\"count_window\":498,\"examples\":[{\"line\":\"create_order failed: order: HTTP 500 timeout calling payment\",\"trace_id\":\"88d834e1eedc8330421e5e4c9517d12f\"},{\"line\":\"create_order failed: order: HTTP 500 timeout calling payment\",\"trace_id\":\"f28e1ce5588634db1772fdb3c3e3ca59\"}],\"first_seen\":\"2026-12-23T22:03:51Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-M-002",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Order 5xx ratio spiked starting at 22:04.",
+      "item": "metric | order | order 5xx ratio (1m rate) | {\"baseline\":{\"max\":0.0,\"mean\":0.0},\"onset\":\"2026-12-23T22:04:00Z\",\"points\":[[\"21:49\",0.0],[\"21:50\",0.0],[\"21:51\",0.0],[\"21:52\",0.0],[\"21:53\",0.0],[\"21:54\",0.0],[\"21:55\",0.0],[\"21:56\",0.0],[\"21:57\",0.0],[\"21:58\",0.0],[\"21:59\",0.0],[\"22:00\",0.0],[\"22:01\",0.0],[\"22:02\",0.0],[\"22:03\",0.0],[\"22:04\",0.0608],[\"22:05\",0.4647],[\"22:06\",0.4942],[\"22:07\",0.4706],[\"22:08\",0.4899]],\"unit\":\"ratio\",\"window\":{\"max\":0.4942,\"mean\":0.099},\"z\":98.8327}"
+    }
+  ],
+  "considered_changes": [
+    {
+      "id": "E-C-001",
+      "service": "order",
+      "verdict": "likely_causal",
+      "reason": "Deployment/order restarted at the same time as the configmap edit, forming part of the same deployment update [E-C-001, E-C-002]."
+    },
+    {
+      "id": "E-C-002",
+      "service": "order",
+      "verdict": "likely_causal",
+      "reason": "Lowering PAYMENT_TIMEOUT_MS directly explains the 'timeout calling payment' logs [E-C-002, E-L-001]."
+    }
+  ],
+  "proposed_actions": [
+    {
+      "action_id": "revert_configmap",
+      "target": "order",
+      "status": "blocked"
+    }
+  ],
+  "hallucinated_dropped": 0,
+  "rule_based_ranking": [],
+  "rule": null,
+  "tokens": {
+    "input": 13273,
+    "output": 959,
+    "thinking": null,
+    "pack_est": 10041
+  },
+  "calls": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 1,
+      "status": "ok",
+      "http_code": null,
+      "latency_ms": 2631,
+      "input_tokens": 13273,
+      "output_tokens": 959,
+      "thinking_tokens": null,
+      "est_cost_usd": 0.0063793999999999995,
+      "injected": false
+    }
+  ],
+  "latency_s": 2.957,
+  "failures": [],
+  "alerts_used": {
+    "count": 2,
+    "derivation": "history"
+  },
+  "truncation": null
+}

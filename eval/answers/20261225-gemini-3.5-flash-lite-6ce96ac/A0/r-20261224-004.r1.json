@@ -1,0 +1,44 @@
+{
+  "run_id": "r-20261224-004",
+  "system": "A0",
+  "repetition": 1,
+  "model": null,
+  "status": "answered",
+  "degraded": false,
+  "degraded_reason": null,
+  "prompt_version": null,
+  "prompt_sha256": null,
+  "hypotheses": [
+    {
+      "rank": 1,
+      "service": "payment",
+      "category": "deployment_regression",
+      "confidence": {
+        "score": 0.6,
+        "level": "medium",
+        "source": "fixed by rule, not computed"
+      },
+      "status": "not_verified"
+    }
+  ],
+  "citations": [],
+  "considered_changes": [],
+  "proposed_actions": [],
+  "hallucinated_dropped": null,
+  "rule_based_ranking": [],
+  "rule": "3: rollout before the onset",
+  "tokens": {
+    "input": 0,
+    "output": 0,
+    "thinking": 0,
+    "pack_est": null
+  },
+  "calls": [],
+  "latency_s": 0.182,
+  "failures": [],
+  "alerts_used": {
+    "count": 3,
+    "derivation": "history"
+  },
+  "truncation": null
+}

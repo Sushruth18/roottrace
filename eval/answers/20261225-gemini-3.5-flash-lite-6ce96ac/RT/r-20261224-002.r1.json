@@ -1,0 +1,84 @@
+{
+  "run_id": "r-20261224-002",
+  "system": "RT",
+  "repetition": 1,
+  "model": "gemini-3.5-flash-lite",
+  "status": "answered",
+  "degraded": false,
+  "degraded_reason": null,
+  "prompt_version": "investigate_v3",
+  "prompt_sha256": "795210d6e269e58f1f1bb0e55ff97966cf57bdca4473d67cfe6f900c885eaea1",
+  "hypotheses": [
+    {
+      "rank": 1,
+      "service": "payment",
+      "category": "network_latency",
+      "confidence": {
+        "score": 0.735,
+        "level": "high",
+        "source": "computed"
+      },
+      "status": "evidence_verified"
+    }
+  ],
+  "citations": [
+    {
+      "hypothesis_rank": 1,
+      "id": "E-M-022",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Median time lost between order and payment per call jumped from 2.3 ms to 1854.1 ms during the incident while payment's own work remained fast.",
+      "item": "metric | payment | order calls payment: median time lost between caller and service per call 2.3 ms before, 1854.1 ms during the incident; payment's own work 55.8 ms before, 48.2 ms during | {\"baseline\":{\"mean\":2.533,\"median\":2.267,\"samples\":20},\"callers\":[\"order\"],\"unit\":\"ms\",\"window\":{\"max\":2926.537,\"mean\":1569.126,\"median\":1854.089,\"samples\":49}}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-001",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway logs show new timeouts calling order after 2000 ms.",
+      "item": "log_cluster | gateway | New template 'create_order failed: order: timed out after <*> ms' | {\"count_prior_window\":0,\"count_window\":13,\"examples\":[{\"line\":\"create_order failed: order: timed out after 2000 ms\",\"trace_id\":\"1b19e867bc5cdcc516d8defd9bae5364\"},{\"line\":\"create_order failed: order: timed out after 2000 ms\",\"trace_id\":\"c6df6cdc47c62c06f5e2e63da95bec36\"}],\"first_seen\":\"2026-12-24T01:01:43Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    }
+  ],
+  "considered_changes": [],
+  "proposed_actions": [
+    {
+      "action_id": "restart_deployment",
+      "target": "payment",
+      "status": "blocked"
+    }
+  ],
+  "hallucinated_dropped": 0,
+  "rule_based_ranking": [],
+  "rule": null,
+  "tokens": {
+    "input": 10736,
+    "output": 606,
+    "thinking": null,
+    "pack_est": 7600
+  },
+  "calls": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 1,
+      "status": "ok",
+      "http_code": null,
+      "latency_ms": 2778,
+      "input_tokens": 10736,
+      "output_tokens": 606,
+      "thinking_tokens": null,
+      "est_cost_usd": 0.004735799999999999,
+      "injected": false
+    }
+  ],
+  "latency_s": 2.863,
+  "failures": [],
+  "alerts_used": {
+    "count": 2,
+    "derivation": "history"
+  },
+  "truncation": null
+}

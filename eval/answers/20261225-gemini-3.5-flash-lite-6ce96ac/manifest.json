@@ -1,0 +1,61 @@
+{
+  "eval_id": "20261225-gemini-3.5-flash-lite-6ce96ac",
+  "git_sha": "6ce96ac",
+  "git_shas": [
+    "6ce96ac"
+  ],
+  "git_dirty": false,
+  "role": "light",
+  "model": "gemini-3.5-flash-lite",
+  "prompts": {
+    "RT": {
+      "version": "investigate_v3",
+      "sha256": "795210d6e269e58f1f1bb0e55ff97966cf57bdca4473d67cfe6f900c885eaea1"
+    },
+    "B1": {
+      "version": "b1_rawlog_v2",
+      "sha256": "1d8a1f91d2fbe2057410daaaf1431e63bc96d29fdd7fa1d6d58315c0056cc0aa"
+    }
+  },
+  "rules": {
+    "A0": "a0_rules_v3",
+    "B2": "b2_loudest_v1"
+  },
+  "systems": [
+    "A0",
+    "B1",
+    "B2",
+    "RT"
+  ],
+  "runs": [
+    "r-20261223-002",
+    "r-20261223-003",
+    "r-20261223-004",
+    "r-20261224-001",
+    "r-20261224-002",
+    "r-20261224-003",
+    "r-20261224-004",
+    "r-20261224-005",
+    "r-20261224-006",
+    "r-20261225-001"
+  ],
+  "k": 2,
+  "repetitions": {
+    "A0": 1,
+    "B1": 2,
+    "B2": 1,
+    "RT": 2
+  },
+  "b1_token_cap": 210000,
+  "timeout_ms": 120000,
+  "thinking_level": "low",
+  "max_output_tokens": 4096,
+  "no_gemini": false,
+  "fault": null,
+  "started_at": "2026-12-25T10:47:26+00:00",
+  "finished_at": "2026-12-26T21:24:09+00:00",
+  "stopped": null,
+  "counts_by_status": {
+    "answered": 60
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "run_id": "r-20261225-001",
+  "system": "RT",
+  "repetition": 1,
+  "model": "gemini-3.5-flash-lite",
+  "status": "answered",
+  "degraded": false,
+  "degraded_reason": null,
+  "prompt_version": "investigate_v3",
+  "prompt_sha256": "795210d6e269e58f1f1bb0e55ff97966cf57bdca4473d67cfe6f900c885eaea1",
+  "hypotheses": [
+    {
+      "rank": 1,
+      "service": "payment",
+      "category": "network_latency",
+      "confidence": {
+        "score": 0.735,
+        "level": "high",
+        "source": "computed"
+      },
+      "status": "evidence_verified"
+    }
+  ],
+  "citations": [
+    {
+      "hypothesis_rank": 1,
+      "id": "E-M-022",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Median time lost between order and payment increased from 2.6 ms to 689.3 ms while payment's own work stayed constant.",
+      "item": "metric | payment | order calls payment: median time lost between caller and service per call 2.6 ms before, 689.3 ms during the incident; payment's own work 51.8 ms before, 47.2 ms during | {\"baseline\":{\"mean\":3.197,\"median\":2.558,\"samples\":20},\"callers\":[\"order\"],\"unit\":\"ms\",\"window\":{\"max\":789.798,\"mean\":689.885,\"median\":689.303,\"samples\":26}}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-T-001",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Traces reveal large lost_from_caller_ms values at the payment service span during slow order requests.",
+      "item": "trace | gateway | POST /api/orders 201 in 881.313ms; largest self time order.POST /orders (178.325ms) | at 2026-12-25T05:54:46Z | {\"kind\":\"slow\",\"spans\":[[\"gateway\",\"POST /api/orders\",201,{\"duration_ms\":881.313,\"self_ms\":3.273,\"version\":\"3.1.0\"}],[\"order\",\"POST /orders\",201,{\"duration_ms\":873.659,\"lost_from_caller_ms\":1.869,\"self_ms\":178.325,\"version\":\"2.0.1\"}],[\"payment\",\"POST /charge\",200,{\"duration_ms\":48.945,\"lost_from_caller_ms\":634.842,\"self_ms\":48.945,\"version\":\"1.4.0\"}]],\"trace_id\":\"dc576464d90c4aac521b2ac49a1c52c2\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-M-002",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Order p95 latency spiked at the onset of the incident.",
+      "item": "metric | order | order p95 latency (ms) | {\"baseline\":{\"max\":222.3864,\"mean\":202.7306},\"onset\":\"2026-12-25T05:51:00Z\",\"points\":[[\"05:36\",205.0],[\"05:37\",198.8816],[\"05:38\",183.3036],[\"05:39\",199.5833],[\"05:40\",212.9412],[\"05:41\",210.3804],[\"05:42\",197.9545],[\"05:43\",220.1974],[\"05:44\",190.2344],[\"05:45\",205.7692],[\"05:46\",184.1071],[\"05:47\",202.2368],[\"05:48\",194.2187],[\"05:49\",176.7308],[\"05:50\",190.0],[\"05:51\",1862.5],[\"05:52\",1810.5769],[\"05:53\",1886.6071],[\"05:54\",1819.4444],[\"05:55\",1858.871]],\"unit\":\"ms\",\"window\":{\"max\":1886.6071,\"mean\":591.3097},\"z\":54.1931}"
+    }
+  ],
+  "considered_changes": [],
+  "proposed_actions": [
+    {
+      "action_id": "none",
+      "target": "payment",
+      "status": "none"
+    }
+  ],
+  "hallucinated_dropped": 0,
+  "rule_based_ranking": [],
+  "rule": null,
+  "tokens": {
+    "input": 9759,
+    "output": 737,
+    "thinking": null,
+    "pack_est": 6665
+  },
+  "calls": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 1,
+      "status": "ok",
+      "http_code": null,
+      "latency_ms": 2863,
+      "input_tokens": 9759,
+      "output_tokens": 737,
+      "thinking_tokens": null,
+      "est_cost_usd": 0.0047702,
+      "injected": false
+    }
+  ],
+  "latency_s": 3.256,
+  "failures": [],
+  "alerts_used": {
+    "count": 2,
+    "derivation": "history"
+  },
+  "truncation": null
+}

@@ -17,6 +17,7 @@ from app.telemetry.k8s import KubeConfig
 
 FIELD_MANAGER = "roottrace-executor"
 _APPS = "/apis/apps/v1/namespaces"
+_CORE = "/api/v1/namespaces"
 
 
 class K8sError(Exception):
@@ -33,6 +34,17 @@ class KubeApi(Protocol):
     def list_replicasets(self, namespace: str) -> list[dict[str, Any]]: ...
 
     def patch_deployment(
+        self,
+        namespace: str,
+        name: str,
+        operations: list[dict[str, Any]],
+        *,
+        dry_run: bool,
+    ) -> dict[str, Any]: ...
+
+    def get_configmap(self, namespace: str, name: str) -> dict[str, Any]: ...
+
+    def patch_configmap(
         self,
         namespace: str,
         name: str,
@@ -107,6 +119,28 @@ class ExecutorK8s:
             headers={"Content-Type": "application/json-patch+json"},
         )
 
+    def get_configmap(self, namespace: str, name: str) -> dict[str, Any]:
+        return self._send("GET", f"{_CORE}/{namespace}/configmaps/{name}")
+
+    def patch_configmap(
+        self,
+        namespace: str,
+        name: str,
+        operations: list[dict[str, Any]],
+        *,
+        dry_run: bool,
+    ) -> dict[str, Any]:
+        params = {"fieldManager": FIELD_MANAGER}
+        if dry_run:
+            params["dryRun"] = "All"
+        return self._send(
+            "PATCH",
+            f"{_CORE}/{namespace}/configmaps/{name}",
+            params=params,
+            content=json.dumps(operations),
+            headers={"Content-Type": "application/json-patch+json"},
+        )
+
 
 class UnavailableKube:
     """Stands in when the kubeconfig cannot be loaded, so the call is still audited."""
@@ -117,4 +151,6 @@ class UnavailableKube:
     def get_deployment(self, *_: Any, **__: Any) -> dict[str, Any]:
         raise K8sError(self.reason)
 
-    list_replicasets = patch_deployment = get_deployment
+    list_replicasets = patch_deployment = get_configmap = patch_configmap = (
+        get_deployment
+    )

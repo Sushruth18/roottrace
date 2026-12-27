@@ -185,6 +185,18 @@ describe('what may stop an action', () => {
     expect(invalidatedKeys(invalidate)).toContain(ACTIONS)
   })
 
+  it('re-reads ConfigMap actions without replaying stale or duplicate statuses into the cache', () => {
+    const { client, invalidate } = setup()
+    const key = queryKeys.actions('INC-0017')
+    const terminal = makeAction({ action_id: 'revert_configmap', status: 'failed', result: { outcome: 'needs_inspection', needs_inspection: true } })
+    client.setQueryData(key, [terminal])
+    for (const status of ['executed', 'executed', 'executing']) send('action.updated', { action_id: terminal.id, status })
+    expect(invalidatedKeys(invalidate).filter(k => k === ACTIONS)).toHaveLength(3)
+    expect(client.getQueryData(key)).toEqual([terminal])
+    expect(actionsPollMs([{ ...terminal, status: 'executing' }], 0)).toBe(5000)
+    expect(actionsPollMs([terminal], 3000)).toBe(3000)
+  })
+
   it('a step on the way does not', () => {
     const { invalidate } = setup()
     send('investigation.step', { investigation_id: 'inv-2', step: 'gemini', status: 'gemini' })

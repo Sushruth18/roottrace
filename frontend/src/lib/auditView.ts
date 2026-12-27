@@ -161,6 +161,10 @@ const EVENT_TITLES: Record<string, string> = {
   'action.dry_run_requested': 'Dry-run requested',
   'action.dry_run': 'Dry-run',
   'action.approved': 'Fix approved',
+  'action.approval_rejected': 'Approval rejected',
+  'action.execute_requested': 'Execution requested',
+  'action.execution_interrupted': 'Execution interrupted',
+  'action.reconciled': 'Execution reconciled',
   'action.blocked': 'Fix blocked',
   'action.cancelled': 'Fix cancelled',
   'action.executed': 'Fix run', // whatever came of it: the payload has the outcome
@@ -190,4 +194,49 @@ export function groupByIstDay(entries: readonly AuditLogEntry[]): AuditDay[] {
     else days.push({ day, entries: [entry] })
   }
   return days
+}
+
+const CONFIG_MAP_TITLES: Record<string, string> = {
+  'action.dry_run_requested': 'ConfigMap dry-run requested',
+  'action.dry_run': 'ConfigMap dry-run',
+  'action.approved': 'ConfigMap revert approved',
+  'action.approval_rejected': 'ConfigMap approval rejected',
+  'action.execute_requested': 'ConfigMap revert requested',
+  'action.execution_interrupted': 'ConfigMap revert interrupted',
+  'action.executed': 'ConfigMap revert attempt',
+  'action.observed': 'ConfigMap and Deployment checked',
+  'action.reconciled': 'ConfigMap revert reconciled',
+  'action.blocked': 'ConfigMap request blocked',
+  'action.cancelled': 'ConfigMap revert cancelled',
+  'action.verification_started': 'ConfigMap recovery check started',
+  'action.verified': 'ConfigMap recovery verified',
+  'action.verification_failed': 'ConfigMap recovery unconfirmed',
+}
+
+/** The API and executor identify the catalog entry under different keys. */
+export function isConfigMapEntry(entry: AuditLogEntry): boolean {
+  return entry.entity === 'action' &&
+    (entry.payload.action_id === 'revert_configmap' || entry.payload.type === 'revert_configmap')
+}
+
+export function auditTitle(entry: AuditLogEntry): string | null {
+  if (!isConfigMapEntry(entry)) return eventTitle(entry.event)
+  const { outcome, needs_inspection } = entry.payload
+  const title = CONFIG_MAP_TITLES[entry.event] ?? eventTitle(entry.event)
+  if (needs_inspection === true) return `${title ?? 'ConfigMap revert'} · Inspection required`
+  if (outcome === 'indeterminate' || outcome === 'unknown') return 'ConfigMap revert outcome uncertain'
+  return title
+}
+
+/** Keep the stored chain intact. Never expand arbitrary values or raw errors from a ConfigMap action. */
+export function auditPayload(entry: AuditLogEntry): Record<string, unknown> {
+  if (!isConfigMapEntry(entry)) return entry.payload
+  const allowed = [
+    'action_id', 'type', 'operation', 'target', 'attempted', 'rule', 'outcome', 'code',
+    'configmap_restored', 'restart_confirmed', 'needs_inspection', 'previous_status', 'new_status',
+    'job_id', 'approval_id', 'action_hash', 'expires_at', 'reason_len',
+  ]
+  return Object.fromEntries(Object.entries(entry.payload).filter(([key, value]) =>
+    allowed.includes(key) && (value === null || ['string', 'number', 'boolean'].includes(typeof value)),
+  ))
 }

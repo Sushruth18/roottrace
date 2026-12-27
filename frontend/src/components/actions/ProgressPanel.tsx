@@ -20,7 +20,7 @@ import {
   type ActionPhase,
 } from '@/lib/actionState'
 import { actionSteps } from '@/lib/actionSteps'
-import { executingLine } from '@/lib/actionStory'
+import { configMapOutcome, executingLine } from '@/lib/actionStory'
 import { formatIstDateTime } from '@/lib/time'
 import { useNow } from '@/lib/useNow'
 import type { ActionRecord } from '@/types/api'
@@ -79,7 +79,7 @@ function VerifyingDetails({ action }: { action: ActionRecord }) {
     <div className="flex flex-col gap-5 text-[17px] leading-normal">
       <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
         {left ? (
-          <p className="flex items-baseline gap-3">
+          <p className="flex flex-wrap items-baseline gap-3">
             <span>Time left to verify</span>
             <span role="timer" aria-live="off" className={TIMER}>
               {formatClock(left.remainingS)}
@@ -139,7 +139,7 @@ function VerifyingDetails({ action }: { action: ActionRecord }) {
                   )}
                 </StreetTableCell>
                 <StreetTableCell data-label="Alerts firing" className="wrap-anywhere max-[701px]:col-span-full">
-                  {s.alerts.length > 0 ? s.alerts.join(', ') : 'none'}
+                  {s.alerts ? s.alerts.join(', ') || 'none' : 'no data'}
                 </StreetTableCell>
               </StreetTableRow>
             ))}
@@ -166,7 +166,7 @@ function SinceApproval({ approvedAt }: { approvedAt: string }) {
   const now = useNow(true)
   const elapsedS = Math.max(0, Math.floor((now - Date.parse(approvedAt)) / 1000))
   return (
-    <p className="flex items-baseline gap-3 text-[17px]">
+    <p className="flex flex-wrap items-baseline gap-3 text-[17px]">
       <span>Since approval</span>
       <span role="timer" aria-live="off" className={TIMER}>
         {formatClock(elapsedS)}
@@ -204,6 +204,7 @@ export function ProgressPanel({
   const phase = actionPhase(action)
   const steps = actionSteps(action)
   const inProgress = IN_PROGRESS.includes(phase)
+  const configMap = action.action_id === 'revert_configmap'
   const reason = phase === 'verified' ? action.verification?.reason : null
   const approvedAt =
     phase === 'executing' && action.latest_approval?.decision === 'approve' && !Number.isNaN(Date.parse(action.latest_approval.created_at))
@@ -225,11 +226,16 @@ export function ProgressPanel({
           {phase === 'approved' && approvalExpired
             ? (held ?? 'Approved, but the approval has expired. Nothing will start.')
             : phase === 'executing'
-              ? `Executing. ${executingLine(action)}`
+              ? (configMap && action.result ? executingLine(action) : `Executing. ${executingLine(action)}`)
               : phase === 'dry_run_done' && startUnknown
                 ? null
                 : (held ?? ANNOUNCEMENT[phase])}
+          {configMap && phase === 'verifying' ? ` ${configMapOutcome(action)}` : null}
+          {configMap && phase === 'failed' && action.result?.needs_inspection ? ' Manual inspection required.' : null}
         </p>
+        {configMap && phase === 'executing' && action.result?.reason ? (
+          <p className="max-w-prose text-[17px] wrap-anywhere">{action.result.reason}</p>
+        ) : null}
         {approvedAt ? <SinceApproval approvedAt={approvedAt} /> : null}
         {phase === 'verifying' ? <VerifyingDetails action={action} /> : null}
         {/* What the check saw, in the backend's words. */}

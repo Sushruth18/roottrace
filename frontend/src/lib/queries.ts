@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { canCancel, isInFlight } from '@/lib/actionState'
+import { approvalExpiry, canCancel, configMapHold, isInFlight } from '@/lib/actionState'
 import { AUDIT_PAGE_SIZE, type AuditUrlFilters } from '@/lib/auditView'
 import { USE_MOCKS } from '@/lib/config'
 import {
@@ -291,12 +291,23 @@ export function useApproveAndExecute(incidentId: string) {
   return useMutation({
     mutationFn: async ({
       actionId,
+      configMapHash,
       payload,
     }: {
       actionId: string
+      configMapHash?: string | null
       payload: ApproveActionPayload
     }): Promise<ApproveResult> => {
       const approved = await approveAction(actionId, payload)
+      if ((configMapHash !== undefined || approved.action_id === 'revert_configmap') && (
+        approved.action_id !== 'revert_configmap' || approved.action_hash !== configMapHash ||
+        approved.id !== actionId || approved.target !== payload.typed_target ||
+        approved.status !== 'approved' || approved.still_allowed === false ||
+        configMapHold(approved) || approvalExpiry(approved, Date.now(), null).expired
+      )) {
+        // Refetch the authoritative decision without sending a start request.
+        return { action: approved, executeError: null }
+      }
       try {
         return { action: await executeAction(actionId), executeError: null }
       } catch (err) {

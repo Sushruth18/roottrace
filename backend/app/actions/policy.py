@@ -44,6 +44,8 @@ class HypothesisContext:
     service: str
     status: str
     corrected_service: str | None = None
+    category: str | None = None
+    corrected_category: str | None = None
 
 
 @dataclass(frozen=True)
@@ -162,6 +164,7 @@ def evaluate_policy(
             )
 
         effective_service = hypothesis.service
+        effective_category = hypothesis.category
         if hypothesis.status == "human_corrected":
             if hypothesis.corrected_service is None:
                 return _deny(
@@ -171,6 +174,8 @@ def evaluate_policy(
                     "human_corrected hypothesis has no Review.corrected_service",
                 )
             effective_service = hypothesis.corrected_service
+            # Do not fall back to the original category after human correction.
+            effective_category = hypothesis.corrected_category
 
         if target != effective_service:
             return _deny(
@@ -178,6 +183,21 @@ def evaluate_policy(
                 target,
                 "hypothesis_target_mismatch",
                 f"target {target!r} does not match hypothesis service {effective_service!r}",
+            )
+
+        if action_id == "revert_configmap" and effective_category != "config_error":
+            if effective_category is None:
+                return _deny(
+                    action_id,
+                    target,
+                    "hypothesis_category_missing",
+                    "action 'revert_configmap' requires a resolved hypothesis category of 'config_error'",
+                )
+            return _deny(
+                action_id,
+                target,
+                "hypothesis_category_incompatible",
+                f"action 'revert_configmap' requires category 'config_error', not {effective_category!r}",
             )
 
     return PolicyDecision(
@@ -195,6 +215,13 @@ def verifier_policy_adapter(
     """Return a Policy callable compatible with ``app.ai.verifier.Policy``."""
 
     def _policy(request: ActionRequest) -> str | None:
+        status = request.hypothesis_status
+        if status is None:
+            status = (
+                "proposed"
+                if request.action_id == "revert_configmap"
+                else "evidence_verified"
+            )
         decision = evaluate_policy(
             action_id=request.action_id,
             target=request.target,
@@ -202,7 +229,10 @@ def verifier_policy_adapter(
             hypothesis=HypothesisContext(
                 id=uuid.UUID(int=0),
                 service=request.suspected_service,
-                status="evidence_verified",
+                status=status,
+                corrected_service=request.corrected_service,
+                category=request.fault_category,
+                corrected_category=request.corrected_category,
             ),
             catalog=catalog,
         )

@@ -187,7 +187,18 @@ BAD_ACTIONS = [
     ("type_not_allowed", {"action_id": "scale_deployment", "params": {"replicas": 0}}),
     ("type_not_allowed", {"action_id": "scale_deployment", "params": {"replicas": 3}}),
     ("type_not_allowed", {"action_id": "restart_deployment"}),
-    ("type_not_allowed", {"action_id": "revert_configmap"}),
+    (
+        "config_target_mismatch",
+        {"action_id": "revert_configmap", "target": "postgres", "dry_run_diff": None},
+    ),
+    (
+        "namespace_not_allowed",
+        {
+            "action_id": "revert_configmap",
+            "target": "order",
+            "dry_run_diff": {"namespace": "default"},
+        },
+    ),
     ("type_not_allowed", {"action_id": "rollback"}),
     ("scale_to_zero", {"params": {"replicas": 0}}),
     ("params_not_allowed", {"params": {"force": True}}),
@@ -234,6 +245,110 @@ def test_type_reason_is_the_words_type_not_allowed():
     executor, _, _ = make_executor()
     done = executor.execute({"action_id": "delete"}, None)
     assert done.reason == "type not allowed"
+
+
+def test_revert_configmap_execution_requires_dry_run_expected_state():
+    executor, kube, _ = make_executor()
+    proposal_row = proposal(
+        action_id="revert_configmap", target="order", dry_run_diff=None
+    )
+    done = executor.execute(proposal_row, "v1.dummy.token")
+    assert (done.outcome, done.code) == ("refused", "missing_dry_run_expected")
+    assert kube.patches == []
+    assert kube.configmap_patches == []
+    assert kube.reads == 0
+    assert kube.configmap_reads == 0
+
+
+@pytest.mark.parametrize(
+    ("token_mode", "expected_code"),
+    [
+        ("malformed", "malformed_token"),
+        ("bad_signature", "bad_signature"),
+        ("expired", "token_expired"),
+        ("wrong_action", "action_mismatch"),
+    ],
+)
+def test_fully_populated_revert_configmap_proposal_refuses_invalid_tokens_with_zero_writes(
+    token_mode, expected_code
+):
+    executor, kube, audit = make_executor()
+    populated_diff = {
+        "action_type": "revert_configmap",
+        "resource": "ConfigMap/order-config",
+        "namespace": "shop",
+        "service": "order",
+        "configmap": "order-config",
+        "deployment": "order",
+        "change_event_id": "11111111-1111-4111-8111-111111111111",
+        "restart_required": True,
+        "dry_run_server_side": "passed",
+        "key_changes": [
+            {
+                "key": "PAYMENT_TIMEOUT_MS",
+                "current_value": "40",
+                "restored_value": "1500",
+            }
+        ],
+        "changes": [
+            "- PAYMENT_TIMEOUT_MS: 40",
+            "+ PAYMENT_TIMEOUT_MS: 1500",
+            "  deployment restart required: order",
+        ],
+        "warnings": [
+            "Applying this revert will restart Deployment/order so pods reload restored ConfigMap values."
+        ],
+        "expected": {
+            "service": "order",
+            "configmap": "order-config",
+            "namespace": "shop",
+            "change_event_id": "11111111-1111-4111-8111-111111111111",
+            "configmap_uid": "cm-uid-order-1",
+            "configmap_resource_version": "42",
+            "changes": [
+                {
+                    "key": "PAYMENT_TIMEOUT_MS",
+                    "from_value": "40",
+                    "to_value": "1500",
+                }
+            ],
+            "deployment": "order",
+            "deployment_uid": "dep-uid-order-1",
+            "deployment_generation": 2,
+            "deployment_revision": 2,
+            "restart_required": True,
+        },
+    }
+    before_cm = copy.deepcopy(kube.configmaps)
+    before_deps = copy.deepcopy(kube.deployments)
+    action_row = proposal(
+        action_id="revert_configmap",
+        target="order",
+        params={},
+        dry_run_diff=populated_diff,
+        status="approved",
+    )
+    if token_mode == "malformed":
+        presented = "invalid-token"
+    elif token_mode == "bad_signature":
+        presented = sign(action_row, key="z" * 32, now=NOW)
+    elif token_mode == "expired":
+        presented = sign(action_row, now=NOW - timedelta(hours=2))
+    else:
+        presented = sign(action_row, action_id=ACT_2, now=NOW)
+
+    done = executor.execute(action_row, presented)
+
+    assert (done.outcome, done.code) == ("refused", expected_code)
+    assert kube.reads == 0
+    assert kube.configmap_reads == 0
+    assert kube.patches == []
+    assert kube.configmap_patches == []
+    assert kube.configmaps == before_cm
+    assert kube.deployments == before_deps
+    assert [(r.operation, r.outcome, r.code, r.target) for r in audit.records] == [
+        ("execute", "refused", expected_code, "shop/ConfigMap/order-config")
+    ]
 
 
 # ------------------------------------------------------------------ token

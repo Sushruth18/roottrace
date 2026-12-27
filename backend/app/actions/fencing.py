@@ -17,7 +17,7 @@ from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.actions.reason import reason_gone
-from app.db.models import Action
+from app.db.models import Action, Job
 from app.db.session import SessionFactory
 
 logger = logging.getLogger(__name__)
@@ -45,6 +45,12 @@ class Observation:
     images: dict[str, str]
     rollout_complete: bool
     observed_at: datetime
+    configmap_uid_matches: bool | None = None
+    configmap_rv: str | None = None
+    configmap_values_match: bool | None = None
+    configmap_unchanged_prestate: bool | None = None
+    deployment_restarted_by_action: bool | None = None
+    restarted_at: str | None = None
 
 
 class ExecutorLike(Protocol):
@@ -91,6 +97,27 @@ def resolve_fenced_cls() -> type[Exception]:
 
 def resolve_observe_error_cls() -> type[Exception]:
     return _resolve_executor_attr("ObserveError", ObserveError)
+
+
+def resolve_k8s_error_cls() -> type[Exception] | None:
+    candidate = _load_executor_symbol(("executor.k8s",), "K8sError")
+    if isinstance(candidate, type) and issubclass(candidate, BaseException):
+        return candidate
+    return None
+
+
+def _is_definitive_non_mutating_k8s_error(exc: BaseException | None) -> bool:
+    if exc is None:
+        return False
+    k8s_cls = resolve_k8s_error_cls()
+    if k8s_cls is None or not isinstance(exc, k8s_cls):
+        return False
+    status = getattr(exc, "status", None)
+    return (
+        isinstance(status, int)
+        and not isinstance(status, bool)
+        and status in _DEFINITIVE_NON_MUTATING_STATUSES
+    )
 
 
 def is_fenced_error(exc: BaseException) -> bool:
@@ -234,5 +261,238 @@ def action_patch_fence(
         sessions,
         action_id,
         lease_token,
+        fenced_cls=fenced_cls,
+    )
+
+
+_DEFINITIVE_NON_MUTATING_STATUSES = frozenset({400, 401, 403, 404, 409, 422})
+
+
+class DurableStepFence(AbstractContextManager[None]):
+    """Crash-safe two-phase fence for a single external Kubernetes PATCH step.
+
+    1) Intent TX: acquires ``FOR UPDATE NOWAIT``, checks lease, prior marker
+       preconditions, and ``reason_gone()``, then commits ``<marker_field> = now()``
+       BEFORE the Kubernetes PATCH is sent.
+    2) Dispatch TX: reacquires ``FOR UPDATE NOWAIT``, revalidates ``lease_token`` and
+       ``reason_gone()`` (clearing the marker only if ``reason_gone`` fires before
+       sending), and holds the row lock across the single Kubernetes PATCH call.
+    3) Exit: keeps the marker on 2xx, 5xx, timeout, connection drop, or crash;
+       clears the marker ONLY on a definitive non-mutating 4xx K8sError when this
+       worker still holds the lease.
+    """
+
+    def __init__(
+        self,
+        sessions: SessionFactory,
+        action_id: uuid.UUID,
+        lease_token: str,
+        *,
+        marker_field: str,
+        require_prior_patch: bool = False,
+        job_id: int | None = None,
+        worker_id: str | None = None,
+        attempt: int | None = None,
+        fenced_cls: type[Exception] | None = None,
+    ) -> None:
+        if marker_field not in ("patch_sent_at", "restart_sent_at"):
+            raise ValueError(f"unsupported marker_field {marker_field!r}")
+        self._sessions = sessions
+        self._action_id = action_id
+        self._lease_token = lease_token
+        self._marker_field = marker_field
+        self._require_prior_patch = require_prior_patch
+        self._job_id = job_id
+        self._worker_id = worker_id
+        self._attempt = attempt
+        self._fenced_cls = fenced_cls or resolve_fenced_cls()
+        self._dispatch_session: Session | None = None
+        self._action: Action | None = None
+
+    def _validate_job_lock_nowait(self, session: Session) -> None:
+        if self._job_id is None or not self._worker_id:
+            return
+        try:
+            job = session.scalars(
+                select(Job).where(Job.id == self._job_id).with_for_update(nowait=True)
+            ).one_or_none()
+        except OperationalError as exc:
+            if _is_nowait_lock_error(exc):
+                raise self._fenced_cls(
+                    f"job {self._job_id} row lock unavailable (NOWAIT contention)"
+                ) from exc
+            raise
+        if (
+            job is None
+            or job.status != "running"
+            or job.locked_by != self._worker_id
+            or job.attempts != self._attempt
+        ):
+            raise self._fenced_cls(
+                f"worker {self._worker_id!r} lost ownership of execute_action job {self._job_id}"
+            )
+
+    def _validate_base(self, action: Action | None) -> Action:
+        if action is None or action.id != self._action_id:
+            raise self._fenced_cls(f"action {self._action_id} not found")
+        if action.status != "executing":
+            raise self._fenced_cls(
+                f"action {self._action_id} is {action.status!r}, expected 'executing'"
+            )
+        if action.lease_token is None or not hmac.compare_digest(
+            action.lease_token, self._lease_token
+        ):
+            raise self._fenced_cls(
+                f"lease_token mismatch for action {self._action_id}"
+            )
+        return action
+
+    def __enter__(self) -> None:
+        if not isinstance(self._lease_token, str) or not self._lease_token:
+            raise self._fenced_cls("missing execution lease_token")
+
+        # Phase 1: Durable intent reservation & commit BEFORE external K8s PATCH.
+        intent_session = self._sessions()
+        try:
+            intent_session.begin()
+            self._validate_job_lock_nowait(intent_session)
+            try:
+                action = _lock_action_nowait(intent_session, self._action_id)
+            except OperationalError as exc:
+                if _is_nowait_lock_error(exc):
+                    raise self._fenced_cls(
+                        f"action {self._action_id} row lock unavailable (NOWAIT contention)"
+                    ) from exc
+                raise
+
+            action = self._validate_base(action)
+            if self._require_prior_patch and action.patch_sent_at is None:
+                raise self._fenced_cls(
+                    f"action {self._action_id} cannot restart before patch_sent_at is set"
+                )
+            if getattr(action, self._marker_field) is not None:
+                raise self._fenced_cls(
+                    f"action {self._action_id} already has {self._marker_field} set"
+                )
+            gone = reason_gone(intent_session, action)
+            if gone is not None:
+                raise ReasonGoneFenced(gone.message)
+
+            setattr(action, self._marker_field, func.now())
+            intent_session.commit()
+        except BaseException:
+            intent_session.rollback()
+            raise
+        finally:
+            intent_session.close()
+
+        # Phase 2: Short dispatch transaction revalidating job & lease & reason_gone.
+        dispatch_session = self._sessions()
+        try:
+            dispatch_session.begin()
+            self._validate_job_lock_nowait(dispatch_session)
+            try:
+                locked = _lock_action_nowait(dispatch_session, self._action_id)
+            except OperationalError as exc:
+                if _is_nowait_lock_error(exc):
+                    raise self._fenced_cls(
+                        f"action {self._action_id} dispatch lock unavailable (NOWAIT contention)"
+                    ) from exc
+                raise
+
+            locked = self._validate_base(locked)
+            if getattr(locked, self._marker_field) is None:
+                raise self._fenced_cls(
+                    f"action {self._action_id} lost {self._marker_field} before dispatch"
+                )
+            gone = reason_gone(dispatch_session, locked)
+            if gone is not None:
+                # No external PATCH has been sent yet; clear our unattempted marker cleanly.
+                setattr(locked, self._marker_field, None)
+                dispatch_session.commit()
+                raise ReasonGoneFenced(gone.message)
+
+            self._dispatch_session = dispatch_session
+            self._action = locked
+        except BaseException:
+            dispatch_session.rollback()
+            dispatch_session.close()
+            raise
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        session = self._dispatch_session
+        action = self._action
+        self._dispatch_session = None
+        self._action = None
+        if session is None:
+            return
+        try:
+            if exc_type is None:
+                session.commit()
+            elif (
+                _is_definitive_non_mutating_k8s_error(exc_val)
+                and action is not None
+                and action.lease_token is not None
+                and hmac.compare_digest(action.lease_token, self._lease_token)
+            ):
+                setattr(action, self._marker_field, None)
+                session.commit()
+            else:
+                # Uncertain error / non-K8s error / 5xx / timeout / crash: keep committed intent marker.
+                session.rollback()
+        except BaseException:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+
+def action_configmap_patch_fence(
+    sessions: SessionFactory,
+    action_id: uuid.UUID,
+    lease_token: str,
+    *,
+    job_id: int | None = None,
+    worker_id: str | None = None,
+    attempt: int | None = None,
+    fenced_cls: type[Exception] | None = None,
+) -> DurableStepFence:
+    return DurableStepFence(
+        sessions,
+        action_id,
+        lease_token,
+        marker_field="patch_sent_at",
+        require_prior_patch=False,
+        job_id=job_id,
+        worker_id=worker_id,
+        attempt=attempt,
+        fenced_cls=fenced_cls,
+    )
+
+
+def action_restart_fence(
+    sessions: SessionFactory,
+    action_id: uuid.UUID,
+    lease_token: str,
+    *,
+    job_id: int | None = None,
+    worker_id: str | None = None,
+    attempt: int | None = None,
+    fenced_cls: type[Exception] | None = None,
+) -> DurableStepFence:
+    return DurableStepFence(
+        sessions,
+        action_id,
+        lease_token,
+        marker_field="restart_sent_at",
+        require_prior_patch=True,
+        job_id=job_id,
+        worker_id=worker_id,
+        attempt=attempt,
         fenced_cls=fenced_cls,
     )

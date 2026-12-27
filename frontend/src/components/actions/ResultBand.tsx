@@ -6,7 +6,7 @@ import { RepairGround, RepairShop } from '@/components/street/RepairScene'
 import { REASON_GONE_CODE } from '@/lib/actionReason'
 import { actionBand } from '@/lib/actionSteps'
 import { actionPhase, latestSamples } from '@/lib/actionState'
-import { doneLine, firstAlertToVerified, recoveredLine } from '@/lib/actionStory'
+import { configMapOutcome, doneLine, firstAlertToVerified, recoveredLine } from '@/lib/actionStory'
 import { prefersReducedMotion } from '@/lib/answerReveal'
 import { approverName, type PeopleById } from '@/lib/people'
 import { PHASE_LABELS } from '@/lib/statusStyles'
@@ -157,7 +157,9 @@ function OutcomeBand({ action, fromRun, runInProgress = false, ref }: ResultBand
   const phase = actionPhase(action)
   const failed = phase === 'failed'
   const unknown = phase === 'unknown'
-  const refused = failed && action.result?.outcome === 'refused'
+  const configMap = action.action_id === 'revert_configmap'
+  const refused = failed && action.result?.outcome === 'refused' &&
+    !(configMap && (action.result.configmap_restored || action.result.needs_inspection))
   const v = action.verification
   const result = action.result
   const Icon = failed ? XIcon : AlertTriangleIcon
@@ -165,13 +167,15 @@ function OutcomeBand({ action, fromRun, runInProgress = false, ref }: ResultBand
   const reason = failed
     ? [result?.reason, result?.code && result.code !== REASON_GONE_CODE ? `(${result.code})` : null].filter(Boolean).join(' ') || 'No reason was recorded.'
     : (v?.reason ?? (unknown ? 'Recovery could not be checked.' : 'Recovery was not confirmed.'))
-  const nextStep = failed
-    ? refused
-      ? runInProgress
-        ? WAIT_FOR_RUN
-        : RERUN
-      : MAYBE_APPLIED
-    : (v?.next_step ?? NO_NEXT_STEP)
+  const nextStep = configMap && (result?.needs_inspection || (failed && !refused))
+    ? 'Inspect the ConfigMap and Deployment before taking further action.'
+    : failed
+      ? refused
+        ? runInProgress
+          ? WAIT_FOR_RUN
+          : RERUN
+        : MAYBE_APPLIED
+      : (v?.next_step ?? NO_NEXT_STEP)
 
   return (
     <section ref={ref} aria-label="Outcome" className="mend">
@@ -183,7 +187,13 @@ function OutcomeBand({ action, fromRun, runInProgress = false, ref }: ResultBand
               <Icon aria-hidden="true" className="mt-[0.06em] size-[0.85em] shrink-0" strokeWidth={3} />
               {PHASE_LABELS[phase]}
             </h2>
+            {configMap ? <p className="max-w-prose text-[18px] leading-normal">{configMapOutcome(action)}</p> : null}
             <p className="max-w-[34em] text-[20px] leading-normal font-bold wrap-anywhere">{reason}</p>
+            {configMap && phase !== 'failed' && v?.blockers?.length ? (
+              <ul className="max-w-prose list-disc pl-5 text-base wrap-anywhere">
+                {v.blockers.map(({ text }, i) => <li key={i}>{text}</li>)}
+              </ul>
+            ) : null}
             {refused ? <p className="text-[18px] leading-normal">{NOT_APPLIED}</p> : null}
             <p className="max-w-[36em] text-[18px] leading-normal wrap-anywhere">
               <b>Next step: </b>

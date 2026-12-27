@@ -7,7 +7,9 @@ import { Button } from '@/components/ui/button'
 import {
   actorName,
   auditEntryLink,
-  eventTitle,
+  auditPayload,
+  auditTitle,
+  isConfigMapEntry,
   groupByIstDay,
   lineState,
   type ChainState,
@@ -81,7 +83,7 @@ function AuditItem({ entry, line, defaultExpanded = false }: { entry: AuditLogEn
   const [expanded, setExpanded] = useState(defaultExpanded)
   const detailsId = useId()
   const link = auditEntryLink(entry)
-  const title = eventTitle(entry.event)
+  const title = auditTitle(entry)
   return (
     <li className="border-b border-rule">
       <div data-line={line} className="audit-row">
@@ -153,13 +155,15 @@ function AuditItem({ entry, line, defaultExpanded = false }: { entry: AuditLogEn
                 </Detail>
               ) : null}
             </dl>
-            <p className="text-[14px] text-ink-muted">Payload and hashes as stored, in UTC.</p>
+            <p className="text-[14px] text-ink-muted">
+              {isConfigMapEntry(entry) ? 'Selected action fields and stored hashes, in UTC.' : 'Payload and hashes as stored, in UTC.'}
+            </p>
             <pre
               aria-label={`Payload of entry ${entry.id}`}
               tabIndex={0}
               className="max-h-96 overflow-auto overscroll-contain rounded-control bg-diff-bg p-4 font-mono text-[13px] leading-relaxed whitespace-pre-wrap break-all text-ink"
             >
-              {JSON.stringify(entry.payload, null, 2)}
+              {JSON.stringify(auditPayload(entry), null, 2)}
             </pre>
           </div>
         </div>

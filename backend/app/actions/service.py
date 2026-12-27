@@ -5,17 +5,24 @@ from __future__ import annotations
 import hmac
 import uuid
 from datetime import UTC, datetime
-from typing import Final
+from typing import Any, Final
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.actions.hashing import compute_action_hash
-from app.actions.policy import HypothesisContext, PolicyDecision, evaluate_policy
+from app.actions.catalog import resolve_configmap_name
+from app.actions.hashing import (
+    EXECUTOR_NAMESPACE,
+    MissingExpectedStateError,
+    canonical_action_payload,
+    compute_action_hash,
+)
+from app.actions.policy import PolicyDecision
 from app.actions.reason import (
     REASON_GONE_CODE,
     VERSION_REMOVED_RULE,
     ReasonGone,
+    action_policy_decision,
     find_reason_gone,
     reason_gone,
     record_refusal,
@@ -26,9 +33,10 @@ from app.actions.tokens import (
     issue_approval_token,
     verify_action_token,
 )
+from app.ai.redaction import redact, redact_obj
 from app.config import Settings, get_settings
 from app.core import audit, events
-from app.db.models import Action, Approval, Hypothesis, Incident, Job, Review, User
+from app.db.models import Action, Approval, Incident, Job, User
 from app.reviews.newer_runs import newer_runs
 from app.workers.jobs import enqueue
 
@@ -138,41 +146,6 @@ def _lock_action(session: Session, action_id: uuid.UUID | str) -> Action:
     return action
 
 
-def _load_hypothesis_context(
-    session: Session, hypothesis_id: uuid.UUID | None
-) -> HypothesisContext | None:
-    if hypothesis_id is None:
-        return None
-    hyp = session.get(Hypothesis, hypothesis_id)
-    if hyp is None:
-        return None
-    corrected_service: str | None = None
-    if hyp.status == "human_corrected":
-        rev = session.scalars(
-            select(Review)
-            .where(Review.hypothesis_id == hyp.id, Review.verdict == "correct")
-            .order_by(Review.created_at.desc(), Review.id.desc())
-            .limit(1)
-        ).first()
-        corrected_service = rev.corrected_service if rev is not None else None
-    return HypothesisContext(
-        id=hyp.id,
-        service=hyp.service,
-        status=hyp.status,
-        corrected_service=corrected_service,
-    )
-
-
-def _policy_decision(session: Session, action: Action) -> PolicyDecision:
-    return evaluate_policy(
-        action_id=action.action_id,
-        target=action.target,
-        params=action.params,
-        hypothesis=_load_hypothesis_context(session, action.hypothesis_id),
-        require_hypothesis=action.hypothesis_id is not None,
-    )
-
-
 def _refuse_if_reason_gone(
     session: Session,
     action: Action,
@@ -243,6 +216,68 @@ _OVER: Final[dict[str, str]] = {
 _NEWER_WITHOUT_ANSWER: Final = "A newer investigation ended without a supported answer."
 
 
+def _configmap_preview(action: Action) -> dict[str, Any]:
+    """Only display the key changes bound to a successful server-side dry run."""
+    try:
+        expected = canonical_action_payload(action)["expected"]
+    except ValueError as exc:
+        raise MissingExpectedStateError(
+            "The ConfigMap dry-run plan is invalid."
+        ) from exc
+    diff = action.dry_run_diff
+    if (
+        not isinstance(diff, dict)
+        or not action.action_hash
+        or diff.get("dry_run_server_side") != "passed"
+        or "refused" in diff
+    ):
+        raise MissingExpectedStateError("A successful ConfigMap dry run is required.")
+    changes = [
+        {
+            "key": item["key"],
+            "current_value": item["from_value"],
+            "restored_value": item["to_value"],
+        }
+        for item in expected["changes"]
+    ]
+    preview = {
+        "action_type": action.action_id,
+        "resource": f"ConfigMap/{expected['configmap']}",
+        "namespace": expected["namespace"],
+        "service": action.target,
+        "configmap": expected["configmap"],
+        "deployment": action.target,
+        "restart_required": True,
+        "dry_run_server_side": "passed",
+        "key_changes": changes,
+    }
+    if (
+        not action.action_hash.isascii()
+        or not hmac.compare_digest(action.action_hash, compute_action_hash(action))
+        or diff.get("restart_required") is not True
+        or any(diff.get(k) != v for k, v in preview.items())
+    ):
+        raise ActionHashMismatchError("The ConfigMap plan does not match the dry run.")
+    return preview
+
+
+def _public_fields(data: dict | None, names: tuple[str, ...]) -> dict | None:
+    if data is None:
+        return None
+    public = {key: data[key] for key in names if key in data}
+    # Older rows may include Kubernetes or worker error bodies.
+    if (
+        public.get("code") in ("kubernetes_error", "execution_error")
+        or public.get("refused") == "kubernetes_error"
+    ):
+        public["reason"] = (
+            "The dry run could not be completed."
+            if public.get("refused")
+            else "Kubernetes did not confirm the operation. Check the recorded step outcomes."
+        )
+    return redact_obj(public)
+
+
 def _why_not_allowed(session: Session, action: Action) -> str | None:
     """Why the action can no longer be approved or run, as the server would answer."""
     if action.status in _OVER:
@@ -254,10 +289,10 @@ def _why_not_allowed(session: Session, action: Action) -> str | None:
     gone = find_reason_gone(session, action)
     if gone is not None:
         return gone.message
-    dry_run = action.dry_run_diff or {}
+    dry_run = action.dry_run_diff if isinstance(action.dry_run_diff, dict) else {}
     if dry_run.get("refused") == VERSION_REMOVED_RULE:
         return dry_run["reason"]
-    policy = _policy_decision(session, action)
+    policy = action_policy_decision(session, action)
     if not policy.allowed:
         return f"The action policy refuses it: {policy.reason}."
     expires_at = action.approval_token_expires_at
@@ -283,7 +318,65 @@ def _serialize_action_row(
     session: Session, action: Action, latest: Approval | None
 ) -> ActionOut:
     not_allowed_reason = _why_not_allowed(session, action)
+    configmap = None
+    diff, result, verification = action.dry_run_diff, action.result, action.verification
+    is_configmap = action.action_id == "revert_configmap"
+    if is_configmap:
+        configmap = resolve_configmap_name(action.target)
+        if action.status == "proposed" or (
+            isinstance(diff, dict) and "refused" in diff
+        ):
+            diff = (
+                _public_fields(diff, ("refused", "reason"))
+                if isinstance(diff, dict)
+                else None
+            )
+            if action.status in ("dry_run_done", "approved"):
+                not_allowed_reason = "A successful ConfigMap dry run is required."
+        elif diff is not None or action.status in ("dry_run_done", "approved"):
+            try:
+                diff = _configmap_preview(action)
+            except (MissingExpectedStateError, ActionHashMismatchError) as exc:
+                diff = None
+                not_allowed_reason = str(exc)
+        result = _public_fields(
+            result,
+            (
+                "outcome",
+                "code",
+                "reason",
+                "duration_s",
+                "replayed",
+                "reconciled",
+                "configmap_restored",
+                "restart_confirmed",
+                "needs_inspection",
+            ),
+        )
+        verification = _public_fields(
+            verification,
+            (
+                "outcome",
+                "reason",
+                "next_step",
+                "started_at",
+                "deadline_at",
+                "finished_at",
+                "next_check_at",
+                "healthy_since",
+                "interval_s",
+                "stable_s",
+                "timeout_s",
+                "thresholds",
+                "samples",
+                "checks",
+                "blockers",
+                "hypothesis_status",
+            ),
+        )
     return ActionOut(
+        configmap=configmap,
+        namespace=EXECUTOR_NAMESPACE if configmap else None,
         still_allowed=not_allowed_reason is None,
         not_allowed_reason=not_allowed_reason,
         newer_run_note=_newer_run_note(session, action),
@@ -295,19 +388,17 @@ def _serialize_action_row(
         ),
         action_id=action.action_id,
         target=action.target,
-        params=dict(action.params),
+        params={} if is_configmap else dict(action.params),
         status=action.status,
         risk=action.risk,
-        dry_run_diff=(
-            dict(action.dry_run_diff) if action.dry_run_diff is not None else None
-        ),
+        dry_run_diff=diff,
         action_hash=action.action_hash,
-        rationale=action.rationale,
-        expected_effect=action.expected_effect,
-        result=dict(action.result) if action.result is not None else None,
-        verification=(
-            dict(action.verification) if action.verification is not None else None
-        ),
+        rationale=redact_obj(action.rationale) if is_configmap else action.rationale,
+        expected_effect=redact_obj(action.expected_effect)
+        if is_configmap
+        else action.expected_effect,
+        result=result,
+        verification=verification,
         executed_at=action.executed_at,
         verified_at=action.verified_at,
         created_at=action.created_at,
@@ -364,15 +455,40 @@ def list_incident_actions(session: Session, incident_id: str) -> list[ActionOut]
     ]
 
 
+def _record_queue_request(
+    session: Session,
+    action: Action,
+    job: Job,
+    user: User,
+    event: str,
+    now: datetime | None,
+) -> None:
+    if action.action_id == "revert_configmap":
+        audit.record(
+            session,
+            actor="user",
+            actor_user_id=user.id,
+            event=event,
+            entity="action",
+            entity_id=str(action.id),
+            at=now,
+            payload={
+                "action_id": action.action_id,
+                "target": action.target,
+                "job_id": job.id,
+            },
+        )
+
+
 def queue_dry_run_action(
     session: Session,
     action_id: uuid.UUID | str,
     *,
     user: User,
     settings: Settings | None = None,
+    now: datetime | None = None,
 ) -> tuple[Action, Job]:
     """Queue a worker dry-run job for a ``proposed`` action. Does NOT commit."""
-    del user  # role checked by route dependency; executor records dry-run audit row
     settings = settings or get_settings()
     action = _lock_action(session, action_id)
     if action.status not in DRY_RUN_ALLOWED_STATUSES:
@@ -380,9 +496,12 @@ def queue_dry_run_action(
             action.status, "dry_run", DRY_RUN_ALLOWED_STATUSES
         )
 
-    policy_decision = _policy_decision(session, action)
+    policy_decision = action_policy_decision(session, action)
     if not policy_decision.allowed:
         raise PolicyDeniedError(policy_decision)
+
+    if action.action_id == "revert_configmap":
+        _refuse_if_reason_gone(session, action, attempted="dry_run", user=user, now=now)
 
     job = enqueue(
         session,
@@ -391,6 +510,7 @@ def queue_dry_run_action(
         dedupe_key=f"dry_run:{action.id}",
         max_attempts=settings.job_max_attempts,
     )
+    _record_queue_request(session, action, job, user, "action.dry_run_requested", now)
     return action, job
 
 
@@ -432,13 +552,19 @@ def approve_action(
             action.status, "approve", APPROVE_ALLOWED_STATUSES
         )
 
+    if action.action_id == "revert_configmap":
+        if typed_target != action.target:
+            raise ActionValidationError("Type the exact service name to approve.")
+        _configmap_preview(action)
+        if clean_reason:
+            clean_reason = redact(clean_reason).text
     if clean_target != action.target:
         raise ActionValidationError(
             f"typed_target {clean_target!r} does not match action target {action.target!r}"
         )
     _refuse_if_reason_gone(session, action, attempted="approve", user=user, now=now)
 
-    policy_decision = _policy_decision(session, action)
+    policy_decision = action_policy_decision(session, action)
     if not policy_decision.allowed:
         raise PolicyDeniedError(policy_decision)
 
@@ -534,6 +660,8 @@ def queue_execute_action(
         raise InvalidActionTransitionError(
             action.status, "execute", EXECUTE_ALLOWED_STATUSES
         )
+    if action.action_id == "revert_configmap":
+        _configmap_preview(action)
     _refuse_if_reason_gone(session, action, attempted="execute", user=user, now=now)
 
     stored_token = action.approval_token
@@ -575,6 +703,7 @@ def queue_execute_action(
         dedupe_key=f"execute:{action.id}",
         max_attempts=1,
     )
+    _record_queue_request(session, action, job, user, "action.execute_requested", now)
     events.publish(
         session,
         action.incident_id,
@@ -606,6 +735,8 @@ def _record_negative_decision(
         raise InvalidActionTransitionError(action.status, decision, allowed_statuses)
 
     previous_status = action.status
+    if action.action_id == "revert_configmap":
+        clean_reason = redact(clean_reason).text
     action.status = target_status
     action.approval_token = None
     action.approval_token_expires_at = None

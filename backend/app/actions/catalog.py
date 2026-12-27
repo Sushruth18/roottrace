@@ -95,7 +95,7 @@ ACTION_CATALOG: Mapping[str, ActionCatalogEntry] = MappingProxyType(
         "revert_configmap": ActionCatalogEntry(
             action_id="revert_configmap",
             description="Revert a service ConfigMap to its prior known-good values.",
-            supported=False,
+            supported=True,
             allowed_targets=CONFIGMAP_ALLOWED_TARGETS,
             configmap_names=CONFIGMAP_NAME_BY_TARGET,
             params_schema=MappingProxyType({}),

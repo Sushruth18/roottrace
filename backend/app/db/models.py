@@ -489,6 +489,7 @@ class Action(Base):
     # Execution attempt lease token and durable pre-rollout patch timestamp.
     lease_token: Mapped[str | None] = mapped_column(String(64))
     patch_sent_at: Mapped[datetime | None]
+    restart_sent_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = created_at()
 
 

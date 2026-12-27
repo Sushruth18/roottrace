@@ -5,7 +5,7 @@ import { ActionStatusBadge } from '@/components/actions/ActionStatusBadge'
 import { ApprovalDialog } from '@/components/actions/ApprovalDialog'
 import { DecisionForm } from '@/components/actions/DecisionForm'
 import { DecisionRecord } from '@/components/actions/DecisionRecord'
-import { DiffView, DryRunNotes } from '@/components/actions/DryRunPanel'
+import { ConfigMapIdentity, DiffView, DryRunNotes } from '@/components/actions/DryRunPanel'
 import { ProgressPanel } from '@/components/actions/ProgressPanel'
 import { ResultBand } from '@/components/actions/ResultBand'
 import { Part } from '@/components/incident/Part'
@@ -13,7 +13,7 @@ import { Band, StreetColumn } from '@/components/street/Band'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useAiTimes } from '@/lib/aiTextTimes'
-import { actionPhase, approvalExpiry, canBlock, canCancel, canRequestDryRun, dryRunReturned } from '@/lib/actionState'
+import { actionPhase, approvalExpiry, canBlock, canCancel, canRequestDryRun, configMapHold, dryRunReturned } from '@/lib/actionState'
 import { finalLine, notAllowedReason, reasonGoneSentence, serverBlockReason } from '@/lib/actionReason'
 import { actionBand } from '@/lib/actionSteps'
 import { fixPhrase } from '@/lib/actionStory'
@@ -66,7 +66,8 @@ export function ActionCard({
   const aiTimes = useAiTimes()
   const phase = actionPhase(action)
   const noun = actionNoun(action.action_id)
-  const name = `${capitalize(humanize(action.action_id))} on ${action.target}`
+  const configMap = action.action_id === 'revert_configmap'
+  const name = configMap ? 'Revert ConfigMap' : `${capitalize(humanize(action.action_id))} on ${action.target}`
   const titleId = `action-title-${action.id}`
 
   const cardRef = useRef<HTMLElement>(null)
@@ -99,7 +100,7 @@ export function ActionCard({
       ? (reasonGoneSentence(approveFlow.error) ?? reasonGoneSentence(refusal))
       : null
   // Nothing that takes the action further is offered while this is set. Cancel and Block are.
-  const held = goneNow ?? notAllowedReason(action)
+  const held = goneNow ?? notAllowedReason(action) ?? configMapHold(action)
   const blockReason = serverBlockReason(action)
   const dryRun = useDryRunRequest(action, held)
   const expiry = approvalExpiry(action, now, refusal?.code ?? null)
@@ -127,6 +128,7 @@ export function ActionCard({
       const result = await approveFlow
         .mutateAsync({
           actionId: action.id,
+          configMapHash: configMap ? openedHash : undefined,
           payload: { typed_target: typedTarget, reason: reason.trim() },
         })
         .catch(() => null)
@@ -192,7 +194,7 @@ export function ActionCard({
   useEffect(() => {
     if (decided && sentDecision.current) takeFocusIfLost(decisionTextRef.current)
   }, [decided])
-  const hasDiff = action.dry_run_diff !== null && !dryRun.refusal
+  const hasDiff = action.dry_run_diff != null && !dryRun.refusal
   const decisionRecord = (
     <DecisionRecord action={action} approvalExpired={expiry.expired} people={people} textRef={decisionTextRef} />
   )
@@ -240,10 +242,11 @@ export function ActionCard({
                 {fromRun}
               </p>
             ) : null}
-            <h2 className="type-street-heading wrap-anywhere">
-              {canBlock(action) ? `Suggested fix: ${fixPhrase(action) ?? name}` : capitalize(fixPhrase(action) ?? name)}
+            <h2 id={configMap ? titleId : undefined} className="type-street-heading wrap-anywhere">
+              {configMap ? name : canBlock(action) ? `Suggested fix: ${fixPhrase(action) ?? name}` : capitalize(fixPhrase(action) ?? name)}
             </h2>
             {badges}
+            {configMap ? <ConfigMapIdentity action={action} /> : null}
             <div className="flex flex-col gap-1 text-[18px] leading-normal">
               <p className="max-w-[44em] wrap-anywhere">
                 <span>Expected effect: </span>
@@ -371,30 +374,34 @@ export function ActionCard({
                   <p className="max-w-prose text-[17px] leading-normal wrap-anywhere">{effect}</p>
                 </Part>
               ) : null}
-              <Part title={name} titleId={titleId}>
-                <div className="flex flex-col gap-4">
-                  {ended ? badges : null}
-                  <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-base">
-                    <dt className="text-ink-muted">Target</dt>
-                    <dd translate="no" className="font-bold wrap-anywhere">
-                      {action.target}
-                    </dd>
-                    {params.length > 0 ? (
-                      params.map(([key, value]) => (
-                        <Fragment key={key}>
-                          <dt className="text-ink-muted">{key}</dt>
-                          <dd className="wrap-anywhere">{String(value)}</dd>
-                        </Fragment>
-                      ))
-                    ) : (
-                      <>
-                        <dt className="text-ink-muted">Parameters</dt>
-                        <dd>none</dd>
-                      </>
+              {!configMap || ended ? (
+                <Part title={name} titleId={titleId}>
+                  <div className="flex flex-col gap-4">
+                    {ended ? badges : null}
+                    {configMap ? <ConfigMapIdentity action={action} /> : (
+                      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-base">
+                        <dt className="text-ink-muted">Target</dt>
+                        <dd translate="no" className="font-bold wrap-anywhere">
+                          {action.target}
+                        </dd>
+                        {params.length > 0 ? (
+                          params.map(([key, value]) => (
+                            <Fragment key={key}>
+                              <dt className="text-ink-muted">{key}</dt>
+                              <dd className="wrap-anywhere">{String(value)}</dd>
+                            </Fragment>
+                          ))
+                        ) : (
+                          <>
+                            <dt className="text-ink-muted">Parameters</dt>
+                            <dd>none</dd>
+                          </>
+                        )}
+                      </dl>
                     )}
-                  </dl>
-                </div>
-              </Part>
+                  </div>
+                </Part>
+              ) : null}
               {decided ? null : decisionRecord}
             </div>
             {hasDiff || !canRequestDryRun(action) ? (

@@ -24,7 +24,7 @@ from sqlalchemy import case, func, null, select, update
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.core import events
+from app.core import audit, events
 from app.db.models import Action, Job
 from app.db.session import SessionFactory
 from app.workers.handlers import JobContext, Registry
@@ -62,6 +62,12 @@ def _fail_stale_executing_action(
         "code": code,
         "reason": reason,
     }
+    if action.action_id == "revert_configmap":
+        audit.record(
+            session, actor="system", event="action.execution_interrupted" if code == "worker_lost_lock" else "action.blocked",
+            entity="action", entity_id=str(action.id),
+            payload={"action_id": action.action_id, "target": action.target, "code": code},
+        )
     events.publish(
         session,
         action.incident_id,
@@ -240,7 +246,7 @@ def run_job(
         )
     except Exception as exc:  # any handler error is a job failure
         error = f"{type(exc).__name__}: {exc}".replace("\x00", "")[:MAX_ERROR_CHARS]
-        final = job.attempts >= job.max_attempts
+        final = job.attempts >= job.max_attempts or job.kind == "execute_action"
         logger.error(
             "job %s (%s) attempt %s/%s failed%s",
             job.id,
@@ -288,7 +294,7 @@ def recover_stale_jobs(
     A job that has already used all its attempts is failed instead, so one that
     kills its worker every time cannot loop forever.
     """
-    exhausted = Job.attempts >= Job.max_attempts
+    exhausted = (Job.attempts >= Job.max_attempts) | (Job.kind == "execute_action")
     with sessions.begin() as session:
         rows = session.execute(
             update(Job)

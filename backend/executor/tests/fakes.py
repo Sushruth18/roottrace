@@ -94,8 +94,135 @@ class FakeKube:
             replicaset("catalog-x", 9, old, uid="someone-else"),
         ]
         self._settle()
+        self.deployments: dict[str, dict[str, Any]] = {
+            "payment": self.deployment,
+            "order": {
+                "metadata": {
+                    "name": "order",
+                    "namespace": "shop",
+                    "uid": "dep-uid-order-1",
+                    "generation": 2,
+                    "annotations": {REVISION: "2"},
+                },
+                "spec": {
+                    "replicas": replicas,
+                    "revisionHistoryLimit": 10,
+                    "template": template("shoplite:order-1.4.0", "base order"),
+                },
+                "status": {
+                    "observedGeneration": 2,
+                    "replicas": replicas,
+                    "updatedReplicas": replicas,
+                    "availableReplicas": replicas,
+                },
+            },
+            "catalog": {
+                "metadata": {
+                    "name": "catalog",
+                    "namespace": "shop",
+                    "uid": "dep-uid-catalog-1",
+                    "generation": 2,
+                    "annotations": {REVISION: "2"},
+                },
+                "spec": {
+                    "replicas": replicas,
+                    "revisionHistoryLimit": 10,
+                    "template": template("shoplite:catalog-1.4.0", "base catalog"),
+                },
+                "status": {
+                    "observedGeneration": 2,
+                    "replicas": replicas,
+                    "updatedReplicas": replicas,
+                    "availableReplicas": replicas,
+                },
+            },
+            "inventory": {
+                "metadata": {
+                    "name": "inventory",
+                    "namespace": "shop",
+                    "uid": "dep-uid-inventory-1",
+                    "generation": 2,
+                    "annotations": {REVISION: "2"},
+                },
+                "spec": {
+                    "replicas": replicas,
+                    "revisionHistoryLimit": 10,
+                    "template": template("shoplite:inventory-1.4.0", "base inventory"),
+                },
+                "status": {
+                    "observedGeneration": 2,
+                    "replicas": replicas,
+                    "updatedReplicas": replicas,
+                    "availableReplicas": replicas,
+                },
+            },
+        }
+        self.configmaps: dict[str, dict[str, Any]] = {
+            "order-config": {
+                "metadata": {
+                    "name": "order-config",
+                    "namespace": "shop",
+                    "uid": "cm-uid-order-1",
+                    "resourceVersion": "42",
+                    "labels": {"app": "order"},
+                    "annotations": {},
+                },
+                "data": {
+                    "PAYMENT_TIMEOUT_MS": "40",
+                    "INVENTORY_TIMEOUT_MS": "1500",
+                    "LOG_LEVEL": "INFO",
+                    "PORT": "8000",
+                },
+            },
+            "catalog-config": {
+                "metadata": {
+                    "name": "catalog-config",
+                    "namespace": "shop",
+                    "uid": "cm-uid-catalog-1",
+                    "resourceVersion": "42",
+                    "labels": {"app": "catalog"},
+                    "annotations": {},
+                },
+                "data": {
+                    "DB_POOL_TIMEOUT_MS": "1000",
+                    "LOG_LEVEL": "INFO",
+                    "PORT": "8000",
+                },
+            },
+            "payment-config": {
+                "metadata": {
+                    "name": "payment-config",
+                    "namespace": "shop",
+                    "uid": "cm-uid-payment-1",
+                    "resourceVersion": "42",
+                    "labels": {"app": "payment"},
+                    "annotations": {},
+                },
+                "data": {
+                    "LOG_LEVEL": "INFO",
+                    "PORT": "8000",
+                },
+            },
+            "inventory-config": {
+                "metadata": {
+                    "name": "inventory-config",
+                    "namespace": "shop",
+                    "uid": "cm-uid-inventory-1",
+                    "resourceVersion": "42",
+                    "labels": {"app": "inventory"},
+                    "annotations": {},
+                },
+                "data": {
+                    "DB_POOL_TIMEOUT_MS": "1000",
+                    "LOG_LEVEL": "INFO",
+                    "PORT": "8000",
+                },
+            },
+        }
         self.patches: list[tuple[list[dict], bool]] = []  # (operations, dry_run)
+        self.configmap_patches: list[tuple[str, list[dict], bool]] = []
         self.reads = 0
+        self.configmap_reads = 0
         self.stuck = False  # the rollout never finishes
         self.deadline_exceeded = False
         self.on_patch = None  # called before a real patch is applied
@@ -116,7 +243,52 @@ class FakeKube:
     def get_deployment(self, namespace: str, name: str) -> dict:
         assert namespace == "shop"
         self.reads += 1
-        return copy.deepcopy(self.deployment)
+        if name == self.deployment["metadata"]["name"]:
+            return copy.deepcopy(self.deployment)
+        if name in self.deployments:
+            return copy.deepcopy(self.deployments[name])
+        raise K8sError(f"GET deployments/{name}: HTTP 404 NotFound", 404)
+
+    def get_configmap(self, namespace: str, name: str) -> dict:
+        assert namespace == "shop"
+        self.configmap_reads += 1
+        cm = self.configmaps.get(name)
+        if cm is None or cm["metadata"].get("namespace", "shop") != namespace:
+            raise K8sError(f"GET configmaps/{name}: HTTP 404 NotFound", 404)
+        return copy.deepcopy(cm)
+
+    def patch_configmap(
+        self, namespace: str, name: str, operations: list[dict], *, dry_run: bool
+    ) -> dict:
+        assert namespace == "shop"
+        cm = self.configmaps.get(name)
+        if cm is None or cm["metadata"].get("namespace", "shop") != namespace:
+            raise K8sError(f"PATCH configmaps/{name}: HTTP 404 NotFound", 404)
+        self.configmap_patches.append((name, copy.deepcopy(operations), dry_run))
+        result = copy.deepcopy(cm)
+        for op in operations:
+            segments = [
+                seg.replace("~1", "/").replace("~0", "~")
+                for seg in op["path"].lstrip("/").split("/")
+            ]
+            *parents, leaf = segments
+            node = result
+            for key in parents:
+                if leaf is None or key not in node:
+                    raise K8sError("missing path", 422)
+                node = node[key]
+            if op["op"] == "test":
+                if leaf not in node or node[leaf] != op["value"]:
+                    raise K8sError("test failed", 422)
+            elif op["op"] == "replace":
+                node[leaf] = copy.deepcopy(op["value"])
+            else:
+                raise AssertionError(f"unsupported op {op['op']!r}")
+        rv = result["metadata"].get("resourceVersion", "1")
+        result["metadata"]["resourceVersion"] = str(int(rv) + 1)
+        if not dry_run:
+            self.configmaps[name] = copy.deepcopy(result)
+        return copy.deepcopy(result)
 
     def list_replicasets(self, namespace: str) -> list[dict]:
         assert namespace == "shop"
@@ -126,11 +298,14 @@ class FakeKube:
         self, namespace: str, name: str, operations: list[dict], *, dry_run: bool
     ) -> dict:
         assert namespace == "shop"
+        target_dep = self.deployment if name == "payment" else self.deployments.get(name)
+        if target_dep is None:
+            raise K8sError(f"PATCH deployments/{name}: HTTP 404 NotFound", 404)
         self.patches.append((copy.deepcopy(operations), dry_run))
         if not dry_run and self.on_patch:
             hook, self.on_patch = self.on_patch, None
             hook(self)
-        result = copy.deepcopy(self.deployment)
+        result = copy.deepcopy(target_dep)
         for op in operations:
             *parents, leaf = op["path"].lstrip("/").split("/")
             node = result
@@ -144,24 +319,41 @@ class FakeKube:
                 node[leaf] = copy.deepcopy(op["value"])
         result["metadata"]["generation"] += 1
         if not dry_run:
-            self._roll(result)
+            self._roll(result, name=name)
         return copy.deepcopy(result)
 
-    def _roll(self, deployment: dict) -> None:
+    def _roll(self, deployment: dict, *, name: str = "payment") -> None:
         """What the controller does after a template change: a new ReplicaSet."""
         tmpl = deployment["spec"]["template"]
         suffix = hashlib.sha256(json.dumps(tmpl).encode()).hexdigest()[:6]
         revision = int(deployment["metadata"]["annotations"][REVISION]) + 1
         deployment["metadata"]["annotations"][REVISION] = str(revision)
-        self.deployment = deployment
-        self.replicasets.append(replicaset(f"payment-{suffix}", revision, tmpl))
-        self._settle()
-        if self.stuck:
-            self.deployment["status"]["availableReplicas"] = 0
-        if self.deadline_exceeded:
-            self.deployment["status"]["conditions"] = [
-                {"type": "Progressing", "reason": "ProgressDeadlineExceeded"}
-            ]
+        if name == "payment":
+            self.deployment = deployment
+        self.deployments[name] = deployment
+        self.replicasets.append(replicaset(f"{name}-{suffix}", revision, tmpl))
+        if name == "payment":
+            self._settle()
+            if self.stuck:
+                self.deployment["status"]["availableReplicas"] = 0
+            if self.deadline_exceeded:
+                self.deployment["status"]["conditions"] = [
+                    {"type": "Progressing", "reason": "ProgressDeadlineExceeded"}
+                ]
+        else:
+            replicas = deployment["spec"]["replicas"]
+            deployment["status"] = {
+                "observedGeneration": deployment["metadata"]["generation"],
+                "replicas": replicas,
+                "updatedReplicas": replicas,
+                "availableReplicas": replicas,
+            }
+            if self.stuck:
+                deployment["status"]["availableReplicas"] = 0
+            if self.deadline_exceeded:
+                deployment["status"]["conditions"] = [
+                    {"type": "Progressing", "reason": "ProgressDeadlineExceeded"}
+                ]
 
 
 class NoAnswer(FakeKube):

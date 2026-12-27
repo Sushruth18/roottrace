@@ -12,7 +12,7 @@ import logging
 import uuid
 from collections.abc import Sequence
 from datetime import timedelta
-from typing import Any
+from typing import Any, TypeGuard
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -111,9 +111,37 @@ def enqueue_verification(session: Session, action_id: uuid.UUID | str) -> Job:
 
 def request_for(session: Session, action: Action) -> VerifyRequest:
     diff = action.dry_run_diff or {}
+    expected = diff.get("expected") or {}
     first_alert_at = session.scalar(
         select(func.min(Alert.starts_at)).where(Alert.incident_id == action.incident_id)
     )
+    if action.action_id == "revert_configmap":
+        expected_values = {
+            c["key"]: c["to_value"]
+            for c in (expected.get("changes") or [])
+            if isinstance(c, dict) and "key" in c and "to_value" in c
+        }
+        action_res = action.result if isinstance(action.result, dict) else {}
+        return VerifyRequest(
+            action_id=str(action.id),
+            incident_id=action.incident_id,
+            deployment=action.target,
+            namespace=diff.get("namespace") or NAMESPACE,
+            executed_at=action.executed_at,
+            execute_outcome=action_res.get("outcome"),
+            to_images={},
+            services=services_to_check(action.target),
+            first_alert_at=first_alert_at,
+            action_type=action.action_id,
+            configmap=expected.get("configmap"),
+            expected_configmap_uid=expected.get("configmap_uid"),
+            expected_config_values=expected_values,
+            expected_deployment_uid=expected.get("deployment_uid"),
+            expected_deployment_generation=expected.get("deployment_generation"),
+            expected_deployment_revision=expected.get("deployment_revision"),
+            expected_restarted_at=action_res.get("restarted_at"),
+            expected_images=dict(action_res.get("images") or {}),
+        )
     return VerifyRequest(
         action_id=str(action.id),
         incident_id=action.incident_id,
@@ -121,9 +149,25 @@ def request_for(session: Session, action: Action) -> VerifyRequest:
         namespace=diff.get("namespace") or NAMESPACE,
         executed_at=action.executed_at,
         execute_outcome=(action.result or {}).get("outcome"),
-        to_images=(diff.get("expected") or {}).get("to_images") or {},
+        to_images=expected.get("to_images") or {},
         services=services_to_check(action.target),
         first_alert_at=first_alert_at,
+    )
+
+
+def _verifiable(action: Action | None) -> TypeGuard[Action]:
+    if action is None or action.status not in _VERIFIABLE:
+        return False
+    if action.action_id != "revert_configmap":
+        return True
+    # A late job must never replace an inspection outcome with a recovery result.
+    result = action.result or {}
+    return (
+        action.status == "executed"
+        and result.get("outcome") == "succeeded"
+        and result.get("configmap_restored") is True
+        and result.get("restart_confirmed") is True
+        and not result.get("needs_inspection")
     )
 
 
@@ -138,7 +182,7 @@ def run_verify_job(
     number = int(payload.get("check", 0))
     with sessions() as session:
         action = session.get(Action, action_id)
-        if action is None or action.status not in _VERIFIABLE:
+        if not _verifiable(action):
             logger.warning("verify %s: nothing to verify", action_id)
             return
         state = request = None
@@ -163,7 +207,12 @@ def _store(
 ) -> None:
     with sessions.begin() as session:
         action = session.get(Action, action_id, with_for_update=True)
-        if action is None or action.status not in _VERIFIABLE:
+        if not _verifiable(action):
+            return
+        if (
+            action.action_id == "revert_configmap"
+            and len((action.verification or {}).get("checks", [])) != number
+        ):
             return
         action.verification = state.model_dump(mode="json")
         if state.outcome is None:

@@ -5,7 +5,13 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class QueueActionRequest(BaseModel):
+    """Queue endpoints accept no client-supplied plan or parameters."""
+
+    model_config = ConfigDict(extra="forbid")
 
 
 class ApproveActionRequest(BaseModel):
@@ -41,6 +47,8 @@ class ActionOut(BaseModel):
     investigation_id: str | None
     action_id: str
     target: str
+    configmap: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    namespace: str | None = Field(default=None, exclude_if=lambda value: value is None)
     params: dict[str, Any]
     status: str
     risk: str

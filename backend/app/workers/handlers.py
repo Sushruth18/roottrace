@@ -21,10 +21,16 @@ from typing import Any
 
 from sqlalchemy import select, update
 
+from app.actions.configmap import (
+    ConfigMapResolutionError,
+    resolve_historical_configmap_change,
+)
 from app.actions.fencing import (
     Observation,
     ReasonGoneFenced,
+    action_configmap_patch_fence,
     action_patch_fence,
+    action_restart_fence,
     default_observe_action,
     is_fenced_error,
     is_observe_error,
@@ -33,13 +39,14 @@ from app.actions.hashing import compute_action_hash
 from app.actions.reason import (
     REASON_GONE_CODE,
     find_reason_gone,
+    reason_gone,
     record_refusal,
     service_changed,
     version_already_removed,
 )
 from app.ai.gemini_client import circuit_state
 from app.config import Settings, get_settings
-from app.core import events
+from app.core import audit, events
 from app.db.models import Action, Job
 from app.db.session import SessionFactory
 from app.ingest.alert_poller import AlertPoller
@@ -225,13 +232,61 @@ def dry_run_action_handler(
 
     def dry_run_action(ctx: JobContext) -> None:
         action_id = uuid.UUID(str(ctx.payload["action_id"]))
+        history = None
+        pre_gone = None
         with ctx.sessions() as session:
             action = session.get(Action, action_id)
             if action is None or action.status != "proposed":
                 return
+            is_configmap = action.action_id == "revert_configmap"
+            if is_configmap:
+                pre_gone = find_reason_gone(session, action)
+                if pre_gone is None:
+                    try:
+                        history = resolve_historical_configmap_change(session, action)
+                    except ConfigMapResolutionError:
+                        return
+
+        if is_configmap and pre_gone is not None:
+            with ctx.sessions.begin() as write_session:
+                locked = write_session.scalars(
+                    select(Action)
+                    .where(Action.id == action_id)
+                    .with_for_update()
+                ).one_or_none()
+                if locked is None or locked.status != "proposed":
+                    return
+                locked.status = "blocked"
+                locked.dry_run_diff = {
+                    "refused": pre_gone.rule,
+                    "reason": pre_gone.message,
+                }
+                locked.result = {
+                    "outcome": "refused",
+                    "code": REASON_GONE_CODE,
+                    "reason": pre_gone.message,
+                }
+                record_refusal(
+                    write_session,
+                    locked,
+                    pre_gone,
+                    attempted="dry_run",
+                    previous_status="proposed",
+                )
+                events.publish(
+                    write_session,
+                    locked.incident_id,
+                    events.ACTION_UPDATED,
+                    events.action_updated_payload(str(locked.id), locked.status),
+                )
+            return
 
         executor = (executor_factory or _default_executor)()
-        preview = executor.dry_run(action)
+        preview = (
+            executor.dry_run(action, history=history)
+            if is_configmap
+            else executor.dry_run(action)
+        )
 
         with ctx.sessions.begin() as session:
             locked = session.scalars(
@@ -240,26 +295,54 @@ def dry_run_action_handler(
             if locked is None or locked.status != "proposed":
                 return
             locked.dry_run_diff = preview.ui_diff()
-            gone = (
-                version_already_removed(session, locked, preview.expected)
-                or service_changed(session, locked)
-                if preview.ok
-                else None
-            )
-            if gone is not None:
-                locked.dry_run_diff = {"refused": gone.rule, "reason": gone.message}
-                record_refusal(
-                    session,
-                    locked,
-                    gone,
-                    attempted="dry_run",
-                    previous_status=locked.status,
+            if is_configmap:
+                gone = reason_gone(session, locked) if preview.ok else None
+                if gone is not None:
+                    locked.status = "blocked"
+                    locked.dry_run_diff = {
+                        "refused": gone.rule,
+                        "reason": gone.message,
+                    }
+                    locked.result = {
+                        "outcome": "refused",
+                        "code": REASON_GONE_CODE,
+                        "reason": gone.message,
+                    }
+                    record_refusal(
+                        session,
+                        locked,
+                        gone,
+                        attempted="dry_run",
+                        previous_status="proposed",
+                    )
+                elif preview.ok:
+                    locked.action_hash = preview.action_hash or compute_action_hash(
+                        locked
+                    )
+                    locked.status = "dry_run_done"
+            else:
+                gone = (
+                    version_already_removed(session, locked, preview.expected)
+                    or service_changed(session, locked)
+                    if preview.ok
+                    else None
                 )
-            elif preview.ok:
-                locked.action_hash = preview.action_hash or compute_action_hash(locked)
-                locked.status = "dry_run_done"
-            # On refusal, status remains "proposed" so approval is blocked while
-            # retry, block, and cancel remain available.
+                if gone is not None:
+                    locked.dry_run_diff = {"refused": gone.rule, "reason": gone.message}
+                    record_refusal(
+                        session,
+                        locked,
+                        gone,
+                        attempted="dry_run",
+                        previous_status=locked.status,
+                    )
+                elif preview.ok:
+                    locked.action_hash = preview.action_hash or compute_action_hash(
+                        locked
+                    )
+                    locked.status = "dry_run_done"
+            # On refusal, status remains "proposed" for rollback (or "blocked" when
+            # reason_gone blocked revert_configmap) so approval is refused.
             events.publish(
                 session,
                 locked.incident_id,
@@ -300,8 +383,8 @@ def _handle_fenced_execution(
             return
 
         locked.lease_token = None
-        if locked.patch_sent_at is None:
-            # Case A: still our lease and no PATCH committed -> safe refusal.
+        if locked.patch_sent_at is None and locked.restart_sent_at is None:
+            # Case A: still our lease and no PATCH intent committed -> safe refusal.
             locked.status = "failed"
             locked.result = {
                 "outcome": "refused",
@@ -313,7 +396,7 @@ def _handle_fenced_execution(
                 "reason": reason,
             }
         else:
-            # Case C: patch_sent_at already set -> do not mark failed/refused; reconcile.
+            # Case C: patch_sent_at or restart_sent_at already set -> do not mark failed/refused; reconcile.
             locked.result = {
                 "outcome": "indeterminate",
                 "code": "fenced_after_patch",
@@ -398,10 +481,33 @@ def execute_action_handler(
                     )
             return
 
-        fence = action_patch_fence(ctx.sessions, action_id, lease_token)
+        is_configmap = action.action_id == "revert_configmap"
+        job_kw = (
+            {
+                "job_id": ctx.job_id,
+                "worker_id": ctx.worker_id,
+                "attempt": ctx.attempt,
+            }
+            if ctx.worker_id and ctx.job_id > 0
+            else {}
+        )
+        fence = (
+            action_configmap_patch_fence(ctx.sessions, action_id, lease_token, **job_kw)
+            if is_configmap
+            else action_patch_fence(ctx.sessions, action_id, lease_token)
+        )
+        restart_fence = (
+            action_restart_fence(ctx.sessions, action_id, lease_token, **job_kw)
+            if is_configmap
+            else None
+        )
         executor = (executor_factory or _default_executor)()
         try:
-            result = executor.execute(action, token, fence=fence)
+            result = (
+                executor.execute(action, token, fence=fence, restart_fence=restart_fence)
+                if is_configmap
+                else executor.execute(action, token, fence=fence)
+            )
         except BaseException as exc:
             if is_fenced_error(exc):
                 _handle_fenced_execution(
@@ -427,9 +533,10 @@ def execute_action_handler(
                         locked.result = {
                             "outcome": "indeterminate",
                             "code": "execution_error",
-                            "reason": f"{type(exc).__name__}: {exc}".replace(
-                                "\x00", ""
-                            )[:500],
+                            "reason": (
+                                "Execution interrupted. Inspect the reconciliation result."
+                                if is_configmap else f"{type(exc).__name__}: {exc}".replace("\x00", "")[:500]
+                            ),
                         }
                         enqueue(
                             write_session,
@@ -493,7 +600,9 @@ def execute_action_handler(
             # what was approved). If the reason is gone, that is what to tell.
             gone = (
                 find_reason_gone(session, locked_action)
-                if outcome == "refused" and locked_action.patch_sent_at is None
+                if outcome == "refused"
+                and locked_action.patch_sent_at is None
+                and locked_action.restart_sent_at is None
                 else None
             )
             if gone is not None:
@@ -534,6 +643,160 @@ def execute_action_handler(
     return execute_action
 
 
+def _audit_reconciliation(session, action: Action) -> None:
+    """The worker decision, distinct from the executor's read-only observation."""
+    result = action.result or {}
+    audit.record(
+        session, actor="system", event="action.reconciled",
+        entity="action", entity_id=str(action.id),
+        payload={
+            "action_id": action.action_id, "target": action.target,
+            "new_status": action.status,
+            **{key: result.get(key) for key in (
+                "outcome", "code", "configmap_restored", "restart_confirmed", "needs_inspection"
+            )},
+        },
+    )
+
+
+def _reconcile_configmap_locked(
+    session: Any,
+    locked: Action,
+    *,
+    obs: Observation,
+    prior_code: str | None,
+    enqueue_verification: Callable[[Any, Any], Any],
+) -> None:
+    """Read-only reconciliation for two-step revert_configmap actions (cases A-L)."""
+    patch_sent = locked.patch_sent_at is not None
+    restart_sent = locked.restart_sent_at is not None
+    observed_at = obs.observed_at
+    cm_uid_ok = obs.configmap_uid_matches is True
+    cm_restored = cm_uid_ok and (obs.configmap_values_match is True)
+    cm_unchanged = cm_uid_ok and (obs.configmap_unchanged_prestate is True)
+    restarted = bool(obs.deployment_restarted_by_action)
+    current_restart = bool(obs.current)
+    rollout_complete = bool(obs.rollout_complete)
+
+    if not patch_sent and not restart_sent:
+        if cm_unchanged and not restarted:
+            locked.status = "failed"
+            locked.lease_token = None
+            locked.result = {
+                "outcome": "failed",
+                "needs_inspection": False,
+                "code": prior_code or "reconcile_not_sent",
+                "reconciled": True,
+                "configmap_restored": False,
+                "restart_confirmed": False,
+                "observed_at": observed_at.isoformat(),
+                "reason": "neither ConfigMap patch nor Deployment restart was sent",
+            }
+            return
+        locked.status = "failed"
+        locked.lease_token = None
+        locked.result = {
+            "outcome": "needs_inspection",
+            "needs_inspection": True,
+            "code": "reconcile_unexpected_cluster_state",
+            "reconciled": True,
+            "configmap_restored": cm_restored,
+            "restart_confirmed": restarted,
+            "configmap_rv": obs.configmap_rv,
+            "observed_at": observed_at.isoformat(),
+            "reason": "cluster state changed despite missing execution markers; manual inspection required",
+        }
+        return
+
+    if patch_sent and not restart_sent:
+        if cm_unchanged and not restarted:
+            locked.status = "failed"
+            locked.lease_token = None
+            locked.result = {
+                "outcome": "needs_inspection",
+                "needs_inspection": True,
+                "code": prior_code or "reconcile_patch_uncertain",
+                "reconciled": True,
+                "configmap_restored": False,
+                "restart_confirmed": False,
+                "configmap_rv": obs.configmap_rv,
+                "observed_at": observed_at.isoformat(),
+                "reason": "ConfigMap patch intent was recorded with uncertain outcome even though ConfigMap currently appears unchanged; manual inspection required",
+            }
+            return
+        if cm_restored and not restarted:
+            locked.status = "failed"
+            locked.lease_token = None
+            locked.result = {
+                "outcome": "needs_inspection",
+                "needs_inspection": True,
+                "code": "reconcile_partial_configmap_only",
+                "reconciled": True,
+                "configmap_restored": True,
+                "restart_confirmed": False,
+                "configmap_rv": obs.configmap_rv,
+                "observed_at": observed_at.isoformat(),
+                "reason": "ConfigMap was restored but Deployment restart was not sent; manual inspection required",
+            }
+            return
+        locked.status = "failed"
+        locked.lease_token = None
+        locked.result = {
+            "outcome": "needs_inspection",
+            "needs_inspection": True,
+            "code": prior_code or "reconcile_needs_inspection",
+            "reconciled": True,
+            "configmap_restored": cm_restored,
+            "restart_confirmed": restarted,
+            "configmap_rv": obs.configmap_rv,
+            "observed_at": observed_at.isoformat(),
+            "reason": "cluster state is inconsistent with recorded ConfigMap patch intent; manual inspection required",
+        }
+        return
+
+    if patch_sent and restart_sent and cm_restored and restarted and current_restart and rollout_complete:
+        locked.status = "executed"
+        locked.executed_at = observed_at
+        locked.lease_token = None
+        body: dict[str, Any] = {
+            "outcome": "succeeded",
+            "reconciled": True,
+            "configmap_restored": True,
+            "restart_confirmed": True,
+            "applied": True,
+            "current": True,
+            "rollout_complete": True,
+            "revision": obs.revision,
+            "images": dict(obs.images),
+            "restarted_at": obs.restarted_at,
+            "configmap_rv": obs.configmap_rv,
+            "observed_at": observed_at.isoformat(),
+        }
+        if prior_code == "worker_lost_lock":
+            body["prior_code"] = "worker_lost_lock"
+        locked.result = body
+        enqueue_verification(session, locked.id)
+        return
+
+    locked.status = "failed"
+    locked.lease_token = None
+    locked.result = {
+        "outcome": "needs_inspection",
+        "needs_inspection": True,
+        "code": prior_code or "reconcile_needs_inspection",
+        "reconciled": True,
+        "configmap_restored": cm_restored,
+        "restart_confirmed": restarted,
+        "applied": restarted,
+        "current": current_restart,
+        "rollout_complete": rollout_complete,
+        "revision": obs.revision,
+        "configmap_rv": obs.configmap_rv,
+        "observed_at": observed_at.isoformat(),
+        "reason": "cluster state does not cleanly confirm completed ConfigMap restoration and Deployment restart; manual inspection required",
+    }
+
+
 def reconcile_action_handler(
     settings: Settings,
     observer_fn: Callable[[Action], Observation] | None = None,
@@ -560,8 +823,14 @@ def reconcile_action_handler(
                     or prior_outcome in ("indeterminate", "unknown")
                 )
             )
+            if action.action_id == "revert_configmap" and (
+                (prior_result or {}).get("reconciled") or
+                (prior_status == "failed" and (prior_result or {}).get("needs_inspection"))
+            ):
+                return
             if not eligible or prior_lease is not None:
                 return
+            is_configmap = action.action_id == "revert_configmap"
             expected_to_images = dict(
                 ((action.dry_run_diff or {}).get("expected") or {}).get("to_images")
                 or {}
@@ -580,6 +849,7 @@ def reconcile_action_handler(
                 if (
                     locked is not None
                     and locked.status == prior_status
+                    and (not is_configmap or locked.result == prior_result)
                     and locked.lease_token is None
                 ):
                     preserved = (
@@ -596,6 +866,8 @@ def reconcile_action_handler(
                         locked.status = "failed"
                         preserved["needs_inspection"] = True
                     locked.result = preserved
+                    if is_configmap and locked.status == "failed" and preserved.get("needs_inspection"):
+                        _audit_reconciliation(session, locked)
                     events.publish(
                         session,
                         locked.incident_id,
@@ -626,6 +898,7 @@ def reconcile_action_handler(
                 locked.status != prior_status
                 or locked.lease_token is not None
                 or (prior_status == "failed" and locked_code != prior_code)
+                or (is_configmap and locked.result != prior_result)
             ):
                 logger.warning(
                     "reconcile_action %s skipped due to concurrent state change (%s)",
@@ -634,7 +907,16 @@ def reconcile_action_handler(
                 )
                 return
 
-            if applied and current and images_match and rollout_complete:
+            if is_configmap:
+                _reconcile_configmap_locked(
+                    session,
+                    locked,
+                    obs=obs,
+                    prior_code=prior_code,
+                    enqueue_verification=enqueue_verification,
+                )
+                _audit_reconciliation(session, locked)
+            elif applied and current and images_match and rollout_complete:
                 locked.status = "executed"
                 locked.executed_at = observed_at
                 locked.lease_token = None

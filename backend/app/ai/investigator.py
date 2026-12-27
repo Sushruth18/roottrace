@@ -24,6 +24,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
+from app.actions.policy import verifier_policy_adapter
 from app.ai import faults
 from app.ai.evidence_pack import EvidencePack, build_pack
 from app.ai.gemini_client import RETRYABLE_HTTP, GeminiClient
@@ -586,7 +587,13 @@ def investigate(
     report_step("verifying", note)
     if answer.fallback:
         data_gaps = [*data_gaps, "answered by the fallback model"]
-    verified = verify(answer.result, pack, rca, scoring_start=baseline.scoring_start)
+    verified = verify(
+        answer.result,
+        pack,
+        rca,
+        scoring_start=baseline.scoring_start,
+        policy=verifier_policy_adapter(),
+    )
     dropped_unique = len(cited_evidence_ids(answer.result) - pack.index.keys())
     original_ranks = sorted(h.rank for h in answer.result.hypotheses)
     _store_result(

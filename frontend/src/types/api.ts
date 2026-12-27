@@ -330,6 +330,10 @@ export interface ApprovalOut {
 
 /** What the executor reports (actions.result). Absent for block and cancel. */
 export interface ActionResult {
+  configmap_restored?: boolean | null
+  restart_confirmed?: boolean | null
+  needs_inspection?: boolean
+  reconciled?: boolean
   outcome: string
   code?: string | null
   reason?: string | null
@@ -356,7 +360,7 @@ export interface VerificationSample {
   service: string
   err_ratio: number | null
   p95_s: number | null
-  alerts: string[]
+  alerts: string[] | null
 }
 
 export interface VerificationCheck {
@@ -387,7 +391,15 @@ export interface ActionVerification {
   hypothesis_status?: string | null
 }
 
+export interface ConfigMapKeyChange {
+  key: string
+  current_value: string
+  restored_value: string
+}
+
 export interface ActionRecord {
+  configmap?: string | null
+  namespace?: string | null
   id: string
   incident_id: string
   hypothesis_id: string | null

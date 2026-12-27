@@ -11,10 +11,23 @@ from app.telemetry.models import SERVICES
 
 def test_prompt_file_matches_version_and_comment_is_stripped():
     assert prompting.PROMPT.name == f"{prompting.PROMPT_VERSION}.md"
-    assert prompting.PROMPT_VERSION == "investigate_v3"
+    assert prompting.PROMPT_VERSION == "investigate_v4"
     text = prompting.load_prompt()
     assert text.startswith("You are an incident investigator")
     assert "<!--" not in text and "-->" not in text
+
+
+def test_v4_guides_revert_configmap_vs_rollback_safely():
+    text = prompting.load_prompt()
+    lines = text.splitlines()
+    (rule7,) = [x for x in lines if x.startswith("7. ")]
+    assert "rollback_deployment" in rule7
+    assert "revert_configmap" in rule7
+    assert "ConfigMap" in rule7
+    assert "human approval" in rule7
+    assert prompting.payload_problems(text, prompting.CONTENTS_PREFIX + "{}") == []
+    for word in SERVICES:
+        assert not re.search(rf"\b{word}\b", rule7, re.IGNORECASE), word
 
 
 def categories_block(text: str) -> str:

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { CheckIcon, CircleIcon } from 'lucide-react'
 
-import { DiffView } from '@/components/actions/DryRunPanel'
+import { ConfigMapIdentity, DiffView } from '@/components/actions/DryRunPanel'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -105,8 +105,9 @@ export function ApprovalDialog({
             {gone ? 'Not approved' : `Approve ${noun}`}
           </DialogTitle>
           <DialogDescription role={gone ? 'alert' : undefined} className={cn('text-[17px] leading-normal text-inherit', gone && 'font-bold wrap-anywhere')}>
-            {gone ??
-              'This approves the exact action below and starts it straight away. The approval is a signed token bound to the dry-run result; the executor accepts nothing else.'}
+            {gone ?? (action.action_id === 'revert_configmap'
+              ? 'Approving starts the action immediately. It will restore the displayed values, restart the Deployment and verify recovery.'
+              : 'This approves the exact action below and starts it straight away. The approval is a signed token bound to the dry-run result; the executor accepts nothing else.')}
           </DialogDescription>
         </DialogHeader>
         {open && gone ? (
@@ -153,7 +154,8 @@ function ApprovalForm({
   const conditions = approvalConditions({ action, openedHash, typedTarget, reason })
   const ready = canApprove(conditions)
   const missing = conditions.filter((c) => !c.met)
-  const params = Object.entries(action.params ?? {})
+  const configMap = action.action_id === 'revert_configmap'
+  const params = configMap ? [] : Object.entries(action.params ?? {})
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -165,8 +167,9 @@ function ApprovalForm({
     <form onSubmit={submit} className="grid grid-cols-1 gap-6 px-7 pt-6 pb-7 max-sm:px-5">
       <section className="grid gap-3" aria-label="Action to approve">
         <p className="type-street-part wrap-anywhere">
-          {capitalize(humanize(action.action_id))} on {action.target}
+          {configMap ? 'Revert ConfigMap' : `${capitalize(humanize(action.action_id))} on ${action.target}`}
         </p>
+        {configMap ? <ConfigMapIdentity action={action} /> : null}
         <p>
           {capitalize(action.risk)} risk
           {params.length > 0
@@ -177,7 +180,9 @@ function ApprovalForm({
       </section>
 
       <div className="grid gap-2">
-        <Label className="text-[17px]" htmlFor={`approve-target-${action.id}`}>Type the target name to confirm</Label>
+        <Label className="text-[17px]" htmlFor={`approve-target-${action.id}`}>
+          {configMap ? `Type the service name “${action.target}” to confirm` : 'Type the target name to confirm'}
+        </Label>
         <Input
           id={`approve-target-${action.id}`}
           className="h-11.5 rounded-chip border-2 font-mono text-[17px]"

@@ -1,4 +1,3 @@
-import { hypothesisPolicyRefusal } from '@/lib/actionPolicy'
 import { ApiError } from '@/lib/apiError'
 import {
   ensureFirstMockRun,
@@ -10,12 +9,22 @@ import {
   type MockRunStepHook,
 } from '@/mocks/runPlayer'
 import { inboxMockAlerts, inboxMockIncidents } from '@/mocks/inboxMock'
+import { inboxStart, playInbox } from '@/mocks/inboxScenarios'
+import {
+  policyRefusal,
+  REASON_GONE_CODE,
+  reasonGone,
+  serverFields,
+  VERSION_REMOVED_RULE,
+  versionAlreadyRemoved,
+  type MockWorld,
+} from '@/mocks/actionRules'
+import { DRY_RUN_HASH, dryRunDiff, freshHypotheses, reasonStart, rejected } from '@/mocks/reasonScenarios'
 import { applyAuditScenario, auditScenario, validateAuditQuery } from '@/mocks/auditScenarios'
 import {
   computeMockAuditHash,
   GENESIS_AUDIT_HASH,
   s7AuditLog,
-  s7EvalResults,
   s7EvidenceItems,
   s7IncidentSummary,
   s7Investigation,
@@ -35,7 +44,6 @@ import type {
   AuditLogFilters,
   AuditVerifyResult,
   CitationVerification,
-  EvalResults,
   EvidenceFilters,
   EvidenceItem,
   HypothesisReviewPayload,
@@ -66,16 +74,33 @@ const SEVERITY_RANK: Record<AlertSeverity, number> = {
 }
 
 // Newest first, as the server sends them. The S7 incident is the oldest.
-let incidentsState: IncidentSummary[] = [
-  ...inboxMockIncidents.map((inc) => ({ ...inc, services: [...inc.services] })),
-  { ...s7IncidentSummary, services: [...s7IncidentSummary.services] },
-]
-let alertsState: Alert[] = [...inboxMockAlerts, ...s7PackAlerts].map((a) => ({ ...a }))
-const investigationsById = new Map<string, Investigation>([[s7Investigation.id, s7Investigation]])
-const evidenceByKey = new Map<string, EvidenceItem>(
-  s7EvidenceItems.map((item) => [`${item.investigation_id}:${item.id}`, item]),
+const start = inboxStart({
+  incidents: [...inboxMockIncidents, s7IncidentSummary].map((inc) => ({ ...inc, services: [...inc.services] })),
+  alerts: [...inboxMockAlerts, ...s7PackAlerts].map((a) => ({ ...a })),
+})
+const reasons = reasonStart(auditScenario())
+let incidentsState: IncidentSummary[] = start.incidents.map((inc) =>
+  reasons.incidentResolved && inc.id === s7IncidentSummary.id ? { ...inc, status: 'resolved' } : inc,
 )
-let actionsState: ActionRecord[] = [{ ...s7ProposedAction, params: { ...s7ProposedAction.params } }]
+let alertsState: Alert[] = start.alerts.map((alert) =>
+  reasons.incidentResolved && alert.incident_id === s7IncidentSummary.id
+    ? { ...alert, status: 'resolved', ends_at: alert.ends_at ?? '2026-11-30T10:25:00Z' }
+    : alert,
+)
+
+/** Moves the lists on to now, when the scenario in the URL changes them over time (inboxScenarios.ts). */
+function catchUp() {
+  const now = playInbox({ incidents: incidentsState, alerts: alertsState })
+  incidentsState = now.incidents
+  alertsState = now.alerts
+}
+const investigationsById = new Map<string, Investigation>(reasons.investigations.map((inv) => [inv.id, inv]))
+const evidenceByKey = new Map<string, EvidenceItem>(
+  reasons.investigations.flatMap((inv) =>
+    s7EvidenceItems.map((item) => [`${inv.id}:${item.id}`, { ...item, investigation_id: inv.id }] as const),
+  ),
+)
+let actionsState: ActionRecord[] = reasons.actions
 /**
  * The seed log ends with the first investigation's own record (investigation.started to action.proposed).
  * When that run plays out now, the log holds it at the moments it plays instead (recordRunStep): the seed
@@ -127,6 +152,7 @@ function maxSeverity(a: AlertSeverity, b: AlertSeverity): AlertSeverity {
 }
 
 export async function mockListIncidents(status?: IncidentStatus): Promise<IncidentSummary[]> {
+  catchUp()
   const rows = status
     ? incidentsState.filter((inc) => inc.status === status)
     : incidentsState
@@ -161,9 +187,9 @@ function shown(inv: Investigation): Investigation {
   }
 }
 
-/** An action stays once proposed: none only before the first scripted run has produced an answer. */
-function firstAnswerExists(): boolean {
-  const run = mockRunState(s7Investigation.id)
+/** An action is there once its own run has produced an answer: at once, unless a scripted run is playing. */
+function answerExists(investigationId: string | null): boolean {
+  const run = investigationId === null ? null : mockRunState(investigationId)
   return run === null || run.status === 'done'
 }
 
@@ -246,6 +272,7 @@ function incidentStatus(incident: IncidentSummary, latest: Investigation | null)
 }
 
 export async function mockGetIncident(id: string): Promise<IncidentDetail> {
+  catchUp()
   const incident = incidentsState.find((inc) => inc.id === id)
   if (!incident) {
     throw new Error(`Incident ${id} not found`)
@@ -370,6 +397,7 @@ export async function mockListLlmCalls(investigationId: string): Promise<LlmCall
 }
 
 export async function mockListAlerts(params?: ListAlertsParams): Promise<Alert[]> {
+  catchUp()
   let rows = alertsState
   if (params?.status) {
     rows = rows.filter((a) => a.status === params.status)
@@ -382,6 +410,7 @@ export async function mockListAlerts(params?: ListAlertsParams): Promise<Alert[]
   }
   return [...rows]
     .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))
+    .slice(0, params?.limit ?? 100)
     .map((a) => ({ ...a }))
 }
 
@@ -445,6 +474,7 @@ export async function mockPostAlert(payload: NewAlert): Promise<PostAlertRespons
 }
 
 export async function mockGetStats(): Promise<InboxStats> {
+  catchUp()
   const openIncidents = incidentsState.filter((inc) => inc.status !== 'resolved').length
   // As the backend does: alerts received in the last hour, and the incidents those alerts belong to.
   const hourAgo = Date.now() - 3_600_000
@@ -485,8 +515,22 @@ export async function mockRerunInvestigation(
       finished_at: nowIso,
       created_at: nowIso,
       status: 'done',
+      // A new run knows nothing of what a person decided about the last one.
+      hypotheses: incidentId === s7IncidentSummary.id ? freshHypotheses(nextId) : existing.hypotheses,
     }
     investigationsById.set(nextId, cloned)
+    if (incidentId === s7IncidentSummary.id) {
+      actionsState = [
+        ...actionsState,
+        {
+          ...s7ProposedAction,
+          id: `ACT-${String(actionsState.length + 1).padStart(4, '0')}`,
+          investigation_id: nextId,
+          hypothesis_id: cloned.hypotheses[0].id,
+          created_at: nowIso,
+        },
+      ]
+    }
     for (const evId of cloned.evidence_ids) {
       const sourceItem = evidenceByKey.get(`${existing.id}:${evId}`)
       if (sourceItem) {
@@ -657,6 +701,7 @@ export async function mockReviewHypothesis(
 //   expired-approval  the approval lasts EXPIRING_APPROVAL_MS; until then a start is refused as unavailable
 //                     (nothing is spent), after it as approval_token_expired;
 //   silent-verify     the action is executed and verification never reports.
+// Actions whose reason is gone, and the ?mock= states to see them, are in reasonScenarios.ts.
 // Every other value, with or without ?mock= (run, audit-long and the rest), ends in verified
 // (see scenarioEndings.test.ts).
 
@@ -736,29 +781,58 @@ function newApproval(
   }
 }
 
-export async function mockListActions(incidentId: string): Promise<ActionRecord[]> {
-  if (Date.now() < networkDownUntil) throw new TypeError('Failed to fetch')
-  // An action is proposed from an answer: none before a scripted run has produced one.
-  if (!firstAnswerExists()) return []
-  return actionsState
-    .filter((a) => a.incident_id === incidentId)
-    .map((a) => ({ ...a, params: { ...a.params } }))
+/** What the server's rules read (actionRules.ts): the incident's runs as they stand now, and every action. */
+function worldOf(incidentId: string): MockWorld {
+  return {
+    investigations: Array.from(investigationsById.values())
+      .filter((inv) => inv.incident_id === incidentId)
+      .map(shown),
+    actions: actionsState,
+    incidentResolved: incidentsState.some((inc) => inc.id === incidentId && inc.status === 'resolved'),
+  }
 }
 
-/**
- * Like evaluate_policy in queue_dry_run_action and approve_action: a hypothesis a person rejected (or corrected
- * to another service, or one the evidence does not support) gets its action neither a dry-run nor an approval.
- * The action's status stays as it is.
- */
+/** An action as every response has it, with the server's three read-only fields (_serialize_action_row). */
+const actionOut = (action: ActionRecord): ActionRecord => ({
+  ...action,
+  params: { ...action.params },
+  ...serverFields(action, worldOf(action.incident_id)),
+})
+
+export async function mockListActions(incidentId: string): Promise<ActionRecord[]> {
+  if (Date.now() < networkDownUntil) throw new TypeError('Failed to fetch')
+  return actionsState
+    .filter((a) => a.incident_id === incidentId && answerExists(a.investigation_id))
+    .map(actionOut)
+}
+
+/** Like evaluate_policy in queue_dry_run_action: 409, and the action's status stays as it is. */
 function refuseByPolicy(action: ActionRecord) {
-  if (!action.hypothesis_id) return
-  let hypothesis: Investigation['hypotheses'][number] | undefined
-  for (const inv of investigationsById.values()) {
-    hypothesis = inv.hypotheses.find((h) => h.id === action.hypothesis_id) ?? hypothesis
-  }
-  if (!hypothesis) return
-  const reason = hypothesisPolicyRefusal(hypothesis, action.target)
+  const reason = policyRefusal(action, worldOf(action.incident_id).investigations)
   if (reason) throw new ApiError(409, reason, 'policy_denied')
+}
+
+/** Like _refuse_if_reason_gone in actions/service.py: blocks the action, records it, and answers 409. */
+function refuseIfReasonGone(action: ActionRecord, attempted: 'approve' | 'execute') {
+  if (mockScenario() === `gone-on-${attempted}`) {
+    // Someone else's rejection lands as this request arrives.
+    for (const [id, inv] of investigationsById.entries()) {
+      const hypotheses = inv.hypotheses.map((h) => (h.id === action.hypothesis_id ? rejected(h) : h))
+      investigationsById.set(id, { ...inv, hypotheses })
+    }
+  }
+  const reason = reasonGone(action, worldOf(action.incident_id))
+  if (reason === null) return
+  patchAction(action.id, { status: 'blocked', result: { outcome: 'refused', code: REASON_GONE_CODE, reason } })
+  appendAudit('system', 'action.blocked', 'action', action.id, {
+    action_id: action.action_id,
+    target: action.target,
+    attempted,
+    reason,
+    previous_status: action.status,
+    new_status: 'blocked',
+  }, MOCK_USER_ID)
+  throw new ApiError(409, reason, REASON_GONE_CODE)
 }
 
 export async function mockDryRunAction(actionId: string): Promise<ActionRecord> {
@@ -770,35 +844,27 @@ export async function mockDryRunAction(actionId: string): Promise<ActionRecord> 
   appendAudit('user', 'action.dry_run_requested', 'action', actionId, { incident_id: current.incident_id }, MOCK_USER_ID)
   // 202: the worker answers later, and the status moves then.
   setTimeout(() => {
-    patchAction(actionId, {
-      status: 'dry_run_done',
-      action_hash: 'e5bc2c693570bdbc99cbca555d8174da872458ad35975e0adc9a9cb000f8f191',
-      dry_run_diff: {
-        resource: 'Deployment/payment',
-        namespace: 'shop',
-        from_revision: 28,
-        to_revision: 27,
-        replicas: 2,
-        dry_run_server_side: 'passed',
-        warnings: [],
-        changes: [
-          '- image (payment): shoplite:payment-1.5.0',
-          '+ image (payment): shoplite:payment-1.4.0',
-          `- annotation roottrace.io/action-id: 36bad4e1-e271-463d-8e6a-acd1642cd62b`,
-          `+ annotation roottrace.io/action-id: ${actionId}`,
-          '  replicas: 2 (unchanged)',
-        ],
-        expected: {
-          from_revision: 28,
-          to_revision: 27,
-          from_images: { payment: 'shoplite:payment-1.5.0' },
-          to_images: { payment: 'shoplite:payment-1.4.0' },
-        },
-      },
-    })
+    const done = actionsState.some((a) => a.id !== actionId && a.target === current.target && a.executed_at)
+    const diff = dryRunDiff(actionId, done)
+    // As the worker does (dry_run_action_handler): the action stays proposed, with the reason in its result.
+    const reason = versionAlreadyRemoved(current, diff, actionsState)
+    if (reason) {
+      patchAction(actionId, { dry_run_diff: { refused: VERSION_REMOVED_RULE, reason } })
+      appendAudit('system', 'action.blocked', 'action', actionId, {
+        action_id: current.action_id,
+        target: current.target,
+        attempted: 'dry_run',
+        rule: VERSION_REMOVED_RULE,
+        reason,
+        previous_status: 'proposed',
+        new_status: 'proposed',
+      })
+      return
+    }
+    patchAction(actionId, { status: 'dry_run_done', action_hash: DRY_RUN_HASH, dry_run_diff: diff })
     appendAudit('executor', 'action.dry_run', 'action', actionId, { outcome: 'ok' })
   }, DRY_RUN_MS)
-  return { ...current }
+  return actionOut(current)
 }
 
 export async function mockApproveAction(
@@ -817,13 +883,14 @@ export async function mockApproveAction(
       'validation_error',
     )
   }
+  refuseIfReasonGone(current, 'approve')
   refuseByPolicy(current)
   if (mockScenario() === 'refuse') {
     throw new ApiError(409, "action 'rollback_deployment' on 'payment' is refused by policy", 'policy_denied')
   }
   const approval = newApproval(actionId, 'approve', payload.reason.trim() || null, payload.typed_target, current.action_hash)
   appendAudit('user', 'action.approved', 'action', actionId, { incident_id: current.incident_id, action_hash: current.action_hash }, MOCK_USER_ID)
-  return { ...patchAction(actionId, { status: 'approved', latest_approval: approval }) }
+  return actionOut(patchAction(actionId, { status: 'approved', latest_approval: approval }))
 }
 
 export async function mockExecuteAction(actionId: string): Promise<ActionRecord> {
@@ -831,6 +898,7 @@ export async function mockExecuteAction(actionId: string): Promise<ActionRecord>
   if (current.status !== 'approved') {
     throw invalidTransition(current.status, 'execute', ['approved'])
   }
+  refuseIfReasonGone(current, 'execute')
   if (mockScenario() === 'refuse-execute') {
     throw new ApiError(409, 'stored approval token has expired', 'approval_token_expired')
   }
@@ -849,7 +917,7 @@ export async function mockExecuteAction(actionId: string): Promise<ActionRecord>
   const queued = patchAction(actionId, { status: 'executing' })
   setTimeout(() => finishExecution(actionId, scenario), EXECUTE_MS)
   if (scenario === 'lost-execute') throw new TypeError('Failed to fetch')
-  return { ...queued }
+  return actionOut(queued)
 }
 
 function finishExecution(actionId: string, scenario: string) {
@@ -1063,12 +1131,12 @@ export async function mockDecideAction(
   }
   const approval = newApproval(actionId, payload.decision, reason, null, current.action_hash)
   appendAudit('user', `action.${payload.decision === 'block' ? 'blocked' : 'cancelled'}`, 'action', actionId, { incident_id: current.incident_id }, MOCK_USER_ID)
-  return {
-    ...patchAction(actionId, {
+  return actionOut(
+    patchAction(actionId, {
       status: payload.decision === 'block' ? 'blocked' : 'cancelled',
       latest_approval: approval,
     }),
-  }
+  )
 }
 
 /** Like GET /api/audit: newest first, exact actor and entity, before_id paging, 422 on a bad query. */
@@ -1117,8 +1185,4 @@ export async function mockVerifyAuditChain(): Promise<AuditVerifyResult> {
     expectedPrev = entry.hash
   }
   return { valid: true, checked_entries: checked, broken_at_id: null }
-}
-
-export async function mockGetEvalResults(): Promise<EvalResults> {
-  return s7EvalResults
 }

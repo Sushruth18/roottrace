@@ -3,10 +3,8 @@
 import re
 
 import pytest
-from helpers import ANSWER, T0, entry
-from systems import Context, Job
-from systems import b1_rawlog as b1
-
+import score
+import synthetic as syn
 from app.ai import redaction
 from app.ai.canaries import (
     CANARIES,
@@ -18,12 +16,65 @@ from app.ai.canaries import (
 from app.ai.evidence_pack import estimate_tokens
 from app.ai.llm_calls import InMemorySink
 from app.ai.pack_inputs import AlertInfo
-from app.ai.prompting import payload_problems
+from app.ai.prompting import PROMPT, load_prompt, payload_problems
 from app.ai.schemas import InvestigationResult
+from helpers import ANSWER, T0, entry
+from systems import Context, Job
+from systems import b1_rawlog as b1
 
 ALERT = AlertInfo(
     name="HighErrorRate", service="order", severity="critical", first_fired_at=T0
 )
+
+
+def categories_block(text):
+    return next(p for p in text.split("\n\n") if p.startswith("What each fault_"))
+
+
+def second_rule(text):
+    (rule,) = [x for x in text.splitlines() if "add a second hypothesis" in x]
+    return rule
+
+
+# Every difference allowed in the text that both prompts share (the rule about a second
+# hypothesis and the category block): (start of the line in RT's, RT's words, B1's words).
+ALLOWED_DIFFERENCES = [
+    ("19. If another service", "19. ", "14. "),  # its number in each list of rules
+    ("19. If another service", "own items", "own log lines"),  # what each one reads
+    # B1 is given no change history, so it must not be told to look for a change.
+    (
+        "- deployment_regression:",
+        " It needs a change item for that service.",
+        "",
+    ),
+]
+
+
+def shared_text(prompt):
+    return [second_rule(prompt), *categories_block(prompt).splitlines()]
+
+
+def test_the_shared_text_differs_only_where_allowed():
+    rt, raw = (shared_text(load_prompt(p)) for p in (PROMPT, b1.PROMPT_PATH))
+    expected = list(rt)
+    for start, rt_words, b1_words in ALLOWED_DIFFERENCES:
+        (n,) = [i for i, line in enumerate(rt) if line.startswith(start)]
+        assert expected[n].count(rt_words) == 1
+        expected[n] = expected[n].replace(rt_words, b1_words)
+    assert raw == expected
+
+
+def test_no_category_line_asks_b1_for_evidence_it_is_not_given():
+    block = categories_block(load_prompt(b1.PROMPT_PATH))
+    assert not re.search(r"\b(items?|pod_status|traces?|metrics?)\b", block)
+
+
+def test_nothing_else_differs_from_the_prompt_that_eval_v1_used():
+    assert b1.PROMPT_VERSION == "b1_rawlog_v2"
+    text = load_prompt(b1.PROMPT_PATH)
+    v1 = load_prompt(b1.PROMPT_PATH.with_name("b1_rawlog_v1.md"))
+    rest = text.replace(categories_block(text) + "\n\n", "")
+    assert rest.replace(second_rule(text) + "\n", "") == v1
 
 
 def lines_of(prompt):
@@ -82,7 +133,7 @@ def test_no_lines():
 def test_the_instruction_is_generic_and_clean():
     system = b1.build_prompt({}, [ALERT]).system
     assert payload_problems(system, "") == []
-    assert "b1_rawlog_v1" not in system  # the comment is stripped
+    assert b1.PROMPT_VERSION not in system  # the comment is stripped
     assert not re.search(r"\d\.\d\.\d|E-[MLTKCV]-", system)
 
 
@@ -185,3 +236,50 @@ def test_citations_are_unverified_and_flagged_when_the_line_is_not_there(cited, 
     assert hypothesis.status == "not_verified"
     assert hypothesis.confidence.score == 0.6
     assert hypothesis.confidence.source == "model label, not computed"
+
+
+def test_two_hypotheses_are_recorded_and_scored(tmp_path):
+    def said(rank, service, category, against):
+        return {
+            **ANSWER["hypotheses"][0],
+            "rank": rank,
+            "suspected_service": service,
+            "fault_category": category,
+            "supporting_evidence": [{"evidence_id": "B-1", "claim": "for"}],
+            "contradicting_evidence": [
+                {"evidence_id": i, "claim": "no"} for i in against
+            ],
+        }
+
+    body = {
+        **ANSWER,
+        "hypotheses": [  # the right answer is the second one
+            said(2, "payment", "network_latency", ["B-2"]),
+            said(1, "order", "cpu_saturation", []),
+        ],
+    }
+    fields = b1.answered_fields(
+        InvestigationResult.model_validate(body), {"B-1": "one", "B-2": "two"}
+    )
+    assert [(h.rank, h.service) for h in fields["hypotheses"]] == [
+        (1, "order"),
+        (2, "payment"),
+    ]
+    assert [(c.hypothesis_rank, c.id, c.role) for c in fields["citations"]] == [
+        (1, "B-1", "supports"),
+        (2, "B-1", "supports"),
+        (2, "B-2", "contradicts"),
+    ]
+
+    # Through an answer file and the scorer.
+    answers = [
+        a
+        for a in syn.default_answers()
+        if (a.run_id, a.system) != (syn.S4_SECOND, "B1")
+    ]
+    answers.append(syn.answer(syn.S4_SECOND, "B1", **fields))
+    world = syn.build(tmp_path, answers=answers)
+    scores = score.score_all(world.answers, world.truth, **world.kwargs())
+    (row,) = [r for r in scores.rows if (r.run_id, r.system) == (syn.S4_SECOND, "B1")]
+    assert row.answer["service"] == "order"  # rank 1 decides M1
+    assert (row.correct_top1, row.correct_service, row.in_top3) == (False, False, True)

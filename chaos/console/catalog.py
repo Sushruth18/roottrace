@@ -52,6 +52,15 @@ FAULTS: list[dict] = [
         "lasts_s": None,
     },
     {
+        "id": "S8", "scenario": "S8", "target": "order",
+        "title": "order Deployment timeout 40 ms",
+        "description": "Override PAYMENT_TIMEOUT_MS=40 on the order Deployment "
+                       "(order-config ConfigMap unchanged).",
+        "symptom": "Payment timeouts may cause order failures and gateway 5xx responses. "
+                   "Rolling back the order Deployment restores its previous configuration.",
+        "lasts_s": None,
+    },
+    {
         "id": CATALOG_ROLLOUT, "scenario": "C2", "target": "catalog",
         "title": "catalog 2.3.1 rollout",
         "description": "Roll catalog from 2.3.0 to 2.3.1 (same code, new version and release "

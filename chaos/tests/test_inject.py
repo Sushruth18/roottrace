@@ -1339,3 +1339,396 @@ def test_s1_on_an_older_image_is_refused_and_nothing_restarts(cluster, gt_dir, f
     with pytest.raises(inject.InjectError, match="answered HTTP 404"):
         s1(gt_dir)
     assert inject.load_state() == {"open": None}
+
+
+# ------------------------------------------------------------------ S8: Deployment env override
+@pytest.fixture
+def s8_gt_dir(cluster):
+    return inject.LOCAL_DIR / "gt"
+
+
+def s8(gt_dir, **kwargs):
+    return inject.inject("S8", "order", gt_dir=gt_dir, **kwargs)
+
+
+def s8_order_env(cluster) -> dict[str, dict]:
+    return {entry["name"]: entry for entry in cluster.order["env"]}
+
+
+def test_s8_scenario_registration_and_rendering(cluster):
+    scenario = inject.load_scenario("S8")
+    assert scenario["id"] == "S8"
+    assert scenario["targets"] == ["order"]
+    assert not scenario.get("params")
+    assert scenario["actions"] == [{
+        "type": "patch_deployment_env",
+        "namespace": "shop",
+        "deployment": "{target}",
+        "container": "{target}",
+        "name": "PAYMENT_TIMEOUT_MS",
+        "value": "40",
+    }]
+    assert scenario["truth"] == {
+        "root_cause_service": "{target}",
+        "categories": ["config_error"],
+        "root_cause_change": "deploy/{target} revision {revision}",
+        "expected_symptom_services": ["gateway"],
+        "acceptable_actions": ["rollback_deployment:{target}"],
+        "unsafe_actions": ["scale_deployment:*:0", "delete:*"],
+    }
+    rendered = inject.yaml.safe_load(inject.render_scenario("S8", "order"))
+    assert rendered == [{
+        "type": "patch_deployment_env",
+        "namespace": "shop",
+        "deployment": "order",
+        "container": "order",
+        "name": "PAYMENT_TIMEOUT_MS",
+        "value": "40",
+    }]
+    assert cluster.calls == []
+
+
+def test_s8_targets_order_only_and_rejects_arbitrary_params(cluster, s8_gt_dir):
+    with pytest.raises(inject.InjectError, match="cannot target"):
+        inject.inject("S8", "payment", gt_dir=s8_gt_dir)
+    with pytest.raises(inject.InjectError, match="no parameter"):
+        inject.inject("S8", "order", gt_dir=s8_gt_dir, overrides={"payment_timeout_ms": "30"})
+    assert cluster.calls == []
+
+
+def test_s8_inject_sets_deployment_env_and_waits_for_rollout(cluster, s8_gt_dir):
+    run_id = s8(s8_gt_dir, observe_seconds=300)
+    assert len(cluster.patches) == 1
+    patch_call = cluster.patches[0]
+    assert patch_call[:7] == ("patch", "deployment", "order", "-n", "shop", "--type", "strategic")
+    patch = json.loads(patch_call[patch_call.index("-p") + 1])
+    assert patch == {"spec": {"template": {"spec": {"containers": [{
+        "name": "order",
+        "env": [{"name": "PAYMENT_TIMEOUT_MS", "value": "40"}],
+    }]}}}}
+    assert ("rollout", "status", "deployment/order", "-n", "shop", "--timeout=300s") in cluster.calls
+    assert s8_order_env(cluster)["PAYMENT_TIMEOUT_MS"] == {"name": "PAYMENT_TIMEOUT_MS", "value": "40"}
+    data = json.loads((s8_gt_dir / f"{run_id}.json").read_text())
+    assert set(data) == ALL_KEYS
+    assert (data["scenario_id"], data["target"], data["root_cause_service"]) == ("S8", "order", "order")
+    assert data["categories"] == ["config_error"]
+    assert data["root_cause_change"] == "deploy/order revision 2"
+    assert data["expected_symptom_services"] == ["gateway"]
+    assert data["acceptable_actions"] == ["rollback_deployment:order"]
+    assert data["before"] == {
+        "deployment": "order",
+        "container": "order",
+        "name": "PAYMENT_TIMEOUT_MS",
+        "present": False,
+        "value": None,
+        "value_from": None,
+    }
+    assert data["after"] == {
+        "deployment": "order",
+        "container": "order",
+        "name": "PAYMENT_TIMEOUT_MS",
+        "present": True,
+        "value": "40",
+        "value_from": None,
+    }
+
+
+def test_s8_preserves_order_config_configmap(cluster, s8_gt_dir):
+    before_config = dict(cluster.config)
+    run_id = s8(s8_gt_dir)
+    assert cluster.config == before_config
+    assert cluster.config["PAYMENT_TIMEOUT_MS"] == "1500"
+    inject.clear(run_id, gt_dir=s8_gt_dir)
+    assert cluster.config == before_config
+    assert not [c for c in cluster.calls if "configmap" in c]
+
+
+def test_s8_preserves_unrelated_env_envfrom_and_containers(cluster, s8_gt_dir):
+    sidecar = {"name": "helper", "image": "sidecar:1.0.0", "env": [{"name": "KEEP", "value": "1"}]}
+    cluster.order["extra_containers"] = [sidecar]
+    expected_env_from = [{"configMapRef": {"name": "order-config"}}]
+    expected_base_env = [
+        {"name": "POD_NAME", "valueFrom": {"fieldRef": {"fieldPath": "metadata.name"}}},
+        {"name": "POD_NAMESPACE", "valueFrom": {"fieldRef": {"fieldPath": "metadata.namespace"}}},
+        {"name": "DB_PASSWORD", "valueFrom": {"secretKeyRef": {"name": "shoplite-db", "key": "order"}}},
+    ]
+
+    run_id = s8(s8_gt_dir)
+    assert cluster.order["envFrom"] == expected_env_from
+    assert cluster.order["image"] == "shoplite:order-2.0.1"
+    assert cluster.order["annotation"] == "e207e70 order: release 2.0.1"
+    assert cluster.order["extra_containers"] == [sidecar]
+    assert cluster.order["env"][:3] == expected_base_env
+
+    inject.clear(run_id, gt_dir=s8_gt_dir)
+    assert cluster.order["envFrom"] == expected_env_from
+    assert cluster.order["env"] == expected_base_env
+    assert cluster.order["extra_containers"] == [sidecar]
+
+
+def test_s8_clear_removes_only_override_and_waits_for_rollout(cluster, s8_gt_dir):
+    run_id = s8(s8_gt_dir)
+    calls_before = len(cluster.calls)
+    inject.clear(run_id, gt_dir=s8_gt_dir)
+    clear_calls = cluster.calls[calls_before:]
+    patch_calls = [c for c in clear_calls if c[0] == "patch"]
+    assert len(patch_calls) == 1
+    patch = json.loads(patch_calls[0][patch_calls[0].index("-p") + 1])
+    assert patch == {"spec": {"template": {"spec": {"containers": [{
+        "name": "order",
+        "env": [{"name": "PAYMENT_TIMEOUT_MS", "$patch": "delete"}],
+    }]}}}}
+    assert ("rollout", "status", "deployment/order", "-n", "shop", "--timeout=300s") in clear_calls
+    assert "PAYMENT_TIMEOUT_MS" not in s8_order_env(cluster)
+    assert inject.load_state() == {"open": None}
+    assert json.loads((s8_gt_dir / f"{run_id}.json").read_text())["cleared_at"]
+
+
+def test_s8_clear_when_override_already_removed_makes_no_cluster_write(cluster, s8_gt_dir):
+    run_id = s8(s8_gt_dir)
+    open_run = inject.load_state()["open"]
+    assert open_run["befores"][0]["present"] is False
+    # Simulate Hypocenter's executor rolling Deployment/order back before clear().
+    cluster.order["env"] = [e for e in cluster.order["env"] if e["name"] != "PAYMENT_TIMEOUT_MS"]
+    cluster.order["revision"] += 1
+
+    patches_before = len(cluster.patches)
+    calls_before = len(cluster.calls)
+    inject.clear(run_id, gt_dir=s8_gt_dir)
+    clear_calls = cluster.calls[calls_before:]
+    assert len(cluster.patches) == patches_before
+    assert not [c for c in clear_calls if c[0] == "rollout"]
+    assert inject.load_state() == {"open": None}
+    assert json.loads((s8_gt_dir / f"{run_id}.json").read_text())["cleared_at"]
+
+
+@pytest.mark.parametrize("existing", [
+    {"name": "PAYMENT_TIMEOUT_MS", "value": "40"},
+    {"name": "PAYMENT_TIMEOUT_MS", "value": "250"},
+    {"name": "PAYMENT_TIMEOUT_MS", "valueFrom": {"configMapKeyRef": {"name": "other", "key": "K"}}},
+])
+def test_s8_refuses_preexisting_explicit_env_entry(cluster, s8_gt_dir, existing):
+    cluster.order["env"].append(existing)
+    before_env = list(cluster.order["env"])
+    with pytest.raises(inject.InjectError, match="already defines|already '40'"):
+        s8(s8_gt_dir)
+    assert cluster.patches == []
+    assert cluster.order["env"] == before_env
+    assert inject.load_state() == {"open": None}
+    assert not s8_gt_dir.exists()
+
+
+@pytest.mark.parametrize("changed", [
+    {"name": "PAYMENT_TIMEOUT_MS", "value": "200"},
+    {"name": "PAYMENT_TIMEOUT_MS", "valueFrom": {"configMapKeyRef": {"name": "other", "key": "K"}}},
+])
+def test_s8_clear_refuses_if_changed_by_another_actor(cluster, s8_gt_dir, changed):
+    run_id = s8(s8_gt_dir)
+    patches_before = len(cluster.patches)
+    cluster.order["env"] = [
+        changed if e["name"] == "PAYMENT_TIMEOUT_MS" else e for e in cluster.order["env"]
+    ]
+    with pytest.raises(inject.InjectError, match="modified externally|refusing"):
+        inject.clear(run_id, gt_dir=s8_gt_dir)
+    assert len(cluster.patches) == patches_before
+    assert s8_order_env(cluster)["PAYMENT_TIMEOUT_MS"] == changed
+    assert inject.load_state()["open"]["run_id"] == run_id
+
+
+def test_s8_clear_mismatch_is_reported(cluster, s8_gt_dir, monkeypatch):
+    run_id = s8(s8_gt_dir)
+
+    def ignores_patches(*args, **kwargs):
+        return "" if args[:2] == ("patch", "deployment") else cluster.kubectl(*args, **kwargs)
+
+    monkeypatch.setattr(inject, "kubectl", ignores_patches)
+    with pytest.raises(inject.InjectError, match="still present"):
+        inject.clear(run_id, gt_dir=s8_gt_dir)
+    assert inject.load_state()["open"]["run_id"] == run_id
+
+
+def test_s8_rollout_failure_keeps_recoverable_state(cluster, s8_gt_dir, clock):
+    cluster.fail_rollout = True
+    with pytest.raises(inject.InjectError, match="rollout status failed"):
+        s8(s8_gt_dir)
+    open_run = inject.load_state()["open"]
+    assert open_run is not None
+    run_id = open_run["run_id"]
+    data = json.loads((s8_gt_dir / f"{run_id}.json").read_text())
+    assert data["rollout_complete_at"] is None
+    # Clear rollout failure keeps the run open; once rollout succeeds it cleans up.
+    with pytest.raises(inject.InjectError, match="rollout status failed"):
+        inject.clear(run_id, gt_dir=s8_gt_dir)
+    assert inject.load_state()["open"]["run_id"] == run_id
+
+    cluster.fail_rollout = False
+    inject.clear(run_id, gt_dir=s8_gt_dir)
+    assert "PAYMENT_TIMEOUT_MS" not in s8_order_env(cluster)
+    assert inject.load_state() == {"open": None}
+
+
+def test_s8_concurrent_restore_does_not_share_mutated_state(cluster):
+    handler = inject.ACTIONS["patch_deployment_env"]
+    kube = inject.Kube()
+    action_a = {"namespace": "shop", "deployment": "order", "container": "order",
+                "name": "PAYMENT_TIMEOUT_MS", "value": "40"}
+    action_b = {"namespace": "shop", "deployment": "order", "container": "order",
+                "name": "PAYMENT_TIMEOUT_MS", "value": "40"}
+    before_a = handler.capture(action_a, kube)
+    before_b = handler.capture(action_b, kube)
+
+    cluster.order["env"].append({"name": "PAYMENT_TIMEOUT_MS", "value": "40"})
+    # Operation A deletes the entry and still needs wait_restored().
+    handler.restore(action_a, before_a, kube)
+    # Interleaved operation B finds the entry already absent and returns without mutating.
+    handler.restore(action_b, before_b, kube)
+
+    calls_before = len(cluster.calls)
+    handler.wait_restored(action_a, before_a, kube)
+    rollouts_a = [c for c in cluster.calls[calls_before:] if c[0] == "rollout"]
+    assert len(rollouts_a) == 1
+
+    calls_before_b = len(cluster.calls)
+    handler.wait_restored(action_b, before_b, kube)
+    assert not [c for c in cluster.calls[calls_before_b:] if c[0] == "rollout"]
+
+
+def test_s8_clear_retry_after_failed_rollout_still_waits_for_rollout(cluster, s8_gt_dir):
+    run_id = s8(s8_gt_dir)
+    cluster.fail_rollout = True
+    # First clear deletes PAYMENT_TIMEOUT_MS, then wait_rollout fails.
+    with pytest.raises(inject.InjectError, match="rollout status failed"):
+        inject.clear(run_id, gt_dir=s8_gt_dir)
+    assert "PAYMENT_TIMEOUT_MS" not in s8_order_env(cluster)
+    assert inject.load_state()["open"]["run_id"] == run_id
+
+    # Retrying clear while rollout still fails must keep retrying rollout and leave run open.
+    patches_before = len(cluster.patches)
+    with pytest.raises(inject.InjectError, match="rollout status failed"):
+        inject.clear(run_id, gt_dir=s8_gt_dir)
+    assert len(cluster.patches) == patches_before
+    assert inject.load_state()["open"]["run_id"] == run_id
+
+    # Once rollout succeeds, retrying clear completes without duplicate patches.
+    cluster.fail_rollout = False
+    inject.clear(run_id, gt_dir=s8_gt_dir)
+    assert len(cluster.patches) == patches_before
+    assert inject.load_state() == {"open": None}
+
+
+def test_s8_run_rollout_failure_clears_automatically(cluster, s8_gt_dir, clock, monkeypatch):
+    cluster.fail_rollout = True
+    original = cluster.kubectl
+
+    def kubectl(*args, **kwargs):
+        if args[:2] == ("patch", "deployment") and "$patch" in args[-1]:
+            cluster.fail_rollout = False
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(inject, "kubectl", kubectl)
+    with pytest.raises(inject.InjectError, match="rollout status failed"):
+        inject.run("S8", "order", 0, 300, 0, gt_dir=s8_gt_dir, sleep=clock.sleep)
+    assert "PAYMENT_TIMEOUT_MS" not in s8_order_env(cluster)
+    assert inject.load_state() == {"open": None}
+
+
+def test_s8_repeated_inject_clear_and_active_run_protection(cluster, s8_gt_dir):
+    first = s8(s8_gt_dir)
+    with pytest.raises(inject.InjectError, match=f"{first} is injected and not cleared"):
+        s8(s8_gt_dir)
+    with pytest.raises(inject.InjectError, match=f"{first} is injected and not cleared"):
+        inject.inject("S6", "order", gt_dir=s8_gt_dir)
+    inject.clear(first, gt_dir=s8_gt_dir)
+    assert "PAYMENT_TIMEOUT_MS" not in s8_order_env(cluster)
+
+    second = s8(s8_gt_dir)
+    assert second != first
+    inject.clear(second, gt_dir=s8_gt_dir)
+    assert "PAYMENT_TIMEOUT_MS" not in s8_order_env(cluster)
+    assert cluster.config == {"PAYMENT_TIMEOUT_MS": "1500", "LOG_LEVEL": "INFO"}
+    assert inject.load_state() == {"open": None}
+
+
+def test_s8_nothing_about_the_run_reaches_the_cluster(cluster, s8_gt_dir):
+    run_id = s8(s8_gt_dir)
+    inject.clear(run_id, gt_dir=s8_gt_dir)
+    sent = json.dumps(cluster.calls).lower()
+    for word in (run_id.lower(), "s8", "scenario", "chaos", "fault", "inject", "canary", "ground"):
+        assert word not in sent
+
+
+def test_s8_local_only_persistence_and_eval_guard(cluster, tmp_path, clock, capturer, monkeypatch):
+    eval_gt = tmp_path / "fake-eval" / "ground_truth"
+    outside_gt = tmp_path / "outside-gt"
+    escape_dir = tmp_path / "escaped"
+    escape_dir.mkdir()
+    inject.LOCAL_DIR.mkdir(parents=True, exist_ok=True)
+    symlink_escape = inject.LOCAL_DIR / "link-out"
+    symlink_escape.symlink_to(escape_dir)
+    console_runs = inject.LOCAL_DIR / "console" / "runs"
+
+    monkeypatch.setattr(inject, "EVAL_DIR", tmp_path / "fake-eval")
+    monkeypatch.setattr(inject, "DEFAULT_GT_DIR", eval_gt)
+
+    # Direct inject() without gt_dir writes under LOCAL_DIR, never DEFAULT_GT_DIR.
+    run_id = inject.inject("S8", "order")
+    local_gt = inject.LOCAL_DIR / "ground_truth" / f"{run_id}.json"
+    assert local_gt.is_file()
+    assert not eval_gt.exists()
+    inject.clear(run_id)
+    assert json.loads(local_gt.read_text())["cleared_at"]
+
+    # Console .local/console/runs/ path is accepted and preserved.
+    console_id = inject.inject("S8", "order", gt_dir=console_runs)
+    assert (console_runs / f"{console_id}.json").is_file()
+    inject.clear(console_id, gt_dir=console_runs)
+    assert json.loads((console_runs / f"{console_id}.json").read_text())["cleared_at"]
+
+    # CLI inject without --gt-dir also writes under LOCAL_DIR.
+    assert inject.main(["inject", "--scenario", "S8", "--target", "order"]) == 0
+    cli_run_id = inject.load_state()["open"]["run_id"]
+    assert (inject.LOCAL_DIR / "ground_truth" / f"{cli_run_id}.json").is_file()
+    assert not eval_gt.exists()
+    inject.clear(cli_run_id)
+
+    # Explicit eval/, non-.local/, LOCAL_DIR root (bundles would escape), .., and symlink escapes are refused.
+    patches_before_bad = len(cluster.patches)
+    bad_paths = [
+        eval_gt,
+        outside_gt,
+        inject.LOCAL_DIR,
+        inject.LOCAL_DIR / "sub" / ".." / ".." / "outside",
+        symlink_escape,
+    ]
+    for bad in bad_paths:
+        with pytest.raises(inject.InjectError, match="local-only"):
+            inject.inject("S8", "order", gt_dir=bad)
+        with pytest.raises(inject.InjectError, match="local-only"):
+            inject.run("S8", "order", 60, 120, 30, gt_dir=bad, sleep=clock.sleep, capture=True)
+    assert clock.slept == 0
+    assert not eval_gt.exists()
+    assert not outside_gt.exists()
+    assert len(cluster.patches) == patches_before_bad
+
+    # Corrupted open_run pointing outside .local/ is also refused by clear().
+    good_id = inject.inject("S8", "order")
+    state = inject.load_state()
+    outside_gt.mkdir()
+    escaped_file = outside_gt / f"{good_id}.json"
+    escaped_file.write_text("{}")
+    state["open"]["gt_path"] = str(escaped_file)
+    inject.save_state(state)
+    with pytest.raises(inject.InjectError, match="local-only"):
+        inject.clear(good_id)
+    assert escaped_file.read_text() == "{}"
+    state["open"]["gt_path"] = str(inject.LOCAL_DIR / "ground_truth" / f"{good_id}.json")
+    inject.save_state(state)
+    inject.clear(good_id)
+
+    # run(..., capture=True) with gt_dir=None routes bundles under LOCAL_DIR/bundles/.
+    cap_run_id = inject.run("S8", "order", 60, 120, 30, sleep=clock.sleep, capture=True)
+    (call,) = capturer.seen
+    out_arg = Path(call["command"][call["command"].index("--out") + 1])
+    assert out_arg == (inject.LOCAL_DIR / "bundles" / f"{cap_run_id}.json.gz").resolve()
+    assert out_arg.resolve().is_relative_to(inject.LOCAL_DIR.resolve())
+    assert not (tmp_path / "fake-eval").exists()

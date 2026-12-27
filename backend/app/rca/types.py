@@ -110,10 +110,13 @@ class OriginShares(_Model):
 class SelfTimeShares(_Model):
     """T(s): share of the added mean self-time per (service, operation), incident
     minus baseline, floored at 0. Client spans with a matching server child are left
-    out (their self-time is the network gap, reported by edge_gaps instead)."""
+    out (their self-time is the network gap, reported by edge_gaps instead).
+    added_median_ms is not part of T: the same sum with medians in place of means,
+    which a few stuck calls do not move."""
 
     shares: dict[str, float]  # sums to 1, or all 0
     added_ms: dict[str, float]
+    added_median_ms: dict[str, float]
     total_added_ms: float
     new_operations_count: int  # incident operations absent from the baseline (mean 0)
     baseline_traces_missing: bool
@@ -127,6 +130,8 @@ class EdgeGap(_Model):
     baseline_mean_ms: float | None
     incident_mean_ms: float | None
     network_gap_ms_added: float | None  # None when either side has no pairs
+    baseline_median_ms: float | None
+    incident_median_ms: float | None
     n_baseline: int
     n_incident: int
 

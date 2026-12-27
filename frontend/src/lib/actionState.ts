@@ -3,7 +3,7 @@
  * There is no business logic here: status, hash and verification come from the API; this module
  * only names them (see docs/executor.md, "Outcomes and status mapping").
  */
-import type { ActionRecord, ActionVerification } from '@/types/api'
+import type { ActionRecord, ActionVerification, ConfigMapKeyChange } from '@/types/api'
 
 /**
  * The backend has no `verifying` status: after the executor finishes, the action stays `executed`
@@ -27,7 +27,13 @@ export function isConfirmedByRemediation(action: ActionRecord): boolean {
   return (
     action.status === 'verified' &&
     action.verification?.outcome === 'verified' &&
-    Boolean(action.verified_at)
+    Boolean(action.verified_at) &&
+    (action.action_id !== 'revert_configmap' || (
+      action.result?.needs_inspection !== true &&
+      action.result?.configmap_restored !== false &&
+      action.result?.restart_confirmed !== false &&
+      (!action.result || action.result.outcome === 'succeeded')
+    ))
   )
 }
 
@@ -61,9 +67,54 @@ export function dryRunRefusal(action: ActionRecord): { code: string; reason: str
   }
 }
 
+function keyChange(value: unknown): value is ConfigMapKeyChange {
+  return typeof value === 'object' && value !== null &&
+    'key' in value && typeof value.key === 'string' && value.key.trim() !== '' &&
+    'current_value' in value && typeof value.current_value === 'string' &&
+    'restored_value' in value && typeof value.restored_value === 'string' &&
+    value.current_value !== value.restored_value
+}
+
+/** Validate the whole public preview before showing any values or accepting a decision. */
+export function configMapChanges(action: ActionRecord): ConfigMapKeyChange[] | null {
+  const d = action.dry_run_diff
+  if (
+    action.action_id !== 'revert_configmap' || action.status === 'proposed' || !d || typeof d !== 'object' || 'refused' in d ||
+    !action.target || typeof action.configmap !== 'string' || !action.configmap.trim() ||
+    typeof action.namespace !== 'string' || !action.namespace.trim() ||
+    typeof action.action_hash !== 'string' || !action.action_hash.trim() || Object.keys(action.params ?? {}).length ||
+    d.action_type !== action.action_id || d.service !== action.target || d.deployment !== action.target ||
+    d.configmap !== action.configmap || d.resource !== `ConfigMap/${action.configmap}` ||
+    d.namespace !== action.namespace || d.dry_run_server_side !== 'passed' || d.restart_required !== true
+  ) return null
+
+  const changes: unknown = d.key_changes
+  if (!Array.isArray(changes) || !changes.length || !changes.every(keyChange)) return null
+  return new Set(changes.map(c => c.key)).size === changes.length ? changes : null
+}
+
+export function configMapHold(action: ActionRecord): string | null {
+  if (action.action_id !== 'revert_configmap' || !canCancel(action)) return null
+  if (action.result?.needs_inspection || ['indeterminate', 'unknown', 'needs_inspection'].includes(action.result?.outcome ?? '')) {
+    return 'Inspect the ConfigMap and Deployment before taking further action.'
+  }
+  if (action.status === 'proposed') return null
+  if (!configMapChanges(action)) return 'The ConfigMap preview is incomplete or inconsistent. Refresh to check the plan.'
+  const approval = action.latest_approval
+  if (action.status === 'approved' && (
+    approval?.decision !== 'approve' || approval.action_id !== action.id ||
+    approval.action_hash !== action.action_hash || approval.typed_target !== action.target ||
+    !approval.expires_at || Number.isNaN(Date.parse(approval.expires_at))
+  )) {
+    return 'The approval does not match this ConfigMap preview.'
+  }
+  return null
+}
+
 export function dryRunReturned(action: ActionRecord): boolean {
   return (
     action.status === 'dry_run_done' &&
+    !configMapHold(action) &&
     Boolean(action.action_hash) &&
     action.dry_run_diff !== null &&
     dryRunRefusal(action) === null
@@ -97,7 +148,7 @@ export function approvalConditions(input: {
     },
     {
       id: 'target',
-      label: 'Type the target name exactly',
+      label: action.action_id === 'revert_configmap' ? 'Type the service name exactly' : 'Type the target name exactly',
       // Strict equality: case and spaces count.
       met: typedTarget === action.target,
     },

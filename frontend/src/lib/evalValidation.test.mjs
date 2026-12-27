@@ -11,19 +11,19 @@ let server
 let validation
 let evalStatic
 let failureListMod
-let mocks
+let fixtures
 
 before(async () => {
   server = await ssrTestServer()
   validation = await server.ssrLoadModule('/src/lib/evalValidation.ts')
   evalStatic = await server.ssrLoadModule('/src/lib/evalStatic.ts')
   failureListMod = await server.ssrLoadModule('/src/components/evaluation/FailureList.tsx')
-  mocks = await server.ssrLoadModule('/src/mocks/s7.ts')
+  fixtures = await server.ssrLoadModule('/src/test/evalFixtures.ts')
 })
 after(() => server.close())
 
 test('valid v1 report passes validation (including nullable citation/metadata fields)', () => {
-  const report = structuredClone(mocks.s7EvalResults)
+  const report = fixtures.realReport()
   report.citation_grades = null
   report.summary[1].citations.shown_invented = null
   report.summary[1].citations.dropped_anywhere = null
@@ -37,7 +37,7 @@ test('valid v1 report passes validation (including nullable citation/metadata fi
 
 test('invalid version or missing runs/summary fails with clear error', () => {
   const wrongVersion = validation.validateEvalResults({
-    ...mocks.s7EvalResults,
+    ...fixtures.realReport(),
     version: 2,
   })
   assert.equal(wrongVersion.ok, false)
@@ -71,7 +71,7 @@ test('invalid version or missing runs/summary fails with clear error', () => {
 })
 
 test('malformed failures[0].answer and failures[0].truth objects fail with field-level errors', () => {
-  const badAnswer = structuredClone(mocks.s7EvalResults)
+  const badAnswer = fixtures.realReport()
   badAnswer.failures[0].answer = { service: 'order', category: 'cpu_saturation', level: 'medium' }
 
   const resAnswer = validation.validateEvalResults(badAnswer)
@@ -80,7 +80,7 @@ test('malformed failures[0].answer and failures[0].truth objects fail with field
     assert.match(resAnswer.error, /failures\[0\]\.answer/)
   }
 
-  const badTruth = structuredClone(mocks.s7EvalResults)
+  const badTruth = fixtures.realReport()
   badTruth.failures[0].truth = {
     service: 'order',
     categories: ['memory_exhaustion'],
@@ -131,8 +131,8 @@ test('formatFailureField and FailureList render strings, null, answer, and truth
   assert.ok(!html.includes('[object Object]'))
 })
 
-test('static Dec 10 report passes validateEvalResults and matches evalStatic loader', () => {
-  const reportUrl = new URL('../../../eval/reports/2026-12-10/results.json', import.meta.url)
+test('the bundled report passes validateEvalResults and matches evalStatic loader', () => {
+  const reportUrl = new URL('../../../eval/reports/2026-12-26/results.json', import.meta.url)
   const raw = JSON.parse(readFileSync(reportUrl, 'utf8'))
 
   const res = validation.validateEvalResults(raw)

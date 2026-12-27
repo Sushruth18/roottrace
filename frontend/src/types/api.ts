@@ -195,6 +195,15 @@ export interface LlmCallsResponse {
   totals: LlmCallTotals
 }
 
+/** Where a run read its telemetry. captured_at is when a replay's telemetry was captured; null for a live run. */
+export interface TelemetryInfo {
+  source: 'live' | 'bundle'
+  bundle_run_id: string | null
+  captured_at: string | null
+  window_start: string | null
+  window_end: string | null
+}
+
 export interface InvestigationSummary {
   id: string
   status: InvestigationStatus
@@ -209,6 +218,7 @@ export interface Investigation {
   incident_id: string
   status: InvestigationStatus
   mode: string | null
+  telemetry?: TelemetryInfo | null
   started_at: string | null
   finished_at: string | null
   created_at: string | null
@@ -256,6 +266,8 @@ export interface PostAlertResponse {
 export interface ListAlertsParams {
   since?: string
   status?: AlertStatus
+  /** Newest first, 100 unless asked, 500 at most. */
+  limit?: number
 }
 
 export interface InboxStats {
@@ -318,6 +330,10 @@ export interface ApprovalOut {
 
 /** What the executor reports (actions.result). Absent for block and cancel. */
 export interface ActionResult {
+  configmap_restored?: boolean | null
+  restart_confirmed?: boolean | null
+  needs_inspection?: boolean
+  reconciled?: boolean
   outcome: string
   code?: string | null
   reason?: string | null
@@ -344,7 +360,7 @@ export interface VerificationSample {
   service: string
   err_ratio: number | null
   p95_s: number | null
-  alerts: string[]
+  alerts: string[] | null
 }
 
 export interface VerificationCheck {
@@ -375,7 +391,15 @@ export interface ActionVerification {
   hypothesis_status?: string | null
 }
 
+export interface ConfigMapKeyChange {
+  key: string
+  current_value: string
+  restored_value: string
+}
+
 export interface ActionRecord {
+  configmap?: string | null
+  namespace?: string | null
   id: string
   incident_id: string
   hypothesis_id: string | null
@@ -395,6 +419,12 @@ export interface ActionRecord {
   executed_at?: string | null
   verified_at?: string | null
   created_at: string
+  /** Read-only, worked out by the server on every read: may it still be approved or run? Missing on an older backend. */
+  still_allowed?: boolean
+  /** Why not, in one sentence. Set only when `still_allowed` is false. */
+  not_allowed_reason?: string | null
+  /** Set while the action is open and a newer run ended without a supported answer. It stops nothing. */
+  newer_run_note?: string | null
 }
 
 export interface ApproveActionPayload {
@@ -439,13 +469,14 @@ export interface EvalSystemSummary {
   top1: EvalSplits
   service_top1: EvalSplits
   top3: EvalSplits
+  /** The control measures are null for a system they do not apply to. */
   false_positives: {
     count: number
     total: number
     unanswered: number
-  }
-  no_cause_correct: EvalCount
-  coincidental_ok: EvalCount
+  } | null
+  no_cause_correct: EvalCount | null
+  coincidental_ok: EvalCount | null
   citations: {
     verified_system: boolean
     cited: number
@@ -544,6 +575,10 @@ export interface EvalResults {
   git_sha: string
   git_dirty: boolean
   k: number
+  /** Answers per run of each system; absent when k holds for all. A system without a model gives one. */
+  answers_per_run?: Record<string, number>
+  /** The version of the rules of each system without a model. */
+  rules?: Record<string, string>
   b1_token_cap: number
   prompts: Record<string, { version: string; sha256: string }>
   summary: EvalSystemSummary[]
@@ -589,4 +624,45 @@ export interface AuditVerifyResult {
   valid: boolean
   checked_entries: number
   broken_at_id: number | null
+}
+
+/** GET /investigations/{id}/challenge (backend/app/challenge/schemas.py). Fixed rules, no AI. */
+export type SignState = 'found' | 'not_seen' | 'speaks_against' | 'no_data'
+export type ChallengeOutcome = 'answer_better' | 'challenger_better' | 'equal' | 'cannot_compare'
+
+export interface ChallengeSign {
+  key: string
+  /** The sign we would expect. */
+  text: string
+  /** Why this cause would leave it. */
+  why: string
+  state: SignState
+  /** What the stored evidence shows, or what is missing. */
+  detail: string
+  evidence_ids: EvidenceId[]
+}
+
+export interface ChallengeSuspect {
+  service: Service
+  category: FaultCategory
+  /** Empty for the category `unknown`: it expects nothing. */
+  signs: ChallengeSign[]
+  found: number
+  not_seen: number
+  speaks_against: number
+  no_data: number
+}
+
+/** Rank 1 as the AI gave it; a review does not change it. */
+export interface ChallengeAnswer extends ChallengeSuspect {
+  hypothesis_id: string
+  status: HypothesisStatus
+}
+
+export interface Challenge {
+  investigation_id: string
+  /** Null: the investigation has no AI answer. */
+  answer: ChallengeAnswer | null
+  challenger: ChallengeSuspect
+  comparison: { outcome: ChallengeOutcome; text: string }
 }

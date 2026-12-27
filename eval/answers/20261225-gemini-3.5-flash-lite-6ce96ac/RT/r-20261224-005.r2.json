@@ -1,0 +1,107 @@
+{
+  "run_id": "r-20261224-005",
+  "system": "RT",
+  "repetition": 2,
+  "model": "gemini-3.5-flash-lite",
+  "status": "answered",
+  "degraded": false,
+  "degraded_reason": null,
+  "prompt_version": "investigate_v3",
+  "prompt_sha256": "795210d6e269e58f1f1bb0e55ff97966cf57bdca4473d67cfe6f900c885eaea1",
+  "hypotheses": [
+    {
+      "rank": 1,
+      "service": "order",
+      "category": "config_error",
+      "confidence": {
+        "score": 0.985,
+        "level": "high",
+        "source": "computed"
+      },
+      "status": "evidence_verified"
+    }
+  ],
+  "citations": [
+    {
+      "hypothesis_rank": 1,
+      "id": "E-C-002",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "ConfigMap/order-config edited PAYMENT_TIMEOUT_MS from 1500 to 30.",
+      "item": "change | order | ConfigMap/order-config edited: PAYMENT_TIMEOUT_MS | at 2026-12-24T03:56:38Z | {\"keys\":{\"PAYMENT_TIMEOUT_MS\":{\"from\":\"1500\",\"to\":\"30\"}},\"kind\":\"configmap\",\"object\":\"ConfigMap/order-config\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-001",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Order service logs show timeout calling payment.",
+      "item": "log_cluster | order | New template 'timeout calling payment' | {\"count_prior_window\":0,\"count_window\":500,\"examples\":[{\"line\":\"timeout calling payment\",\"trace_id\":\"a85c2ef65da0ec021b176ff9e012c61d\"},{\"line\":\"timeout calling payment\",\"trace_id\":\"c04c7c69b43e93ea8addd0390e592032\"}],\"first_seen\":\"2026-12-24T03:56:52Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-T-002",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Traces show gateway returning 502 because order failed with 500.",
+      "item": "trace | gateway | POST /api/orders 502 in 101.008ms; deepest error span is order.POST /orders | at 2026-12-24T04:00:37Z | {\"kind\":\"error\",\"spans\":[[\"gateway\",\"POST /api/orders\",502,{\"duration_ms\":101.008,\"self_ms\":3.852,\"version\":\"3.1.0\"}],[\"order\",\"POST /orders\",500,{\"duration_ms\":92.567,\"lost_from_caller_ms\":2.14,\"self_ms\":9.516,\"version\":\"2.0.1\"}]],\"trace_id\":\"32f8d079ad3b2f2d3a30963be0875bcd\"}"
+    }
+  ],
+  "considered_changes": [
+    {
+      "id": "E-C-001",
+      "service": "order",
+      "verdict": "likely_causal",
+      "reason": "Order deployment restart applied the new configmap value [E-C-001]."
+    },
+    {
+      "id": "E-C-002",
+      "service": "order",
+      "verdict": "likely_causal",
+      "reason": "Editing PAYMENT_TIMEOUT_MS to 30 directly caused the timeout errors when calling payment [E-C-002, E-L-001]."
+    }
+  ],
+  "proposed_actions": [
+    {
+      "action_id": "revert_configmap",
+      "target": "order",
+      "status": "blocked"
+    }
+  ],
+  "hallucinated_dropped": 0,
+  "rule_based_ranking": [],
+  "rule": null,
+  "tokens": {
+    "input": 13275,
+    "output": 808,
+    "thinking": null,
+    "pack_est": 10057
+  },
+  "calls": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 1,
+      "status": "ok",
+      "http_code": null,
+      "latency_ms": 2887,
+      "input_tokens": 13275,
+      "output_tokens": 808,
+      "thinking_tokens": null,
+      "est_cost_usd": 0.0060025,
+      "injected": false
+    }
+  ],
+  "latency_s": 3.106,
+  "failures": [],
+  "alerts_used": {
+    "count": 2,
+    "derivation": "history"
+  },
+  "truncation": null
+}

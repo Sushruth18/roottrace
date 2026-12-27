@@ -218,7 +218,7 @@ test('the badge is Verified only when every citation passed, and green is border
   assert.equal(badgeText(render(id(3))), 'Verified')
   assert.equal(badgeText(render(id(4))), 'Not cited')
   assert.ok(text(render(id(3))).includes('claim on E-L-003'))
-  assert.ok(text(render(id(3))).includes('Contradicts'))
+  assert.ok(text(render(id(3))).includes('Against'))
 })
 
 const underOpen = (openId, element) =>
@@ -256,7 +256,7 @@ test('the table row whose evidence is open is marked', () => {
   assert.match(rows[1], /<tr[^>]*class="[^"]*bg-link-tint/)
   assert.match(rows[1], /<button[^>]*aria-expanded="true"/)
   assert.doesNotMatch(rows[0], /(?<![:\w-])bg-link-tint|aria-expanded="true"/)
-  assert.match(html, /<h2[^>]*data-evidence-heading[^>]*>Evidence<\/h2>/)
+  assert.match(html, /<h2[^>]*data-evidence-heading[^>]*>All the evidence<\/h2>/)
 })
 
 // ---- Guidelines pass: link announcement, translate="no", column scope, hover.

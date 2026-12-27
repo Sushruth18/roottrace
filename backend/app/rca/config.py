@@ -66,6 +66,10 @@ REFINE_AFTER: Final = timedelta(seconds=60)
 MIN_ERROR_TRACES: Final = 5  # fewer error traces: OriginShares.low_sample
 MIN_VERSION_SPANS: Final = 5  # entry spans per side before a version verdict
 
+# ------------------------------------------------------------------ platform signatures
+# A new pod fails its probes until it is up: such failures are part of a rollout.
+PROBE_STARTUP_GRACE: Final = timedelta(minutes=2)
+
 # ------------------------------------------------------------------ later parts
 CHANGE_DECAY: Final = timedelta(minutes=5)
 CHANGE_PROXIMITY_MAX: Final = timedelta(minutes=30)

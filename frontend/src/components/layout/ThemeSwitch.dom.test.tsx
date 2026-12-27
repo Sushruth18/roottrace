@@ -31,14 +31,13 @@ function setup(stored: string | null = null) {
 }
 
 describe('ThemeSwitch', () => {
-  it('is a single icon button, 32px, quiet at rest, with no System option', () => {
+  it('is a single icon button, 44px, quiet at rest, with no System option', () => {
     setup()
     expect(screen.getAllByRole('button')).toHaveLength(1)
     expect(screen.queryByRole('radio')).toBeNull()
     expect(screen.queryByText(/system/i)).toBeNull()
     const button = screen.getByRole('button')
-    expect(button.className).toMatch(/\bsize-8\b/)
-    expect(button.className).toMatch(/text-ink-muted/)
+    expect(button.className).toMatch(/\bsize-11\b/)
     expect(button.className).not.toMatch(/(^|\s)bg-(primary|ink|tile-2)\b/)
     expect(button.querySelector('svg')).toBeTruthy()
   })

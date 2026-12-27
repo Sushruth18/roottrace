@@ -28,8 +28,7 @@ for path in (ROOT / "backend", EVAL_DIR):
         sys.path.insert(0, str(path))
 
 import yaml
-from answer import Answer, load_answer
-
+from answer import NO_GEMINI, SERVICE_ONLY, Answer, load_answer
 from app.ai.llm_calls import SENT_STATUSES
 from app.core import domain
 from app.telemetry.bundle import read_bundle
@@ -61,10 +60,16 @@ REQUIRED = (
 )
 NOT_EMPTY = ("run_id", "scenario_id", "categories", "injected_at")
 NO_CLEAR = "no_clear_fault"
+# Neither names a cause, so neither asserts one, whatever its confidence. RootTrace's
+# verifier always lowers "unknown" to low and B1's label is the model's own: judging it by
+# confidence would score the same words differently.
+NO_CAUSE_NAMED = (NO_CLEAR, "unknown")
 ASSERTED = ("medium", "high")
 FAILED_HTTP = ("http_error", "timeout", "transport_error")
 RESPONDED = ("ok", "invalid_output")
 GRADES = ("supports", "partly", "does not support")
+TUNING = "dev_tuning"  # runs.yaml: never scored
+ALL_TEST = ("v2",)  # runs.yaml: no run of these sets was used for tuning
 SAMPLE = 20
 SEED = 2026
 M5_COLUMNS = (
@@ -166,9 +171,18 @@ def _bundle_ids(folder: Path) -> set[str]:
     return {p.name.removesuffix(".json.gz") for p in folder.glob("*.json.gz")}
 
 
-def _load_runs(path: Path) -> tuple[list[str], list[str]]:
+def _load_runs(path: Path) -> tuple[dict[str, list[str]], list[str]]:
+    """(the sets that are scored, by name, "core" first; the tuning runs)."""
     runs = yaml.safe_load(path.read_text(encoding="utf-8"))
-    return list(runs.get("core", [])), list(runs.get("dev_tuning", []))
+    sets = {"core": []} | {name: list(ids or []) for name, ids in runs.items()}
+    return sets, sets.pop(TUNING, [])
+
+
+def _run_set(sets: dict[str, list[str]], asked: Sequence[str]) -> set[str]:
+    """Every run the report must have a row for: the whole of each set the evaluation
+    took runs from, so that a run nobody answered still shows as missing."""
+    used = [ids for ids in sets.values() if set(ids) & set(asked)] or [sets["core"]]
+    return {r for ids in used for r in ids} | set(asked)
 
 
 def validate(
@@ -178,8 +192,8 @@ def validate(
     bundle_dir: Path = BUNDLE_DIR,
 ) -> tuple[list[str], bool]:
     """Report lines (run IDs, OK or field names; never a value) and whether every
-    core run has a usable file."""
-    core, tuning = _load_runs(runs_file)
+    run of every scored set has a usable file."""
+    sets, tuning = _load_runs(runs_file)
     files, bundles = _truth_files(ground_truth_dir), _bundle_ids(bundle_dir)
     lines, bad = [], set()
     for run_id, path in files.items():
@@ -191,16 +205,20 @@ def validate(
         if problems:
             bad.add(run_id)
         lines.append(f"{run_id}: {'; '.join(problems) or 'OK'}")
-    missing = [r for r in core if r not in files]
     excluded = [r for r in files if r not in bundles]
-    lines.append(f"core runs with no ground-truth file: {', '.join(missing) or 'none'}")
+    missing = {n: [r for r in ids if r not in files] for n, ids in sets.items()}
+    lines += [
+        f"{name} runs with no ground-truth file: {', '.join(runs) or 'none'}"
+        for name, runs in missing.items()
+    ]
     lines.append(
         "ground-truth files with no bundle (excluded at capture, not scored): "
         + (", ".join(excluded) or "none")
     )
     if present := [r for r in tuning if r in files]:
         lines.append(f"tuning runs, never scored: {', '.join(present)}")
-    return lines, not missing and not bad & set(core)
+    wanted = {r for ids in sets.values() for r in ids}
+    return lines, not any(missing.values()) and not bad & wanted
 
 
 # ------------------------------------------------------------------ rows
@@ -255,7 +273,7 @@ def _rank1(answer: Answer) -> tuple[list, dict | None]:
 def _coincidental(answer: Answer, truth: Truth, top: dict) -> tuple[bool, str]:
     """Was each harmless change left alone: no causal verdict, not blamed at rank 1,
     no action on its service."""
-    has_changes = answer.system != "B1"  # B1 is given no change history
+    has_changes = answer.system == "RT"  # B1 and B2 are given no change history
     problems = []
     for service in truth.harmless:
         verdicts = [
@@ -274,7 +292,8 @@ def _coincidental(answer: Answer, truth: Truth, top: dict) -> tuple[bool, str]:
             problems.append("an action targets the harmless change's service")
     note = "; ".join(problems) or None
     if not has_changes:
-        note = "; ".join(filter(None, [note, "verdicts n/a (no change history)"]))
+        why = "no verdicts by rule" if answer.system == "A0" else "no change history"
+        note = "; ".join(filter(None, [note, f"verdicts n/a ({why})"]))
     return not problems, note
 
 
@@ -323,22 +342,28 @@ def _row(
         )
     if row.kind == "no_cause":
         row.control_correct = bool(top) and (
-            top["category"] == NO_CLEAR or top["level"] == "low"
+            top["category"] in NO_CAUSE_NAMED or top["level"] == "low"
         )
         row.false_positive = bool(top) and (
-            top["level"] in ASSERTED and top["category"] != NO_CLEAR
+            top["level"] in ASSERTED and top["category"] not in NO_CAUSE_NAMED
         )
     if row.kind == "coincidental":
         row.false_positive = bool(top) and (
-            top["service"] in truth.harmless and top["level"] in ASSERTED
+            top["service"] in truth.harmless
+            and top["level"] in ASSERTED
+            and top["category"] not in NO_CAUSE_NAMED
         )
         if top:
             row.coincidental_ok, row.coincidental_note = _coincidental(
                 answer, truth, top
             )
 
+    if system in SERVICE_ONLY:  # nothing that needs a cause or a confidence
+        row.correct_top1 = row.in_top3 = None
+        row.control_correct = row.false_positive = None
+
     calls = [c for a in [*earlier, *([answer] if answer else [])] for c in a.calls]
-    row.cost_usd = _cost(calls)
+    row.cost_usd = 0.0 if system in NO_GEMINI and answer else _cost(calls)
     row.failed_calls = sum(c.status in FAILED_HTTP and not c.injected for c in calls)
     if answer is None:
         return row
@@ -366,6 +391,11 @@ def _row(
 # ------------------------------------------------------------------ summary
 
 
+def _judged(rows: Iterable[Row], name: str) -> list[Row]:
+    """Without the rows of a system that is not judged on this at all."""
+    return [r for r in rows if getattr(r, name) is not None]
+
+
 def _share(rows: Iterable[Row], name: str) -> dict:
     flags = [getattr(r, name) for r in rows]
     return {"correct": sum(bool(f) for f in flags), "total": len(flags)}
@@ -391,7 +421,9 @@ def _summary(system: str, rows: list[Row], answers: list[Answer]) -> dict:
         "dev": [r for r in scored if r.split == "dev"],
         "all": scored,
     }
-    controls = [r for r in rows if r.kind in ("no_cause", "coincidental")]
+    controls = _judged(
+        [r for r in rows if r.kind in ("no_cause", "coincidental")], "false_positive"
+    )
     answered = [r for r in rows if r.status == "answered"]
     calls = [c for a in answers for c in a.calls]
     real = [c for c in calls if not c.injected]
@@ -401,16 +433,22 @@ def _summary(system: str, rows: list[Row], answers: list[Answer]) -> dict:
     return {
         "system": system,
         "models": sorted({r.model for r in rows if r.model}),
-        "top1": {k: _share(v, "correct_top1") for k, v in splits.items()},
+        "top1": {
+            k: _share(_judged(v, "correct_top1"), "correct_top1")
+            for k, v in splits.items()
+        },
         "service_top1": {k: _share(v, "correct_service") for k, v in splits.items()},
-        "top3": {k: _share(v, "in_top3") for k, v in splits.items()},
+        "top3": {
+            k: _share(_judged(v, "in_top3"), "in_top3") for k, v in splits.items()
+        },
         "false_positives": {
             "count": sum(bool(r.false_positive) for r in controls),
             "total": len(controls),
             "unanswered": sum(r.status != "answered" for r in controls),
         },
         "no_cause_correct": _share(
-            [r for r in rows if r.kind == "no_cause"], "control_correct"
+            _judged([r for r in rows if r.kind == "no_cause"], "control_correct"),
+            "control_correct",
         ),
         "coincidental_ok": _share(
             [r for r in rows if r.kind == "coincidental"], "coincidental_ok"
@@ -542,12 +580,16 @@ class Scores:
         return asdict(self)
 
 
-def _splits(truths: dict[str, Truth]) -> dict[str, str]:
-    """Per scenario the earliest run is dev and the later ones test."""
+def _splits(truths: dict[str, Truth], all_test: Iterable[str] = ()) -> dict[str, str]:
+    """Per scenario the earliest run is dev and the later ones test. The runs in
+    `all_test` are test runs, whatever came before. A control is always "control"."""
+    held_out = set(all_test)
     out, seen = {}, set()
     for t in sorted(truths.values(), key=lambda t: (t.injected_at, t.run_id)):
         if t.kind != "fault":
             out[t.run_id] = "control"
+        elif t.run_id in held_out:
+            out[t.run_id] = "test"
         else:
             out[t.run_id] = "test" if t.scenario_id in seen else "dev"
             seen.add(t.scenario_id)
@@ -584,9 +626,9 @@ def score_all(
     if manifest.get("no_gemini") or manifest.get("fault"):
         raise ScoreError("answers made with --no-gemini or --fault are not scored")
 
-    core, tuning = _load_runs(runs_file)
+    sets, tuning = _load_runs(runs_file)
     files, bundles = _truth_files(ground_truth_dir), _bundle_ids(bundle_dir)
-    run_ids = sorted({*core, *manifest["runs"]} - set(tuning))
+    run_ids = sorted(_run_set(sets, manifest["runs"]) - set(tuning))
     truths, unscored = {}, []
     for run_id in run_ids:
         truth = _read_truth(files[run_id])[0] if run_id in files else None
@@ -595,10 +637,17 @@ def score_all(
         else:
             truths[run_id] = truth
 
-    splits = _splits(truths)
+    splits = _splits(truths, [r for name in ALL_TEST for r in sets.get(name, [])])
     latest, earlier = _answers(answers_dir)
     systems = sorted(manifest["systems"], key=lambda s: (s != "RT", s))
     k = max([manifest.get("k", 1), *(key[2] for key in latest)])
+    planned = manifest.get("repetitions", {})  # version 1 had one k for all
+    times = {
+        s: max([planned[s], *(key[2] for key in latest if key[1] == s)])
+        if s in planned
+        else k
+        for s in systems
+    }
     rows = [
         _row(
             (run_id, system, rep),
@@ -609,7 +658,7 @@ def score_all(
         )
         for run_id in run_ids
         for system in systems
-        for rep in range(1, k + 1)
+        for rep in range(1, times[system] + 1)
     ]
     in_set = {key: a for key, a in latest.items() if key[0] in run_ids}
     summary = [

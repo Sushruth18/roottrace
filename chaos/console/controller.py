@@ -26,6 +26,7 @@ from .monitor import (
     HTTP_SERVICES,
     Monitor,
     _container,
+    _named_container,
     _pod_ready,
     _revision,
 )
@@ -71,6 +72,9 @@ class Controller:
             return None
         now = self.clock()
         started = parse_iso(item.get("injected_at") or item.get("started_at"))
+        if (item["phase"] == "injecting" and item["id"] != CATALOG_ROLLOUT
+                and not item.get("injected_at")):
+            started = None  # inject.py is still checking the baseline: nothing changed yet
         expires = parse_iso(item.get("expires_at"))
         return {**{k: v for k, v in item.items() if k != "before"},
                 "elapsed_s": round(now - started) if started else None,
@@ -260,7 +264,13 @@ class Controller:
             fault = self.store.get("fault")
             open_run = self._open_run()
             if fault and fault["phase"] in BUSY or self._restoring():
-                pass  # a job owns it
+                # A job owns it. inject.py notes the injection time before it waits for the
+                # rollout (up to a minute): show it from then on.
+                if (fault and fault["phase"] == "injecting" and not fault.get("injected_at")
+                        and open_run and open_run.get("injected_at")
+                        and self.backend.owns(open_run)):
+                    self.store.set(fault={**fault, "run_id": open_run["run_id"],
+                                          "injected_at": open_run["injected_at"]})
             elif fault and open_run is None:
                 self._cleared(fault, fault.get("run_id"), "outside the console",
                               f"{fault['id']} cleared outside the console")
@@ -323,7 +333,14 @@ class Controller:
                                   "fix": None})
                 continue
             template = deployment["spec"]["template"]
-            image = _container(template, want["container"])["image"]
+            container = _named_container(template, want["container"])
+            if container is None:
+                diffs.append({"key": f"missing:{name}:{want['container']}", "kind": "missing",
+                              "service": name,
+                              "text": f"deployment {name} has no container {want['container']!r}",
+                              "fix": None})
+                continue
+            image = container["image"]
             if image != want["image"]:
                 diffs.append({"key": f"version:{name}", "kind": "version", "service": name,
                               "text": f"{name} on {image}, deploy/shop has {want['image']}",
@@ -331,6 +348,8 @@ class Controller:
                                       "container": want["container"], "image": want["image"],
                                       "commit_annotation": self._commit_for(
                                           name, want, replicasets, template)}})
+            if name == "order":
+                diffs += self._order_env_diffs(name, want, container)
         try:
             live = {o["metadata"]["name"]: o.get("data") or {} for o in
                     self.monitor.sources.kube_json("get", "configmaps", "-n", "shop")["items"]}
@@ -381,6 +400,57 @@ class Controller:
             log.info("baseline check: %s", "clean" if not diffs else
                      "; ".join(d["text"] for d in diffs))
         return result
+
+    @staticmethod
+    def _order_env_diffs(name: str, want: dict, container: dict) -> list[dict]:
+        expected = (want.get("env") or {}).get("PAYMENT_TIMEOUT_MS")
+        live = next(
+            (e for e in container.get("env") or [] if e.get("name") == "PAYMENT_TIMEOUT_MS"),
+            None,
+        )
+        if expected is None and live is None:
+            return []
+        if (expected is not None and live is not None
+                and live.get("valueFrom") == expected.get("valueFrom")
+                and live.get("value") == expected.get("value")):
+            return []
+        if expected is None and live is not None:
+            if (live.get("valueFrom") is None and "value" in live
+                    and str(live.get("value")) == "40"):
+                return [{
+                    "key": f"env:{name}:PAYMENT_TIMEOUT_MS",
+                    "kind": "env",
+                    "service": name,
+                    "text": (f"{name} container {want['container']} sets "
+                             "PAYMENT_TIMEOUT_MS='40', deploy/shop has none"),
+                    "fix": {
+                        "kind": "env",
+                        "deployment": name,
+                        "container": want["container"],
+                        "name": "PAYMENT_TIMEOUT_MS",
+                        "value": "40",
+                    },
+                }]
+            detail = (
+                " via valueFrom"
+                if live.get("valueFrom") is not None
+                else f"={live.get('value')!r}"
+            )
+            return [{
+                "key": f"env:{name}:PAYMENT_TIMEOUT_MS",
+                "kind": "env",
+                "service": name,
+                "text": (f"{name} container {want['container']} sets PAYMENT_TIMEOUT_MS"
+                         f"{detail} (not '40' from S8; deploy/shop has none)"),
+                "fix": None,
+            }]
+        return [{
+            "key": f"env:{name}:PAYMENT_TIMEOUT_MS",
+            "kind": "env",
+            "service": name,
+            "text": f"{name} container {want['container']} differs on PAYMENT_TIMEOUT_MS",
+            "fix": None,
+        }]
 
     def _commit_for(self, name: str, want: dict, replicasets: list[dict],
                     template: dict) -> str | None:

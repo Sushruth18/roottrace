@@ -165,6 +165,23 @@ class InjectorBackend:
                 if handler.capture(action, kube)["value"] != before["value"]:
                     return None
                 back.append(f"{action['configmap']} {action['key']} back to {before['value']}")
+            elif action["type"] == "patch_deployment_env":
+                if before.get("_clear_rollout_pending"):
+                    return None
+                now = handler.capture(action, kube)
+                if handler.record(now) == handler.record(before):
+                    detail = (f"back to {before['value']}" if before.get("present")
+                              else "removed")
+                    back.append(f"{action['deployment']} {action['name']} {detail}")
+                elif now["present"] and (now["value"] != action["value"] or now.get("value_from")):
+                    found = "valueFrom" if now.get("value_from") else repr(now["value"])
+                    raise inject.InjectError(
+                        f"deployment/{action['deployment']} container {action['container']} "
+                        f"env {action['name']} was modified externally (found {found}, expected "
+                        f"{action['value']!r}); cannot classify as rollback"
+                    )
+                else:
+                    return None
             else:
                 return None
         return ", ".join(back) or None
@@ -177,7 +194,8 @@ class InjectorBackend:
         current = self.open_run()
         if not current or current.get("run_id") != open_run["run_id"]:
             return
-        path = inject.gt_path(self.gt_dir, open_run["run_id"])
+        resolved = inject._resolve_gt_dir(open_run["scenario_id"], self.gt_dir)
+        path = inject.gt_path(resolved, open_run["run_id"])
         if path.exists():
             inject.update_ground_truth(path, cleared_at=inject.now(),
                                        notes=f"console dev run (no capture); cleared outside "
@@ -258,6 +276,18 @@ class InjectorBackend:
                 restart.restore(rollout, None, kube)
                 restart.wait_restored(rollout, None, kube)
                 return f"{fix['configmap']} {fix['key']}={fix['value']}, {fix['deployment']} restarted"
+            if kind == "env":
+                handler = inject.ACTIONS["patch_deployment_env"]
+                action = {"namespace": "shop", "deployment": fix["deployment"],
+                          "container": fix["container"], "name": fix["name"],
+                          "value": fix["value"]}
+                before = {"deployment": fix["deployment"], "container": fix["container"],
+                          "name": fix["name"], "present": False, "value": None, "value_from": None}
+                handler.restore(action, before, kube)
+                handler.wait_restored(action, before, kube)
+                if problem := handler.mismatch(action, before, kube):
+                    raise inject.InjectError(problem)
+                return f"{fix['deployment']} {fix['name']} removed"
             if kind == "chaos":
                 for name in fix["names"]:
                     kube.delete_object(NETWORK_CHAOS, inject.CHAOS_NAMESPACE, name)

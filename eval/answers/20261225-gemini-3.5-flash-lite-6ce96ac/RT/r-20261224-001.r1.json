@@ -1,0 +1,104 @@
+{
+  "run_id": "r-20261224-001",
+  "system": "RT",
+  "repetition": 1,
+  "model": "gemini-3.5-flash-lite",
+  "status": "answered",
+  "degraded": false,
+  "degraded_reason": null,
+  "prompt_version": "investigate_v3",
+  "prompt_sha256": "795210d6e269e58f1f1bb0e55ff97966cf57bdca4473d67cfe6f900c885eaea1",
+  "hypotheses": [
+    {
+      "rank": 1,
+      "service": "inventory",
+      "category": "pod_failure",
+      "confidence": {
+        "score": 0.735,
+        "level": "high",
+        "source": "computed"
+      },
+      "status": "evidence_verified"
+    }
+  ],
+  "citations": [
+    {
+      "hypothesis_rank": 1,
+      "id": "E-K-003",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Inventory pod is in CrashLoopBackOff with exit code 1.",
+      "item": "k8s_event | inventory | CrashLoopBackOff on Pod/inventory-77555989f5-5p6z7 (pod status) | {\"exit_code\":1,\"last_at\":\"2026-12-24T00:07:11Z\",\"last_message\":\"Container inventory is waiting: CrashLoopBackOff; last stopped: Error, exit code 1\",\"object\":\"Pod/inventory-77555989f5-5p6z7\",\"reason\":\"CrashLoopBackOff\",\"restart_count\":53,\"source\":\"pod_status\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-005",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Inventory logs show errors failing to load stock index due to segment checksum mismatch.",
+      "item": "log_cluster | inventory | New template 'failed to load stock index: segment checksum mismatch' | {\"count_prior_window\":0,\"count_window\":5,\"examples\":[{\"line\":\"failed to load stock index: segment checksum mismatch\"},{\"line\":\"failed to load stock index: segment checksum mismatch\"}],\"first_seen\":\"2026-12-24T00:03:47Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-004",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Order logs show connection refused calling inventory.",
+      "item": "log_cluster | order | New template 'connection refused calling inventory' | {\"count_prior_window\":0,\"count_window\":114,\"examples\":[{\"line\":\"connection refused calling inventory\",\"trace_id\":\"7f26a19a6f81a9517fee2e9a2523d03d\"},{\"line\":\"connection refused calling inventory\",\"trace_id\":\"abf4dc25eda5b002fd5b6699dbb7a918\"}],\"first_seen\":\"2026-12-24T00:03:40Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-002",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Order logs show timeout calling inventory.",
+      "item": "log_cluster | order | New template 'timeout calling inventory' | {\"count_prior_window\":0,\"count_window\":386,\"examples\":[{\"line\":\"timeout calling inventory\",\"trace_id\":\"50fc0b4e66cc57d1cadc50ed6b09b0a6\"},{\"line\":\"timeout calling inventory\",\"trace_id\":\"f042ed6312118395c52dc7c9f802b9f2\"}],\"first_seen\":\"2026-12-24T00:03:43Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    }
+  ],
+  "considered_changes": [],
+  "proposed_actions": [
+    {
+      "action_id": "restart_deployment",
+      "target": "inventory",
+      "status": "blocked"
+    }
+  ],
+  "hallucinated_dropped": 0,
+  "rule_based_ranking": [],
+  "rule": null,
+  "tokens": {
+    "input": 12956,
+    "output": 811,
+    "thinking": null,
+    "pack_est": 9723
+  },
+  "calls": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 1,
+      "status": "ok",
+      "http_code": null,
+      "latency_ms": 4785,
+      "input_tokens": 12956,
+      "output_tokens": 811,
+      "thinking_tokens": null,
+      "est_cost_usd": 0.005914299999999999,
+      "injected": false
+    }
+  ],
+  "latency_s": 3.846,
+  "failures": [],
+  "alerts_used": {
+    "count": 4,
+    "derivation": "history"
+  },
+  "truncation": null
+}

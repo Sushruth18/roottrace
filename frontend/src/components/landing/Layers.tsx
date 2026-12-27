@@ -1,12 +1,12 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 
 import { Crack } from '@/components/landing/Crack'
 import { STAR } from '@/components/landing/crackPaths'
 import { errorPercent } from '@/landing/facts'
 import { PRODUCT_NAME } from '@/lib/brand'
 
-const INK = 'var(--rt-land-ink)'
-const PAPER = 'var(--rt-land-paper)'
+const INK = 'var(--rt-land-drawn)'
+const WALL = 'var(--rt-land-wall)'
 
 function Icon({ width, children }: { width: number; children: ReactNode }) {
   return (
@@ -28,8 +28,32 @@ function Part({ name, percent, icon }: { name: string; percent: number; icon: Re
   )
 }
 
+/**
+ * The star on Payments swells a few times when the reader reaches it, then stops for good (landing.css). The
+ * attribute is written straight to the element: nothing here renders again.
+ */
+function useBeatOnce() {
+  const star = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const element = star.current
+    if (!element || typeof IntersectionObserver === 'undefined') return
+    const seen = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return
+        element.dataset.beat = ''
+        seen.disconnect()
+      },
+      { threshold: 0.4 },
+    )
+    seen.observe(element)
+    return () => seen.disconnect()
+  }, [])
+  return star
+}
+
 /** The way down: front door, Orders, Payments, with one crack behind all three. */
 export function Layers() {
+  const star = useBeatOnce()
   return (
     <div id="down" className="land-on-dark relative">
       <section className="land-layer-1">
@@ -45,7 +69,7 @@ export function Layers() {
             percent={errorPercent('gateway')}
             icon={
               <>
-                <path d="M52 12h56v96H52z" fill={PAPER} />
+                <path d="M52 12h56v96H52z" fill={WALL} />
                 <path d="M96 62v6M30 108h100" />
               </>
             }
@@ -66,7 +90,7 @@ export function Layers() {
             percent={errorPercent('order')}
             icon={
               <>
-                <path d="M44 22h72v90H44z" fill={PAPER} />
+                <path d="M44 22h72v90H44z" fill={WALL} />
                 <path d="M64 12h32v18H64z" fill="var(--rt-land-glow)" />
                 <path d="M60 52h40M60 70h40M60 88h24" />
               </>
@@ -84,13 +108,13 @@ export function Layers() {
               comes from.
             </p>
           </div>
-          <div className="land-star">
+          <div ref={star} className="land-star">
             <svg className="land-throb" viewBox="-200 -200 400 400" aria-hidden="true" focusable="false">
               <path d={STAR} fill="var(--rt-land-glow)" />
             </svg>
             <div className="land-star-label">
               <Icon width={112}>
-                <path d="M22 28h116v72H22z" fill={PAPER} />
+                <path d="M22 28h116v72H22z" fill={WALL} />
                 <path d="M22 40h116v14H22z" fill={INK} stroke="none" />
                 <path d="M38 80h34" />
               </Icon>

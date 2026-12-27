@@ -1,8 +1,9 @@
 // The Signals tab on the incident page: groups, filters in the URL, the ID buttons, and the drawer's order.
 // The pure rules are in lib/signals.test.ts; this file needs a DOM, the router and the drawer.
-import { configure, render, screen, waitFor, within } from '@testing-library/react'
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { flushSync } from 'react-dom'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -18,6 +19,9 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 
 // Role queries over six tables are slow in jsdom; the default second is not enough for the first one.
 configure({ asyncUtilTimeout: 8000 })
+// So the test has to have longer than a wait. On a busy machine one of these can pass vitest's 5 seconds, and a test
+// that is cut off goes on running: it then clicks around in the next test's page and fails that one too.
+vi.setConfig({ testTimeout: 30_000 })
 
 const items = s7EvidenceItems
 const rank1 = s7Investigation.hypotheses.find((h) => h.rank === 1)!
@@ -32,7 +36,7 @@ function setup(search = '', tab = 'signals') {
   render(
     <QueryClientProvider client={client}>
       <TooltipProvider>
-        <RouterProvider router={router} />
+        <RouterProvider flushSync={(draw) => void flushSync(draw)} router={router} />
       </TooltipProvider>
     </QueryClientProvider>,
   )
@@ -174,17 +178,17 @@ describe('cited only', () => {
     expect(shown.sort()).toEqual([...citedIds].sort())
     for (const row of screen.getAllByRole('row').slice(1)) {
       if (row.querySelector('th')) continue
-      expect(within(row).getByText(/^(Supports|Contradicts)/)).toBeTruthy()
+      expect(within(row).getByText(/^(Supports|Against)/)).toBeTruthy()
     }
   })
 
   it('marks cited rows without the filter, and not the others', async () => {
     setup()
     await loaded()
-    const marked = screen.getAllByText(/^(Supports|Contradicts)/)
+    const marked = screen.getAllByText(/^(Supports|Against)/)
     expect(marked.length).toBe(citedIds.size)
     const uncited = within(screen.getByRole('table', { name: 'Metrics' })).getByRole('button', { name: 'E-M-001' }).closest('tr')!
-    expect(within(uncited).queryByText(/^(Supports|Contradicts)/)).toBeNull()
+    expect(within(uncited).queryByText(/^(Supports|Against)/)).toBeNull()
     expect(within(uncited).getByText('Not cited')).toBeTruthy()
   })
 })
@@ -211,6 +215,32 @@ describe('filters in the URL', () => {
     await user.click(screen.getByRole('button', { name: 'Cited only' }))
     expect(router.state.historyAction).toBe('REPLACE')
     expect(query(router).get('tab')).toBe('signals')
+  })
+
+  it('are both kept when the second is chosen before the page has drawn the first', async () => {
+    const { router } = setup()
+    await loaded()
+    // A letter on a closed select chooses the option that starts with it. One act holds back any draw that may wait.
+    await act(async () => {
+      fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filter signals by type' }), { key: 'l' })
+      await new Promise((r) => setTimeout(r, 0)) // the next key is a task of its own
+      fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filter signals by service' }), { key: 'p' })
+    })
+    await waitFor(() => expect(query(router).get('service')).toBe('payment'))
+    expect(query(router).get('type')).toBe('log_cluster')
+    expect(query(router).get('tab')).toBe('signals')
+  })
+
+  it('keep an evidence item opened just before the page has drawn it', async () => {
+    const { router } = setup()
+    await loaded()
+    await act(async () => {
+      fireEvent.click(within(table('Logs')!).getByRole('button', { name: 'E-L-001' }))
+      await new Promise((r) => setTimeout(r, 0))
+      fireEvent.click(screen.getByRole('button', { name: 'Cited only' }))
+    })
+    await waitFor(() => expect(query(router).get('cited')).toBe('1'))
+    expect(query(router).get('ev')).toBe('E-L-001')
   })
 
   it('are cleared by "Clear filters" when nothing matches', async () => {

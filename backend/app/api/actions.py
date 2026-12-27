@@ -17,23 +17,27 @@ POST /api/actions/{id}/cancel
 from __future__ import annotations
 
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.actions.hashing import MissingExpectedStateError
+from app.actions.reason import REASON_GONE_CODE
 from app.actions.schemas import (
     ActionDecisionResponse,
     ActionOut,
     ActionReasonRequest,
     ApproveActionRequest,
     ApproveActionResponse,
+    QueueActionRequest,
     QueuedActionResponse,
 )
 from app.actions.service import (
     ActionHashMismatchError,
     ActionNotFoundError,
+    ActionReasonGoneError,
     ActionValidationError,
     ApprovalTokenUnavailableError,
     IncidentNotFoundError,
@@ -51,7 +55,8 @@ from app.actions.service import (
 )
 from app.api.deps import SessionDep, require_role
 from app.api.errors import error_response
-from app.db.models import User
+from app.core import audit
+from app.db.models import Action, User
 
 router = APIRouter(tags=["actions"])
 
@@ -59,10 +64,60 @@ ApproverUserDep = Annotated[User, Depends(require_role("approver"))]
 ResponderOrApproverDep = Annotated[User, Depends(require_role("responder", "approver"))]
 
 
-def _error_for_exception(session: Session, exc: Exception) -> JSONResponse:
+def _error_for_exception(
+    session: Session,
+    exc: Exception,
+    *,
+    action_id: str | None = None,
+    user: User | None = None,
+    attempted: str | None = None,
+) -> JSONResponse:
+    if isinstance(exc, ActionReasonGoneError):
+        session.commit()  # the refusal itself: blocked, with its audit row
+        return error_response(409, REASON_GONE_CODE, str(exc), rule=exc.rule)
     session.rollback()
     if isinstance(exc, (ActionNotFoundError, IncidentNotFoundError)):
         return error_response(404, "not_found", str(exc))
+    if (
+        user is not None
+        and action_id is not None
+        and (
+            isinstance(exc, (PolicyDeniedError, ApprovalTokenUnavailableError))
+            or attempted == "approve"
+        )
+    ):
+        # Record a refused request after discarding any changes. Reason-gone
+        # refusals already committed their own action.blocked row above.
+        try:
+            key = UUID(action_id)
+        except ValueError:
+            return error_response(404, "not_found", "Action not found")
+        action = session.get(Action, key)
+        if action is not None and action.action_id == "revert_configmap":
+            if isinstance(exc, PolicyDeniedError):
+                rule = exc.decision.rule
+            elif isinstance(exc, ApprovalTokenUnavailableError):
+                rule = exc.code
+            else:
+                rule = type(exc).__name__
+            audit.record(
+                session,
+                actor="system",
+                actor_user_id=user.id,
+                event="action.approval_rejected"
+                if attempted == "approve"
+                else "action.blocked",
+                entity="action",
+                entity_id=str(action.id),
+                payload={
+                    "action_id": action.action_id,
+                    "target": action.target,
+                    "attempted": attempted,
+                    "rule": rule,
+                    "new_status": action.status,
+                },
+            )
+            session.commit()
     if isinstance(exc, ActionValidationError):
         return error_response(422, "validation_error", str(exc))
     if isinstance(exc, InvalidActionTransitionError):
@@ -126,6 +181,7 @@ def post_dry_run_action(
     request: Request,
     session: SessionDep,
     user: ResponderOrApproverDep,
+    body: QueueActionRequest | None = None,
 ) -> QueuedActionResponse | JSONResponse:
     try:
         action, job = queue_dry_run_action(
@@ -136,10 +192,13 @@ def post_dry_run_action(
         )
     except (
         ActionNotFoundError,
+        ActionReasonGoneError,
         InvalidActionTransitionError,
         PolicyDeniedError,
     ) as exc:
-        return _error_for_exception(session, exc)
+        return _error_for_exception(
+            session, exc, action_id=action_id, user=user, attempted="dry_run"
+        )
 
     session.commit()
     out = serialize_action(session, action.id)
@@ -169,13 +228,16 @@ def post_approve_action(
         )
     except (
         ActionNotFoundError,
+        ActionReasonGoneError,
         ActionValidationError,
         InvalidActionTransitionError,
         PolicyDeniedError,
         MissingExpectedStateError,
         ActionHashMismatchError,
     ) as exc:
-        return _error_for_exception(session, exc)
+        return _error_for_exception(
+            session, exc, action_id=action_id, user=user, attempted="approve"
+        )
 
     session.commit()
     out = serialize_action(session, action.id)
@@ -196,6 +258,7 @@ def post_execute_action(
     request: Request,
     session: SessionDep,
     user: ApproverUserDep,
+    body: QueueActionRequest | None = None,
 ) -> QueuedActionResponse | JSONResponse:
     try:
         action, job = queue_execute_action(
@@ -206,11 +269,15 @@ def post_execute_action(
         )
     except (
         ActionNotFoundError,
+        ActionReasonGoneError,
         InvalidActionTransitionError,
         ApprovalTokenUnavailableError,
+        MissingExpectedStateError,
         ActionHashMismatchError,
     ) as exc:
-        return _error_for_exception(session, exc)
+        return _error_for_exception(
+            session, exc, action_id=action_id, user=user, attempted="execute"
+        )
 
     session.commit()
     out = serialize_action(session, action.id)

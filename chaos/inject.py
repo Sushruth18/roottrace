@@ -101,7 +101,9 @@ import alert_profile  # scripts/: which alert rules Prometheus runs)
 
 SCENARIO_DIR = Path(__file__).resolve().parent / "scenarios"
 DEFAULT_GT_DIR = ROOT / "eval" / "ground_truth"
+EVAL_DIR = ROOT / "eval"
 LOCAL_DIR = ROOT / ".local"
+LOCAL_ONLY_SCENARIOS = frozenset({"S8"})
 STATE_FILE = LOCAL_DIR / "inject_state.json"
 CONTEXT = "kind-roottrace"
 ROLLOUT_TIMEOUT = "300s"
@@ -452,6 +454,124 @@ class SetDeploymentImage(Handler):
 
     def describe(self, action: dict, state: dict) -> str:
         return f"{action['deployment']} on {state['image']}"
+
+
+def _env_patch(container: str, name: str, value: str | None = None) -> dict:
+    entry = {"name": name, "$patch": "delete"} if value is None else {"name": name, "value": value}
+    return {"spec": {"template": {"spec": {"containers": [{"name": container, "env": [entry]}]}}}}
+
+
+class PatchDeploymentEnv(Handler):
+    """Set one explicit container env entry on a Deployment without touching ConfigMaps."""
+
+    def capture(self, action: dict, kube: Kube) -> dict:
+        deployment = kube.get_deployment(action["namespace"], action["deployment"])
+        containers = deployment["spec"]["template"]["spec"].get("containers") or []
+        container = next(
+            (c for c in containers if c.get("name") == action["container"]),
+            None,
+        )
+        if container is None:
+            raise InjectError(
+                f"deployment/{action['deployment']} has no container {action['container']!r}"
+            )
+        entry = next(
+            (e for e in container.get("env") or [] if e.get("name") == action["name"]),
+            None,
+        )
+        value_from = entry.get("valueFrom") if entry else None
+        value = (
+            str(entry.get("value", ""))
+            if entry is not None and value_from is None and "value" in entry
+            else None
+        )
+        return {
+            "deployment": action["deployment"],
+            "container": action["container"],
+            "name": action["name"],
+            "present": entry is not None,
+            "value": value,
+            "value_from": value_from,
+            "revision": deployment.get("metadata", {}).get("annotations", {}).get(REVISION_KEY),
+        }
+
+    state = capture
+
+    def apply(self, action: dict, before: dict, kube: Kube) -> None:
+        if before["present"]:
+            if before["value"] == action["value"] and not before.get("value_from"):
+                raise InjectError(
+                    f"deployment/{action['deployment']} container {action['container']} "
+                    f"env {action['name']} is already {action['value']!r}: "
+                    "left over from an earlier run? Restore it first"
+                )
+            raise InjectError(
+                f"deployment/{action['deployment']} container {action['container']} "
+                f"already defines env {action['name']}: refusing to overwrite pre-existing entry"
+            )
+        kube.patch_deployment(
+            action["namespace"],
+            action["deployment"],
+            _env_patch(action["container"], action["name"], action["value"]),
+        )
+
+    def restore(self, action: dict, before: dict, kube: Kube) -> None:
+        action["_mutated"] = False
+        current = self.capture(action, kube)
+        if not current["present"]:
+            if before and before.get("_clear_rollout_pending"):
+                # Prior clear removed the override before rollout failed: wait again without re-patching.
+                action["_mutated"] = True
+            return
+        if current["value"] != action["value"] or current.get("value_from"):
+            found = "valueFrom" if current.get("value_from") else repr(current["value"])
+            raise InjectError(
+                f"deployment/{action['deployment']} container {action['container']} "
+                f"env {action['name']} was modified externally (found {found}, expected "
+                f"{action['value']!r}); refusing to delete"
+            )
+        kube.patch_deployment(
+            action["namespace"],
+            action["deployment"],
+            _env_patch(action["container"], action["name"]),
+        )
+        action["_mutated"] = True
+        if before is not None:
+            before["_clear_rollout_pending"] = True
+
+    def wait_applied(self, action: dict, before: dict, kube: Kube) -> None:
+        kube.wait_rollout(action["namespace"], action["deployment"])
+
+    def wait_restored(self, action: dict, before: dict | None, kube: Kube) -> None:
+        if action.pop("_mutated", False):
+            kube.wait_rollout(action["namespace"], action["deployment"])
+
+    def record(self, state: dict) -> dict:
+        return {k: v for k, v in state.items() if k != "revision" and not k.startswith("_")}
+
+    def mismatch(self, action: dict, before: dict, kube: Kube) -> str | None:
+        current = self.capture(action, kube)
+        if self.record(current) == self.record(before):
+            return None
+        return (
+            f"deployment/{action['deployment']} env {action['name']} is still present "
+            f"({current['value']!r}) after clear, expected absent"
+        )
+
+    def describe(self, action: dict, state: dict) -> str:
+        if state.get("present"):
+            return f"{action['deployment']} {action['name']}={state.get('value')}"
+        return f"{action['deployment']} {action['name']} removed"
+
+    def preview(self, action: dict) -> list[str]:
+        apply_p = json.dumps(_env_patch(action["container"], action["name"], action["value"]))
+        clear_p = json.dumps(_env_patch(action["container"], action["name"]))
+        return [
+            f"apply:   kubectl --context {CONTEXT} -n {action['namespace']} patch deployment "
+            f"{action['deployment']} --type strategic -p '{apply_p}'",
+            f"restore: kubectl --context {CONTEXT} -n {action['namespace']} patch deployment "
+            f"{action['deployment']} --type strategic -p '{clear_p}'",
+        ]
 
 
 class PatchConfigMap(Handler):
@@ -919,6 +1039,7 @@ class ManualAlert(Handler):
 
 ACTIONS: dict[str, Handler] = {
     "set_deployment_image": SetDeploymentImage(),
+    "patch_deployment_env": PatchDeploymentEnv(),
     "patch_configmap": PatchConfigMap(),
     "restart_deployment": RestartDeployment(),
     "chaos_mesh": ChaosMeshObject(),
@@ -989,6 +1110,21 @@ def update_ground_truth(path: Path, **fields: Any) -> None:
     data = json.loads(path.read_text())
     data.update(fields)
     write_json_atomic(path, data)
+
+
+def _resolve_gt_dir(scenario_id: str, gt_dir: Path | None) -> Path:
+    if scenario_id not in LOCAL_ONLY_SCENARIOS:
+        return Path(gt_dir) if gt_dir else DEFAULT_GT_DIR
+    local_root = LOCAL_DIR.resolve()
+    if gt_dir is None:
+        return local_root / "ground_truth"
+    resolved = Path(gt_dir).resolve()
+    if resolved == local_root or not resolved.is_relative_to(local_root):
+        raise InjectError(
+            f"{scenario_id} is local-only and must write ground truth inside "
+            f"{LOCAL_DIR.name}/ (refusing {resolved})"
+        )
+    return resolved
 
 
 # ----------------------------------------------------------------------------- quiet baseline
@@ -1263,7 +1399,7 @@ def inject(scenario_id: str, target: str, run_id: str | None = None, gt_dir: Pat
     `baseline_check`: what check_baseline found (run), None if not checked."""
     ensure_context()
     kube = kube or Kube()
-    gt_dir = Path(gt_dir) if gt_dir else DEFAULT_GT_DIR
+    gt_dir = _resolve_gt_dir(scenario_id, gt_dir)
     state = load_state()
     if state.get("open"):
         raise InjectError(
@@ -1405,13 +1541,18 @@ def clear(run_id: str, gt_dir: Path | None = None, kube: Kube | None = None) -> 
             continue
         handler.restore(action, before, kube)
         done.append((handler, action, before))
+    if any(isinstance(b, dict) and b.get("_clear_rollout_pending") for b in befores):
+        save_state(state)
     for handler, action, before in done:
         handler.wait_restored(action, before, kube)
     for handler, action, before in done:
         if before is not None and (problem := handler.mismatch(action, before, kube)):
             raise InjectError(problem)
     path = Path(open_run["gt_path"])
-    if gt_dir:
+    if open_run["scenario_id"] in LOCAL_ONLY_SCENARIOS:
+        resolved = _resolve_gt_dir(open_run["scenario_id"], gt_dir or path.parent)
+        path = gt_path(resolved, run_id)
+    elif gt_dir:
         path = gt_path(Path(gt_dir), run_id)
     if path.exists():
         update_ground_truth(path, cleared_at=cleared_at)
@@ -1489,6 +1630,7 @@ def run(scenario_id: str, target: str, baseline: int, observe: int, recover: int
     scenario = load_scenario(scenario_id)
     if target not in scenario["targets"]:
         raise InjectError(f"{scenario_id} cannot target {target!r} (allowed: {scenario['targets']})")
+    gt_dir = _resolve_gt_dir(scenario_id, gt_dir)
     # Refuse a bad --set before spending the baseline.
     params = scenario_params(scenario, target, overrides)
     gap = sum(int(a.get("after_s", 0)) for _, a in _handlers(scenario, params))

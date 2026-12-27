@@ -16,12 +16,14 @@ const ACTIVE = ['queued', 'collecting', 'scoring', 'gemini', 'verifying']
 const FINISHED = ['done', 'degraded', 'failed']
 
 export interface AnswerReveal {
-  /** A run is in progress, or its result has not been fetched yet: the board shows the storm. */
+  /** A run is in progress, or its result has not been fetched yet: the page shows the alerts. */
   firing: boolean
   /** The finished result of the shown investigation may be displayed. */
   settled: boolean
   /** An earlier answer from this visit is being kept out of sight by a re-run. */
   replacesAnswer: boolean
+  /** The transition to this answer has just played: its trust line closes as the last beat of it. */
+  justRevealed: boolean
   /** One sentence for screen readers, set once per watched run, when the result is on screen. */
   announcement: string
 }
@@ -40,7 +42,7 @@ function announcementFor(inv: Investigation): string {
 }
 
 /**
- * Decides when the Investigating tile may give way to the result.
+ * Decides when the investigating block may give way to the result.
  *
  * The change happens in the render after the backend's result has loaded, never on a timer. A run
  * counts as watched when this visit saw it in progress; only then does the change play (and is
@@ -60,6 +62,7 @@ export function useAnswerReveal(investigation: Investigation | null, run: RunSta
   const [hadAnswer, setHadAnswer] = useState(
     () => investigation !== null && finished && !active && investigation.hypotheses.length > 0,
   )
+  const [playedId, setPlayedId] = useState<string | null>(null)
   const watched = useRef(new Set<string>())
   const revealing = useRef(new Set<string>())
 
@@ -87,6 +90,7 @@ export function useAnswerReveal(investigation: Investigation | null, run: RunSta
     const apply = () => {
       setSettledId(id)
       setHadAnswer(hasAnswer)
+      if (mode === 'transition') setPlayedId(id)
       if (watching) setAnnouncement(announcementFor(investigation))
     }
     // Inside a view transition the browser calls this outside of React, so the state change must
@@ -98,6 +102,7 @@ export function useAnswerReveal(investigation: Investigation | null, run: RunSta
   return {
     firing: active || (finished && !settled),
     settled,
+    justRevealed: settled && playedId === investigation.id,
     replacesAnswer: active && hadAnswer,
     announcement,
   }

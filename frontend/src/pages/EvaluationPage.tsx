@@ -1,20 +1,27 @@
-import { useRef, useState, type ChangeEvent } from 'react'
+import { useId, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
+import { EvalSection } from '@/components/evaluation/EvalSection'
 import { FailureList } from '@/components/evaluation/FailureList'
+import { MissesBand } from '@/components/evaluation/MissesBand'
 import { ReportDetails } from '@/components/evaluation/ReportDetails'
 import { ResultsTable } from '@/components/evaluation/ResultsTable'
 import { RunTable } from '@/components/evaluation/RunTable'
+import { ScoreBand } from '@/components/evaluation/ScoreBand'
 import { TermsList } from '@/components/evaluation/TermsList'
-import { PageHeader } from '@/components/layout/PageHeader'
-import { Section, StateNote } from '@/components/layout/Section'
+import { Part } from '@/components/incident/Part'
+import { RetryButton, StateNote } from '@/components/layout/Section'
+import { Band, StreetColumn } from '@/components/street/Band'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
-import { PRODUCT_NAME } from '@/lib/brand'
 import { validateEvalResults } from '@/lib/evalValidation'
-import { buildHeadline } from '@/lib/evalView'
+import { attemptsBySystem, reportNote, withSystemNames } from '@/lib/evalView'
+import { pageTitle } from '@/lib/pageTitle'
 import { useEvalResults } from '@/lib/queries'
-import type { EvalResults } from '@/types/api'
+import { cn } from '@/lib/utils'
+import type { EvalCitationGrades, EvalResults } from '@/types/api'
+
+const COLUMN = 'pt-14 pb-18 max-[901px]:pt-10 max-[901px]:pb-12'
 
 export function EvaluationPage() {
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -25,7 +32,7 @@ export function EvaluationPage() {
 
   const { data: apiResults, isPending, isError, error, refetch } = useEvalResults()
 
-  const activeResults = uploadedReport?.data ?? apiResults ?? null
+  const report = uploadedReport?.data ?? apiResults ?? null
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -47,115 +54,153 @@ export function EvaluationPage() {
     }
   }
 
+  const loadButton = (
+    <Button type="button" variant="line" size="street" onClick={() => fileInputRef.current?.click()}>
+      Load report JSON
+    </Button>
+  )
+
   return (
     <>
-      <PageHeader
-        title="Evaluation"
-        subtitle={`${PRODUCT_NAME} against baselines on recorded incidents.`}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".json,application/json"
-              className="hidden"
-              onChange={handleFileChange}
-            />
-            {uploadedReport ? (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setUploadedReport(null)}
-              >
-                Clear uploaded report
-              </Button>
-            ) : null}
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              Load report JSON
+      <title>{pageTitle('Evaluation')}</title>
+      <input ref={fileInputRef} type="file" accept=".json,application/json" className="hidden" onChange={handleFileChange} />
+
+      <ScoreBand report={report}>
+        {uploadedReport ? (
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3 pt-2">
+            <p className="max-w-[30em] text-base">
+              Showing your uploaded file <b className="wrap-anywhere">{uploadedReport.filename}</b>, not the report the app ships with.
+            </p>
+            <Button type="button" variant="line" size="street" onClick={() => setUploadedReport(null)}>
+              Clear uploaded report
             </Button>
           </div>
-        }
-      />
-
-      {!uploadedReport && isPending ? (
-        <div className="grid gap-6">
-          <p className="text-sm text-muted-foreground">Loading evaluation results…</p>
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-64 w-full" />
-        </div>
-      ) : !uploadedReport && isError ? (
-        <div className="flex flex-col items-start gap-2">
-          <StateNote tone="critical" className="pb-0">
-            {error instanceof Error ? error.message : 'Evaluation results could not be loaded.'}
-          </StateNote>
-          <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>
-            Try again
-          </Button>
-        </div>
-      ) : !activeResults ? (
-        <div className="flex max-w-prose flex-col gap-2 text-sm text-muted-foreground">
-          <p>The backend does not serve evaluation results yet.</p>
-          <p>
-            Use <span className="font-bold text-foreground">Load report JSON</span> to open any{' '}
-            <span className="text-foreground">eval/reports/*/results.json</span> file here in the browser.
+        ) : report ? null : isPending ? (
+          <p role="status" className="text-[18px]">
+            Loading evaluation results…
           </p>
-        </div>
-      ) : (
-        <div className="flex min-w-0 flex-col gap-8">
-          {uploadedReport ? (
-            <p className="text-sm text-muted-foreground">
-              Showing your uploaded file <span className="wrap-anywhere text-foreground">{uploadedReport.filename}</span>, not the
-              report the app ships with.
-            </p>
-          ) : null}
-
-          <Section landmark title="Result">
-            <div className="flex max-w-prose flex-col gap-2">
-              {buildHeadline(activeResults).map((line, index) => (
-                <p key={line} className={index === 0 ? 'text-lg text-foreground' : 'text-sm text-foreground'}>
-                  {line}
-                </p>
-              ))}
+        ) : isError ? (
+          <>
+            <StateNote tone="critical" className="py-0 text-base">
+              {error instanceof Error ? error.message : 'Evaluation results could not be loaded.'}
+            </StateNote>
+            <div className="flex flex-wrap gap-3">
+              <RetryButton onRetry={() => void refetch()} />
+              {loadButton}
             </div>
-          </Section>
+          </>
+        ) : (
+          <>
+            <p className="text-[18px]">The backend does not serve evaluation results yet.</p>
+            <p className="max-w-[34em] text-base">
+              Use <b>Load report JSON</b> to open any <b className="wrap-anywhere">eval/reports/*/results.json</b> file here in the
+              browser.
+            </p>
+            {loadButton}
+          </>
+        )}
+      </ScoreBand>
 
+      {/* A new report starts from the short table and unset filters. */}
+      {report ? <Report key={report.eval_id} report={report} filename={uploadedReport?.filename} loadButton={loadButton} /> : null}
+    </>
+  )
+}
+
+function Report({ report, filename, loadButton }: { report: EvalResults; filename?: string; loadButton: ReactNode }) {
+  const [showAll, setShowAll] = useState(false)
+  const tableId = useId()
+  const threats = report.threats ?? []
+  return (
+    <>
+      <MissesBand report={report} />
+
+      <Band tone="paper">
+        <StreetColumn className={COLUMN}>
+          <EvalSection title="Every number" actions={loadButton}>
+            <div id={tableId}>
+              <ResultsTable summary={report.summary} showAll={showAll} />
+            </div>
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
+              <p className="text-base">{reportNote(report)}</p>
+              {report.summary.length > 0 ? (
+                <Button
+                  type="button"
+                  variant="line"
+                  size="street"
+                  aria-expanded={showAll}
+                  aria-controls={tableId}
+                  onClick={() => setShowAll(!showAll)}
+                >
+                  {showAll ? 'Show fewer measures' : 'Show all measures'}
+                </Button>
+              ) : null}
+            </div>
+          </EvalSection>
+        </StreetColumn>
+      </Band>
+
+      <Band tone="fog">
+        <StreetColumn className={cn(COLUMN, 'grid gap-x-12.5 gap-y-10 min-[901px]:grid-cols-2')}>
           <TermsList />
+          {report.citation_grades ? <CitationCheck grades={report.citation_grades} /> : null}
+        </StreetColumn>
+      </Band>
 
-          <ResultsTable summary={activeResults.summary} citationGrades={activeResults.citation_grades} />
+      <Band tone="paper">
+        <StreetColumn className={cn(COLUMN, 'grid grid-cols-1 gap-y-14')}>
+          <FailureList failures={report.failures} attempts={report.k} attemptsOf={attemptsBySystem(report)} />
+          <RunTable runs={report.runs} />
+        </StreetColumn>
+      </Band>
 
-          <FailureList failures={activeResults.failures} attempts={activeResults.k} />
-
-          <RunTable runs={activeResults.runs} />
-
-          <Section title="Limits of this evaluation">
-            <div className="grid gap-8 md:grid-cols-2">
-              <Section variant="subsection" title="Raw-log baseline (B1) limitation">
-                <p className="max-w-prose text-sm wrap-anywhere text-foreground">{activeResults.b1_limitation}</p>
-              </Section>
-
-              <Section variant="subsection" title="Threats to validity">
-                {(activeResults.threats ?? []).length === 0 ? (
-                  <p className="text-sm text-muted-foreground">None listed.</p>
+      <Band tone="fog" className="flex-1">
+        <StreetColumn className={cn(COLUMN, 'grid grid-cols-1 gap-y-14')}>
+          <EvalSection title="Limits of this evaluation">
+            <div className="grid gap-x-12.5 gap-y-9 min-[901px]:grid-cols-2">
+              <Part title="Raw-log baseline (B1) limitation">
+                <p className="max-w-prose text-base wrap-anywhere">{withSystemNames(report.b1_limitation ?? '')}</p>
+              </Part>
+              <Part title="Threats to validity">
+                {threats.length === 0 ? (
+                  <p className="text-base">None listed.</p>
                 ) : (
-                  <ul className="flex max-w-prose list-disc flex-col gap-2 pl-5 text-sm text-foreground">
-                    {(activeResults.threats ?? []).map((threat) => (
+                  <ul className="flex max-w-prose list-disc flex-col gap-2 pl-5 text-base">
+                    {threats.map((threat) => (
                       <li key={threat} className="wrap-anywhere">
-                        {threat}
+                        {withSystemNames(threat)}
                       </li>
                     ))}
                   </ul>
                 )}
-              </Section>
+              </Part>
             </div>
-          </Section>
-
-          <ReportDetails report={activeResults} filename={uploadedReport?.filename} />
-        </div>
-      )}
+          </EvalSection>
+          <ReportDetails report={report} filename={filename} />
+        </StreetColumn>
+      </Band>
     </>
+  )
+}
+
+/** People read a sample of our own citations and graded them. Their count, never green: it is not a machine check. */
+function CitationCheck({ grades }: { grades: EvalCitationGrades }) {
+  return (
+    <EvalSection title="Human check of citations">
+      <p className="mb-4 text-base">
+        People graded {grades.graded} of {grades.sampled} sampled citations:
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Badge variant="outline" className="h-8 border-current text-[15px]">
+          {grades.supports} support the claim
+        </Badge>
+        <Badge variant="outline" className="h-8 border-warning text-[15px] text-warning-text">
+          {grades.partly} partly
+        </Badge>
+        <Badge variant="outline" className="h-8 border-critical text-[15px] text-critical-text">
+          {grades.does_not_support} do not
+        </Badge>
+      </div>
+    </EvalSection>
   )
 }

@@ -5,7 +5,7 @@ One Python package (`app`), several processes from the same code. All state is i
 | Process | Command | Does |
 |---|---|---|
 | api | `make rt-api` | HTTP under `/api` on `127.0.0.1:8000` (the Vite proxy target). Reads Postgres and enqueues jobs. Never calls Kubernetes or Gemini. |
-| worker | `make rt-worker CONCURRENCY=3` | Claims jobs and runs their handlers. |
+| worker | `make rt-worker` | Claims jobs and runs their handlers. |
 | change watcher | `make rt-watcher` | Watches namespace `shop` (read-only) and writes `change_events` and `k8s` alerts. `docs/change-watcher.md`. |
 | executor | not built yet | The only thing allowed to write to Kubernetes (`backend/executor/`, SK). |
 
@@ -21,7 +21,7 @@ make rt-db        # Postgres 16 in container roottrace-pg, 127.0.0.1:5434 (needs
 make rt-migrate   # alembic upgrade head
 make rt-seed      # the seven services; safe to rerun
 make rt-api
-make rt-worker CONCURRENCY=3                   # in a second terminal
+make rt-worker                                 # in a second terminal; 3 threads, or CONCURRENCY=n
 make rt-test
 ```
 
@@ -208,8 +208,8 @@ API (no authentication yet; POST will need the `responder` role):
 
 The worker runs `poll_alerts` every `RT_POLL_ALERTS_EVERY_S` (10) seconds after the previous poll,
 under the dedupe key `recurring:poll_alerts`; a database lock also stops two polls overlapping.
-`RT_POLL_ALERTS_ENABLED=false` turns it off. Run the worker with `CONCURRENCY=2` or more so that a
-long job does not delay polling.
+`RT_POLL_ALERTS_ENABLED=false` turns it off. `make rt-worker` starts three threads, so a
+long job does not delay polling; `CONCURRENCY=1` would.
 
 - Alerts come from `TelemetrySource.prom_alerts()`, so `RT_TELEMETRY_SOURCE=bundle:<run_id>` replays.
 - `firing` only. `alertname` is the name, `service_name` the service (others are skipped and logged
@@ -289,7 +289,7 @@ adds about 8,600 a day).
    - `GET /api/evidence?investigation_id=&type=&service=` and `GET /api/evidence/{id}?investigation_id=` (`400` without `investigation_id`), returning items with `verification` status.
    - `GET /api/llm-calls?investigation_id=` returning `llm_calls[]` and `totals` (`calls`, `input_tokens`, `output_tokens`, `thinking_tokens`, `est_cost_usd`).
 4. **Human Review & Audit (`app/reviews/`, `app/api/reviews.py`, `app/api/deps.py`, `app/core/audit.py`):**
-   - `POST /api/hypotheses/{id}/review` (`confirm`, `correct`, `reject`), enforcing the hypothesis state machine, writing hash-chained `audit_log` rows (`hypothesis.reviewed`), and publishing `hypothesis.updated`. Uses `get_current_user()` from `app/api/deps.py` (`503` if no active `responder`/`approver` exists in `users`).
+   - `POST /api/hypotheses/{id}/review` (`confirm`, `correct`, `reject`), enforcing the hypothesis state machine, writing hash-chained `audit_log` rows (`hypothesis.reviewed`), and publishing `hypothesis.updated`. Uses `get_current_user()` from `app/api/deps.py` (`503` if no active `responder`/`approver` exists in `users`). An `unsupported` hypothesis (an answer of `unknown` is one) can be corrected or rejected, never confirmed. A run's hypotheses can be reviewed until a newer run gives a different answer (`409 stale_investigation`).
 5. **Incident auto-close (`close_incidents` worker job every 60 s):**
    - Resolves non-resolved incidents (`status = "resolved"`, `resolved_at = now`) that have at least one alert, zero `"firing"` alerts, all alert `ends_at <= now - 10 min`, and zero active investigations (publishes no SSE event).
 6. Once TG's `app/ai/investigator.py` lands, set `RT_AUTO_INVESTIGATE=true`.

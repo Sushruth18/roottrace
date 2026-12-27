@@ -1,0 +1,81 @@
+name: tests
+on:
+  push:
+  pull_request:
+
+# Read-only, no secrets: no job has a Gemini key, a cluster or a kubeconfig.
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: roottrace
+          POSTGRES_HOST_AUTH_METHOD: trust # throwaway database, so no password
+        ports:
+          - 5434:5432
+        options: >-
+          --health-cmd "pg_isready -U roottrace"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      RT_DATABASE_URL: postgresql+psycopg://roottrace@localhost:5434/roottrace
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+      - name: make rt-test
+        shell: bash # with pipefail, so tee does not hide a failure
+        run: make rt-test 2>&1 | tee rt-test.log
+      # Without Postgres the database tests skip (backend/tests/conftest.py) and pytest still
+      # passes. The live tests are meant to skip here: there is no cluster.
+      - name: Fail if the database tests were skipped
+        run: |
+          if grep -E 'SKIPPED.*(tests/conftest\.py|roottrace-pg is not reachable)' rt-test.log; then
+            echo "::error::Postgres was not reachable, so the database tests were skipped"
+            exit 1
+          fi
+
+  chaos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+      - run: make chaos-test
+      - run: make console-test
+      - run: make scripts-test

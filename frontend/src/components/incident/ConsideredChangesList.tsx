@@ -1,5 +1,5 @@
 import { CitationChip, MechanismText } from '@/components/incident/CitationChip'
-import { Tile } from '@/components/incident/Tile'
+import { Part } from '@/components/incident/Part'
 import { StateNote } from '@/components/layout/Section'
 import { Badge } from '@/components/ui/badge'
 import type { CitationVerification, ConsideredChangeView, Verdict } from '@/types/api'
@@ -30,11 +30,11 @@ export function ConsideredChangesList({
   className,
 }: ConsideredChangesListProps) {
   return (
-    <Tile title="Considered changes" className={className}>
+    <Part title="Considered changes" className={className}>
       {changes.length === 0 ? (
         <StateNote>No changes were evaluated in this window.</StateNote>
       ) : (
-        <ul className="flex flex-col divide-y divide-line">
+        <ul className="flex flex-col divide-y divide-rule">
           {changes.map((change, index) => (
             <li
               key={change.change_event_id ?? change.evidence_id ?? `change-${index}`}
@@ -65,12 +65,12 @@ export function ConsideredChangesList({
                 reference
                 validEvidenceIds={validEvidenceIds}
                 onSelectEvidence={onSelectEvidence}
-                className="max-w-prose text-[15px]"
+                className="max-w-prose text-base"
               />
             </li>
           ))}
         </ul>
       )}
-    </Tile>
+    </Part>
   )
 }

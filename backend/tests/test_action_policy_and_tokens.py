@@ -89,7 +89,7 @@ def test_catalog_matches_domain_and_mvp_support():
     assert ACTION_CATALOG["rollback_deployment"].supported is True
     assert ACTION_CATALOG["restart_deployment"].supported is False
     assert ACTION_CATALOG["scale_deployment"].supported is False
-    assert ACTION_CATALOG["revert_configmap"].supported is False
+    assert ACTION_CATALOG["revert_configmap"].supported is True
 
     for entry in ACTION_CATALOG.values():
         assert "postgres" not in entry.allowed_targets
@@ -166,7 +166,8 @@ def test_policy_allows_supported_action_and_valid_hypotheses():
         ("restart_deployment", "payment", {}, "unsupported_action"),
         ("scale_deployment", "payment", {"replicas": 0}, "deny_scale_to_zero"),
         ("scale_deployment", "payment", {"replicas": 3}, "unsupported_action"),
-        ("revert_configmap", "payment", {}, "unsupported_action"),
+        ("revert_configmap", "gateway", {}, "target_not_allowed"),
+        ("revert_configmap", "payment", {"unexpected": 1}, "invalid_params"),
         ("rollback_deployment", "postgres", {}, "rbac_protected_target"),
         ("rollback_deployment", "unknown_svc", {}, "target_not_allowed"),
         ("rollback_deployment", "payment", {"unexpected": 1}, "invalid_params"),
@@ -316,6 +317,105 @@ def test_verifier_policy_adapter():
     )
     assert (
         policy(ActionRequest("scale_deployment", "payment", "payment", {"replicas": 0}))
+        is not None
+    )
+
+    # revert_configmap requires effective config_error category, explicit status, empty params, and allowed target
+    assert policy(ActionRequest("revert_configmap", "order", "order")) is not None
+    # Omitting hypothesis_status must be refused even when fault_category == "config_error"
+    assert (
+        policy(
+            ActionRequest(
+                "revert_configmap",
+                "order",
+                "order",
+                {},
+                fault_category="config_error",
+            )
+        )
+        is not None
+    )
+    assert (
+        policy(
+            ActionRequest(
+                "revert_configmap",
+                "order",
+                "order",
+                {},
+                fault_category="deployment_regression",
+                hypothesis_status="evidence_verified",
+            )
+        )
+        is not None
+    )
+    for target in ("order", "catalog", "payment", "inventory"):
+        assert (
+            policy(
+                ActionRequest(
+                    "revert_configmap",
+                    target,
+                    target,
+                    {},
+                    fault_category="config_error",
+                    hypothesis_status="evidence_verified",
+                )
+            )
+            is None
+        )
+    assert (
+        policy(
+            ActionRequest(
+                "revert_configmap",
+                "order",
+                "payment",
+                {},
+                fault_category="config_error",
+                hypothesis_status="human_corrected",
+                corrected_service="order",
+                corrected_category="config_error",
+            )
+        )
+        is None
+    )
+    assert (
+        policy(
+            ActionRequest(
+                "revert_configmap",
+                "order",
+                "payment",
+                {},
+                fault_category="config_error",
+                hypothesis_status="human_corrected",
+                corrected_service="order",
+                corrected_category=None,
+            )
+        )
+        is not None
+    )
+    assert (
+        policy(
+            ActionRequest(
+                "revert_configmap",
+                "gateway",
+                "gateway",
+                {},
+                fault_category="config_error",
+                hypothesis_status="evidence_verified",
+            )
+        )
+        is not None
+    )
+    assert (
+        policy(
+            ActionRequest(
+                "revert_configmap",
+                "order",
+                "order",
+                {"PAYMENT_TIMEOUT_MS": "1500"},
+                fault_category="config_error",
+                hypothesis_status="evidence_verified",
+            )
+        )
         is not None
     )
 
@@ -524,7 +624,7 @@ def test_hmac_token_round_trip_and_rejection_cases():
             verify_approval_token(bad, hmac_key=KEY, now=NOW)
 
     # 5. Invalid signature / wrong key / base64url-string signing must fail
-    tampered_sig = sig_b64[:-1] + ("A" if sig_b64[-1] != "A" else "B")
+    tampered_sig = sig_b64[:-1] + ("A" if sig_b64[-1] != "A" else "E")
     with pytest.raises(TokenVerificationError) as exc_sig:
         verify_approval_token(f"{payload_b64}.{tampered_sig}", hmac_key=KEY, now=NOW)
     assert exc_sig.value.code == "invalid_signature"

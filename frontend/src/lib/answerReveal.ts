@@ -1,5 +1,5 @@
 /**
- * When the Investigating tile becomes the answer, and how (DESIGN.md, "storm to one answer").
+ * When the investigating block becomes the answer, and how (DESIGN.md, "storm to one answer").
  *
  * The change happens only after the backend's result has loaded. It is a view transition when the
  * user watched the run finish, the run produced an answer, the browser supports it and motion is

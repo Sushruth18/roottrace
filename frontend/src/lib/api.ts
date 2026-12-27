@@ -5,7 +5,6 @@ import {
   mockDecideAction,
   mockDryRunAction,
   mockExecuteAction,
-  mockGetEvalResults,
   mockGetIncident,
   mockGetInvestigation,
   mockGetStats,
@@ -32,6 +31,7 @@ import type {
   AuditLogEntry,
   AuditLogFilters,
   AuditVerifyResult,
+  Challenge,
   CitationVerification,
   Confidence,
   CoverageMatrix,
@@ -61,6 +61,7 @@ import type {
   ReviewVerdict,
   Service,
   StartInvestigationResponse,
+  TelemetryInfo,
   Verdict,
   VerifiedCitation,
 } from '@/types/api'
@@ -189,6 +190,7 @@ interface RawInvestigationDetailOut {
   status: InvestigationStatus
   degraded_reason?: string | null
   mode: string | null
+  telemetry?: TelemetryInfo | null
   started_at: string | null
   finished_at: string | null
   error: string | null
@@ -336,6 +338,7 @@ export async function getInvestigation(id: string): Promise<Investigation> {
     incident_id: raw.incident_id,
     status: raw.status,
     mode: raw.mode,
+    telemetry: raw.telemetry ?? null,
     started_at: raw.started_at,
     finished_at: raw.finished_at,
     created_at: raw.started_at,
@@ -370,6 +373,7 @@ export async function listAlerts(params?: ListAlertsParams): Promise<Alert[]> {
   const search = new URLSearchParams()
   if (params?.since) search.set('since', params.since)
   if (params?.status) search.set('status', params.status)
+  if (params?.limit) search.set('limit', String(params.limit))
   const qs = search.toString()
   const rows = await apiGet<RawAlertOut[]>(`/alerts${qs ? `?${qs}` : ''}`)
   return rows.map(normalizeAlert)
@@ -398,6 +402,21 @@ export async function rerunInvestigation(
     `/incidents/${encodeURIComponent(incidentId)}/investigations`,
     reason ? { reason } : {},
   )
+}
+
+/** What the stored evidence says for the AI's answer and for another suspect, by fixed rules. */
+export async function getChallenge(
+  investigationId: string,
+  service: Service,
+  category: FaultCategory,
+): Promise<Challenge> {
+  if (USE_MOCKS) {
+    // Loaded on its own: the made-up incident's results are of no use to the real app.
+    const { mockGetChallenge } = await import('@/mocks/challenge')
+    return mockGetChallenge(investigationId, service, category)
+  }
+  const search = new URLSearchParams({ service, category })
+  return apiGet<Challenge>(`/investigations/${encodeURIComponent(investigationId)}/challenge?${search.toString()}`)
 }
 
 export async function listLlmCalls(investigationId: string): Promise<LlmCallsResponse> {
@@ -497,10 +516,9 @@ export async function decideAction(
   return res.action
 }
 
-// Bundled from eval/reports/2026-12-10/results.json while /api/evaluation is a stub; its own chunk, loaded
-// with the Evaluation page.
+// The report the app ships with (lib/evalStatic.ts) while /api/evaluation is a stub; its own chunk, loaded with
+// the Evaluation page. Mock mode shows the same one: a made-up score must not look like a result.
 export async function getEvalResults(): Promise<EvalResults | null> {
-  if (USE_MOCKS) return mockGetEvalResults()
   const { getStaticEvalResults } = await import('@/lib/evalStatic')
   return getStaticEvalResults()
 }

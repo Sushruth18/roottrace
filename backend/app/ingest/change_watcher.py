@@ -76,6 +76,7 @@ STATE_KEYS = (
     "template_hash",
     "restarted_at",
     "replicas",
+    "env",  # missing from rows written before it was recorded
 )
 RESOURCES = ("deployments", "replicasets", "configmaps", "pods", "events")
 STATUS_EVERY_S = 60.0
@@ -138,6 +139,14 @@ def template_key(template: dict[str, Any], *, ignore_restart: bool = False) -> s
     return hashlib.sha256(encoded.encode()).hexdigest()[:16]
 
 
+def plain_env(container: dict[str, Any]) -> dict[str, str | None]:
+    """Env name -> plain value. A valueFrom entry keeps only its name (None)."""
+    return {
+        e["name"]: None if "valueFrom" in e else str(e.get("value", ""))
+        for e in container.get("env") or []
+    }
+
+
 def deployment_state(item: dict[str, Any]) -> dict[str, Any]:
     spec = item.get("spec") or {}
     template = spec.get("template") or {}
@@ -154,6 +163,10 @@ def deployment_state(item: dict[str, Any]) -> dict[str, Any]:
         "template_hash": template_key(template, ignore_restart=True),
         "restarted_at": restarted_at,
         "replicas": 1 if replicas is None else int(replicas),
+        "env": {
+            c.get("name", ""): plain_env(c)
+            for c in (template.get("spec") or {}).get("containers") or []
+        },
     }
 
 

@@ -4,9 +4,8 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 from alerts import derive_alerts
-from helpers import T0
-
 from app.telemetry.models import Alert, Point, Series
+from helpers import T0
 
 
 def at(second: int):

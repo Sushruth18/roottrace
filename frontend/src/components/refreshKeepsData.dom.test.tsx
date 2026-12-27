@@ -33,7 +33,7 @@ beforeEach(() => {
   vi.mocked(listIncidents).mockReset()
   vi.mocked(listAlerts).mockReset()
   vi.mocked(listEvidence).mockReset()
-  vi.mocked(listIncidents).mockResolvedValue([incidentOf('INC-0001', 'diagnosed', '2026-12-01T10:00:00Z')])
+  vi.mocked(listIncidents).mockResolvedValue([incidentOf('INC-0001', 'resolved', '2026-12-01T10:00:00Z')])
   vi.mocked(listAlerts).mockResolvedValue([alertAt(1, { incident_id: 'INC-0001' })])
   vi.mocked(listEvidence).mockResolvedValue(s7EvidenceItems)
 })

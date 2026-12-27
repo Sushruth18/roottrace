@@ -31,7 +31,17 @@ from app.telemetry.errors import TelemetryUnavailable
 from app.telemetry.models import Alert, Series
 from app.telemetry.topology import static_edges
 from executor.audit import OP_VERIFY, OP_VERIFY_START, AuditRecord, AuditSink
-from executor.models import ACTION_TYPE, KIND, NAMESPACE
+from executor.configmap import (
+    RESTARTED_AT_ANNOTATION,
+    restart_commit_note,
+)
+from executor.models import KIND, NAMESPACE
+from executor.rollback import (
+    ACTION_ANNOTATION,
+    COMMIT_ANNOTATION,
+    revision_of,
+    rollout_state,
+)
 from executor.settings import VerifySettings
 
 logger = logging.getLogger("executor.verify")
@@ -109,6 +119,15 @@ class VerifyRequest(BaseModel):
     services: list[str]
     services_source: str = TOPOLOGY_SOURCE
     first_alert_at: datetime | None = None
+    action_type: str = "rollback_deployment"
+    configmap: str | None = None
+    expected_configmap_uid: str | None = None
+    expected_config_values: dict[str, str] = Field(default_factory=dict)
+    expected_deployment_uid: str | None = None
+    expected_deployment_generation: int | None = None
+    expected_deployment_revision: int | None = None
+    expected_restarted_at: str | None = None
+    expected_images: dict[str, str] = Field(default_factory=dict)
 
 
 class Sample(BaseModel):
@@ -361,7 +380,10 @@ class Verifier:
                     firing[name].add(alert.name)
         except TelemetryUnavailable as exc:
             # One failure is enough: waiting for six more timeouts helps nobody.
-            problems.append(_missing(f"Prometheus unreachable ({exc.reason})"))
+            reason = "Prometheus unreachable"
+            if state.request.action_type != "revert_configmap":
+                reason += f" ({exc.reason})"
+            problems.append(_missing(reason))
             firing = None
         else:
             for name in services:
@@ -423,6 +445,8 @@ class Verifier:
     ) -> tuple[int | None, int | None]:
         """Every pod of the target that is not on its way out is Ready and runs
         to_images, and there are as many as the Deployment asks for."""
+        if request.action_type == "revert_configmap":
+            return self._check_configmap_recovery(request, problems)
         target = request.deployment
         where = {"service": target, "metric": "pods"}
         if not request.to_images:
@@ -477,11 +501,197 @@ class Verifier:
             )
         return ready, wanted
 
+    def _check_configmap_recovery(
+        self, request: VerifyRequest, problems: list[Problem]
+    ) -> tuple[int | None, int | None]:
+        """Verify restored ConfigMap identity/values, Deployment restart, and pods."""
+        target = request.deployment
+        where = {"service": target, "metric": "pods"}
+        if (
+            not request.configmap
+            or not request.expected_config_values
+            or not request.expected_configmap_uid
+            or not request.expected_deployment_uid
+            or request.expected_deployment_generation is None
+        ):
+            problems.append(
+                _missing(f"{target}: expected ConfigMap recovery identity not known", **where)
+            )
+            return None, None
+        try:
+            configmaps, _ = self._reader.list_raw("configmaps", request.namespace)
+            deployments, _ = self._reader.list_raw("deployments", request.namespace)
+            pods, _ = self._reader.list_raw("pods", request.namespace)
+        except TelemetryUnavailable:
+            problems.append(_missing("cannot read the cluster"))
+            return None, None
+
+        cm = next(
+            (
+                c
+                for c in configmaps
+                if (c.get("metadata") or {}).get("name") == request.configmap
+            ),
+            None,
+        )
+        if cm is None:
+            problems.append(
+                _breach(
+                    f"{target}: ConfigMap {request.configmap} not found",
+                    **where,
+                )
+            )
+        else:
+            cm_meta = cm.get("metadata") or {}
+            if (
+                request.expected_configmap_uid
+                and cm_meta.get("uid") != request.expected_configmap_uid
+            ):
+                problems.append(
+                    _breach(
+                        f"{target}: ConfigMap {request.configmap} UID mismatch (recreated)",
+                        **where,
+                    )
+                )
+            cm_data = cm.get("data") or {}
+            for key, expected_val in request.expected_config_values.items():
+                if cm_data.get(key) != expected_val:
+                    problems.append(
+                        _breach(
+                            f"{target}: ConfigMap {request.configmap} key {key!r} drifted",
+                            **where,
+                        )
+                    )
+
+        deployment = next(
+            (d for d in deployments if (d.get("metadata") or {}).get("name") == target),
+            None,
+        )
+        if deployment is None:
+            problems.append(_missing(f"{target}: no such Deployment", **where))
+            return None, None
+
+        dep_meta = deployment.get("metadata") or {}
+        if (
+            request.expected_deployment_uid
+            and dep_meta.get("uid") != request.expected_deployment_uid
+        ):
+            problems.append(
+                _breach(
+                    f"{target}: Deployment UID mismatch (recreated)",
+                    **where,
+                )
+            )
+        dep_gen = dep_meta.get("generation")
+        expected_post_gen = request.expected_deployment_generation + 1
+        if (
+            isinstance(dep_gen, bool)
+            or not isinstance(dep_gen, int)
+            or dep_gen != expected_post_gen
+        ):
+            problems.append(
+                _breach(
+                    f"{target}: Deployment generation {dep_gen} does not match expected restart generation {expected_post_gen}",
+                    **where,
+                )
+            )
+
+        if request.expected_deployment_revision is not None:
+            dep_rev = revision_of(deployment)
+            expected_post_rev = request.expected_deployment_revision + 1
+            if dep_rev != expected_post_rev:
+                problems.append(
+                    _breach(
+                        f"{target}: Deployment revision {dep_rev} does not match expected restart revision {expected_post_rev}",
+                        **where,
+                    )
+                )
+
+        tmpl_meta = (deployment.get("spec") or {}).get("template", {}).get("metadata") or {}
+        tmpl_ann = tmpl_meta.get("annotations") or {}
+        if (
+            tmpl_ann.get(ACTION_ANNOTATION) != request.action_id
+            or tmpl_ann.get(COMMIT_ANNOTATION) != restart_commit_note(request.action_id)
+            or not tmpl_ann.get(RESTARTED_AT_ANNOTATION)
+            or (
+                request.expected_restarted_at is not None
+                and tmpl_ann.get(RESTARTED_AT_ANNOTATION)
+                != request.expected_restarted_at
+            )
+        ):
+            problems.append(
+                _breach(
+                    f"{target}: Deployment template is missing restart attribution for action {request.action_id}",
+                    **where,
+                )
+            )
+
+        state = rollout_state(
+            deployment, dep_gen if isinstance(dep_gen, int) else 0
+        )
+        if state != "succeeded":
+            problems.append(
+                _breach(f"{target}: Deployment rollout state is {state}", **where)
+            )
+
+        wanted = (deployment.get("spec") or {}).get("replicas", 1)
+        ready = 0
+        wrong: list[str] = []
+        for pod in pods:
+            meta = pod.get("metadata") or {}
+            if (meta.get("labels") or {}).get("app") != target:
+                continue
+            if meta.get("deletionTimestamp"):
+                continue
+            images = {
+                c["name"]: c["image"]
+                for c in (pod.get("spec") or {}).get("containers") or []
+            }
+            is_ready = any(
+                c.get("type") == "Ready" and c.get("status") == "True"
+                for c in (pod.get("status") or {}).get("conditions") or []
+            )
+            if request.expected_images and images != request.expected_images:
+                wrong.append(f"{meta.get('name')} runs {', '.join(images.values())}")
+            elif not is_ready:
+                wrong.append(f"{meta.get('name')} is not Ready")
+            else:
+                ready += 1
+
+        if request.expected_images:
+            template = (
+                (deployment.get("spec") or {})
+                .get("template", {})
+                .get("spec", {})
+                .get("containers")
+                or []
+            )
+            if {c["name"]: c["image"] for c in template} != request.expected_images:
+                wrong.insert(0, "the Deployment template has another image")
+
+        if wrong or ready < wanted or wanted < 1:
+            detail = f": {'; '.join(wrong[:3])}" if wrong else ""
+            problems.append(
+                _breach(
+                    f"{target} pods {ready}/{wanted} Ready{detail}",
+                    value=float(ready),
+                    **where,
+                )
+            )
+        return ready, wanted
+
     # -------------------------------------------------------- outcome
 
     @staticmethod
     def _recovered(state: Verification, ready: int | None, wanted: int | None) -> str:
         t = state.thresholds
+        if state.request.action_type == "revert_configmap":
+            return (
+                f"{', '.join(state.request.services)} healthy for {state.stable_s:g} s: "
+                f"5xx < {t['error_ratio']:.0%}, p95 < {t['p95_s']:g} s, no alert firing; "
+                f"{state.request.configmap} restored and {state.request.deployment} "
+                f"pods {ready}/{wanted} Ready"
+            )
         return (
             f"{', '.join(state.request.services)} healthy for {state.stable_s:g} s: "
             f"5xx < {t['error_ratio']:.0%}, p95 < {t['p95_s']:g} s, no alert firing; "
@@ -519,6 +729,8 @@ class Verifier:
             state.hypothesis_status,
             state.next_step,
         ) = statuses_for(outcome)
+        if state.request.action_type == "revert_configmap" and outcome != VERIFIED:
+            state.next_step = "Check the restored ConfigMap, Deployment rollout and other ranked hypotheses."
         self._record(state, OP_VERIFY, outcome, state.reason)
 
     def _record(
@@ -531,7 +743,7 @@ class Verifier:
                     at=self._now(),
                     operation=operation,
                     action_id=request.action_id,
-                    type=ACTION_TYPE,
+                    type=request.action_type,
                     target=f"{request.namespace}/{KIND}/{request.deployment}",
                     outcome=outcome,
                     reason=reason,

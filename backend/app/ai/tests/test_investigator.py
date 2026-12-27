@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from google.genai.errors import APIError
 from sqlalchemy import select, text
 
@@ -27,6 +28,7 @@ from app.investigations.service import (
     report_step,
     start_investigation,
 )
+from app.main import create_app
 from app.telemetry import BundleTelemetrySource
 from tests import conftest as backend
 
@@ -324,6 +326,38 @@ def test_happy_path(sessions, replay, gemini):
         700,
         100,
     )
+
+
+@pytest.mark.parametrize(
+    ("category", "status"),
+    [("no_clear_fault", "evidence_verified"), ("unknown", "unsupported")],
+)
+def test_an_answer_without_a_cause_stores_and_shows_no_action(
+    sessions, replay, gemini, monkeypatch, category, status
+):
+    real = canned_answer
+
+    def no_cause(contents, invented=None):
+        said = json.loads(real(contents, invented))
+        said["hypotheses"][0]["fault_category"] = category
+        assert said["proposed_action"]["action_id"] == "rollback_deployment"
+        return json.dumps(said)
+
+    monkeypatch.setitem(globals(), "canned_answer", no_cause)
+    gemini()
+    inv, _ = run_job(sessions, replay)
+
+    assert inv.status == "done"
+    assert inv.result["proposed_action"]["action_id"] == "none"
+    assert rows(sessions, models.Action) == []
+    with TestClient(create_app(replay)) as client:
+        shown = client.get(f"/api/investigations/{inv.id}").json()
+        actions = client.get(f"/api/incidents/{inv.incident_id}/actions").json()
+    first = shown["hypotheses"][0]
+    assert (first["category"], first["status"]) == (category, status)
+    v6 = inv.result["verifier"]["hypotheses"][0]["rules"][-1]
+    assert (v6["rule"], v6["passed"]) == ("V6", False)
+    assert actions == []
 
 
 def test_a_second_replay_reuses_the_change_rows(sessions, replay, gemini):

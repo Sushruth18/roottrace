@@ -145,51 +145,51 @@ export function EvidenceDrawer({
       aria-label="Evidence detail"
       onKeyDown={onArrows}
       className={cn(
-        'vt-drawer fixed top-[var(--rt-header-height,3.5rem)] right-0 bottom-0 z-40 w-[min(480px,100vw)] flex-col border-l-[1.5px] border-line-strong bg-tile text-ink shadow-drawer',
+        'vt-drawer fixed top-[var(--rt-header-height,3.5rem)] right-0 bottom-0 z-40 w-[min(480px,100vw)] flex-col border-l-[1.5px] border-line-strong bg-paper text-ink shadow-drawer',
         'transition-[translate,display] transition-discrete ease-(--rt-ease-out)',
         isOpen
           ? 'flex translate-x-0 duration-200 starting:translate-x-full'
           : 'hidden translate-x-full duration-[160ms]',
       )}
     >
-      <header className="flex flex-col gap-3 border-b border-line px-6 pt-4 pb-4.5">
+      <header data-band="layer-3" className="dark flex flex-col gap-3.5 px-6 pt-4 pb-6">
         <div className="flex items-center gap-2">
           {item && sequence ? (
             <>
               <Button
                 ref={prevRef}
                 type="button"
-                variant="outline"
-                size="icon"
+                variant="line"
+                size="icon-street"
                 aria-label="Previous evidence"
                 disabled={index === 0}
                 onClick={() => step(-1)}
               >
                 <ChevronLeftIcon aria-hidden />
               </Button>
-              <span className="min-w-16 text-center text-[13px] text-ink-muted">
+              <span className="min-w-18 text-center text-base font-bold">
                 {index + 1} of {sequence.length}
               </span>
               <Button
                 ref={nextRef}
                 type="button"
-                variant="outline"
-                size="icon"
+                variant="line"
+                size="icon-street"
                 aria-label="Next evidence"
                 disabled={index === sequence.length - 1}
                 onClick={() => step(1)}
               >
                 <ChevronRightIcon aria-hidden />
               </Button>
-              <span className="ml-1 text-[13px] text-ink-muted max-sm:hidden">
+              <span className="ml-1 text-[14px] text-ink-muted max-sm:hidden">
                 Left and right arrows move
               </span>
             </>
           ) : null}
           <Button
             type="button"
-            variant="ghost"
-            size="icon"
+            variant="band"
+            size="icon-street"
             className="ml-auto"
             aria-label="Close evidence"
             onClick={onClose}
@@ -202,7 +202,7 @@ export function EvidenceDrawer({
           tabIndex={-1}
           translate="no"
           data-drawer-title
-          className="self-start font-mono text-2xl font-semibold tracking-[-0.01em] wrap-anywhere"
+          className="self-start font-mono text-[34px] leading-tight font-bold tracking-[-0.01em] wrap-anywhere"
         >
           {id}
         </h2>
@@ -218,7 +218,7 @@ export function EvidenceDrawer({
         </p>
       </header>
 
-      <div className="flex flex-1 flex-col gap-6 overflow-y-auto overscroll-contain px-6 pt-5 pb-8">
+      <div className="flex flex-1 flex-col gap-8 overflow-y-auto overscroll-contain px-6 pt-6 pb-10">
         {item ? (
           <Body item={item} hypotheses={hypotheses} />
         ) : (items && !isFetching) || !investigationId ? (
@@ -248,7 +248,7 @@ const BADGES = {
   uncited: { label: 'Not cited', border: 'border-line-strong', Icon: null, tint: '' },
 }
 
-const BADGE = 'inline-flex h-6 items-center gap-1 rounded-chip border-[1.5px] px-2 text-[13px] font-bold'
+const BADGE = 'inline-flex h-6 items-center gap-1 rounded-chip border-2 px-2 text-[14px] font-bold'
 
 function Meta({
   item,
@@ -272,7 +272,7 @@ function Meta({
   const time = start && end && start !== end ? `${start} to ${end}` : start || end || 'not recorded'
 
   return (
-    <dl className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+    <dl className="flex flex-wrap items-center gap-x-5 gap-y-2.5 text-base">
       {badge ? (
         <div>
           <dt className="sr-only">Citation check</dt>
@@ -302,9 +302,9 @@ function Meta({
 
 function Part({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <section className="flex min-w-0 flex-col gap-2">
+    <section className="flex min-w-0 flex-col gap-3 border-t-3 border-current pt-3.5 first:border-t-0 first:pt-0">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-[13px] font-bold text-ink-muted">{title}</h3>
+        <h3 className="type-street-part">{title}</h3>
         {action}
       </div>
       {children}
@@ -334,7 +334,7 @@ function Body({
   return (
     <>
       <Part title="Summary">
-        <p className="text-[17px] leading-normal wrap-anywhere">
+        <p className="text-[18px] leading-normal wrap-anywhere">
           {item.summary.text ?? 'No summary text was recorded.'}
         </p>
       </Part>
@@ -347,14 +347,14 @@ function Body({
             <ul className="flex flex-col divide-y divide-line">
               {citations.map((citation, i) => (
                 <li key={i} className="flex flex-col gap-1 py-2 first:pt-0">
-                  <div className="flex flex-wrap items-center gap-2.5 text-[13px]">
-                    <b className="text-sm">
+                  <div className="flex flex-wrap items-center gap-2.5 text-[14px]">
+                    <b className="text-base">
                       Hypothesis {citation.rank}, <span translate="no">{citation.service}</span>
                     </b>
                     {citation.contradicts ? (
                       <span className="inline-flex h-[22px] items-center gap-1 rounded-chip bg-critical-tint px-2 font-bold text-critical-text">
                         <XIcon className="size-3 text-critical" aria-hidden />
-                        Contradicts
+                        Against
                       </span>
                     ) : (
                       <span className="inline-flex h-[22px] items-center rounded-chip border-[1.5px] border-line-strong px-2 font-bold">
@@ -365,7 +365,7 @@ function Body({
                       {citation.passed ? 'Citation verified' : 'Citation not verified'}
                     </span>
                   </div>
-                  <p className="text-[15px] wrap-anywhere">{aiTimes(citation.claim)}</p>
+                  <p className="text-base wrap-anywhere">{aiTimes(citation.claim)}</p>
                 </li>
               ))}
             </ul>
@@ -381,7 +381,7 @@ function Body({
         title="Query (UTC)"
         action={
           item.query ? (
-            <Button type="button" variant="ghost" size="xs" onClick={() => copyQuery(item.query)}>
+            <Button type="button" variant="line" size="sm" onClick={() => copyQuery(item.query)}>
               Copy query
             </Button>
           ) : null

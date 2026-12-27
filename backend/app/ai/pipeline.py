@@ -18,6 +18,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from app.actions.policy import verifier_policy_adapter
 from app.ai import faults, investigator, verifier
 from app.ai.evidence_pack import EvidencePack, build_pack
 from app.ai.gemini_client import GeminiClient
@@ -126,7 +127,11 @@ def verify_answer(
     evidence: Evidence, answer: InvestigationResult
 ) -> verifier.VerifiedResult:
     return verifier.verify(
-        answer, evidence.pack, evidence.rca, scoring_start=evidence.scoring_start
+        answer,
+        evidence.pack,
+        evidence.rca,
+        scoring_start=evidence.scoring_start,
+        policy=verifier_policy_adapter(),
     )
 
 

@@ -19,6 +19,8 @@ from typing import Any, Final, Literal
 
 from app.ai import confidence as conf
 from app.ai.evidence_pack import EvidencePack
+from app.ai.pack_collect import MIN_GAP_SAMPLES
+from app.ai.redaction import TAG_RE, redact
 from app.ai.schemas import Hypothesis, InvestigationResult
 from app.rca import config as rca_config
 from app.rca.anomaly import floor_minute
@@ -83,6 +85,22 @@ VERSION_MIN_REQUESTS: Final = rca_config.MIN_VERSION_SPANS  # V5, per side
 ID_IN_TEXT = re.compile(r"\bE-[A-Z]+-\d+\b", re.IGNORECASE)
 
 _UNJUDGED = frozenset({"no_clear_fault"})  # V2 to V5 do not apply
+_CONFIGMAP_BY_SERVICE: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "catalog": "catalog-config",
+        "order": "order-config",
+        "payment": "payment-config",
+        "inventory": "inventory-config",
+    }
+)
+_SENSITIVE_KEY_RE = re.compile(
+    r"(?:^|[._-])("
+    r"password|passwd|pwd|secret|token|api[_-]?key|private[_-]?key|"
+    r"credential|credentials|signing[_-]?key|auth[_-]?key|client[_-]?secret|"
+    r"dsn|connection[_-]?string|cookie|session"
+    r")(?:$|[._-])",
+    re.IGNORECASE,
+)
 
 # ------------------------------------------------------------------ types
 
@@ -124,10 +142,13 @@ class CatalogEntry:
     supported: bool
 
 
-# Blueprint's four actions. backend/app/actions/ has no catalog module yet.
+# Blueprint's four actions; rollback_deployment and revert_configmap are supported.
 DEFAULT_CATALOG: Final[Mapping[str, CatalogEntry]] = MappingProxyType(
     {
-        name: CatalogEntry(name, supported=name == "rollback_deployment")
+        name: CatalogEntry(
+            name,
+            supported=name in ("rollback_deployment", "revert_configmap"),
+        )
         for name in (
             "rollback_deployment",
             "restart_deployment",
@@ -144,6 +165,10 @@ class ActionRequest:
     target: str
     suspected_service: str
     params: Mapping[str, Any] = field(default_factory=dict)
+    fault_category: str | None = None
+    hypothesis_status: str | None = None
+    corrected_service: str | None = None
+    corrected_category: str | None = None
 
 
 # Hook for MS's policy engine: return a reason to block, or None to allow. It runs
@@ -230,12 +255,16 @@ def _belongs(item: Item, service: str) -> bool:
 def _onset(item: Item, since: datetime) -> datetime | None:
     """When what the item shows began. A change has its own time. Traces are samples
     and version splits are totals, so neither has an onset; a log template that is not
-    new started earlier, so its first_seen is not one either. Anything observed before
+    new started earlier, so its first_seen is not one either. Kubernetes reports a
+    restart, a back-off or an OOMKilled after the failure, so those have none. Anything observed before
     `since` (the scoring start, to the minute) is baseline and has no onset."""
     kind = item["type"]
     if kind == "change":
         return _time(item.get("at"))
     if kind == "k8s_event":
+        text = _event_text(item)
+        if _RESTART_EVENT.search(text) or _OOM_EVENT.search(text):
+            return None
         at = _time(item.get("at"))
     elif kind == "metric":
         at = _time(_data(item).get("onset"))
@@ -265,20 +294,33 @@ def _has_words(text: str, words: Iterable[str]) -> bool:
 
 
 def _gap_rose(rca: RcaResult, service: str) -> bool:
-    """Calls into `service` got slower on the path: client minus server duration rose
-    by at least rca's noise floor."""
+    """Calls into `service` got slower on the path: the median of client minus server
+    duration rose by at least rca's noise floor. Medians, because a few stuck calls
+    move a mean; too few calls on either side say nothing."""
     for gap in rca.edge_gaps:
-        if gap.callee == service and gap.network_gap_ms_added is not None:
+        if gap.callee == service:
+            if min(gap.n_baseline, gap.n_incident) < MIN_GAP_SAMPLES:
+                return False
+            before, during = gap.baseline_median_ms, gap.incident_median_ms
+            if before is None or during is None:
+                return False
             floor = max(
                 rca_config.SELF_TIME_MIN_ADDED_MS,
-                rca_config.SELF_TIME_MIN_REL * max(gap.baseline_mean_ms or 0.0, 0.0),
+                rca_config.SELF_TIME_MIN_REL * max(before, 0.0),
             )
-            return gap.network_gap_ms_added >= floor
+            return during - before >= floor
     return False
 
 
 def _self_time_rose(rca: RcaResult, service: str) -> bool:
     return rca.self_time.added_ms.get(service, 0.0) > 0  # noise floor applied by rca
+
+
+def network_slowed(rca: RcaResult, service: str) -> bool:
+    """The test for network_latency, also used by the evaluation's A0: the path into the
+    service got slower while the service's own time stayed flat, both by medians."""
+    own_time_rose = rca.self_time.added_median_ms.get(service, 0.0) > 0
+    return _gap_rose(rca, service) and not own_time_rose
 
 
 # ------------------------------------------------------------------ V2
@@ -340,16 +382,25 @@ def _memory_exhaustion(c: _Claim) -> list[str]:
     return c.event(_OOM_EVENT) + c.saturated("memory")
 
 
+def _changed_env(item: Item) -> bool:
+    """A rollout that lists an env variable added, removed or changed ("env.NAME")."""
+    return _data(item).get("kind") == "rollout" and any(
+        key.startswith("env.") for key in _data(item).get("keys") or {}
+    )
+
+
 def _config_error(c: _Claim) -> list[str]:
     changed = [
-        i["id"] for i in c.own_of("change") if _data(i).get("kind") == "configmap"
+        i["id"]
+        for i in c.own_of("change")
+        if _data(i).get("kind") == "configmap" or _changed_env(i)
     ]
     return changed + c.log(CONFIG_LOG_KEYWORDS)
 
 
 def _network_latency(c: _Claim) -> list[str]:
     # A single trace has no baseline, so the rca feature is the test.
-    if _gap_rose(c.rca, c.service) and not _self_time_rose(c.rca, c.service):
+    if network_slowed(c.rca, c.service):
         return ["client-server gap rose, self-time flat"]
     return []
 
@@ -418,7 +469,7 @@ V2_RULES: Final[Mapping[str, tuple[Callable[[_Claim], list[str]] | None, str]]] 
             ),
             "config_error": (
                 _config_error,
-                "a ConfigMap change or a config-related log template of the service",
+                "a ConfigMap or env change, or a config-related log template of the service",
             ),
             "memory_exhaustion": (
                 _memory_exhaustion,
@@ -655,11 +706,34 @@ def check_action(
         return "scaling to 0 is refused"
     if not entry.supported:
         return "not supported in MVP"
-    if request.target != request.suspected_service:
+    effective_service = (
+        request.corrected_service
+        if request.hypothesis_status == "human_corrected"
+        else request.suspected_service
+    )
+    effective_category = (
+        request.corrected_category
+        if request.hypothesis_status == "human_corrected"
+        else request.fault_category
+    )
+    if request.target != effective_service:
         return (
             f"target {request.target} is not the suspected service "
-            f"{request.suspected_service}"
+            f"{effective_service}"
         )
+    if request.action_id == "revert_configmap":
+        if request.hypothesis_status not in (
+            "evidence_verified",
+            "human_confirmed",
+            "human_corrected",
+        ):
+            return "revert_configmap requires an explicit verified hypothesis status"
+        if request.target not in _CONFIGMAP_BY_SERVICE:
+            return f"target {request.target} is not allowed for revert_configmap"
+        if request.params:
+            return "action parameters are not allowed for revert_configmap"
+        if effective_category != "config_error":
+            return "revert_configmap requires fault_category config_error"
     return None if policy is None else policy(request)
 
 
@@ -835,6 +909,8 @@ def _verify_hypothesis(
     reasons = []
     if not support:
         reasons.append("no valid supporting evidence")
+    if category == "unknown":
+        reasons.append("unknown names no cause, so there is nothing to verify")
     reasons += [f"{r.rule}: {r.detail}" for r in (v2, v3, v4, v5) if r.passed is False]
 
     # s: share of the cited supporting IDs that exist; 0 when the claim type does not
@@ -850,6 +926,8 @@ def _verify_hypothesis(
         model_label=hyp.confidence,
         contradicted=bool(contradictions),
     )
+    if reasons:
+        score = conf.at_most_low(score)
     return VerifiedHypothesis(
         rank=hyp.rank,
         suspected_service=service,
@@ -868,25 +946,197 @@ def _verify_hypothesis(
     )
 
 
+def _configmap_evidence_problem(
+    hyp: VerifiedHypothesis,
+    items: Mapping[str, Item],
+    pack: Mapping[str, Any],
+) -> str | None:
+    """Require exactly one cited, uncontradicted, safely recorded ConfigMap change."""
+    if hyp.suspected_service not in _CONFIGMAP_BY_SERVICE:
+        return f"target {hyp.suspected_service} is not allowed for revert_configmap"
+
+    excluded_ids = {
+        c.evidence_id
+        for c in hyp.citations
+        if c.relation == "contradicts"
+        or c.verification in ("hallucinated", "contradicted")
+        or (c.relation == "supports" and c.verification != "verified")
+    } | {eid for contra in hyp.contradictions for eid in contra.evidence_ids}
+
+    cited_ids = list(
+        dict.fromkeys(
+            eid
+            for eid in (
+                *(
+                    c.evidence_id
+                    for c in hyp.citations
+                    if c.relation == "supports" and c.verification == "verified"
+                ),
+                *hyp.related_change_ids,
+            )
+            if eid in items and eid not in excluded_ids
+        )
+    )
+    cm_items = [
+        items[eid]
+        for eid in cited_ids
+        if items[eid]["type"] == "change"
+        and _data(items[eid]).get("kind") == "configmap"
+    ]
+    if not cm_items:
+        return "revert_configmap requires cited ConfigMap change evidence"
+
+    wrong_service = next(
+        (cm for cm in cm_items if cm.get("service") != hyp.suspected_service), None
+    )
+    if wrong_service is not None:
+        return (
+            f"cited ConfigMap change {wrong_service['id']} belongs to "
+            f"{wrong_service.get('service')!r}, not {hyp.suspected_service!r}"
+        )
+
+    if len(cm_items) > 1:
+        return "multiple ConfigMap changes cited; revert_configmap requires exactly one"
+
+    cm_item = cm_items[0]
+    data = _data(cm_item)
+    expected_obj = f"ConfigMap/{_CONFIGMAP_BY_SERVICE[hyp.suspected_service]}"
+    obj = data.get("object")
+    if not isinstance(obj, str) or obj != expected_obj:
+        return f"cited ConfigMap change object {obj!r} does not match {expected_obj!r}"
+    if data.get("redacted") is True or data.get("incomplete") is True:
+        return "cited ConfigMap change history is redacted or incomplete"
+
+    keys = data.get("keys")
+    if not isinstance(keys, Mapping) or not keys:
+        return "cited ConfigMap change has no recorded key diffs"
+
+    has_diff = False
+    for key, diff in keys.items():
+        if not isinstance(key, str) or not key or not isinstance(diff, Mapping):
+            return "cited ConfigMap change has malformed key diff metadata"
+        old_val = diff.get("from")
+        new_val = diff.get("to")
+        if not isinstance(old_val, str) or not isinstance(new_val, str):
+            return (
+                f"cited ConfigMap change is missing previous or new value for {key!r}"
+            )
+        if (
+            TAG_RE.search(old_val)
+            or TAG_RE.search(new_val)
+            or "[REDACTED:" in old_val.upper()
+            or "[REDACTED:" in new_val.upper()
+        ):
+            return f"cited ConfigMap change has redacted history for key {key!r}"
+        if (
+            _SENSITIVE_KEY_RE.search(key)
+            or redact(old_val).counts_by_type
+            or redact(new_val).counts_by_type
+        ):
+            return f"cited ConfigMap change involves sensitive configuration key {key!r}"
+        if old_val != new_val:
+            has_diff = True
+
+    if not has_diff:
+        return "cited ConfigMap change has no altered values to revert"
+
+    cm_keys = set(keys.keys())
+    # Mixed ConfigMap + Deployment container env override check: in Kubernetes, container
+    # env vars shadow envFrom configMapRef values, so reverting the ConfigMap leaves the
+    # container override active unless cleared by a later rollout.
+    latest_env_by_leaf: dict[str, tuple[datetime | None, bool, str]] = {}
+    for item in pack.get("evidence", []):
+        if item["type"] != "change" or item.get("service") != hyp.suspected_service:
+            continue
+        item_data = _data(item)
+        if item_data.get("kind") != "rollout":
+            continue
+        rollout_keys = item_data.get("keys")
+        if not isinstance(rollout_keys, Mapping):
+            continue
+        item_at = _time(item.get("at"))
+        for env_key, env_diff in rollout_keys.items():
+            if not isinstance(env_key, str) or not env_key.startswith("env."):
+                continue
+            leaf = env_key.rsplit(".", 1)[-1]
+            if leaf not in cm_keys or not isinstance(env_diff, Mapping):
+                continue
+            active = env_diff.get("to") is not None
+            if item["id"] in cited_ids and active:
+                return (
+                    f"conflicting Deployment env override for {leaf!r} in {item['id']} "
+                    "prevents effective revert_configmap"
+                )
+            prev = latest_env_by_leaf.get(leaf)
+            if prev is None or (
+                prev[0] is not None and item_at is not None and item_at >= prev[0]
+            ) or (prev[0] is None and item_at is not None):
+                latest_env_by_leaf[leaf] = (item_at, active, item["id"])
+
+    for leaf, (_at, active, eid) in sorted(latest_env_by_leaf.items()):
+        if active:
+            return (
+                f"active Deployment env override for {leaf!r} in {eid} "
+                "would keep ConfigMap revert ineffective"
+            )
+
+    cited_at = _time(cm_item.get("at"))
+    if cited_at is not None:
+        for other in pack.get("evidence", []):
+            if other["id"] == cm_item["id"] or other["type"] != "change":
+                continue
+            other_data = _data(other)
+            if other_data.get("kind") != "configmap":
+                continue
+            same_target = (
+                other.get("service") == hyp.suspected_service
+                or other_data.get("object") == expected_obj
+            )
+            if not same_target:
+                continue
+            other_at = _time(other.get("at"))
+            if other_at is not None and other_at > cited_at:
+                return (
+                    f"ConfigMap {expected_obj} changed again in {other['id']} after the cited change"
+                )
+    return None
+
+
 def _with_action(
     hyp: VerifiedHypothesis,
     proposal: Mapping[str, Any],
     catalog: Mapping[str, CatalogEntry] | None,
     policy: Policy | None,
+    *,
+    items: Mapping[str, Item] | None = None,
+    pack: Mapping[str, Any] | None = None,
 ) -> VerifiedHypothesis:
-    """Adds V6 and the action verdict. The proposal addresses rank 1 only."""
+    """Adds V6 and the action verdict. The proposal addresses rank 1 only. An
+    unsupported hypothesis carries no action, nor does one that says nothing is wrong."""
     action = None
     if hyp.rank != 1:
         v6 = RuleResult("V6", None, "the proposed action applies to rank 1 only")
     elif proposal["action_id"] == "none":
         v6 = RuleResult("V6", None, "no action proposed")
+    elif hyp.status != "evidence_verified":
+        v6 = RuleResult("V6", False, "an unsupported hypothesis carries no action")
+    elif hyp.fault_category == "no_clear_fault":
+        v6 = RuleResult("V6", False, "no_clear_fault leaves nothing to act on")
     else:
         request = ActionRequest(
-            proposal["action_id"], proposal["target"], hyp.suspected_service
+            proposal["action_id"],
+            proposal["target"],
+            hyp.suspected_service,
+            dict(proposal.get("params") or {}),
+            fault_category=hyp.fault_category,
+            hypothesis_status=hyp.status,
         )
         reason = check_action(request, catalog=catalog, policy=policy)
-        if reason is None and hyp.status == "unsupported":
-            reason = "the rank-1 hypothesis is unsupported"
+        if reason is None and request.action_id == "revert_configmap":
+            if items is None or pack is None:
+                reason = "revert_configmap requires evidence pack context to verify ConfigMap provenance"
+            else:
+                reason = _configmap_evidence_problem(hyp, items, pack)
         v6 = RuleResult("V6", reason is None, reason or "allowed; needs human approval")
         action = ActionVerdict(
             action_id=request.action_id,
@@ -933,7 +1183,14 @@ def verify(
             since=since,
         )
         hypotheses.append(
-            _with_action(checked, cleaned["proposed_action"], catalog, policy)
+            _with_action(
+                checked,
+                cleaned["proposed_action"],
+                catalog,
+                policy,
+                items=items,
+                pack=body,
+            )
         )
 
     given = {c["evidence_id"]: c for c in cleaned["considered_changes"]}
@@ -945,7 +1202,7 @@ def verify(
     )
 
     action = hypotheses[0].action
-    if action is not None and action.status == "blocked":
+    if action is None or action.status == "blocked":
         cleaned["proposed_action"]["action_id"] = "none"
 
     return VerifiedResult(

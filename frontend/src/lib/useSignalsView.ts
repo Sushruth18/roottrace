@@ -22,7 +22,7 @@ interface Options {
   /** Rank 1's citations come from here. Undefined until the investigation has loaded. */
   hypotheses: readonly HypothesisView[] | undefined
   params: URLSearchParams
-  setParams: (next: URLSearchParams) => void
+  setParams: (change: (prev: URLSearchParams) => URLSearchParams) => void
   /** The service picked on the map. It wins over the service in the URL while it is set. */
   mapService: Service | null
   /** The item open in the drawer: its group opens if it is closed. */
@@ -71,7 +71,7 @@ export function useSignalsView({ items, hypotheses, params, setParams, mapServic
     open,
     /** The rows in view, top to bottom. */
     visibleIds: visibleSignalIds(groups, open),
-    setFilters: (patch: Partial<SignalFilters>) => setParams(withSignalFilters(params, patch)),
+    setFilters: (patch: Partial<SignalFilters>) => setParams((prev) => withSignalFilters(prev, patch)),
     toggleGroup: (type: EvidenceType) => setOverrides({ ...effective, [type]: !open.has(type) }),
   }
 }

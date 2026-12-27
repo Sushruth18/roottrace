@@ -12,7 +12,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "backend"), str(ROOT / "scripts")]
-pytest.importorskip("pydantic", reason="needs the backend environment")
+for module in ("pydantic", "pydantic_settings", "httpx", "sqlalchemy"):
+    pytest.importorskip(module, reason="needs the backend environment")
 
 import batch
 import capture_with_alert

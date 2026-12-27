@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
@@ -13,8 +13,10 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { ApiError } from '@/lib/api'
+import { useDraft } from '@/lib/drafts'
 import { useReviewHypothesis } from '@/lib/queries'
 import { humanize } from '@/lib/statusStyles'
+import { takeFocusIfLost } from '@/lib/takeFocusIfLost'
 import { cn } from '@/lib/utils'
 import type { FaultCategory, HypothesisView, ReviewVerdict, Service } from '@/types/api'
 import { FAULT_CATEGORIES, SERVICES } from '@/types/domain'
@@ -22,12 +24,27 @@ import { FAULT_CATEGORIES, SERVICES } from '@/types/domain'
 interface ReviewBarProps {
   incidentId: string
   hypothesis: HypothesisView
-  /** The answer tile's block: the last part of the tile, resting at its bottom. */
+  /** The answer's own block, on its dark band. */
   last?: boolean
 }
 
-// In normal flow like any other content. In a tile taller than its content it rests at the bottom.
+// In normal flow like any other content, the last part of the answer.
 const LAST = 'mt-auto pt-1'
+
+/** Confirm, Correct and Reject: white on the answer's dark band, the usual ones in the list of other causes. */
+const VARIANTS = {
+  band: ['chalk', 'line', 'band'],
+  plain: ['solid', 'line', 'band'],
+} as const
+
+/** One word on the button; which hypothesis it is about is said to screen readers, as every rank has these. */
+function Verb({ rank, children }: { rank: number; children: string }) {
+  return (
+    <span>
+      {children} <span className="sr-only">hypothesis {rank}</span>
+    </span>
+  )
+}
 
 /** Review of one hypothesis. Confirm is one click; Correct and Reject open a form first. */
 export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarProps) {
@@ -36,7 +53,7 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
   const [closed, setClosed] = useState<'correct' | 'reject' | null>(null)
   const [correctedService, setCorrectedService] = useState<Service | ''>('')
   const [correctedCategory, setCorrectedCategory] = useState<FaultCategory | ''>('')
-  const [note, setNote] = useState('')
+  const [note, setNote] = useDraft(`review ${hypothesis.id}`)
   // A review this person just saved here: the block says what they decided, not that it was already reviewed.
   const [decided, setDecided] = useState<{
     hypothesisId: string
@@ -45,12 +62,15 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
     category: FaultCategory | null
   } | null>(null)
   const id = useId()
+  const [first, second, third] = VARIANTS[last ? 'band' : 'plain']
 
   const reviewMutation = useReviewHypothesis(incidentId)
 
   const allowed = hypothesis.allowed_verdicts
   const locked = allowed !== undefined && allowed.length === 0
-  const can = (verdict: ReviewVerdict) => !allowed || allowed.includes(verdict)
+  // An answer without proof, or without a cause, names nothing to confirm: it can only be corrected or rejected.
+  const confirmable = hypothesis.status !== 'unsupported' && hypothesis.fault_category !== 'unknown'
+  const can = (verdict: ReviewVerdict) => (verdict !== 'confirm' || confirmable) && (!allowed || allowed.includes(verdict))
   // The server can withdraw a verdict while its form is open.
   const openForm = form && can(form) ? form : null
 
@@ -101,10 +121,17 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
     if (openForm && formComplete) void submit(openForm)
   }
 
-  if (locked && decided?.hypothesisId === hypothesis.id) {
+  // The buttons go once the review is in. Focus goes on to the text that takes their place.
+  const showsDecision = locked && decided?.hypothesisId === hypothesis.id
+  const decisionRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (showsDecision) takeFocusIfLost(decisionRef.current)
+  }, [showsDecision])
+
+  if (showsDecision) {
     const rank = hypothesis.rank
     return (
-      <p className={cn('text-sm text-ink', last && LAST)}>
+      <p ref={decisionRef} tabIndex={-1} className={cn('text-sm text-ink', last && LAST)}>
         {decided.verdict === 'confirm'
           ? `You confirmed hypothesis ${rank}.`
           : decided.verdict === 'reject'
@@ -190,7 +217,7 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
         </div>
 
         <div className="flex flex-wrap gap-2.5">
-          <Button type="submit" disabled={!formComplete || reviewMutation.isPending}>
+          <Button type="submit" variant={first} size="street" disabled={!formComplete || reviewMutation.isPending}>
             {reviewMutation.isPending
               ? 'Saving review…'
               : openForm === 'correct'
@@ -199,7 +226,8 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
           </Button>
           <Button
             type="button"
-            variant="ghost"
+            variant={third}
+            size="street"
             onClick={() => {
               setClosed(openForm)
               setForm(null)
@@ -214,8 +242,8 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
 
   return (
     <div data-review-block="" className={cn('flex flex-col gap-3', last && LAST)}>
-      <p className="text-[13px] text-ink-muted">
-        Review is optional. Rejecting stops its action from being dry-run or approved; correcting limits it to the service you choose.
+      <p className="max-w-[60ch] text-[14px] text-ink-muted">
+        Review is optional. Rejecting stops its action from being dry-run or approved; correcting the service or the category stops an action that was suggested for the old cause.
       </p>
       {can('confirm') ? (
         <div className="grid gap-1.5">
@@ -229,31 +257,42 @@ export function ReviewBar({ incidentId, hypothesis, last = false }: ReviewBarPro
         </div>
       ) : null}
       <div className="flex flex-wrap gap-2.5">
+        {confirmable ? (
+          <Button
+            type="button"
+            variant={first}
+            size="street"
+            disabled={!can('confirm') || reviewMutation.isPending}
+            onClick={() => void submit('confirm')}
+          >
+            {reviewMutation.isPending ? 'Saving review…' : <Verb rank={rank}>Confirm</Verb>}
+          </Button>
+        ) : null}
         <Button
           type="button"
-          disabled={!can('confirm') || reviewMutation.isPending}
-          onClick={() => void submit('confirm')}
-        >
-          {reviewMutation.isPending ? 'Saving review…' : `Confirm hypothesis ${rank}`}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
+          variant={confirmable ? second : first}
+          size="street"
           autoFocus={closed === 'correct'}
           disabled={!can('correct') || reviewMutation.isPending}
           onClick={() => setForm('correct')}
         >
-          Correct hypothesis {rank}
+          <Verb rank={rank}>Correct</Verb>
         </Button>
         <Button
           type="button"
-          variant="ghost"
+          variant={third}
+          size="street"
+          aria-describedby={`${id}-about`}
           autoFocus={closed === 'reject'}
           disabled={!can('reject') || reviewMutation.isPending}
           onClick={() => setForm('reject')}
         >
           Reject
         </Button>
+        {/* Its name stays the one word; screen readers hear which hypothesis as its description. */}
+        <span id={`${id}-about`} hidden>
+          hypothesis {rank}
+        </span>
       </div>
     </div>
   )

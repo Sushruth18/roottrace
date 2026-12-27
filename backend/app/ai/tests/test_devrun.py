@@ -55,10 +55,23 @@ def test_only_dev_runs_and_nothing_is_opened(monkeypatch, tmp_path):
         raise AssertionError("a refused bundle must not be opened")
 
     monkeypatch.setattr(devrun.BundleTelemetrySource, "from_file", never)
-    for bundle in ("r-20261204-002", "../r-20261204-001", ""):
+    sealed = ("r-20261223-002", "r-20261224-001", "r-20261225-001")
+    for bundle in ("r-20261204-002", "../r-20261204-001", "", *sealed):
         with pytest.raises(devrun.DevRunError, match="not a dev run"):
             devrun.run(bundle, out_root=tmp_path)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_the_dev_runs_are_the_practice_runs():
+    assert len(devrun.DEV_RUNS) == len(set(devrun.DEV_RUNS)) == 13
+    assert BUNDLE in devrun.DEV_RUNS
+    assert all("r-20261204" <= r[:10] <= "r-20261207" for r in devrun.DEV_RUNS)
+
+
+@pytest.mark.parametrize("bundle", ["r-20261206-004", "r-20261206-008"])
+def test_a_run_whose_alerts_had_ended_at_capture_is_built(bundle):
+    pack = devrun.build(bundle)[0]
+    assert pack.pack["incident"]["alerts"]
 
 
 def test_no_gemini_writes_the_pack_and_meta_only(tmp_path, monkeypatch):

@@ -50,9 +50,9 @@ export function StepList({ run }: { run: RunState }) {
             key={row.step}
             data-state={row.state}
             aria-current={row.state === 'current' ? 'step' : undefined}
-            className="flex items-center gap-3 text-[15px]"
+            className="flex items-center gap-3 text-[17px]"
           >
-            <span aria-hidden className={cn('size-2.5 shrink-0 rounded-full border-2', DOT[row.state])} />
+            <span aria-hidden className={cn('size-3 shrink-0 rounded-full border-2', DOT[row.state])} />
             <span
               className={cn(
                 row.state === 'current' ? 'font-bold text-ink' : 'text-ink-muted',
@@ -61,7 +61,7 @@ export function StepList({ run }: { run: RunState }) {
             >
               {row.label}
             </span>
-            {note ? <span className="text-sm text-ink-muted">{note}</span> : null}
+            {note ? <span className="text-base text-ink-muted">{note}</span> : null}
             <span className="sr-only">{STATE_WORD[row.state]}</span>
           </li>
         )
@@ -71,7 +71,7 @@ export function StepList({ run }: { run: RunState }) {
 }
 
 /**
- * Holds the answer's slot while a run is in progress (DESIGN.md, Investigating tile). It shows the
+ * Holds the answer's slot while a run is in progress (DESIGN.md, Investigating block). It shows the
  * steps the backend has reported and how long the run has taken, and nothing it cannot know.
  */
 export function InvestigatingTile({
@@ -97,46 +97,46 @@ export function InvestigatingTile({
   return (
     <section
       aria-label="Investigation in progress"
-      className={cn(
-        'flex h-full flex-col gap-4 rounded-tile border-2 border-dashed border-line-strong bg-tile p-8',
-        className,
-      )}
+      className={cn('flex flex-col gap-5', className)}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="rounded-chip border-2 border-line-strong px-2.5 text-[13px] leading-[22px] font-bold text-ink-muted">
+        <span className="rounded-[4px] border-2 border-dashed border-line-strong px-2.5 text-[14px] leading-6 font-bold text-ink-muted">
           Not ready
         </span>
         {elapsed !== null ? (
-          <span className="text-[13px] text-ink-muted">
+          <span className="text-base text-ink-muted">
             Running for <span className="font-bold text-ink tabular-nums">{formatElapsed(elapsed)}</span>
           </span>
         ) : null}
       </div>
-      <h2 className="text-[40px] leading-none font-[780] tracking-[-0.03em] text-ink font-stretch-[118%]">
+      <h2 className="type-street-title text-ink">
         Investigating
       </h2>
 
       <StepList run={run} />
 
-      <div className="flex flex-col gap-1.5 text-sm text-ink-muted" role="status">
-        {lost ? (
-          <p>
-            <b className="text-ink">Live updates lost.</b>{' '}
-            {pollingMs > 0
-              ? `Checking for the latest step every ${Math.round(pollingMs / 1000)} s instead.`
-              : 'Reconnecting.'}
-          </p>
-        ) : null}
-        {waiting !== null ? (
-          <p>
-            <b className="text-ink">Still waiting for the next step.</b> The last one changed{' '}
-            {waiting} s ago.
-          </p>
-        ) : null}
-        {replacesAnswer ? <p>The previous answer is not shown while this run is in progress.</p> : null}
+      <div className="flex flex-col gap-1.5 text-base text-ink-muted">
+        <div className="flex flex-col gap-1.5" role="status">
+          {lost ? (
+            <p>
+              <b className="text-ink">Live updates lost.</b>{' '}
+              {pollingMs > 0
+                ? `Checking for the latest step every ${Math.round(pollingMs / 1000)} s instead.`
+                : 'Reconnecting.'}
+            </p>
+          ) : null}
+          {replacesAnswer ? <p>The previous answer is not shown while this run is in progress.</p> : null}
+          {waiting !== null ? (
+            <p>
+              <b className="text-ink">Still waiting for the next step.</b>
+            </p>
+          ) : null}
+        </div>
+        {/* Outside the region above: a screen reader would read every second of it. */}
+        {waiting !== null ? <p>The last one changed {waiting} s ago.</p> : null}
       </div>
 
-      <p className="mt-auto text-sm text-ink-muted">Nothing here is a finding yet.</p>
+      <p className="text-base text-ink-muted">Nothing here is a finding yet.</p>
     </section>
   )
 }
@@ -159,25 +159,21 @@ export function RunEndedTile({
   return (
     <section
       aria-label={failed ? 'Investigation failed' : 'Investigation degraded'}
-      className={cn(
-        'flex h-full flex-col gap-4 rounded-tile border-2 border-dashed bg-tile p-8',
-        failed ? 'border-critical' : 'border-warning',
-        className,
-      )}
+      className={cn('flex flex-col gap-4.5', className)}
     >
       <span
         className={cn(
-          'self-start rounded-chip border-2 px-2.5 text-[13px] leading-[22px] font-bold',
+          'self-start rounded-[4px] border-2 px-2.5 text-[14px] leading-6 font-bold',
           failed ? 'border-critical text-critical-text' : 'border-warning text-warning-text',
         )}
       >
         No answer
       </span>
-      <h2 className="flex items-center gap-3 text-[32px] leading-none font-[780] tracking-[-0.03em] text-ink font-stretch-[118%]">
-        <Icon aria-hidden className={cn('size-7', failed ? 'text-critical' : 'text-warning')} />
+      <h2 className="type-street-heading flex items-center gap-3 text-ink">
+        <Icon aria-hidden className={cn('size-7 shrink-0', failed ? 'text-critical' : 'text-warning')} />
         {failed ? 'Investigation failed' : 'Ended without a model answer'}
       </h2>
-      <p className="max-w-prose text-[15px] wrap-anywhere text-ink">
+      <p className="max-w-[27em] text-[18px] wrap-anywhere text-ink">
         {reason ? (
           <>
             <span className="text-ink-muted">Reason reported: </span>
@@ -188,7 +184,7 @@ export function RunEndedTile({
         )}
       </p>
       {run ? <StepList run={run} /> : null}
-      <p className="mt-auto text-sm text-ink-muted">
+      <p className="text-base text-ink-muted">
         {failed
           ? 'Nothing here is a finding. Use Re-run investigation to try again.'
           : 'Nothing here is a finding.'}

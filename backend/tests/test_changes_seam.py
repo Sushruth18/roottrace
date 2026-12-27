@@ -34,7 +34,7 @@ from app.telemetry import (
     to_change_record,
     to_pack_change,
 )
-from app.telemetry.changes import ChangeStore, version_of
+from app.telemetry.changes import ChangeStore, env_changes, version_of
 from app.telemetry.jaeger import JaegerClient
 from app.telemetry.loki import LokiClient
 from app.telemetry.prometheus import PrometheusClient
@@ -328,3 +328,98 @@ def test_rollout_without_a_new_image_says_the_template_changed() -> None:
     )
     assert change.changed_keys() == ["template"]
     assert [k.key for k in to_pack_change(change).changed_keys] == ["template"]
+
+
+def pack_of(changes: list[Change]) -> list[dict]:
+    """The change items of the evidence pack built from these changes."""
+    pack = build_pack(
+        PackInputs(
+            incident=IncidentInfo(
+                incident_id="INC-0001",
+                window_start=at(-300),
+                window_end=END,
+                alerts=[
+                    AlertInfo(
+                        name="HighErrorRate",
+                        service="gateway",
+                        severity="critical",
+                        first_fired_at=at(120),
+                    )
+                ],
+            ),
+            changes=[to_pack_change(c) for c in changes],
+        )
+    )
+    return [i for i in pack.pack["evidence"] if i["type"] == "change"]
+
+
+def order_changes(settings, sessions, *extra_env: list[dict]) -> list[Change]:
+    """What the watcher records when deployment/order gets these env entries, in turn,
+    on top of the ones it already has."""
+    tracker = ChangeTracker("shop", ChangeLog(sessions))
+    base = named("deployments", "order")
+    tracker.baseline([base], [], [], at=at(-60))
+    own = base["spec"]["template"]["spec"]["containers"][0].get("env", [])
+    item = base
+    for i, env in enumerate(extra_env):
+        item = deployment(item)
+        item["spec"]["template"]["spec"]["containers"][0]["env"] = [*own, *env]
+        tracker.handle(event("deployments", item, 10 * (i + 1)))
+    return source(settings).changes(START, END)
+
+
+def test_env_added_reaches_the_pack(settings, sessions) -> None:
+    changes = order_changes(
+        settings, sessions, [{"name": "PAYMENT_TIMEOUT_MS", "value": "40"}]
+    )
+    assert changes[0].changed_keys() == ["env.PAYMENT_TIMEOUT_MS"]
+    (item,) = pack_of(changes)
+    assert item["summary"].startswith(
+        "Deployment/order rollout: env PAYMENT_TIMEOUT_MS (not set) -> 40"
+    )
+    assert "image" not in item["summary"]
+    assert item["data"]["keys"] == {"env.PAYMENT_TIMEOUT_MS": {"to": "40"}}
+
+
+def test_env_changed_and_removed_reach_the_pack(settings, sessions) -> None:
+    changes = order_changes(
+        settings,
+        sessions,
+        [{"name": "PAYMENT_TIMEOUT_MS", "value": "40"}],
+        [{"name": "PAYMENT_TIMEOUT_MS", "value": "1500"}],
+        [],
+    )
+    items = {i["at"]: i for i in pack_of(changes)}
+    _, changed, removed = [items[k] for k in sorted(items)]
+    assert "env PAYMENT_TIMEOUT_MS 40 -> 1500" in changed["summary"]
+    assert "env PAYMENT_TIMEOUT_MS 1500 -> (not set)" in removed["summary"]
+
+
+def test_env_values_outside_the_allowlist_stay_hidden(settings, sessions) -> None:
+    changes = order_changes(
+        settings, sessions, [{"name": "UPSTREAM_NOTE", "value": "plain words here"}]
+    )
+    (item,) = pack_of(changes)
+    assert "env UPSTREAM_NOTE (not set) -> [REDACTED:config_value:" in item["summary"]
+    assert "plain words" not in str(item)
+
+
+def test_row_without_env_reports_no_env_change() -> None:
+    side = {"images": {"order": "shoplite:order-2.0.1"}, "replicas": 1}
+    change = Change(
+        id="x",
+        service="order",
+        kind="rollout",
+        at=at(0),
+        object_kind="Deployment",
+        object_name="order",
+        old={**side, "env": None, "template_hash": "a"},
+        new={**side, "env": {"order": {"PAYMENT_TIMEOUT_MS": "40"}}},
+    )
+    assert [k.key for k in to_pack_change(change).changed_keys] == ["template"]
+
+
+def test_env_key_names_the_container_when_there_are_several() -> None:
+    old = {"env": {"order": {}, "proxy": {"LOG_LEVEL": "info"}}}
+    new = {"env": {"order": {}, "proxy": {"LOG_LEVEL": "debug"}}}
+    assert env_changes(old, new) == [("env.proxy.LOG_LEVEL", "info", "debug")]

@@ -15,3 +15,17 @@ export function formatSummaryPreview(summary: Record<string, unknown>): string {
     })
   return entries.join('; ') || '—'
 }
+
+/** The letter in an evidence ID is its type (contracts: E-<type>-NNN). */
+const KINDS: Record<string, string> = {
+  M: 'Metric',
+  L: 'Log cluster',
+  T: 'Trace',
+  K: 'K8s event',
+  C: 'Change',
+  V: 'Version split',
+}
+
+export function evidenceKind(evidenceId: string): string {
+  return KINDS[evidenceId.split('-')[1]] ?? 'Evidence'
+}

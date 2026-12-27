@@ -74,7 +74,7 @@ make rt-db-stop     # stop it (data kept)
 make rt-migrate     # alembic upgrade head (backend/)
 make rt-seed        # seed the services table (alert grouping needs it); safe to rerun
 make rt-api         # RootTrace API on 127.0.0.1:8000 (what the Vite proxy expects)
-make rt-worker      # job worker; CONCURRENCY=3 for three threads
+make rt-worker      # job worker, three threads; CONCURRENCY=1 for one
 make rt-watcher     # change watcher: change_events + k8s platform alerts (reader kubeconfig; docs/change-watcher.md)
 uv run scripts/record_prom_alerts.py --seconds 660 --out alerts.json  # record Prometheus alert replies
 make rt-test        # backend tests (throwaway database on roottrace-pg) plus the app/ai tests

@@ -1,4 +1,4 @@
-import { Tile } from '@/components/incident/Tile'
+import { Part } from '@/components/incident/Part'
 import { StateNote } from '@/components/layout/Section'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -46,7 +46,7 @@ export function GeminiCallLog({
   const dropped = hallucinatedDropped
 
   return (
-    <Tile
+    <Part
       title="Gemini call log"
       className={className}
       meta={
@@ -126,6 +126,6 @@ export function GeminiCallLog({
           </TableFooter>
         </Table>
       )}
-    </Tile>
+    </Part>
   )
 }

@@ -382,6 +382,97 @@ answer, so `patch_sent_at` records that it may have landed. A replay (the action
 already in the cluster) never enters it. Without a fence (CLI) the same code runs under
 `nullcontext()`.
 
+**Does the reason still stand?** `app.actions.reason` runs at approve, at execute and last in
+the fence; the two checks on the cluster (the last two below) also run on the dry run's result.
+It refuses when:
+
+- the action's cause was rejected, corrected to something else (another service than the
+  target, or another category in the same service) or is `unsupported`;
+- since the action was proposed, a person confirmed another cause of the incident, or rejected
+  or corrected the same cause where another run gave it;
+- a newer investigation replaced the answer (below), or the action's own one did not finish;
+- the incident is resolved;
+- the rollback would bring back a version that an earlier rollback took off the same service
+  (below);
+- the target's pod template was changed after the investigation looked at it (below).
+
+It locks the incident's hypotheses, its investigations and the incident `FOR SHARE`, in that
+order after the action row, and the fence keeps those locks until the PATCH is answered: a
+rejection that is being saved is waited for and counts, a later one waits for the PATCH.
+
+*Newer investigations* (`app.reviews.newer_runs`, also used for reviews): only a newer answer
+that says something different replaces an older one.
+
+| The newer run | The older action and its approval |
+|---|---|
+| still going, failed, degraded | stay valid |
+| rank 1 `unsupported` or `unknown`, not reviewed | stay valid |
+| rank 1 supported, same service and category | stay valid |
+| rank 1 supported, a different cause or `no_clear_fault` | refused |
+| a person rejected its rank 1, the same cause as the older one | refused |
+| a person rejected its rank 1, a different cause | stay valid |
+| a person corrected its rank 1 to a different cause | refused |
+| a person corrected its rank 1 to the older cause | stay valid |
+
+The older run's hypotheses can be reviewed for as long as no newer answer replaced it.
+
+*Versions already removed:* after a rollback, "the previous version" is the bad one. The images
+the dry run would go to (`expected.to_images`) are compared with the images that earlier
+rollbacks of the service left (`expected.from_images`), if their change reached the cluster and
+the rollback was verified or belongs to the same incident. When both sides of an earlier
+rollback ran the same image (only settings differed), only the revision it left is refused. A
+refused dry run leaves the action `proposed` with `dry_run_diff`
+`{"refused": "version_already_removed", "reason": ...}`. A version removed by a verified
+rollback is refused for good: release it again with a normal deployment.
+
+*Changed since the investigation* (`service_changed`, "The service changed after this
+investigation. Run it again."): the change watcher recorded a `rollout` or `restart` of the
+target's Deployment after the investigation was queued. That is any edit of the pod template:
+the console's Clear, a release, `kubectl rollout restart`. Scaling, status changes and pods
+that crash and restart are not. A refused dry run stores `service_changed` the same way.
+
+- Approve and execute answer 409 `action_reason_gone` with a sentence and a `rule`. The action
+  becomes `blocked`, its token is cleared, `result` holds the reason, and the audit log gets
+  `action.blocked` from `system` with `attempted` and the person in `actor_user_id`.
+- In the worker nothing is sent and the action becomes `failed` (table below). The executor
+  audits it as `action.blocked`, code `fenced`, with the same sentence as reason.
+- Once the PATCH was sent the check is never made again: reconcile and verification finish.
+- The operator CLI has no fence, so it does not make this check.
+
+**What the API tells the UI.** Every action in a response has three read-only fields, computed on
+each read by the same check, without locks: `still_allowed` (can it still be approved or run now),
+`not_allowed_reason` (one sentence, null when allowed) and `newer_run_note` (a sentence while the
+action is open and the newest run after its own ended without a supported answer, else null).
+
+**Known limits**
+
+- *Changes are only known from the change watcher.* Keep `make rt-watcher` running. Without it no
+  `change_events` rows appear and a Clear before the approval is not noticed (the executor still
+  refuses a Deployment that changed after the dry run). A change made while the watcher was down
+  may be dated when it was noticed, which refuses an action it should not: run the
+  investigation again. A replayed bundle is judged by when the run was queued, not by the
+  recording's age.
+- *Re-run after Clear.* The new run's evidence can still show the bad release, and Clear is older
+  than it, so it can suggest a rollback that would restore that release. Read the dry run's diff.
+- *A mistaken rollback that was verified* still blocks the version it removed.
+- *A rollback whose worker died while sending, with the cluster then unreadable,* does not count as
+  having removed a version, so another rollback could bring it back.
+- *`still_allowed` can be true and the action still refused:* the signing key changed (execute
+  answers `approval_token_invalid`), or the Deployment changed without the watcher seeing it
+  (the worker fails it, nothing is sent).
+- *Revision numbers restart when a Deployment is recreated,* so an earlier settings-only rollback
+  can refuse a good revision with the same number.
+- *Reading actions costs about ten queries per action.* Fine for a demo's few rows.
+- *The locks last as long as the PATCH.* If the API server is slow, reviews of the incident,
+  Re-run, investigation steps and new alerts (all alert intake) wait for it. The timeout is 10 s
+  each to connect, to send and to wait for an answer, so usually 10 to 20 s at worst; an answer that
+  trickles in has no total limit. Reads do not wait. `make rt-worker` starts three threads;
+  do not lower it (`CONCURRENCY=1`): with one thread an approved action also waits for a running
+  investigation to end.
+- *A resolved incident is not reopened.* A new firing of the alert opens a new incident with its own
+  investigation. But if the same firing (same start time) is reported again after the incident was
+  resolved, the incident stays resolved: Re-run works on it, and every approval is refused.
+
 **What the worker does with the result** (`execute_action_handler`):
 
 | Executor | Action |
@@ -390,7 +481,7 @@ already in the cluster) never enters it. Without a fence (CLI) the same code run
 | `indeterminate` | stays `executing`, lease cleared, job `reconcile_action` queued (`reconcile:<id>`) |
 | `refused` | `failed` |
 | `timeout`, `failed`, `superseded`, `in_progress` | `failed` with `executed_at` (applied, not verified) |
-| raises `Fenced`, `patch_sent_at` NULL | `failed`, code `fenced_lock_contention` |
+| raises `Fenced`, `patch_sent_at` NULL | `failed`, code `fenced_lock_contention`, or `action_reason_gone` when the reason went away |
 | raises `Fenced`, `patch_sent_at` set | `indeterminate`, code `fenced_after_patch`, reconcile queued |
 | raises `Fenced`, lease or status changed meanwhile | left as the newer owner set it |
 | raises anything else | `indeterminate`, code `execution_error`, reconcile queued; the job fails |

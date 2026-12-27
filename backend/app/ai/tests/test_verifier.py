@@ -21,6 +21,7 @@ from app.rca.types import (
     SelfTimeShares,
     ServiceOnset,
 )
+from app.telemetry.changes import Change, to_pack_change
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 T0 = datetime(2026, 11, 30, 10, 0, tzinfo=UTC)
@@ -143,7 +144,10 @@ def onsets(**by_service) -> tuple[ServiceOnset, ...]:
     )
 
 
-def make_rca(*candidates, added_ms=None, gaps=(), at=()) -> RcaResult:
+def make_rca(
+    *candidates, added_ms=None, added_median_ms=None, gaps=(), at=()
+) -> RcaResult:
+    """added_median_ms: as added_ms unless given."""
     return RcaResult(
         candidates=candidates or (scores("payment", A=0.9, O=1.0),),
         onsets=at,
@@ -153,6 +157,9 @@ def make_rca(*candidates, added_ms=None, gaps=(), at=()) -> RcaResult:
         self_time=SelfTimeShares(
             shares={},
             added_ms=added_ms or {},
+            added_median_ms=(
+                (added_ms or {}) if added_median_ms is None else added_median_ms
+            ),
             total_added_ms=0.0,
             new_operations_count=0,
             baseline_traces_missing=False,
@@ -165,14 +172,26 @@ def make_rca(*candidates, added_ms=None, gaps=(), at=()) -> RcaResult:
     )
 
 
-def gap(callee="payment", added=200.0, baseline=2.0) -> EdgeGap:
+def gap(
+    callee="payment",
+    added=200.0,
+    baseline=2.0,
+    *,
+    median_added=None,
+    before=10,
+    during=10,
+) -> EdgeGap:
+    """The median rises as the mean does unless `median_added` is given."""
+    median_added = added if median_added is None else median_added
     return EdgeGap(
         callee=callee,
         baseline_mean_ms=baseline,
         incident_mean_ms=None if added is None else baseline + added,
         network_gap_ms_added=added,
-        n_baseline=10,
-        n_incident=10,
+        baseline_median_ms=baseline,
+        incident_median_ms=None if median_added is None else baseline + median_added,
+        n_baseline=before,
+        n_incident=during,
     )
 
 
@@ -410,11 +429,44 @@ def test_v2_network_latency(added_ms, gaps, passed):
     assert rule(v2("network_latency", [trace()], rca), "V2") is passed
 
 
+@pytest.mark.parametrize(
+    ("medians", "gaps", "passed"),
+    [
+        # A few stuck calls lift payment's mean self-time; its median is flat.
+        ({}, [gap()], True),
+        ({"payment": 40.0}, [gap()], False),  # most calls are slower inside payment
+        # One stuck call lifts the mean gap only.
+        ({}, [gap(added=200.0, median_added=0.0)], False),
+        # The median rose although a stuck call before the incident hides it in the mean.
+        ({}, [gap(added=-50.0, median_added=900.0)], True),
+        # Today's floors: 5 ms, or 20% of the baseline median.
+        ({}, [gap(median_added=4.9)], False),
+        ({}, [gap(median_added=5.0)], True),
+        ({}, [gap(baseline=100.0, median_added=19.0)], False),
+        ({}, [gap(baseline=100.0, median_added=20.0)], True),
+        # A median of fewer than 5 calls says nothing.
+        ({}, [gap(before=5, during=5)], True),
+        ({}, [gap(before=4)], False),
+        ({}, [gap(during=4)], False),
+    ],
+)
+def test_v2_network_latency_compares_medians(medians, gaps, passed):
+    rca = make_rca(
+        scores("payment", A=0.9),
+        added_ms={"payment": 53.0},
+        added_median_ms=medians,
+        gaps=gaps,
+    )
+    assert rule(v2("network_latency", [trace()], rca), "V2") is passed
+
+
 @pytest.mark.parametrize("category", ["no_clear_fault", "unknown"])
 def test_v2_not_applicable(category):
     first = v2(category, [metric()])
     assert rule(first, "V2") is None
-    assert first.status == "evidence_verified"
+    # "unknown" names no cause, so there is nothing that evidence could verify.
+    expected = "unsupported" if category == "unknown" else "evidence_verified"
+    assert first.status == expected
 
 
 def test_no_clear_fault_skips_v2_to_v5():
@@ -498,7 +550,7 @@ def test_v3_old_log_template_is_not_a_symptom_onset(new):
 @pytest.mark.parametrize(
     "early",
     [
-        event(at=ts(4)),
+        event(reason="Unhealthy", at=ts(4)),
         metric(onset=ts(4)),
         log(first_seen=ts(4)),
     ],
@@ -516,6 +568,32 @@ def test_v3_an_event_first_seen_before_the_window_has_no_onset(early):
         make_pack(early), result, rca, scoring_start=T0 + timedelta(minutes=4)
     ).hypotheses[0]
     assert rule(first, "V3") is True
+
+
+@pytest.mark.parametrize(
+    ("reason", "message"),
+    [
+        ("BackOff", "Back-off restarting failed container app"),
+        ("CrashLoopBackOff", ""),
+        ("OOMKilling", "Memory cgroup out of memory"),
+        ("OOMKilled", ""),
+        ("Killing", "Container app failed liveness probe, will be restarted"),
+    ],
+)
+def test_v3_a_time_reported_after_the_failure_is_not_the_cause_s_start(reason, message):
+    late = event(reason=reason, message=message, at=ts(20))  # symptoms from 10:10
+    category = "memory_exhaustion" if "OOM" in reason else "pod_failure"
+    first = v2(category, [late])
+    assert rule(first, "V3") is None
+    assert first.contradictions == ()
+    # Another item of the service still gives the cause a start.
+    both = v2(category, [late, log(first_seen=ts(20))])
+    assert rule(both, "V3") is False
+
+
+def test_v3_a_failed_probe_keeps_its_time():
+    first = v2("pod_failure", [event(reason="Unhealthy", at=ts(20))])
+    assert rule(first, "V3") is False
 
 
 def test_v3_the_scoring_start_is_floored_to_the_minute():
@@ -559,7 +637,7 @@ def test_v3_a_cause_2_min_after_the_symptoms_is_a_contradiction():
     first = run(pack, rca=make_rca(at=onsets(order=ts(44)))).hypotheses[0]
     assert rule(first, "V3") is False
     assert [c.rule for c in first.contradictions] == ["V3"]
-    assert first.action.status == "blocked"
+    assert first.action is None
 
 
 @pytest.mark.parametrize(("alert_minute", "passed"), [(10, True), (7, False)])
@@ -610,6 +688,29 @@ def test_v4_network_latency_counts_the_client_server_gap():
     assert rule(v2("network_latency", [trace()], rca), "V4") is True
     # The gap is not an anomaly of the service for any other category.
     assert rule(v2("deployment_regression", [rollout()], rca), "V4") is False
+
+
+@pytest.mark.parametrize(
+    ("row", "passed"),
+    [
+        (gap(added=-50.0, median_added=900.0), True),
+        (gap(added=200.0, median_added=0.0), False),
+        (gap(during=4), False),
+    ],
+)
+def test_v4_reads_the_gap_as_v2_does(row, passed):
+    rca = make_rca(scores("payment"), gaps=[row])
+    first = v2("network_latency", [trace()], rca)
+    assert rule(first, "V4") is rule(first, "V2") is passed
+
+
+def test_v4_self_time_sign_stays_on_the_mean():
+    lifted = {"added_ms": {"payment": 40.0}, "added_median_ms": {}}
+    only_median = {"added_ms": {}, "added_median_ms": {"payment": 40.0}}
+    for rca_args, passed in ((lifted, True), (only_median, False)):
+        rca = make_rca(scores("payment"), **rca_args)
+        first = run(make_pack(rollout(), metric()), rca=rca).hypotheses[0]
+        assert rule(first, "V4") is passed
 
 
 def test_v4_unscored_service_is_not_applicable():
@@ -736,11 +837,40 @@ def test_v6_delete_from_an_unvalidated_proposal_is_blocked():
     assert "delete" in vf.check_action(request(bad.action_id, bad.target))
 
 
-def test_v6_unsupported_rank_1_blocks_the_action():
-    first = run(make_pack(change())).hypotheses[0]
+@pytest.mark.parametrize("category", ["unknown", "deployment_regression"])
+def test_an_unknown_or_unsupported_answer_is_low_and_carries_no_action(category):
+    # Everything else speaks for a high score: top candidate, coverage, model label.
+    item = rollout() if category == "unknown" else change()
+    result = answer(hyp(support=(item["id"],), fault_category=category))
+    verified = run(make_pack(item), result)
+    first = verified.hypotheses[0]
+    assert first.status == "unsupported" and first.status_reason
+    assert first.confidence.level == "low" and first.confidence.score < 0.45
+    assert first.action is None
+    assert rule(first, "V6") is False  # the rule still says that one was proposed
+    assert verified.result.proposed_action.action_id == "none"
+
+
+def test_no_clear_fault_carries_no_action():
+    result = answer(hyp(support=("E-M-001",), fault_category="no_clear_fault"))
+    verified = run(make_pack(metric()), result)
+    first = verified.hypotheses[0]
+    assert first.status == "evidence_verified"  # only the action goes
+    assert first.action is None
+    assert rule(first, "V6") is False  # the rule still says that one was proposed
+    assert verified.result.proposed_action.action_id == "none"
+
+
+def test_a_contradicted_answer_is_at_most_low():
+    # V3 fails, V2 passes: the weights alone would give 0.685, "medium".
+    first = v3(61)
     assert first.status == "unsupported"
-    assert first.action.status == "blocked"
-    assert "unsupported" in first.action.reason
+    assert first.confidence.level == "low" and first.confidence.score < 0.45
+
+
+def test_the_cap_never_raises_a_score():
+    low = run(make_pack(change()), rca=make_rca(scores("order"))).hypotheses[0]
+    assert low.confidence.score < 0.3
 
 
 def test_v6_policy_hook_can_block():
@@ -900,3 +1030,97 @@ def test_s7_deterministic():
     assert first == second
     assert repr(first) == repr(second)
     assert pack.pack == s7_pack().pack  # inputs are not modified
+
+
+# ------------------------------------------------------------------ S8 end to end
+
+
+def order_rollout_pack(*, env_new: str | None, new_image: str):
+    """A rollout of order as the watcher records it, built into a real pack."""
+    old_image = "shoplite:order-2.0.1"
+    before = {"POD_NAME": None}
+    after = before if env_new is None else {**before, "PAYMENT_TIMEOUT_MS": env_new}
+    side = {"replicas": 1, "restarted_at": None, "annotations": {}}
+    change = Change(
+        id="x",
+        service="order",
+        kind="rollout",
+        at=T0 + timedelta(minutes=7),
+        object_kind="Deployment",
+        object_name="order",
+        old={
+            **side,
+            "images": {"order": old_image},
+            "env": {"order": before},
+            "template_hash": "a",
+        },
+        new={
+            **side,
+            "images": {"order": new_image},
+            "env": {"order": after},
+            "template_hash": "b",
+        },
+    )
+    return build_pack(
+        PackInputs(
+            incident={
+                "incident_id": "INC-0001",
+                "window_start": T0,
+                "window_end": T0 + timedelta(minutes=15),
+                "alerts": [
+                    {
+                        "name": "HighErrorRate",
+                        "service": "gateway",
+                        "severity": "critical",
+                        "first_fired_at": T0 + timedelta(minutes=9),
+                    }
+                ],
+            },
+            changes=[to_pack_change(change)],
+        )
+    )
+
+
+def order_config_error(pack) -> vf.VerifiedHypothesis:
+    result = answer(
+        hyp(
+            suspected_service="order",
+            fault_category="config_error",
+            related_change_ids=["E-C-001"],
+        ),
+        symptom_services=["gateway"],
+        proposed_action=action(target="order"),
+    )
+    rca = make_rca(scores("order", A=0.9, O=1.0))
+    return run(pack, result, rca).hypotheses[0]
+
+
+def test_s8_env_rollout_backs_config_error_and_allows_rollback() -> None:
+    pack = order_rollout_pack(env_new="40", new_image="shoplite:order-2.0.1")
+    (change,) = pack.pack["evidence"]
+    assert "env PAYMENT_TIMEOUT_MS (not set) -> 40" in change["summary"]
+
+    checked = order_config_error(pack)
+    assert (checked.status, checked.status_reason) == ("evidence_verified", None)
+    assert {r.rule: r.passed for r in checked.rules} == {
+        "V1": True,
+        "V2": True,
+        "V3": True,
+        "V4": True,
+        "V5": None,  # deployment regressions only
+        "V6": True,
+    }
+    assert checked.contradictions == ()
+    assert (checked.action.action_id, checked.action.target) == (
+        "rollback_deployment",
+        "order",
+    )
+    assert checked.action.status == "proposed"
+
+
+def test_image_only_rollout_does_not_back_config_error() -> None:
+    pack = order_rollout_pack(env_new=None, new_image="shoplite:order-2.1.0")
+    checked = order_config_error(pack)
+    assert rule(checked, "V2") is False
+    assert checked.status == "unsupported"
+    assert checked.action is None  # an unsupported hypothesis carries no action

@@ -1,5 +1,5 @@
 /**
- * The trust ladder (frontend/DESIGN.md): the backend's hypothesis status as an outline.
+ * The trust ladder (frontend/DESIGN.md): the backend's hypothesis status as the line under the service name.
  * The line hardens as trust grows. Text stays ink; green is for confirmed-by-remediation only.
  */
 import type { FaultCategory, HypothesisStatus, HypothesisView, Service } from '@/types/api'
@@ -34,6 +34,20 @@ export const TRUST_LINES: Record<HypothesisStatus, TrustLineStyle> = {
   unsupported: line('Unsupported', 2, true, 'warning'),
   remediation_inconclusive: line('Remediation-inconclusive', 2, true, 'warning'),
   human_rejected: line('Human-rejected', 1.5, false, 'strong', true),
+}
+
+const LIKELY = 'It most likely started in'
+
+/** The short line above the answer's service name. */
+export const ANSWER_LINES: Record<HypothesisStatus, string> = {
+  proposed: LIKELY,
+  evidence_verified: LIKELY,
+  confirmed_by_remediation: LIKELY,
+  remediation_inconclusive: LIKELY,
+  human_confirmed: 'A person confirmed it started in',
+  human_corrected: 'A person corrected it to',
+  human_rejected: 'A person rejected this answer',
+  unsupported: 'Not enough proof for',
 }
 
 export interface Answer {

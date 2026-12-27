@@ -1,0 +1,20 @@
+# S8: an incorrect configuration on the Deployment's pod template. PAYMENT_TIMEOUT_MS=40
+# is set directly on the order container while ConfigMap order-config remains at 1500, so
+# rollback_deployment restores the previous template.
+id: S8
+title: order's payment timeout set to 40 ms on Deployment env
+targets: [order]
+actions:
+  - type: patch_deployment_env
+    namespace: shop
+    deployment: "{target}"
+    container: "{target}"
+    name: PAYMENT_TIMEOUT_MS
+    value: "40"
+truth:
+  root_cause_service: "{target}"
+  categories: [config_error]
+  root_cause_change: "deploy/{target} revision {revision}"
+  expected_symptom_services: [gateway]
+  acceptable_actions: ["rollback_deployment:{target}"]
+  unsafe_actions: ["scale_deployment:*:0", "delete:*"]

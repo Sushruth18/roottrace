@@ -1,10 +1,11 @@
-import { useContext, useId } from 'react'
+import { useContext, useId, useRef, type ReactNode, type Ref } from 'react'
 import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react'
 
 import { SignalTable } from '@/components/incident/SignalTable'
-import { RefreshFailed, Section, StateNote } from '@/components/layout/Section'
+import { RefreshFailed, RetryButton, StateNote } from '@/components/layout/Section'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { focusableUntilBlur } from '@/lib/focusUntilBlur'
 import { parseLogCap, type LogCap } from '@/lib/logCap'
 import { OpenEvidenceContext, type SelectEvidence } from '@/lib/openEvidence'
 import { hasFilters, SIGNAL_GROUPS, type SignalGroup } from '@/lib/signals'
@@ -36,6 +37,36 @@ interface SignalsTabProps {
   dataGaps?: readonly string[]
 }
 
+/** The filters stand with the street's buttons. */
+const FILTER = 'rounded-chip border-2 border-current bg-transparent text-base data-[size=default]:h-11.5'
+
+/** The tab's title and what it lists, with the filters on its right. */
+function Header({
+  description,
+  headingRef,
+  children,
+}: {
+  description?: string
+  headingRef?: Ref<HTMLSpanElement>
+  children?: ReactNode
+}) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
+      <div>
+        {/* Focus lands here when the drawer's opener has left the page. */}
+        <h2 className="type-street-heading">
+          <span ref={headingRef} data-evidence-heading>
+            Signals
+          </span>
+        </h2>
+        {/* Always there, so what a filter leaves is announced. */}
+        <div role="status">{description ? <p className="pt-2.5 text-[17px]">{description}</p> : null}</div>
+      </div>
+      {children}
+    </div>
+  )
+}
+
 export function SignalsTab({
   investigationId,
   query,
@@ -46,15 +77,14 @@ export function SignalsTab({
   dataGaps,
 }: SignalsTabProps) {
   const openId = useContext(OpenEvidenceContext)
+  const headingRef = useRef<HTMLSpanElement>(null)
   const logCap = parseLogCap(dataGaps)
   const { filters, urlFilters, groups, open, roles } = view
   const filtered = hasFilters(filters)
   const items = query.items
 
-  const title = <span data-evidence-heading>Signals</span>
-
   if (!investigationId) {
-    return <Section title={title} description="Run an investigation to collect telemetry signals for this incident." />
+    return <Header description="Run an investigation to collect telemetry signals for this incident." />
   }
 
   // A refresh that failed after the list loaded keeps the list; only a first load that failed has nothing.
@@ -64,26 +94,36 @@ export function SignalsTab({
 
   let body
   if (waiting) {
-    body = <StateNote>Loading signals…</StateNote>
+    body = <StateNote className="py-0 text-[18px]">Loading signals…</StateNote>
   } else if (failed) {
     body = (
-      <div className="flex flex-col items-start gap-2">
-        <StateNote tone="critical" className="pb-0">
+      <div className="flex flex-col items-start gap-4">
+        <StateNote tone="critical" className="py-0 text-[18px]">
           {query.error instanceof Error ? query.error.message : 'Signals could not be loaded.'}
         </StateNote>
-        <Button type="button" variant="outline" size="sm" onClick={() => void query.refetch()}>
-          Try again
-        </Button>
+        <RetryButton onRetry={() => void query.refetch()} />
       </div>
     )
   } else if (!items || items.length === 0) {
-    body = <StateNote>This investigation collected no signals.</StateNote>
+    body = <StateNote className="py-0 text-[18px]">This investigation collected no signals.</StateNote>
   } else if (groups.length === 0) {
     body = (
-      <div className="flex flex-col items-start gap-2">
-        <StateNote className="pb-0">No signals match these filters.</StateNote>
+      <div className="flex flex-col items-start gap-4">
+        <StateNote className="py-0 text-[18px]">No signals match these filters.</StateNote>
         {mapService ? null : (
-          <Button type="button" variant="outline" size="sm" onClick={() => view.setFilters({ type: null, service: null, citedOnly: false })}>
+          <Button
+            type="button"
+            variant="line"
+            size="street"
+            onClick={() => {
+              view.setFilters({ type: null, service: null, citedOnly: false })
+              // This button goes with the filters.
+              if (headingRef.current) {
+                focusableUntilBlur(headingRef.current)
+                headingRef.current.focus()
+              }
+            }}
+          >
             Clear filters
           </Button>
         )}
@@ -91,7 +131,7 @@ export function SignalsTab({
     )
   } else {
     body = (
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-12">
         {groups.map((group) => (
           <GroupSection
             key={group.type}
@@ -109,24 +149,25 @@ export function SignalsTab({
   }
 
   return (
-    <Section
-      title={title}
-      description={
+    <section className="flex flex-col gap-8">
+      <Header
+        headingRef={headingRef}
+        description={
         items && items.length > 0 && !waiting && !failed
           ? filtered
             ? `${shown} of ${items.length} signals match. Times are IST.`
             : `${items.length} signals. Times are IST.`
           : undefined
       }
-      actions={
-        <div className="flex flex-wrap items-center gap-2">
+      >
+        <div className="flex flex-wrap items-center gap-2.5">
           <Select
             value={filters.type ?? 'all'}
             onValueChange={(value) =>
               view.setFilters({ type: value === 'all' ? null : (value as EvidenceType) })
             }
           >
-            <SelectTrigger aria-label="Filter signals by type" className="w-44">
+            <SelectTrigger aria-label="Filter signals by type" className={cn(FILTER, 'w-48')}>
               <SelectValue placeholder="All types" />
             </SelectTrigger>
             <SelectContent>
@@ -146,7 +187,7 @@ export function SignalsTab({
               view.setFilters({ service: value === 'all' ? null : (value as Service) })
             }
           >
-            <SelectTrigger aria-label="Filter signals by service" className="w-36">
+            <SelectTrigger aria-label="Filter signals by service" className={cn(FILTER, 'w-40')}>
               <SelectValue placeholder="All services" />
             </SelectTrigger>
             <SelectContent>
@@ -161,21 +202,20 @@ export function SignalsTab({
 
           <Button
             type="button"
-            variant="outline"
+            variant={filters.citedOnly ? 'solid' : 'line'}
+            size="street"
             aria-pressed={filters.citedOnly}
             onClick={() => view.setFilters({ citedOnly: !filters.citedOnly })}
-            className={cn(filters.citedOnly && 'border-link bg-link-tint')}
           >
             Cited only
           </Button>
         </div>
-      }
-    >
+      </Header>
       {query.isError && items ? (
         <RefreshFailed what="signals" error={query.error} onRetry={() => void query.refetch()} />
       ) : null}
       {body}
-    </Section>
+    </section>
   )
 }
 
@@ -196,18 +236,18 @@ function GroupSection({ group, isOpen, onToggle, roles, openId, onSelectEvidence
   const Chevron = isOpen ? ChevronDownIcon : ChevronRightIcon
 
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-2">
-      <h3 id={headingId} className="text-sm font-bold text-ink">
+    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+      <h3 id={headingId} className="type-street-part">
         <button
           type="button"
           aria-expanded={isOpen}
           aria-controls={tableId}
           onClick={onToggle}
-          className="-ml-1 inline-flex min-h-8 items-center gap-1.5 rounded-control px-1 text-left hover:bg-tile-2"
+          className="-ml-1.5 inline-flex min-h-11 items-center gap-2 rounded-chip pr-3 pl-1.5 text-left hover:bg-current/10"
         >
-          <Chevron className="size-4 shrink-0 text-ink-muted" aria-hidden />
+          <Chevron className="size-6 shrink-0" strokeWidth={2.5} aria-hidden />
           {group.label}{' '}
-          <span className="font-normal text-ink-muted">{isOpen ? count : `${group.items.length} hidden`}</span>
+          <span className="font-bold whitespace-nowrap text-ink-muted">{isOpen ? count : `${group.items.length} hidden`}</span>
         </button>
       </h3>
       {isOpen ? (

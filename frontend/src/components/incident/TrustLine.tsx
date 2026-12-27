@@ -25,30 +25,22 @@ const TAG_WIDTHS: Record<TrustLineStyle['width'], string> = {
 }
 
 /**
- * The outline of the answer tile, drawn over it so the dash, width and colour can change.
- * The parent must be positioned and have the tile radius.
+ * The trust line under the answer's service name: its dash, width and colour say how far the answer can be trusted.
+ * `closing`: the answer has just arrived, so a solid line starts dashed and closes once.
  */
-export function TrustLine({ status }: { status: HypothesisStatus }) {
+export function TrustLine({ status, closing = false }: { status: HypothesisStatus; closing?: boolean }) {
   const { width, dashed, tone } = TRUST_LINES[status]
   return (
-    <svg
-      aria-hidden="true"
-      data-trust={status}
-      className="pointer-events-none absolute inset-0 z-10 size-full overflow-visible"
-    >
-      <rect
-        fill="none"
+    <svg aria-hidden="true" data-trust={status} focusable="false" className="block h-1 w-full overflow-visible">
+      <line
+        x1="0"
+        x2="100%"
+        y1="2"
+        y2="2"
         strokeWidth={width}
         strokeDasharray={dashed ? '9 7' : '9 0'}
         // rt-trust-line: the dashes close over --rt-dur-land when the status changes (index.css).
-        className={cn('rt-trust-line', STROKES[tone])}
-        style={{
-          x: '1.5px',
-          y: '1.5px',
-          width: 'calc(100% - 3px)',
-          height: 'calc(100% - 3px)',
-          rx: 'calc(var(--radius-tile, 18px) - 1px)',
-        }}
+        className={cn('rt-trust-line', STROKES[tone], closing && !dashed && 'rt-trust-close')}
       />
     </svg>
   )
@@ -60,10 +52,11 @@ export function StatusTag({ status }: { status: HypothesisStatus }) {
   return (
     <span
       className={cn(
-        'inline-flex h-6.5 items-center rounded-chip px-2.5 text-[13px] font-bold whitespace-nowrap',
+        'inline-flex h-7 items-center rounded-[4px] px-2.5 text-[14px] font-bold whitespace-nowrap',
         TAG_WIDTHS[width],
         TAG_BORDERS[tone],
-        dashed ? 'border-dashed' : 'border-solid',
+        // Not `border-solid`: here that is the --rt-solid colour, not a line style.
+        dashed && 'border-dashed',
         mutedText ? 'text-ink-muted' : 'text-ink',
       )}
     >

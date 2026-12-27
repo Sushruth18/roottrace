@@ -29,6 +29,71 @@ def tags(text: str) -> list[str]:
     return TAG_RE.findall(text)
 
 
+# ------------------------------------------------------------------ added Dec 25
+# All values are made up; the AWS one is assembled so that scanners stay quiet.
+FAKE_AWS_ID = "AKIA" + "FAKE0FAKE1FAKE2X"
+
+
+@pytest.mark.parametrize(
+    ("text", "secret", "kind", "kept"),
+    [
+        (
+            "connect host=db pwd=madeup-1 ok",
+            "madeup-1",
+            "kv_secret",
+            "connect host=db pwd=",
+        ),
+        ('{"pwd": "madeup 1"}', "madeup 1", "kv_secret", '{"pwd": "'),
+        ("DB_PASS=madeup-2 started", "madeup-2", "kv_secret", "DB_PASS="),
+        ("db.pass: madeup-2", "madeup-2", "kv_secret", "db.pass: "),
+        ("private_key=madeup-3", "madeup-3", "kv_secret", "private_key="),
+        ('"private-key": "madeup-3"', "madeup-3", "kv_secret", '"private-key": "'),
+        (
+            "Authorization: Basic bWFkZTp1cA== sent",
+            "bWFkZTp1cA==",
+            "basic_auth",
+            "Authorization: Basic ",
+        ),
+        (
+            '{"authorization": "Basic bWFkZTp1cA=="}',
+            "bWFkZTp1cA==",
+            "basic_auth",
+            '{"authorization": "Basic ',
+        ),
+        (f"denied for {FAKE_AWS_ID}.", FAKE_AWS_ID, "aws_key_id", "denied for "),
+        (
+            f"id ASIA{FAKE_AWS_ID[4:]}",
+            f"ASIA{FAKE_AWS_ID[4:]}",
+            "aws_key_id",
+            "id ",
+        ),
+    ],
+)
+def test_forms_added_after_the_audit(text, secret, kind, kept):
+    result = redact(text)
+    assert secret not in result.text
+    assert result.counts_by_type == {kind: 1}
+    assert result.text.startswith(kept)
+    assert redact(result.text).text == result.text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "E-M-022 and E-K-003 support it",
+        "trace_id=1ab4f3dcc603666816344c8f2433706a span=0fc0d632a58dac3c",
+        "shoplite:catalog-2.3.1 replaced catalog-2.3.0",
+        "7c9e2f1 catalog: sort search results by name",
+        "commit 78f6020d19d4a1f9110c98c466bb1042cb4aaaaa",
+        "bypass=true compass: north passed=12 encompass=1",
+        "Basic checks passed; Authorization: missing",
+        "AKIAN is a word, and AKIA alone too",
+    ],
+)
+def test_identifiers_and_near_misses_stay_readable(text):
+    assert redact(text).text == text
+
+
 # ------------------------------------------------------------------ every type
 
 

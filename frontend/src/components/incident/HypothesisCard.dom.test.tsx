@@ -84,13 +84,12 @@ describe('the review block', () => {
 })
 
 describe('the Review button', () => {
-  it('sits at the right end of the "Rank 1 of 2" row', () => {
+  it('is the last thing in the "Rank 1 of 2" row', () => {
     mount()
     const row = screen.getByText('Rank 1 of 2').parentElement as HTMLElement
     const button = reviewButton() as HTMLElement
     expect(row.contains(button)).toBe(true)
     expect(row.lastElementChild).toBe(button)
-    expect(button.className).toMatch(/ml-auto/)
   })
 
   it('scrolls to the block and moves focus to its first control', async () => {

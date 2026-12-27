@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -57,6 +58,24 @@ def revision_of(item: dict[str, Any]) -> int | None:
         return int(value)
     except (TypeError, ValueError):
         return None
+
+
+def rollout_state(deployment: Mapping[str, Any], generation: int) -> str | None:
+    """succeeded, failed, or None while still rolling out."""
+    status = deployment.get("status") or {}
+    if status.get("observedGeneration", 0) < generation:
+        return None
+    for condition in status.get("conditions") or []:
+        if (
+            condition.get("type") == "Progressing"
+            and condition.get("reason") == "ProgressDeadlineExceeded"
+        ):
+            return "failed"
+    wanted = (deployment.get("spec") or {}).get("replicas", 1)
+    counts = ("replicas", "updatedReplicas", "availableReplicas")
+    if all(status.get(k, 0) == wanted for k in counts):
+        return "succeeded"
+    return None
 
 
 def template_annotations(item: dict[str, Any]) -> dict[str, str]:

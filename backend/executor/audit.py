@@ -47,6 +47,9 @@ class AuditRecord:
     approver: str | None = None  # only from a token that passed every check
     action_hash: str | None = None
     actor: str = ACTOR
+    configmap_restored: bool | None = None
+    restart_confirmed: bool | None = None
+    needs_inspection: bool | None = None
 
     @property
     def event(self) -> str:
@@ -62,11 +65,14 @@ class AuditRecord:
             return EVENT_VERIFICATION_FAILED
         return EVENT_DRY_RUN if self.operation == "dry_run" else EVENT_EXECUTED
 
-    def payload(self) -> dict[str, str | None]:
+    def payload(self) -> dict[str, str | bool | None]:
         """The audit_log payload; at, actor and entity_id have their own columns."""
         body = asdict(self)
         for key in ("at", "actor", "action_id"):
             del body[key]
+        if self.type != "revert_configmap" or self.operation != "execute":
+            for key in ("configmap_restored", "restart_confirmed", "needs_inspection"):
+                del body[key]
         return body
 
 

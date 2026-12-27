@@ -1,0 +1,111 @@
+{
+  "run_id": "r-20261223-002",
+  "system": "RT",
+  "repetition": 2,
+  "model": "gemini-3.5-flash-lite",
+  "status": "answered",
+  "degraded": false,
+  "degraded_reason": null,
+  "prompt_version": "investigate_v3",
+  "prompt_sha256": "795210d6e269e58f1f1bb0e55ff97966cf57bdca4473d67cfe6f900c885eaea1",
+  "hypotheses": [
+    {
+      "rank": 1,
+      "service": "payment",
+      "category": "deployment_regression",
+      "confidence": {
+        "score": 0.985,
+        "level": "high",
+        "source": "computed"
+      },
+      "status": "evidence_verified"
+    }
+  ],
+  "citations": [
+    {
+      "hypothesis_rank": 1,
+      "id": "E-C-001",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Deployment of payment v1.5.0 occurred just before the incident.",
+      "item": "change | payment | Deployment/payment rollout: image payment-1.4.0 -> payment-1.5.0, revision 32 | at 2026-12-23T20:06:39Z | {\"commit\":\"a1b2c3d payment: refactor currency rounding\",\"from\":\"shoplite:payment-1.4.0\",\"kind\":\"rollout\",\"object\":\"Deployment/payment\",\"revision\":32,\"to\":\"shoplite:payment-1.5.0\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-003",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Payment logs show 'Charge failed: rounding error for currency USD'.",
+      "item": "log_cluster | payment | New template 'Charge failed: rounding error for currency USD' | {\"count_prior_window\":0,\"count_window\":500,\"examples\":[{\"line\":\"Charge failed: rounding error for currency USD\",\"trace_id\":\"b2219570e95a57c6d300fab74dbfc87b\"}],\"first_seen\":\"2026-12-23T20:07:10Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-V-001",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Payment v1.5.0 exhibits a 0.6282 5xx ratio while v1.4.0 had 0.0.",
+      "item": "version_split | payment | payment requests, 5xx ratio and p95 by pod version | {\"1.4.0\":{\"ratio_5xx\":0.0,\"requests\":13631},\"1.5.0\":{\"ratio_5xx\":0.6282,\"requests\":1136}}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-T-002",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Traces show payment returning HTTP 500 during failed order requests.",
+      "item": "trace | gateway | POST /api/orders 502 in 45.212ms; deepest error span is payment.POST /charge | at 2026-12-23T20:10:36Z | {\"kind\":\"error\",\"spans\":[[\"gateway\",\"POST /api/orders\",502,{\"duration_ms\":45.212,\"self_ms\":4.389,\"version\":\"3.1.0\"}],[\"order\",\"POST /orders\",502,{\"duration_ms\":34.599,\"lost_from_caller_ms\":3.057,\"self_ms\":11.933,\"version\":\"2.0.1\"}],[\"payment\",\"POST /charge\",500,{\"duration_ms\":1.987,\"lost_from_caller_ms\":3.821,\"self_ms\":1.987,\"version\":\"1.5.0\"}]],\"trace_id\":\"45e3fa44316f08e5a0db624f04a2b4f8\"}"
+    }
+  ],
+  "considered_changes": [
+    {
+      "id": "E-C-001",
+      "service": "payment",
+      "verdict": "likely_causal",
+      "reason": "It introduces payment v1.5.0, which correlates directly with the onset of payment rounding errors and 5xx responses."
+    }
+  ],
+  "proposed_actions": [
+    {
+      "action_id": "rollback_deployment",
+      "target": "payment",
+      "status": "proposed"
+    }
+  ],
+  "hallucinated_dropped": 0,
+  "rule_based_ranking": [],
+  "rule": null,
+  "tokens": {
+    "input": 15075,
+    "output": 883,
+    "thinking": null,
+    "pack_est": 11745
+  },
+  "calls": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 1,
+      "status": "ok",
+      "http_code": null,
+      "latency_ms": 3204,
+      "input_tokens": 15075,
+      "output_tokens": 883,
+      "thinking_tokens": null,
+      "est_cost_usd": 0.00673,
+      "injected": false
+    }
+  ],
+  "latency_s": 3.447,
+  "failures": [],
+  "alerts_used": {
+    "count": 3,
+    "derivation": "history"
+  },
+  "truncation": null
+}

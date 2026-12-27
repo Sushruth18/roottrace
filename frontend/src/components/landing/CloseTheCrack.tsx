@@ -6,7 +6,7 @@ import { PRODUCT_NAME } from '@/lib/brand'
 
 /**
  * "You close the crack": the button heals the crack from the bottom up, then the shop straightens and opens;
- * pressed again, it all goes back. It only plays this drawing: nothing is sent anywhere. The words change at
+ * pressed again, it breaks at once. It only plays this drawing: nothing is sent anywhere. The words change at
  * once, inside a status region, so a screen reader hears the result.
  */
 export function CloseTheCrack() {
@@ -34,7 +34,7 @@ export function CloseTheCrack() {
               </p>
             </div>
             <button type="button" className="land-btn" onClick={() => setClosed(!closed)}>
-              {closed ? 'See that again' : 'Approve the fix'}
+              {closed ? 'Break it again' : 'Approve the fix'}
             </button>
           </div>
         </div>

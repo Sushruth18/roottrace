@@ -123,21 +123,30 @@ def _seed_action(
 
         hyp_id: uuid.UUID | None = None
         if with_hypothesis:
-            inv = Investigation(
-                incident_id=incident_id,
-                status="done",
-                mode="live",
-                trigger="manual",
-                started_at=NOW,
-                finished_at=NOW,
-                created_at=NOW,
+            # Actions seeded into one incident share its one finished investigation: an
+            # action of an older investigation can no longer be approved.
+            inv = session.scalars(
+                select(Investigation).where(Investigation.incident_id == incident_id)
+            ).one_or_none()
+            if inv is None:
+                inv = Investigation(
+                    incident_id=incident_id,
+                    status="done",
+                    mode="live",
+                    trigger="manual",
+                    started_at=NOW,
+                    finished_at=NOW,
+                    created_at=NOW,
+                )
+                session.add(inv)
+                session.flush()
+            rank = 1 + session.scalar(
+                select(func.count()).where(Hypothesis.investigation_id == inv.id)
             )
-            session.add(inv)
-            session.flush()
 
             hyp = Hypothesis(
                 investigation_id=inv.id,
-                rank=1,
+                rank=rank,
                 service=hyp_svc,
                 category="deployment_regression",
                 mechanism="recent rollout caused 5xx spike",

@@ -12,7 +12,9 @@ against it). Metrics: [metrics.md](metrics.md).
 | `eval_id`, `git_sha`, `git_dirty` | string, string, bool | what ran |
 | `generated_at` | ISO time | when this file was written |
 | `k`, `b1_token_cap` | int | repetitions; B1's cap |
-| `prompts` | `{system: {version, sha256}}` | |
+| `answers_per_run` | `{system: int}` | answers per run of each system: A0 and B2 give 1 whatever `k` is. Absent in version 1's file, where `k` holds for all |
+| `prompts` | `{system: {version, sha256}}` | systems that ask Gemini |
+| `rules` | `{system: version}` | systems that do not (A0, B2). Absent in version 1's file |
 | `summary` | list, one per system | **SummaryTable** |
 | `citation_grades` | object or null | `{sampled, graded, supports, partly, does_not_support}` |
 | `runs` | list, one per run, system and repetition | **RunTable** |
@@ -29,6 +31,10 @@ Also: `false_positives {count, total, unanswered}`, `no_cause_correct`, `coincid
 `citations {verified_system, cited, invented, shown_invented, dropped_anywhere}`,
 `tokens {input, output, thinking}`, `cost_usd {stats, total, unknown}`, `latency_s`, `api`.
 A `stats` object is `{mean, median, max, n}` or null. A null cost is "unknown", not 0.
+
+**B2 names a service, never a cause.** Its `top1`, `top3`, `false_positives` and
+`no_cause_correct` are 0 of 0: show "not judged", not 0%. In `runs[]` the matching fields
+are null. Only `service_top1` compares it with the others.
 
 ## RunTable: `runs[]`
 

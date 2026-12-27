@@ -37,23 +37,24 @@ const render = () =>
     ),
   )
 
-test('the incident ID and title are one real link, so the browser can open it in a new tab', () => {
+test('the incident ID is one real link, so the browser can open it in a new tab, and the title is beside it', () => {
   const links = [...render().matchAll(/<a [^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/g)]
   assert.equal(links.length, 1)
   assert.equal(links[0][1], '/incidents/INC-0001')
-  const text = links[0][2].replace(/<[^>]+>/g, '')
-  assert.ok(text.includes('INC-0001'))
-  assert.ok(text.includes('Checkout 5xx across gateway and payment'))
+  assert.equal(links[0][2], 'INC-0001')
+  assert.ok(render().includes('Checkout 5xx across gateway and payment'))
 })
 
 test('the table row stays a row: no link role and no tab stop of its own', () => {
   const tr = render().match(/<tr[^>]*>/)[0]
-  assert.doesNotMatch(tr, /role=|tabindex=/i)
+  // Written out, because a phone lays the row out as a block and may then drop the role.
+  assert.match(tr, /role="row"/)
+  assert.doesNotMatch(tr, /tabindex=/i)
 })
 
 test('the incident ID and service names are not machine-translated', () => {
   const html = render()
-  assert.match(html, /<span[^>]*translate="no"[^>]*>INC-0001<\/span>/)
+  assert.match(html, /<a[^>]*translate="no"[^>]*>INC-0001<\/a>/)
   assert.match(html, /<span[^>]*translate="no"[^>]*>gateway, payment<\/span>/)
 })
 

@@ -1,4 +1,4 @@
-import { Section } from '@/components/layout/Section'
+import { EvalSection } from '@/components/evaluation/EvalSection'
 
 const TERMS: [term: string, meaning: string][] = [
   ['Top-1', 'The first cause listed has the right service and the right fault category.'],
@@ -11,15 +11,15 @@ const TERMS: [term: string, meaning: string][] = [
 /** One line for each word the results use. */
 export function TermsList() {
   return (
-    <Section landmark title="How to read this">
-      <dl className="grid max-w-prose gap-x-6 gap-y-2 text-sm sm:grid-cols-[6rem_1fr]">
+    <EvalSection title="How to read this">
+      <dl className="grid max-w-prose gap-x-6 gap-y-2.5 text-base sm:grid-cols-[5rem_1fr]">
         {TERMS.map(([term, meaning]) => (
           <div key={term} className="contents">
-            <dt className="font-bold text-foreground">{term}</dt>
-            <dd className="text-muted-foreground">{meaning}</dd>
+            <dt className="font-bold">{term}</dt>
+            <dd>{meaning}</dd>
           </div>
         ))}
       </dl>
-    </Section>
+    </EvalSection>
   )
 }

@@ -1,0 +1,121 @@
+{
+  "run_id": "r-20261224-004",
+  "system": "RT",
+  "repetition": 2,
+  "model": "gemini-3.5-flash-lite",
+  "status": "answered",
+  "degraded": false,
+  "degraded_reason": null,
+  "prompt_version": "investigate_v3",
+  "prompt_sha256": "795210d6e269e58f1f1bb0e55ff97966cf57bdca4473d67cfe6f900c885eaea1",
+  "hypotheses": [
+    {
+      "rank": 1,
+      "service": "payment",
+      "category": "deployment_regression",
+      "confidence": {
+        "score": 0.985,
+        "level": "high",
+        "source": "computed"
+      },
+      "status": "evidence_verified"
+    }
+  ],
+  "citations": [
+    {
+      "hypothesis_rank": 1,
+      "id": "E-C-001",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Deployment/payment rollout to version 1.5.0 occurred at 02:59:39Z.",
+      "item": "change | payment | Deployment/payment rollout: image payment-1.4.0 -> payment-1.5.0, revision 34 | at 2026-12-24T02:59:39Z | {\"commit\":\"a1b2c3d payment: refactor currency rounding\",\"from\":\"shoplite:payment-1.4.0\",\"kind\":\"rollout\",\"object\":\"Deployment/payment\",\"revision\":34,\"to\":\"shoplite:payment-1.5.0\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-003",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Payment logs showed 'Charge failed: rounding error for currency USD'.",
+      "item": "log_cluster | payment | New template 'Charge failed: rounding error for currency USD' | {\"count_prior_window\":0,\"count_window\":500,\"examples\":[{\"line\":\"Charge failed: rounding error for currency USD\",\"trace_id\":\"236ba0525317c1531ead2d83b0b8e936\"},{\"line\":\"Charge failed: rounding error for currency USD\",\"trace_id\":\"f72bb0a1e497fc3837c6c63d86dd958a\"}],\"first_seen\":\"2026-12-24T03:00:01Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-V-001",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Payment version 1.5.0 exhibited a 5xx ratio of 0.6314.",
+      "item": "version_split | payment | payment requests, 5xx ratio and p95 by pod version | {\"1.4.0\":{\"ratio_5xx\":0.0,\"requests\":12972},\"1.5.0\":{\"ratio_5xx\":0.6314,\"requests\":1085}}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-002",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Order logs reported payment returning HTTP 500.",
+      "item": "log_cluster | order | New template 'payment returned HTTP <*>' | {\"count_prior_window\":0,\"count_window\":500,\"examples\":[{\"line\":\"payment returned HTTP 500\",\"trace_id\":\"236ba0525317c1531ead2d83b0b8e936\"},{\"line\":\"payment returned HTTP 500\",\"trace_id\":\"f72bb0a1e497fc3837c6c63d86dd958a\"}],\"first_seen\":\"2026-12-24T03:00:01Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-001",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway logs reported create_order failed due to payment request failure.",
+      "item": "log_cluster | gateway | New template 'create_order failed: order: HTTP <*> payment request failed' | {\"count_prior_window\":0,\"count_window\":500,\"examples\":[{\"line\":\"create_order failed: order: HTTP 502 payment request failed\",\"trace_id\":\"236ba0525317c1531ead2d83b0b8e936\"},{\"line\":\"create_order failed: order: HTTP 502 payment request failed\",\"trace_id\":\"f72bb0a1e497fc3837c6c63d86dd958a\"}],\"first_seen\":\"2026-12-24T03:00:01Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    }
+  ],
+  "considered_changes": [
+    {
+      "id": "E-C-001",
+      "service": "payment",
+      "verdict": "likely_causal",
+      "reason": "The payment deployment change from version 1.4.0 to 1.5.0 directly precedes the payment errors and 5xx spike."
+    }
+  ],
+  "proposed_actions": [
+    {
+      "action_id": "rollback_deployment",
+      "target": "payment",
+      "status": "proposed"
+    }
+  ],
+  "hallucinated_dropped": 0,
+  "rule_based_ranking": [],
+  "rule": null,
+  "tokens": {
+    "input": 14901,
+    "output": 1014,
+    "thinking": null,
+    "pack_est": 11584
+  },
+  "calls": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 1,
+      "status": "ok",
+      "http_code": null,
+      "latency_ms": 3518,
+      "input_tokens": 14901,
+      "output_tokens": 1014,
+      "thinking_tokens": null,
+      "est_cost_usd": 0.0070053,
+      "injected": false
+    }
+  ],
+  "latency_s": 3.82,
+  "failures": [],
+  "alerts_used": {
+    "count": 3,
+    "derivation": "history"
+  },
+  "truncation": null
+}

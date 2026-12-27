@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
 import { API_BASE_URL, USE_MOCKS } from '@/lib/config'
-import { EMPTY_RUN, parseStepEnvelope, reduceRun, type RunState } from '@/lib/investigationRun'
+import { EMPTY_RUN, isRunOutcome, parseStepEnvelope, reduceRun, type RunState } from '@/lib/investigationRun'
 import { queryKeys } from '@/lib/queries'
 import { subscribeMockActionEvents, subscribeMockHypothesisEvents } from '@/mocks/store'
 import { subscribeMockRun } from '@/mocks/runPlayer'
@@ -63,6 +63,9 @@ export function useIncidentStream(incidentId: string): {
 
     const refreshIncident = () =>
       void queryClient.invalidateQueries({ queryKey: queryKeys.incident(incidentId) })
+    // A run that ends and a review can both stop an action: the server says so when the actions are read.
+    const refreshActions = () =>
+      void queryClient.invalidateQueries({ queryKey: queryKeys.actions(incidentId) })
 
     const onStep = (raw: string) => {
       const step = parseStepEnvelope(raw, Date.now())
@@ -77,6 +80,7 @@ export function useIncidentStream(incidentId: string): {
       void queryClient.invalidateQueries({ queryKey: queryKeys.investigation(invId) })
       void queryClient.invalidateQueries({ queryKey: queryKeys.llmCalls(invId) })
       void queryClient.invalidateQueries({ queryKey: ['evidence', invId] })
+      if (isRunOutcome(step.step)) refreshActions()
     }
 
     const onHypothesisUpdated = (raw: string) => {
@@ -84,6 +88,7 @@ export function useIncidentStream(incidentId: string): {
         const envelope = JSON.parse(raw) as SseEnvelope<HypothesisUpdatedData>
         const invId = envelope.data?.investigation_id
         refreshIncident()
+        refreshActions()
         if (invId) {
           void queryClient.invalidateQueries({ queryKey: queryKeys.investigation(invId) })
         }
@@ -94,7 +99,7 @@ export function useIncidentStream(incidentId: string): {
 
     const onActionUpdated = () => {
       refreshIncident()
-      void queryClient.invalidateQueries({ queryKey: queryKeys.actions(incidentId) })
+      refreshActions()
     }
 
     // Mocks have no server. The mock store says when an action changed, like `action.updated`, and when a
@@ -124,7 +129,7 @@ export function useIncidentStream(incidentId: string): {
     // On reconnect the backend sends only the run's latest step, so what changed in the gap is read again.
     const refreshAfterGap = () => {
       refreshIncident()
-      void queryClient.invalidateQueries({ queryKey: queryKeys.actions(incidentId) })
+      refreshActions()
     }
 
     let source: EventSource | null = null

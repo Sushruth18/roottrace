@@ -24,6 +24,22 @@ function rollback(action: ActionRecord) {
   }
 }
 
+/** Only the two outcome flags can confirm the writes. A timeout can leave either unknown. */
+export function configMapOutcome(action: ActionRecord): string {
+  const r = action.result
+  if (r?.outcome === 'refused' && !r.configmap_restored && !r.needs_inspection) return 'Configuration restoration refused.'
+  const notes: string[] = []
+  if (r?.outcome === 'indeterminate' || r?.outcome === 'unknown' || (r?.code === 'worker_lost_lock' && !r.reconciled)) {
+    notes.push('Kubernetes outcome uncertain.')
+  }
+  notes.push(r?.configmap_restored === true ? 'Configuration restored.' : 'Configuration restoration unconfirmed.')
+  notes.push(r?.restart_confirmed === true ? 'Deployment restart confirmed.' : 'Deployment restart unconfirmed.')
+  if (r?.code === 'rollout_failed') notes.push('Deployment rollout failed.')
+  if (r?.code === 'rollout_superseded') notes.push('A later rollout superseded this restart.')
+  if (r?.needs_inspection || r?.outcome === 'needs_inspection') notes.push('Manual inspection required.')
+  return notes.join(' ')
+}
+
 /**
  * While the executor works (status executing). For a rollback it sends the patch and then waits for the
  * rollout (docs/executor.md, Execute); the other actions are named without claiming more.
@@ -40,7 +56,9 @@ export function executingLine(action: ActionRecord): string {
     case 'scale_deployment':
       return `Scaling ${target}.`
     case 'revert_configmap':
-      return `Reverting the config map of ${target}.`
+      return action.result
+        ? configMapOutcome(action)
+        : `Waiting for confirmation of the configuration restore and the ${target} Deployment restart.`
     default:
       return `The executor is applying the change to ${target}.`
   }
@@ -61,7 +79,7 @@ export function doneLine(action: ActionRecord): string {
     case 'scale_deployment':
       return `Scaled ${target}.`
     case 'revert_configmap':
-      return `Reverted the config map of ${target}.`
+      return configMapOutcome(action)
     default:
       return `${capitalize(humanize(action.action_id))} on ${target} done.`
   }
@@ -96,4 +114,21 @@ export function firstAlertAt(alerts: readonly { started_at: string }[] | undefin
     }
   }
   return first
+}
+
+/** What the action would do, as an instruction, for the four in backend/app/actions/catalog.py. Null for any other. */
+export function fixPhrase(action: Pick<ActionRecord, 'action_id' | 'target'>): string | null {
+  const { target } = action
+  switch (action.action_id) {
+    case 'rollback_deployment':
+      return `roll back ${target}`
+    case 'restart_deployment':
+      return `restart ${target}`
+    case 'scale_deployment':
+      return `scale ${target}`
+    case 'revert_configmap':
+      return `revert the config of ${target}`
+    default:
+      return null
+  }
 }

@@ -86,6 +86,39 @@ export function StateNote({
   )
 }
 
+/** "Try again", the same wherever something could not be loaded. It takes the colour of the band it is on. */
+export function RetryButton({ onRetry }: { onRetry: () => void }) {
+  return (
+    <Button type="button" variant="line" size="street" onClick={onRetry}>
+      Try again
+    </Button>
+  )
+}
+
+/** A first load that failed: why, and a way to try again. */
+export function LoadFailed({
+  error,
+  fallback,
+  onRetry,
+  className,
+}: {
+  error: unknown
+  /** Said when the error has no words of its own. */
+  fallback: string
+  onRetry: () => void
+  /** The size of the text around it. */
+  className?: string
+}) {
+  return (
+    <div className="flex flex-col items-start gap-4">
+      <StateNote tone="critical" className={cn('py-0', className)}>
+        {error instanceof Error && error.message ? error.message : fallback}
+      </StateNote>
+      <RetryButton onRetry={onRetry} />
+    </div>
+  )
+}
+
 /**
  * A refresh failed after the list had loaded: the list stays on screen (it is older, not wrong), and this
  * says so above it, with a way to try again.
@@ -97,9 +130,7 @@ export function RefreshFailed({ what, error, onRetry }: { what: string; error: u
       <StateNote tone="critical" className="py-0">
         Couldn&apos;t refresh the {what}, so what is shown may be out of date{reason}
       </StateNote>
-      <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-        Try again
-      </Button>
+      <RetryButton onRetry={onRetry} />
     </div>
   )
 }

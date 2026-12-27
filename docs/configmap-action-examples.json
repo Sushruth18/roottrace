@@ -1,0 +1,813 @@
+{
+  "proposed": {
+    "id": "8efa3632-fc47-4d86-ac6c-7e3fd88d1be7",
+    "incident_id": "INC-0001",
+    "hypothesis_id": "da0a83d9-5795-4458-8e37-c9fb12fc4179",
+    "investigation_id": "791e4250-13df-4edf-81a1-9f4523264be4",
+    "action_id": "revert_configmap",
+    "target": "order",
+    "configmap": "order-config",
+    "namespace": "shop",
+    "params": {},
+    "status": "proposed",
+    "risk": "medium",
+    "dry_run_diff": null,
+    "action_hash": null,
+    "rationale": null,
+    "expected_effect": null,
+    "result": null,
+    "verification": null,
+    "executed_at": null,
+    "verified_at": null,
+    "created_at": "2026-12-27T13:42:29.424089Z",
+    "latest_approval": null,
+    "still_allowed": true,
+    "not_allowed_reason": null,
+    "newer_run_note": null
+  },
+  "dry_run_done": {
+    "id": "2fbda0d9-6cd7-4f85-b184-90bee2a9a55c",
+    "incident_id": "INC-0009",
+    "hypothesis_id": "af99baeb-45b2-4fa3-a675-c360c84231d2",
+    "investigation_id": "abdc61a8-45bb-4330-a2dc-5e089b59beec",
+    "action_id": "revert_configmap",
+    "target": "order",
+    "configmap": "order-config",
+    "namespace": "shop",
+    "params": {},
+    "status": "dry_run_done",
+    "risk": "medium",
+    "dry_run_diff": {
+      "action_type": "revert_configmap",
+      "resource": "ConfigMap/order-config",
+      "namespace": "shop",
+      "service": "order",
+      "configmap": "order-config",
+      "deployment": "order",
+      "restart_required": true,
+      "dry_run_server_side": "passed",
+      "key_changes": [
+        {
+          "key": "PAYMENT_TIMEOUT_MS",
+          "current_value": "40",
+          "restored_value": "1500"
+        }
+      ]
+    },
+    "action_hash": "d83332dbafa8355f3ff6b8901989931fd115a0a7fc6a8b590bc90342b45f7716",
+    "rationale": null,
+    "expected_effect": null,
+    "result": null,
+    "verification": null,
+    "executed_at": null,
+    "verified_at": null,
+    "created_at": "2026-12-27T13:42:33.834654Z",
+    "latest_approval": null,
+    "still_allowed": true,
+    "not_allowed_reason": null,
+    "newer_run_note": null
+  },
+  "approved": {
+    "id": "2fbda0d9-6cd7-4f85-b184-90bee2a9a55c",
+    "incident_id": "INC-0009",
+    "hypothesis_id": "af99baeb-45b2-4fa3-a675-c360c84231d2",
+    "investigation_id": "abdc61a8-45bb-4330-a2dc-5e089b59beec",
+    "action_id": "revert_configmap",
+    "target": "order",
+    "configmap": "order-config",
+    "namespace": "shop",
+    "params": {},
+    "status": "approved",
+    "risk": "medium",
+    "dry_run_diff": {
+      "action_type": "revert_configmap",
+      "resource": "ConfigMap/order-config",
+      "namespace": "shop",
+      "service": "order",
+      "configmap": "order-config",
+      "deployment": "order",
+      "restart_required": true,
+      "dry_run_server_side": "passed",
+      "key_changes": [
+        {
+          "key": "PAYMENT_TIMEOUT_MS",
+          "current_value": "40",
+          "restored_value": "1500"
+        }
+      ]
+    },
+    "action_hash": "d83332dbafa8355f3ff6b8901989931fd115a0a7fc6a8b590bc90342b45f7716",
+    "rationale": null,
+    "expected_effect": null,
+    "result": null,
+    "verification": null,
+    "executed_at": null,
+    "verified_at": null,
+    "created_at": "2026-12-27T13:42:33.834654Z",
+    "latest_approval": {
+      "id": "04a609c8-5336-448e-81b8-50be21adebca",
+      "action_id": "2fbda0d9-6cd7-4f85-b184-90bee2a9a55c",
+      "user_id": "2d80cda1-b27d-43c7-bd88-6fcb853c6ddb",
+      "decision": "approve",
+      "reason": null,
+      "typed_target": "order",
+      "action_hash": "d83332dbafa8355f3ff6b8901989931fd115a0a7fc6a8b590bc90342b45f7716",
+      "nonce": "[omitted]",
+      "expires_at": "2026-12-27T13:52:34Z",
+      "created_at": "2026-12-27T13:42:34.139264Z"
+    },
+    "still_allowed": true,
+    "not_allowed_reason": null,
+    "newer_run_note": null
+  },
+  "executing": {
+    "id": "2fbda0d9-6cd7-4f85-b184-90bee2a9a55c",
+    "incident_id": "INC-0009",
+    "hypothesis_id": "af99baeb-45b2-4fa3-a675-c360c84231d2",
+    "investigation_id": "abdc61a8-45bb-4330-a2dc-5e089b59beec",
+    "action_id": "revert_configmap",
+    "target": "order",
+    "configmap": "order-config",
+    "namespace": "shop",
+    "params": {},
+    "status": "executing",
+    "risk": "medium",
+    "dry_run_diff": {
+      "action_type": "revert_configmap",
+      "resource": "ConfigMap/order-config",
+      "namespace": "shop",
+      "service": "order",
+      "configmap": "order-config",
+      "deployment": "order",
+      "restart_required": true,
+      "dry_run_server_side": "passed",
+      "key_changes": [
+        {
+          "key": "PAYMENT_TIMEOUT_MS",
+          "current_value": "40",
+          "restored_value": "1500"
+        }
+      ]
+    },
+    "action_hash": "d83332dbafa8355f3ff6b8901989931fd115a0a7fc6a8b590bc90342b45f7716",
+    "rationale": null,
+    "expected_effect": null,
+    "result": null,
+    "verification": null,
+    "executed_at": null,
+    "verified_at": null,
+    "created_at": "2026-12-27T13:42:33.834654Z",
+    "latest_approval": {
+      "id": "04a609c8-5336-448e-81b8-50be21adebca",
+      "action_id": "2fbda0d9-6cd7-4f85-b184-90bee2a9a55c",
+      "user_id": "2d80cda1-b27d-43c7-bd88-6fcb853c6ddb",
+      "decision": "approve",
+      "reason": null,
+      "typed_target": "order",
+      "action_hash": "d83332dbafa8355f3ff6b8901989931fd115a0a7fc6a8b590bc90342b45f7716",
+      "nonce": "[omitted]",
+      "expires_at": "2026-12-27T13:52:34Z",
+      "created_at": "2026-12-27T13:42:34.139264Z"
+    },
+    "still_allowed": false,
+    "not_allowed_reason": "This action is already running.",
+    "newer_run_note": null
+  },
+  "executed": {
+    "id": "2fbda0d9-6cd7-4f85-b184-90bee2a9a55c",
+    "incident_id": "INC-0009",
+    "hypothesis_id": "af99baeb-45b2-4fa3-a675-c360c84231d2",
+    "investigation_id": "abdc61a8-45bb-4330-a2dc-5e089b59beec",
+    "action_id": "revert_configmap",
+    "target": "order",
+    "configmap": "order-config",
+    "namespace": "shop",
+    "params": {},
+    "status": "executed",
+    "risk": "medium",
+    "dry_run_diff": {
+      "action_type": "revert_configmap",
+      "resource": "ConfigMap/order-config",
+      "namespace": "shop",
+      "service": "order",
+      "configmap": "order-config",
+      "deployment": "order",
+      "restart_required": true,
+      "dry_run_server_side": "passed",
+      "key_changes": [
+        {
+          "key": "PAYMENT_TIMEOUT_MS",
+          "current_value": "40",
+          "restored_value": "1500"
+        }
+      ]
+    },
+    "action_hash": "d83332dbafa8355f3ff6b8901989931fd115a0a7fc6a8b590bc90342b45f7716",
+    "rationale": null,
+    "expected_effect": null,
+    "result": {
+      "outcome": "succeeded",
+      "code": null,
+      "reason": null,
+      "duration_s": 0.1,
+      "replayed": false,
+      "configmap_restored": true,
+      "restart_confirmed": true,
+      "needs_inspection": false
+    },
+    "verification": null,
+    "executed_at": "2026-12-27T13:42:34.387027Z",
+    "verified_at": null,
+    "created_at": "2026-12-27T13:42:33.834654Z",
+    "latest_approval": {
+      "id": "04a609c8-5336-448e-81b8-50be21adebca",
+      "action_id": "2fbda0d9-6cd7-4f85-b184-90bee2a9a55c",
+      "user_id": "2d80cda1-b27d-43c7-bd88-6fcb853c6ddb",
+      "decision": "approve",
+      "reason": null,
+      "typed_target": "order",
+      "action_hash": "d83332dbafa8355f3ff6b8901989931fd115a0a7fc6a8b590bc90342b45f7716",
+      "nonce": "[omitted]",
+      "expires_at": "2026-12-27T13:52:34Z",
+      "created_at": "2026-12-27T13:42:34.139264Z"
+    },
+    "still_allowed": false,
+    "not_allowed_reason": "This action has already run.",
+    "newer_run_note": null
+  },
+  "verified": {
+    "id": "2fbda0d9-6cd7-4f85-b184-90bee2a9a55c",
+    "incident_id": "INC-0009",
+    "hypothesis_id": "af99baeb-45b2-4fa3-a675-c360c84231d2",
+    "investigation_id": "abdc61a8-45bb-4330-a2dc-5e089b59beec",
+    "action_id": "revert_configmap",
+    "target": "order",
+    "configmap": "order-config",
+    "namespace": "shop",
+    "params": {},
+    "status": "verified",
+    "risk": "medium",
+    "dry_run_diff": {
+      "action_type": "revert_configmap",
+      "resource": "ConfigMap/order-config",
+      "namespace": "shop",
+      "service": "order",
+      "configmap": "order-config",
+      "deployment": "order",
+      "restart_required": true,
+      "dry_run_server_side": "passed",
+      "key_changes": [
+        {
+          "key": "PAYMENT_TIMEOUT_MS",
+          "current_value": "40",
+          "restored_value": "1500"
+        }
+      ]
+    },
+    "action_hash": "d83332dbafa8355f3ff6b8901989931fd115a0a7fc6a8b590bc90342b45f7716",
+    "rationale": null,
+    "expected_effect": null,
+    "result": {
+      "outcome": "succeeded",
+      "code": null,
+      "reason": null,
+      "duration_s": 0.1,
+      "replayed": false,
+      "configmap_restored": true,
+      "restart_confirmed": true,
+      "needs_inspection": false
+    },
+    "verification": {
+      "outcome": "verified",
+      "reason": "order, gateway healthy for 60 s: 5xx < 1%, p95 < 0.8 s, no alert firing; order-config restored and order pods 2/2 Ready",
+      "next_step": null,
+      "started_at": "2026-12-27T13:42:34.387027Z",
+      "deadline_at": "2026-12-27T13:44:04.387027Z",
+      "finished_at": "2026-12-27T13:43:34.387027Z",
+      "next_check_at": null,
+      "healthy_since": "2026-12-27T13:42:34.387027Z",
+      "interval_s": 30.0,
+      "stable_s": 60.0,
+      "timeout_s": 90.0,
+      "thresholds": {
+        "p95_s": 0.8,
+        "error_ratio": 0.01
+      },
+      "samples": [
+        {
+          "at": "2026-12-27T13:42:34.387027Z",
+          "p95_s": 0.05,
+          "alerts": [],
+          "service": "order",
+          "err_ratio": 0.0
+        },
+        {
+          "at": "2026-12-27T13:42:34.387027Z",
+          "p95_s": 0.05,
+          "alerts": [],
+          "service": "gateway",
+          "err_ratio": 0.0
+        },
+        {
+          "at": "2026-12-27T13:43:04.387027Z",
+          "p95_s": 0.05,
+          "alerts": [],
+          "service": "order",
+          "err_ratio": 0.0
+        },
+        {
+          "at": "2026-12-27T13:43:04.387027Z",
+          "p95_s": 0.05,
+          "alerts": [],
+          "service": "gateway",
+          "err_ratio": 0.0
+        },
+        {
+          "at": "2026-12-27T13:43:34.387027Z",
+          "p95_s": 0.05,
+          "alerts": [],
+          "service": "order",
+          "err_ratio": 0.0
+        },
+        {
+          "at": "2026-12-27T13:43:34.387027Z",
+          "p95_s": 0.05,
+          "alerts": [],
+          "service": "gateway",
+          "err_ratio": 0.0
+        }
+      ],
+      "checks": [
+        {
+          "at": "2026-12-27T13:42:34.387027Z",
+          "healthy": true,
+          "problems": [],
+          "pods_ready": 2,
+          "pods_wanted": 2
+        },
+        {
+          "at": "2026-12-27T13:43:04.387027Z",
+          "healthy": true,
+          "problems": [],
+          "pods_ready": 2,
+          "pods_wanted": 2
+        },
+        {
+          "at": "2026-12-27T13:43:34.387027Z",
+          "healthy": true,
+          "problems": [],
+          "pods_ready": 2,
+          "pods_wanted": 2
+        }
+      ],
+      "blockers": [],
+      "hypothesis_status": "confirmed_by_remediation"
+    },
+    "executed_at": "2026-12-27T13:42:34.387027Z",
+    "verified_at": "2026-12-27T13:43:34.387027Z",
+    "created_at": "2026-12-27T13:42:33.834654Z",
+    "latest_approval": {
+      "id": "04a609c8-5336-448e-81b8-50be21adebca",
+      "action_id": "2fbda0d9-6cd7-4f85-b184-90bee2a9a55c",
+      "user_id": "2d80cda1-b27d-43c7-bd88-6fcb853c6ddb",
+      "decision": "approve",
+      "reason": null,
+      "typed_target": "order",
+      "action_hash": "d83332dbafa8355f3ff6b8901989931fd115a0a7fc6a8b590bc90342b45f7716",
+      "nonce": "[omitted]",
+      "expires_at": "2026-12-27T13:52:34Z",
+      "created_at": "2026-12-27T13:42:34.139264Z"
+    },
+    "still_allowed": false,
+    "not_allowed_reason": "This action has already run.",
+    "newer_run_note": null
+  },
+  "verification_failed": {
+    "id": "8a8297d3-ba16-4dfa-b7d8-fe064bfb2d9d",
+    "incident_id": "INC-0010",
+    "hypothesis_id": "90c15f97-0097-440b-819b-ae3fd5bb7300",
+    "investigation_id": "5c9449f6-31aa-4597-8a65-8cab9eafc53f",
+    "action_id": "revert_configmap",
+    "target": "order",
+    "configmap": "order-config",
+    "namespace": "shop",
+    "params": {},
+    "status": "verification_failed",
+    "risk": "medium",
+    "dry_run_diff": {
+      "action_type": "revert_configmap",
+      "resource": "ConfigMap/order-config",
+      "namespace": "shop",
+      "service": "order",
+      "configmap": "order-config",
+      "deployment": "order",
+      "restart_required": true,
+      "dry_run_server_side": "passed",
+      "key_changes": [
+        {
+          "key": "PAYMENT_TIMEOUT_MS",
+          "current_value": "40",
+          "restored_value": "1500"
+        }
+      ]
+    },
+    "action_hash": "cc0cebdbf95a428609253d3604463af6cd8557ec77d8e228c76e17fba168699e",
+    "rationale": null,
+    "expected_effect": null,
+    "result": {
+      "outcome": "succeeded",
+      "code": null,
+      "reason": null,
+      "duration_s": 0.1,
+      "replayed": false,
+      "configmap_restored": true,
+      "restart_confirmed": true,
+      "needs_inspection": false
+    },
+    "verification": {
+      "outcome": "not_verified",
+      "reason": "timed out after 90 s: order: Deployment generation 4 does not match expected restart generation 3; order: Deployment rollout state is None",
+      "next_step": "Check the restored ConfigMap, Deployment rollout and other ranked hypotheses.",
+      "started_at": "2026-12-27T13:42:35.492740Z",
+      "deadline_at": "2026-12-27T13:44:05.492740Z",
+      "finished_at": "2026-12-27T13:44:05.492740Z",
+      "next_check_at": null,
+      "healthy_since": null,
+      "interval_s": 30.0,
+      "stable_s": 60.0,
+      "timeout_s": 90.0,
+      "thresholds": {
+        "p95_s": 0.8,
+        "error_ratio": 0.01
+      },
+      "samples": [
+        {
+          "at": "2026-12-27T13:42:35.492740Z",
+          "p95_s": 0.05,
+          "alerts": [],
+          "service": "order",
+          "err_ratio": 0.0
+        },
+        {
+          "at": "2026-12-27T13:42:35.492740Z",
+          "p95_s": 0.05,
+          "alerts": [],
+          "service": "gateway",
+          "err_ratio": 0.0
+        },
+        {
+          "at": "2026-12-27T13:43:05.492740Z",
+          "p95_s": 0.05,
+          "alerts": [],
+          "service": "order",
+          "err_ratio": 0.0
+        },
+        {
+          "at": "2026-12-27T13:43:05.492740Z",
+          "p95_s": 0.05,
+          "alerts": [],
+          "service": "gateway",
+          "err_ratio": 0.0
+        },
+        {
+          "at": "2026-12-27T13:43:35.492740Z",
+          "p95_s": 0.05,
+          "alerts": [],
+          "service": "order",
+          "err_ratio": 0.0
+        },
+        {
+          "at": "2026-12-27T13:43:35.492740Z",
+          "p95_s": 0.05,
+          "alerts": [],
+          "service": "gateway",
+          "err_ratio": 0.0
+        },
+        {
+          "at": "2026-12-27T13:44:05.492740Z",
+          "p95_s": 0.05,
+          "alerts": [],
+          "service": "order",
+          "err_ratio": 0.0
+        },
+        {
+          "at": "2026-12-27T13:44:05.492740Z",
+          "p95_s": 0.05,
+          "alerts": [],
+          "service": "gateway",
+          "err_ratio": 0.0
+        }
+      ],
+      "checks": [
+        {
+          "at": "2026-12-27T13:42:35.492740Z",
+          "healthy": false,
+          "problems": [
+            {
+              "kind": "breach",
+              "text": "order: Deployment generation 4 does not match expected restart generation 3",
+              "value": null,
+              "metric": "pods",
+              "service": "order"
+            },
+            {
+              "kind": "breach",
+              "text": "order: Deployment rollout state is None",
+              "value": null,
+              "metric": "pods",
+              "service": "order"
+            }
+          ],
+          "pods_ready": 2,
+          "pods_wanted": 2
+        },
+        {
+          "at": "2026-12-27T13:43:05.492740Z",
+          "healthy": false,
+          "problems": [
+            {
+              "kind": "breach",
+              "text": "order: Deployment generation 4 does not match expected restart generation 3",
+              "value": null,
+              "metric": "pods",
+              "service": "order"
+            },
+            {
+              "kind": "breach",
+              "text": "order: Deployment rollout state is None",
+              "value": null,
+              "metric": "pods",
+              "service": "order"
+            }
+          ],
+          "pods_ready": 2,
+          "pods_wanted": 2
+        },
+        {
+          "at": "2026-12-27T13:43:35.492740Z",
+          "healthy": false,
+          "problems": [
+            {
+              "kind": "breach",
+              "text": "order: Deployment generation 4 does not match expected restart generation 3",
+              "value": null,
+              "metric": "pods",
+              "service": "order"
+            },
+            {
+              "kind": "breach",
+              "text": "order: Deployment rollout state is None",
+              "value": null,
+              "metric": "pods",
+              "service": "order"
+            }
+          ],
+          "pods_ready": 2,
+          "pods_wanted": 2
+        },
+        {
+          "at": "2026-12-27T13:44:05.492740Z",
+          "healthy": false,
+          "problems": [
+            {
+              "kind": "breach",
+              "text": "order: Deployment generation 4 does not match expected restart generation 3",
+              "value": null,
+              "metric": "pods",
+              "service": "order"
+            },
+            {
+              "kind": "breach",
+              "text": "order: Deployment rollout state is None",
+              "value": null,
+              "metric": "pods",
+              "service": "order"
+            }
+          ],
+          "pods_ready": 2,
+          "pods_wanted": 2
+        }
+      ],
+      "blockers": [
+        {
+          "kind": "breach",
+          "text": "order: Deployment generation 4 does not match expected restart generation 3",
+          "value": null,
+          "metric": "pods",
+          "service": "order"
+        },
+        {
+          "kind": "breach",
+          "text": "order: Deployment rollout state is None",
+          "value": null,
+          "metric": "pods",
+          "service": "order"
+        }
+      ],
+      "hypothesis_status": "remediation_inconclusive"
+    },
+    "executed_at": "2026-12-27T13:42:35.492740Z",
+    "verified_at": null,
+    "created_at": "2026-12-27T13:42:34.962570Z",
+    "latest_approval": {
+      "id": "d824522e-bebb-4da4-a679-fe562f95b82e",
+      "action_id": "8a8297d3-ba16-4dfa-b7d8-fe064bfb2d9d",
+      "user_id": "7869505f-b40e-4f32-9695-1b5260dae955",
+      "decision": "approve",
+      "reason": null,
+      "typed_target": "order",
+      "action_hash": "cc0cebdbf95a428609253d3604463af6cd8557ec77d8e228c76e17fba168699e",
+      "nonce": "[omitted]",
+      "expires_at": "2026-12-27T13:52:35Z",
+      "created_at": "2026-12-27T13:42:35.238628Z"
+    },
+    "still_allowed": false,
+    "not_allowed_reason": "This action has already run.",
+    "newer_run_note": null
+  },
+  "partial_failure": {
+    "id": "2d07dae5-f803-4ca6-9242-e68e629278ad",
+    "incident_id": "INC-0011",
+    "hypothesis_id": "e9e63d12-fd9c-4fe0-a3bc-00b35bddea00",
+    "investigation_id": "2bdadc59-95f2-4202-a6d4-583bce0dcba4",
+    "action_id": "revert_configmap",
+    "target": "order",
+    "configmap": "order-config",
+    "namespace": "shop",
+    "params": {},
+    "status": "failed",
+    "risk": "medium",
+    "dry_run_diff": {
+      "action_type": "revert_configmap",
+      "resource": "ConfigMap/order-config",
+      "namespace": "shop",
+      "service": "order",
+      "configmap": "order-config",
+      "deployment": "order",
+      "restart_required": true,
+      "dry_run_server_side": "passed",
+      "key_changes": [
+        {
+          "key": "PAYMENT_TIMEOUT_MS",
+          "current_value": "40",
+          "restored_value": "1500"
+        }
+      ]
+    },
+    "action_hash": "6955e302f670b604d3a1b93a5cd4e442ded7a3ab13a14ce8f02c52cae1ac5984",
+    "rationale": null,
+    "expected_effect": null,
+    "result": {
+      "outcome": "failed",
+      "code": "kubernetes_error",
+      "reason": "Kubernetes did not confirm the operation. Check the recorded step outcomes.",
+      "duration_s": null,
+      "replayed": false,
+      "configmap_restored": true,
+      "restart_confirmed": false,
+      "needs_inspection": true
+    },
+    "verification": null,
+    "executed_at": "2026-12-27T13:42:36.690199Z",
+    "verified_at": null,
+    "created_at": "2026-12-27T13:42:36.037638Z",
+    "latest_approval": {
+      "id": "36dee785-e954-402e-be0e-53f4caa03f28",
+      "action_id": "2d07dae5-f803-4ca6-9242-e68e629278ad",
+      "user_id": "19b2ba08-b387-410e-8688-b990a895d821",
+      "decision": "approve",
+      "reason": null,
+      "typed_target": "order",
+      "action_hash": "6955e302f670b604d3a1b93a5cd4e442ded7a3ab13a14ce8f02c52cae1ac5984",
+      "nonce": "[omitted]",
+      "expires_at": "2026-12-27T13:52:36Z",
+      "created_at": "2026-12-27T13:42:36.304301Z"
+    },
+    "still_allowed": false,
+    "not_allowed_reason": "This action failed and cannot be started again.",
+    "newer_run_note": null
+  },
+  "needs_inspection": {
+    "id": "6e8bd055-32d5-4704-bfc3-16a0407403bf",
+    "incident_id": "INC-0012",
+    "hypothesis_id": "70d8115e-c7c2-48ca-be0f-6ffafcc3f15c",
+    "investigation_id": "19aeb224-2b84-4ebd-bd84-14b692c90cf1",
+    "action_id": "revert_configmap",
+    "target": "order",
+    "configmap": "order-config",
+    "namespace": "shop",
+    "params": {},
+    "status": "failed",
+    "risk": "medium",
+    "dry_run_diff": {
+      "action_type": "revert_configmap",
+      "resource": "ConfigMap/order-config",
+      "namespace": "shop",
+      "service": "order",
+      "configmap": "order-config",
+      "deployment": "order",
+      "restart_required": true,
+      "dry_run_server_side": "passed",
+      "key_changes": [
+        {
+          "key": "PAYMENT_TIMEOUT_MS",
+          "current_value": "40",
+          "restored_value": "1500"
+        }
+      ]
+    },
+    "action_hash": "ea52743ae68b83a79a1402c4869e109ee8c3d2283be2b660c5d3ab8ce6ed0ae5",
+    "rationale": null,
+    "expected_effect": null,
+    "result": {
+      "outcome": "needs_inspection",
+      "code": "kubernetes_uncertain_5xx",
+      "reason": "ConfigMap patch intent was recorded with uncertain outcome even though ConfigMap currently appears unchanged; manual inspection required",
+      "reconciled": true,
+      "configmap_restored": false,
+      "restart_confirmed": false,
+      "needs_inspection": true
+    },
+    "verification": null,
+    "executed_at": null,
+    "verified_at": null,
+    "created_at": "2026-12-27T13:42:37.129021Z",
+    "latest_approval": {
+      "id": "eca3f64b-ef4d-474c-a5ad-33570e448c5e",
+      "action_id": "6e8bd055-32d5-4704-bfc3-16a0407403bf",
+      "user_id": "8fc2c1cf-2a94-4222-9330-744de96b3673",
+      "decision": "approve",
+      "reason": null,
+      "typed_target": "order",
+      "action_hash": "ea52743ae68b83a79a1402c4869e109ee8c3d2283be2b660c5d3ab8ce6ed0ae5",
+      "nonce": "[omitted]",
+      "expires_at": "2026-12-27T13:52:37Z",
+      "created_at": "2026-12-27T13:42:37.407151Z"
+    },
+    "still_allowed": false,
+    "not_allowed_reason": "This action failed and cannot be started again.",
+    "newer_run_note": null
+  },
+  "uncertain_restart": {
+    "id": "0eaa85a5-94b6-4171-b2ef-987c207b4933",
+    "incident_id": "INC-0013",
+    "hypothesis_id": "dad8d3dc-7400-4687-aa2b-505aea33d9b1",
+    "investigation_id": "61c06efd-525c-482b-9bae-002e840c1ae4",
+    "action_id": "revert_configmap",
+    "target": "order",
+    "configmap": "order-config",
+    "namespace": "shop",
+    "params": {},
+    "status": "executing",
+    "risk": "medium",
+    "dry_run_diff": {
+      "action_type": "revert_configmap",
+      "resource": "ConfigMap/order-config",
+      "namespace": "shop",
+      "service": "order",
+      "configmap": "order-config",
+      "deployment": "order",
+      "restart_required": true,
+      "dry_run_server_side": "passed",
+      "key_changes": [
+        {
+          "key": "PAYMENT_TIMEOUT_MS",
+          "current_value": "40",
+          "restored_value": "1500"
+        }
+      ]
+    },
+    "action_hash": "7584cb208958567e3c235b28cb791adfb38f003ccd95002b402b7d31a585d5fa",
+    "rationale": null,
+    "expected_effect": null,
+    "result": {
+      "outcome": "indeterminate",
+      "code": "restart_outcome_unknown",
+      "reason": "order PATCH sent with no response: reconcile before acting",
+      "duration_s": null,
+      "replayed": false,
+      "configmap_restored": true,
+      "restart_confirmed": null,
+      "needs_inspection": true
+    },
+    "verification": null,
+    "executed_at": null,
+    "verified_at": null,
+    "created_at": "2026-12-27T13:42:38.113262Z",
+    "latest_approval": {
+      "id": "49edab36-f031-4b40-a7c9-2bf7c5cf1c58",
+      "action_id": "0eaa85a5-94b6-4171-b2ef-987c207b4933",
+      "user_id": "3579a8cb-9ceb-40f0-adef-6bacef1946de",
+      "decision": "approve",
+      "reason": null,
+      "typed_target": "order",
+      "action_hash": "7584cb208958567e3c235b28cb791adfb38f003ccd95002b402b7d31a585d5fa",
+      "nonce": "[omitted]",
+      "expires_at": "2026-12-27T13:52:38Z",
+      "created_at": "2026-12-27T13:42:38.403668Z"
+    },
+    "still_allowed": false,
+    "not_allowed_reason": "This action is already running.",
+    "newer_run_note": null
+  }
+}

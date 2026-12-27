@@ -14,6 +14,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
+from statistics import median
 
 from app.rca import config
 from app.rca.types import (
@@ -94,12 +95,19 @@ def error_origin_shares(traces: Iterable[Trace]) -> OriginShares:
 # ------------------------------------------------------------------ T
 
 
-def _mean_self_by_op(traces: Iterable[Trace]) -> dict[tuple[str, str], float]:
+def _self_by_op(traces: Iterable[Trace]) -> dict[tuple[str, str], list[float]]:
     acc: dict[tuple[str, str], list[float]] = defaultdict(list)
     for t in traces:
         for s, st in _self_spans(t):
             acc[(s.service, s.name)].append(st)
-    return {k: math.fsum(v) / len(v) for k, v in acc.items()}
+    return dict(acc)
+
+
+def _added(before: float, during: float) -> float:
+    """The increase, or 0 when it is under the noise floor."""
+    diff = during - before
+    floor = max(config.SELF_TIME_MIN_ADDED_MS, config.SELF_TIME_MIN_REL * before)
+    return diff if diff >= floor else 0.0
 
 
 def added_self_time_shares(
@@ -110,8 +118,9 @@ def added_self_time_shares(
     max(SELF_TIME_MIN_ADDED_MS, SELF_TIME_MIN_REL * baseline mean) (noise floor, a
     deliberate deviation from the plain blueprint formula); otherwise 0. An operation
     absent from the baseline has baseline mean 0. Summed per service, divided by the
-    total; nothing passes the floor -> T = 0 for all and total 0."""
-    inc = _mean_self_by_op(incident)
+    total; nothing passes the floor -> T = 0 for all and total 0. added_median_ms is
+    the same sum over medians, for the verifier; it is not part of T."""
+    inc = _self_by_op(incident)
     services = sorted({svc for svc, _ in inc})
     zeros = {s: 0.0 for s in services}
     base_traces = list(baseline)
@@ -119,25 +128,27 @@ def added_self_time_shares(
         return SelfTimeShares(
             shares=zeros,
             added_ms=zeros,
+            added_median_ms=zeros,
             total_added_ms=0.0,
             new_operations_count=0,
             baseline_traces_missing=True,
         )
-    base = _mean_self_by_op(base_traces)
+    base = _self_by_op(base_traces)
     added: dict[str, list[float]] = defaultdict(list)
+    added_median: dict[str, list[float]] = defaultdict(list)
     new_ops = 0
     for key in sorted(inc):
         if key not in base:
             new_ops += 1
-        b = base.get(key, 0.0)
-        diff = inc[key] - b
-        floor = max(config.SELF_TIME_MIN_ADDED_MS, config.SELF_TIME_MIN_REL * b)
-        added[key[0]].append(diff if diff >= floor else 0.0)
+        before = base.get(key, [0.0])
+        added[key[0]].append(_added(_mean(before), _mean(inc[key])))
+        added_median[key[0]].append(_added(median(before), median(inc[key])))
     per = {s: math.fsum(added[s]) for s in services}
     total = math.fsum(per.values())
     return SelfTimeShares(
         shares={s: (per[s] / total if total > 0 else 0.0) for s in services},
         added_ms=per,
+        added_median_ms={s: math.fsum(added_median[s]) for s in services},
         total_added_ms=total,
         new_operations_count=new_ops,
         baseline_traces_missing=False,
@@ -162,7 +173,8 @@ def edge_gaps(
     baseline: Iterable[Trace], incident: Iterable[Trace]
 ) -> tuple[EdgeGap, ...]:
     """Per callee: mean (client duration - matching server duration), baseline and
-    incident, and the added gap. Signed: clock skew can make a gap negative."""
+    incident, and the added gap; the medians too, which one stuck call does not move.
+    Signed: clock skew can make a gap negative."""
     b, i = _gaps(baseline), _gaps(incident)
     out = []
     for callee in sorted(set(b) | set(i)):
@@ -175,6 +187,8 @@ def edge_gaps(
                 network_gap_ms_added=im - bm
                 if bm is not None and im is not None
                 else None,
+                baseline_median_ms=median(b[callee]) if callee in b else None,
+                incident_median_ms=median(i[callee]) if callee in i else None,
                 n_baseline=len(b.get(callee, [])),
                 n_incident=len(i.get(callee, [])),
             )

@@ -173,7 +173,7 @@ loadgen-start: ## Start the load generator (scale to 1)
 	kubectl --context $(KUBECTX) -n loadgen scale deploy/loadgen --replicas=1
 
 # ---------------------------------------------------------------- RootTrace backend (Dec 2)
-CONCURRENCY ?= 1
+CONCURRENCY ?= 3
 RT_UV       := cd backend && uv run
 .PHONY: rt-db rt-db-stop rt-migrate rt-seed rt-api rt-worker rt-test rt-pack ai-smoke rt-dev-investigation
 
@@ -192,7 +192,7 @@ rt-seed: ## Seed the services table (alert grouping reads its dependency graph);
 rt-api: ## RootTrace API in the foreground (RT_API_HOST/RT_API_PORT, default 127.0.0.1:8000)
 	$(RT_UV) python -m app.main
 
-rt-worker: ## RootTrace job worker in the foreground: make rt-worker [CONCURRENCY=3]
+rt-worker: ## RootTrace job worker in the foreground, three threads: make rt-worker [CONCURRENCY=1]
 	$(RT_UV) python -m app.workers --concurrency $(CONCURRENCY)
 
 rt-test: ## RootTrace backend tests (they skip if roottrace-pg is not reachable)

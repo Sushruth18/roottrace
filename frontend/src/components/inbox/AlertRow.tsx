@@ -22,7 +22,7 @@ export function AlertRow({ alert, incidentStatus, now }: AlertRowProps) {
   const look = alertSeverityLook(alert.severity, active)
 
   return (
-    <li tabIndex={-1} className="flex flex-col gap-1 py-4 first:pt-0 focus-visible:outline-2 focus-visible:outline-ring">
+    <li tabIndex={-1} className="flex flex-col gap-1 py-4 focus-visible:outline-2 focus-visible:outline-ring">
       <div className="flex flex-wrap items-center gap-2">
         {look.badge ? (
           <Badge variant="outline" className={look.className}>
@@ -42,7 +42,7 @@ export function AlertRow({ alert, incidentStatus, now }: AlertRowProps) {
       <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
         <span className="text-muted-foreground">{formatIstDateTime(alert.started_at)}</span>
         {placement.kind === 'incident' ? (
-          <Link to={`/incidents/${placement.incidentId}`} translate="no" className="text-primary hover:underline">
+          <Link to={`/incidents/${placement.incidentId}`} translate="no" className="font-bold text-link underline underline-offset-4">
             {placement.incidentId}
           </Link>
         ) : (

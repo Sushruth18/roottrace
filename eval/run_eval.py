@@ -48,10 +48,12 @@ from app.ai.rca_adapter import drop_tooling
 from app.telemetry.bundle import BundleTelemetrySource
 from app.telemetry.collect import RawTelemetry, collect_raw
 from systems import Context, Job, calls_of, tokens_of
+from systems.a0_rules import A0
 from systems.b1_rawlog import B1, B1_TOKEN_CAP
+from systems.b2_loudest import B2
 from systems.rt import RT
 
-SYSTEMS = {s.name: s for s in (RT(), B1())}
+SYSTEMS = {s.name: s for s in (RT(), B1(), A0(), B2())}
 BUNDLE_DIR = ROOT / "eval" / "bundles"
 ANSWERS_DIR = ROOT / "eval" / "answers"
 RUNS_FILE = EVAL_DIR / "runs.yaml"
@@ -63,7 +65,8 @@ MAX_OUTPUT_TOKENS = 4096
 
 TOKENS_PER_MINUTE = 200_000  # estimated input; Flash-Lite allows about 250K
 B1_GAP_S = 65.0  # between B1 jobs; retries within a job use the client's backoff only
-ASSUMED_LATENCY_S = {"RT": 10.0, "B1": 30.0}  # for --dry-run's time estimate only
+# For --dry-run's time estimate only. A0 and B2 run here, in about a second.
+ASSUMED_LATENCY_S = {"RT": 10.0, "B1": 30.0, "A0": 1.0, "B2": 1.0}
 
 RERUN_HTTP = frozenset({429, 500, 503, 504})  # Gemini's trouble, not the model's answer
 REFUSED_PROMPT = "redaction check failed"  # RT's and B1's wording
@@ -83,7 +86,7 @@ def load_runs(path: Path = RUNS_FILE) -> dict[str, list[str]]:
 
 
 def select_runs(spec: str, runs: dict[str, list[str]]) -> list[str]:
-    named = {"core": "core", "dev": "dev_tuning"}
+    named = {"core": "core", "dev": "dev_tuning", "v2": "v2"}
     if spec in named:
         return list(runs[named[spec]])
     wanted = [r.strip() for r in spec.split(",") if r.strip()]
@@ -91,7 +94,7 @@ def select_runs(spec: str, runs: dict[str, list[str]]) -> list[str]:
     if not wanted or (unknown := [r for r in wanted if r not in listed]):
         raise EvalError(
             f"unknown runs: {', '.join(unknown) if wanted else spec!r} "
-            "(use core, dev or IDs listed in runs.yaml)"
+            "(use core, dev, v2 or IDs listed in runs.yaml)"
         )
     return wanted
 
@@ -119,12 +122,18 @@ def harness_settings(base: GeminiSettings) -> GeminiSettings:
     )
 
 
+def repetitions_of(systems: Sequence, k: int) -> dict[str, int]:
+    """Answers per run. Rules give the same answer every time, so once is enough."""
+    return {s.name: k if s.uses_gemini else 1 for s in systems}
+
+
 def jobs_for(run_ids: Sequence[str], systems: Sequence, k: int) -> list[Job]:
+    times = repetitions_of(systems, k)
     return [
         Job(run_id, system.name, repetition)
         for run_id in run_ids
         for system in systems
-        for repetition in range(1, (k if system.uses_gemini else 1) + 1)
+        for repetition in range(1, times[system.name] + 1)
     ]
 
 
@@ -255,13 +264,26 @@ def _resumed(old: dict, new: dict) -> dict:
         for name, prompt in new["prompts"].items()
         if name in old["prompts"] and old["prompts"][name] != prompt
     ]
+    old_rules = old.get("rules", {})
+    differs += [
+        f"{name} rules"
+        for name, version in new["rules"].items()
+        if old_rules.get(name, version) != version
+    ]
     if differs:
         raise EvalError(f"cannot resume: {', '.join(differs)} differ")
     shas = old["git_shas"]
     if new["git_sha"] not in shas:
         shas = [*shas, new["git_sha"]]
+    # An older manifest has one k for every system.
+    times = {s: old["k"] for s in old["systems"]} | old.get("repetitions", {})
+    for name, n in new["repetitions"].items():
+        times[name] = max(n, times.get(name, 0))
     return {
         **old,
+        "k": max(old["k"], new["k"]),
+        "repetitions": times,
+        "rules": {**old_rules, **new["rules"]},
         "prompts": {**old["prompts"], **new["prompts"]},
         "systems": sorted({*old["systems"], *new["systems"]}),
         "runs": list(dict.fromkeys([*old["runs"], *new["runs"]])),
@@ -281,7 +303,7 @@ class _NotSent:
         raise RuntimeError("not sent")
 
 
-def _blank(job: Job, model: str, status: str, failure: str, calls=()) -> Answer:
+def _blank(job: Job, model: str | None, status: str, failure: str, calls=()) -> Answer:
     """An answer for a job that produced none of its own."""
     return Answer(
         run_id=job.run_id,
@@ -327,7 +349,8 @@ def run_eval(
     """Returns the manifest. `stopped` in it says why jobs were left not run."""
     if no_gemini and fault:
         raise EvalError("--fault and --no-gemini exclude each other")
-    if no_gemini:
+    asks_gemini = any(s.uses_gemini for s in systems)
+    if no_gemini or not asks_gemini:
         transport = _NotSent()
     elif fault:
         transport, max_calls = faults.FaultTransport(fault), None
@@ -347,10 +370,13 @@ def run_eval(
         "prompts": {
             s.name: {"version": s.prompt_version, "sha256": s.prompt_sha256()}
             for s in systems
+            if s.uses_gemini
         },
+        "rules": {s.name: s.rules_version for s in systems if not s.uses_gemini},
         "systems": sorted(s.name for s in systems),
         "runs": list(run_ids),
         "k": k,
+        "repetitions": repetitions_of(systems, k),
         "b1_token_cap": B1_TOKEN_CAP,
         "timeout_ms": settings.timeout_ms,
         "thinking_level": settings.thinking_level,
@@ -387,15 +413,21 @@ def run_eval(
     sent, stopped = 0, None
     for job in todo:
         system = by_name[job.system]
+        used = model if system.uses_gemini else None
         # A job starts only if its whole attempt budget still fits.
-        capped = stopped is None and max_calls is not None and not offline
+        capped = (
+            system.uses_gemini
+            and stopped is None
+            and max_calls is not None
+            and not offline
+        )
         if capped and max_calls - sent < system.max_attempts:
             stopped = (
                 f"--max-calls reached ({job.system} needs {system.max_attempts}, "
                 f"{max_calls - sent} left)"
             )
-        if stopped is not None:
-            answer = _blank(job, model, "not_run_quota", f"not run (quota): {stopped}")
+        if stopped is not None and system.uses_gemini:  # rules need no quota
+            answer = _blank(job, used, "not_run_quota", f"not run (quota): {stopped}")
             save_answer(out, answer)
             log(_summary(answer))
             continue
@@ -441,7 +473,7 @@ def run_eval(
             first = (str(exc).splitlines() or [""])[0][:200]
             calls = [] if no_gemini else calls_of(records.calls)
             answer = _blank(
-                job, model, "failed", f"{type(exc).__name__}: {first}", calls
+                job, used, "failed", f"{type(exc).__name__}: {first}", calls
             )
             log(f"  {job.run_id} {job.system}: crashed with {type(exc).__name__}")
 
@@ -487,7 +519,9 @@ def dry_run(
         f"{'run':16} {'alerts':>6} {'derived from':14} {'RT tokens':>9} "
         f"{'B1 lines':>8} {'B1 tokens':>9} {'trimmed':7} {'wall s':>6}"
     )
-    calls = worst = 0
+    times = repetitions_of(systems, k)
+    calls = dict.fromkeys(times, 0)
+    worst = 0
     rows = []
     logging.disable(logging.WARNING)  # a warning could name what is in a run
     try:
@@ -512,11 +546,12 @@ def dry_run(
                     row["errors"].append(f"{system.name}: {type(exc).__name__}")
                     continue
                 row[system.name] = estimate
-                for _ in range(k if system.uses_gemini else 1):
-                    pacer.wait(estimate.tokens, system.name)
+                for _ in range(times[system.name]):
+                    if system.uses_gemini:
+                        pacer.wait(estimate.tokens, system.name)
+                        calls[system.name] += 1
+                        worst += system.max_attempts
                     now[0] += ASSUMED_LATENCY_S.get(system.name, 10.0)
-                    calls += 1
-                    worst += system.max_attempts
             row["wall_s"] = now[0] - started
             rows.append(row)
             rt, b1 = row.get("RT"), row.get("B1")
@@ -532,12 +567,19 @@ def dry_run(
     finally:
         logging.disable(logging.NOTSET)
     log(
-        f"totals: {calls} calls ({worst} if every attempt is used), "
-        f"about {now[0] / 60:.0f} min assuming "
-        + ", ".join(f"{n} {s:.0f} s" for n, s in ASSUMED_LATENCY_S.items())
-        + " per call"
+        "answers per run: "
+        + ", ".join(f"{name} {n}" for name, n in times.items())
+        + ". Gemini calls: "
+        + ", ".join(f"{name} {n}" for name, n in calls.items())
     )
-    return {"rows": rows, "calls": calls, "worst_calls": worst, "seconds": now[0]}
+    total = sum(calls.values())
+    log(
+        f"totals: {total} calls ({worst} if every attempt is used), "
+        f"about {now[0] / 60:.0f} min assuming "
+        + ", ".join(f"{n} {ASSUMED_LATENCY_S.get(n, 10.0):.0f} s" for n in times)
+        + " per answer"
+    )
+    return {"rows": rows, "calls": total, "worst_calls": worst, "seconds": now[0]}
 
 
 # ------------------------------------------------------------------ CLI
@@ -545,8 +587,8 @@ def dry_run(
 
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Evaluate systems on frozen bundles.")
-    p.add_argument("--systems", default="RT,B1", help="comma list: RT, B1")
-    p.add_argument("--runs", required=True, help="core, dev, or run IDs")
+    p.add_argument("--systems", default="RT,B1", help="comma list: RT, B1, A0, B2")
+    p.add_argument("--runs", required=True, help="core, dev, v2, or run IDs")
     p.add_argument("--k", type=int, default=1, help="repetitions per Gemini system")
     p.add_argument("--model", choices=("light", "investigate"), default="light")
     p.add_argument("--max-calls", type=int, help="HTTP requests this invocation")

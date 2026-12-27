@@ -1,5 +1,5 @@
 import { Badge } from '@/components/ui/badge'
-import { Section } from '@/components/layout/Section'
+import { EvalSection } from '@/components/evaluation/EvalSection'
 import { failedRunsBySystem, failedRunsPhrase, groupFailures, systemLabel } from '@/lib/evalView'
 import { humanize } from '@/lib/statusStyles'
 import { cn } from '@/lib/utils'
@@ -22,17 +22,19 @@ const FAILURE_STYLES: Partial<Record<EvalFailureKind, string>> = {
 export function FailureList({
   failures,
   attempts,
+  attemptsOf,
 }: {
   failures: EvalFailure[]
   /** The report's k: attempts per run. Above 1, each row says which attempt it is. */
   attempts?: number | null
+  /** Attempts per run of each system, where one differs from k: a system with one has none to tell apart. */
+  attemptsOf?: ReadonlyMap<string, number>
 }) {
   const rows = groupFailures(failures)
   const showAttempt = (attempts ?? 1) > 1 || rows.some((row) => row.repetition > 1)
 
   return (
-    <Section
-      landmark
+    <EvalSection
       title={rows.length === 0 ? 'Failures' : `Failures: ${failedRunsPhrase(rows)}`}
       description={
         rows.length === 0
@@ -41,21 +43,21 @@ export function FailureList({
       }
     >
       {rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No failures recorded in this report.</p>
+        <p className="text-base">No failures recorded in this report.</p>
       ) : (
-        <ul aria-label="Failed runs" className="flex flex-col divide-y">
+        <ul aria-label="Failed runs" className="flex flex-col divide-y divide-rule border-t-3 border-current">
           {rows.map((row) => (
-            <li key={`${row.system}-${row.runId}-${row.repetition}`} className="flex flex-col gap-2 py-4 first:pt-0">
-              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
-                <span translate="no" className="font-bold wrap-anywhere text-primary">
+            <li key={`${row.system}-${row.runId}-${row.repetition}`} className="flex flex-col gap-2 py-4">
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-base">
+                <span translate="no" className="font-mono text-[15px] wrap-anywhere">
                   {row.runId}
                 </span>
-                <span translate="no" className="text-foreground">
+                <span translate="no" className="font-bold">
                   {systemLabel(row.system)}
                 </span>
-                <span className="text-muted-foreground">{row.split} run</span>
-                {showAttempt ? (
-                  <span className="text-muted-foreground">
+                <span className="text-ink-muted">{row.split} run</span>
+                {showAttempt && attemptsOf?.get(row.system) !== 1 ? (
+                  <span className="text-ink-muted">
                     attempt {row.repetition}
                     {attempts && attempts > 1 ? ` of ${attempts}` : ''}
                   </span>
@@ -64,25 +66,25 @@ export function FailureList({
 
               <ul className="flex flex-col gap-1.5">
                 {row.reasons.map((reason, index) => (
-                  <li key={`${reason.kind}-${index}`} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
+                  <li key={`${reason.kind}-${index}`} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-base">
                     <Badge variant="outline" className={cn(FAILURE_STYLES[reason.kind] ?? 'border-line-strong text-muted-foreground')}>
                       {humanize(reason.kind)}
                     </Badge>
-                    <span className="min-w-0 wrap-anywhere text-foreground">{reason.detail}</span>
+                    <span className="min-w-0 wrap-anywhere">{reason.detail}</span>
                   </li>
                 ))}
               </ul>
 
-              <dl className="grid gap-x-8 gap-y-1 text-sm md:grid-cols-2">
+              <dl className="grid gap-x-8 gap-y-1 text-base md:grid-cols-2">
                 <div className="flex min-w-0 flex-wrap gap-x-2">
-                  <dt className="text-muted-foreground">Answered</dt>
-                  <dd translate="no" className="min-w-0 wrap-anywhere text-foreground">
+                  <dt className="text-ink-muted">Answered</dt>
+                  <dd translate="no" className="min-w-0 wrap-anywhere">
                     {row.answer || '—'}
                   </dd>
                 </div>
                 <div className="flex min-w-0 flex-wrap gap-x-2">
-                  <dt className="text-muted-foreground">Truth</dt>
-                  <dd translate="no" className="min-w-0 wrap-anywhere text-foreground">
+                  <dt className="text-ink-muted">Truth</dt>
+                  <dd translate="no" className="min-w-0 wrap-anywhere">
                     {row.truth || '—'}
                   </dd>
                 </div>
@@ -91,6 +93,6 @@ export function FailureList({
           ))}
         </ul>
       )}
-    </Section>
+    </EvalSection>
   )
 }

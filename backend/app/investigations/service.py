@@ -36,7 +36,8 @@ from app.investigations.schemas import (
     ReviewUserOut,
     TelemetryInfoOut,
 )
-from app.reviews.service import FINISHED_INVESTIGATION_STATUSES, allowed_verdicts_for
+from app.reviews.newer_runs import is_reviewable
+from app.reviews.service import allowed_verdicts_for
 from app.telemetry import get_telemetry_source
 from app.workers.jobs import enqueue
 
@@ -350,25 +351,6 @@ def list_incident_investigations(
     return [to_summary(row, settings) for row in rows]
 
 
-def _is_reviewable_investigation(session: Session, inv: Investigation) -> bool:
-    if inv.status not in FINISHED_INVESTIGATION_STATUSES:
-        return False
-    latest_finished_id = session.scalar(
-        select(Investigation.id)
-        .where(
-            Investigation.incident_id == inv.incident_id,
-            Investigation.status.in_(FINISHED_INVESTIGATION_STATUSES),
-        )
-        .order_by(
-            Investigation.finished_at.desc().nulls_last(),
-            Investigation.created_at.desc(),
-            Investigation.id.desc(),
-        )
-        .limit(1)
-    )
-    return latest_finished_id == inv.id
-
-
 def _verifier_section(inv: Investigation) -> dict[str, Any]:
     """investigations.result["verifier"] as app.ai.investigator stores it, else empty."""
     result = inv.result if isinstance(inv.result, dict) else {}
@@ -433,7 +415,7 @@ def _serialize_hypotheses(
             at=rev.created_at,
         )
 
-    is_reviewable = _is_reviewable_investigation(session, inv)
+    reviewable = is_reviewable(session, inv)
     breakdown_by_rank = {
         row["rank"]: row.get("confidence_breakdown")
         for row in _verifier_section(inv).get("hypotheses", [])
@@ -456,7 +438,7 @@ def _serialize_hypotheses(
             missing_evidence=list(hyp.missing_evidence),
             citations=citations_by_hyp.get(hyp.id, []),
             allowed_verdicts=allowed_verdicts_for(
-                hyp.status, is_reviewable_investigation=is_reviewable
+                hyp.status, is_reviewable_investigation=reviewable
             ),
             review=latest_review_by_hyp.get(hyp.id),
         )

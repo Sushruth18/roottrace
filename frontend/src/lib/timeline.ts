@@ -21,7 +21,8 @@ import { formatIstDate, istDayKey } from '@/lib/time'
 import { TRUST_LINES } from '@/lib/trustLine'
 import type { ActionRecord, Alert, EvidenceItem, Investigation, Service } from '@/types/api'
 
-export type TimelineKind = 'alert' | 'change' | 'investigation' | 'review' | 'action'
+/** `check` is the end of an action's verification. */
+export type TimelineKind = 'alert' | 'change' | 'investigation' | 'review' | 'action' | 'check'
 
 export interface TimelineEntry {
   id: string
@@ -196,6 +197,7 @@ export function buildTimeline({ alerts, investigation, actions, evidence }: Time
       const details = [verification.reason, standing].filter(present)
       entries.push({
         ...base,
+        kind: 'check',
         id: `action-verified-${action.id}`,
         at: checkEnded,
         headline: passed

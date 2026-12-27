@@ -1,0 +1,779 @@
+/*
+ * The app's street look (frontend/DESIGN.md, The street). Colours are the --rt-* tokens in index.css: no hex
+ * here. Loaded with the app, never by the landing page, which has its own landing.css.
+ */
+
+/* A band: its colour, and the text, link and focus ring colours that go with it. */
+[data-band] {
+  background: var(--band);
+  color: var(--on-band, var(--rt-ink));
+}
+[data-band='sky'] {
+  --band: var(--rt-sky);
+}
+[data-band='sun'] {
+  --band: var(--rt-sun);
+  --on-band: var(--rt-on-sun);
+}
+[data-band='coral'] {
+  --band: var(--rt-coral);
+  --on-band: var(--rt-on-coral);
+}
+[data-band='paper'] {
+  --band: var(--rt-paper);
+  --on-band: var(--rt-ink);
+}
+[data-band='fog'] {
+  --band: var(--rt-fog);
+  --on-band: var(--rt-ink);
+}
+[data-band='amber'] {
+  --band: var(--rt-amber);
+  --on-band: var(--rt-ink);
+}
+[data-band='layer-1'],
+[data-band='layer-3'] {
+  --on-band: var(--rt-on-layer);
+  --rt-link: var(--rt-link-on-layer);
+}
+[data-band='layer-1'] {
+  --band: var(--rt-layer-1);
+}
+[data-band='layer-3'] {
+  --band: var(--rt-layer-3);
+}
+[data-ground] {
+  border-bottom: 6px solid var(--rt-edge);
+}
+
+/* The street's column, the same as the landing page's. */
+.street-column {
+  width: 100%;
+  max-width: 1280px;
+  margin-inline: auto;
+  padding-inline: clamp(20px, 4vw, 50px);
+}
+
+/*
+ * The street. The buildings, the names, the cracks and the cards share one set of columns, worked out in
+ * streetLayout.ts: --wide with the cards side by side, --stacked with the cards below each other.
+ */
+.street-row,
+.street-names-row,
+.street-cracks {
+  display: grid;
+  grid-template-columns: var(--stacked);
+}
+.street-row {
+  align-items: end;
+}
+.street-plot,
+.street-name {
+  grid-row: 1;
+  grid-column: var(--at-stacked);
+  min-width: 0;
+  container-type: inline-size;
+}
+.street-building {
+  margin: 0 5% -3px; /* the foot of the building is on the ground line */
+  transform: rotate(var(--lean));
+  transform-origin: 50% 100%;
+  transition: transform 700ms var(--rt-ease-out);
+}
+@keyframes street-shake {
+  0%,
+  100% {
+    transform: none;
+  }
+  12%,
+  62% {
+    transform: translate(-6%, 1.5%) rotate(-1.2deg);
+  }
+  25%,
+  75% {
+    transform: translate(5%, -1.5%) rotate(1deg);
+  }
+  37% {
+    transform: translate(-4%, -1%) rotate(0.8deg);
+  }
+  50%,
+  88% {
+    transform: translate(4%, 1%) rotate(-0.6deg);
+  }
+}
+.street-shake {
+  animation: street-shake 550ms linear calc(500ms + var(--late, 0ms)) 3;
+}
+
+/* A sign's name is 21 units of a 150-unit drawing: 13px from 103px a plot up. Below that the ground has it. */
+.street-names {
+  background: var(--rt-edge);
+  color: var(--rt-on-layer);
+}
+.street-name > span {
+  display: none;
+  margin-inline: -8px;
+  padding-bottom: 6px;
+  font-size: 13px;
+  line-height: 1.3;
+  font-weight: 700;
+  font-stretch: 75%;
+  text-align: center;
+}
+@container (width < 103px) {
+  .street-sign-name {
+    display: none;
+  }
+  .street-name > span {
+    display: block;
+  }
+}
+/* On the narrowest phones seven names do not fit on one line, so every other one is a line lower. */
+@container (width < 46px) {
+  .street-name:nth-child(even) > span {
+    padding-top: 17px;
+  }
+}
+
+.street-cracks {
+  height: 44px;
+  overflow: hidden;
+}
+.street-crack {
+  grid-row: 1;
+  grid-column: var(--at-stacked);
+  justify-self: center;
+  width: min(80px, 160%);
+  height: 140px;
+  clip-path: inset(0 0 100% 0);
+  transition: clip-path 700ms var(--rt-ease-out);
+}
+.street-crack[data-open] {
+  clip-path: inset(0);
+}
+/* The first time, the crack is not there until its building shakes (--late is the building's own delay). */
+.street-crack[data-first] {
+  transition-delay: calc(500ms + var(--late, 0ms));
+}
+@starting-style {
+  .street-crack[data-first] {
+    clip-path: inset(0 0 100% 0);
+  }
+}
+.street-cracks-wide {
+  display: none;
+}
+.street-card {
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+}
+/* The cards that stand still have no crack to wait for. */
+.street-card[data-still] > .street-cracks-stacked {
+  height: 20px;
+}
+@media (width > 900px) {
+  .street-row:not([data-tight]),
+  .street-names-row:not([data-tight]),
+  .street-cards:not([data-tight]),
+  .street-cards:not([data-tight]) > .street-cracks-wide {
+    display: grid;
+    grid-template-columns: var(--wide);
+  }
+  .street-row:not([data-tight]) > .street-plot,
+  .street-names-row:not([data-tight]) > .street-name,
+  .street-cards:not([data-tight]) > .street-cracks-wide > .street-crack {
+    grid-column: var(--at-wide);
+  }
+  .street-cards:not([data-tight]) > .street-cracks-wide {
+    grid-column: 1 / -1;
+    height: 62px;
+  }
+  .street-cards:not([data-tight]) > .street-card {
+    grid-column: var(--span);
+  }
+  .street-cards:not([data-tight]) .street-cracks-stacked {
+    display: none;
+  }
+}
+@media (width > 1180px) {
+  .street-row[data-tight],
+  .street-names-row[data-tight],
+  .street-cards[data-tight],
+  .street-cards[data-tight] > .street-cracks-wide {
+    display: grid;
+    grid-template-columns: var(--wide);
+  }
+  .street-row[data-tight] > .street-plot,
+  .street-names-row[data-tight] > .street-name,
+  .street-cards[data-tight] > .street-cracks-wide > .street-crack {
+    grid-column: var(--at-wide);
+  }
+  .street-cards[data-tight] > .street-cracks-wide {
+    grid-column: 1 / -1;
+    height: 62px;
+  }
+  .street-cards[data-tight] > .street-card {
+    grid-column: var(--span);
+  }
+  .street-cards[data-tight] .street-cracks-stacked {
+    display: none;
+  }
+}
+
+/*
+ * The ground picture on an incident's page (GroundPicture.tsx): a layer per service, the likely origin at the
+ * bottom, and one crack from the top down to it. The crack keeps to the right, clear of the names.
+ */
+.ground {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  color: var(--rt-on-layer);
+  container-type: inline-size;
+}
+.ground-layer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 106px;
+  padding: 28px 200px 16px 24px;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.ground-layer > b {
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 800;
+}
+.ground-layer[data-origin] {
+  min-height: 202px;
+}
+.ground-more {
+  padding: 8px 200px 8px 24px;
+  font-size: 16px;
+}
+/* The star's box is its bottom end: 148px across, its middle 95px above the picture's foot. */
+.ground-column {
+  position: absolute;
+  top: 0;
+  right: 13%;
+  bottom: 0;
+  width: 148px;
+}
+.ground-break {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 -30px);
+  transition: clip-path 1300ms var(--rt-ease-in-out);
+}
+/* The action is verified: the crack closes from the bottom up, as on the landing page. */
+.ground[data-healed] .ground-break {
+  clip-path: inset(0 -30px 100%);
+}
+.ground-crack {
+  position: absolute;
+  top: 0;
+  left: -26px;
+  width: 130px;
+  height: 100%;
+}
+.ground[data-star] .ground-crack {
+  height: calc(100% - 95px);
+}
+.ground-star {
+  position: absolute;
+  bottom: 21px;
+  left: 0;
+  width: 148px;
+  height: 148px;
+}
+.ground-origin {
+  position: absolute;
+  bottom: 52px;
+  left: 42px;
+  width: 64px;
+  container-type: inline-size;
+}
+@container (width < 420px) {
+  .ground-layer {
+    min-height: 88px;
+    padding: 20px 168px 14px 18px;
+  }
+  .ground-more {
+    padding: 6px 168px 6px 18px;
+  }
+  .ground-column {
+    right: 2%;
+  }
+}
+
+/* A row of steps (StepRow.tsx): the last is as wide as its label (--last), the others (--gaps) share the rest. */
+.step-tracker {
+  display: flex;
+  isolation: isolate;
+  container-type: inline-size;
+}
+.step-tracker > li {
+  --step: calc((100cqw - var(--last)) / var(--gaps));
+  flex: none;
+  width: var(--step);
+}
+.step-tracker > li:last-child {
+  width: var(--last);
+}
+.step-line {
+  position: absolute;
+  top: 6px;
+  right: calc(100% - 4px);
+  width: var(--step);
+}
+
+/* Two bands side by side. Their outer edges line up with the column of the bands above and below. */
+.street-halves {
+  display: grid;
+  container-type: inline-size;
+}
+.street-half {
+  --side: max(clamp(20px, 4vw, 50px), calc((100cqw - 1280px) / 2 + 50px));
+  min-width: 0;
+  padding: 40px var(--side) 44px;
+}
+@media (width > 900px) {
+  .street-halves:has(> :nth-child(2)) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .street-half {
+    padding-block: 52px 56px;
+  }
+  .street-half:not(:first-child) {
+    padding-left: 50px;
+  }
+  .street-half:not(:last-child) {
+    padding-right: 50px;
+  }
+}
+
+/*
+ * How an action ended (ResultBand.tsx): the landing page's closing scene, with the shop on the ground line and the
+ * crack in the layers under it. data-mended moves everything by transitions, so a result that arrives while the page
+ * is open plays once, and one that was there already is simply there.
+ */
+.mend {
+  container-type: inline-size;
+}
+.mend-scene,
+.mend-strip {
+  /* Where the shop splits and the crack starts, across the band. */
+  --x: calc(50cqw + min(27cqw, 345px));
+  --shop: min(430px, calc((23cqw - 6px) / 0.585));
+}
+.mend-scene {
+  transition: background-color 1s 1.2s;
+}
+.mend-scene[data-shop] {
+  min-height: calc(var(--shop) * 0.585 + 56px); /* the leaning roof stays inside the band */
+}
+.mend-text {
+  max-width: calc(min(1280px, 100cqw) - 2 * clamp(20px, 4cqw, 50px));
+}
+.mend-shop {
+  position: absolute;
+  bottom: -2px; /* on the ground line */
+  left: calc(var(--x) - var(--shop) * 0.42);
+  width: var(--shop);
+}
+.mend-shop svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+/* The shop's two halves, each cut along the same jagged line. */
+.mend-half {
+  transition: transform 700ms var(--rt-ease-out) 1.2s;
+}
+.mend-half-left {
+  transform: rotate(-2.5deg);
+  transform-origin: 12% 100%;
+  clip-path: polygon(-20% -20%, 42% -20%, 42% 10%, 45% 22%, 39% 38%, 44% 55%, 40% 72%, 43% 88%, 42% 106%, -20% 106%);
+}
+.mend-half-right {
+  position: absolute;
+  inset: 0;
+  transform: rotate(3deg);
+  transform-origin: 88% 100%;
+  clip-path: polygon(42% -20%, 42% 10%, 45% 22%, 39% 38%, 44% 55%, 40% 72%, 43% 88%, 42% 106%, 120% 106%, 120% -20%);
+}
+.mend[data-mended='true'] .mend-half {
+  transform: none;
+}
+.mend-broken,
+.mend-open {
+  transition: opacity 350ms 1.6s;
+}
+.mend-open {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.mend[data-mended='true'] .mend-open {
+  opacity: 1;
+}
+.mend[data-mended='true'] .mend-broken {
+  opacity: 0;
+}
+.mend-strip {
+  position: relative;
+  color: var(--rt-on-layer);
+}
+.mend-strip > div {
+  display: flex;
+  align-items: center;
+  height: 54px;
+  padding-left: calc(var(--x) + 46px);
+  font-size: 17px;
+  font-weight: 800;
+}
+.mend-crack {
+  position: absolute;
+  top: 0;
+  left: calc(var(--x) - 42px);
+  width: 84px;
+  height: 100%;
+  clip-path: inset(0);
+  transition: clip-path 1.3s var(--rt-ease-in-out);
+}
+.mend[data-mended='true'] .mend-crack {
+  clip-path: inset(0 0 100%);
+}
+@container (width > 900px) {
+  .mend-scene[data-shop] .mend-text {
+    /* Clear of the shop. */
+    max-width: calc(min(1280px, 100cqw) / 2 + min(27cqw, 345px) - var(--shop) * 0.42 - clamp(20px, 4cqw, 50px) - 36px);
+  }
+}
+@container (width <= 900px) {
+  .mend-scene,
+  .mend-strip {
+    --x: 50cqw;
+    --shop: min(280px, calc((50cqw - 6px) / 0.585));
+  }
+  .mend-shop {
+    position: relative;
+  }
+  .mend-strip > div {
+    height: 44px;
+  }
+}
+
+/* The street while nothing is known yet: there, but saying nothing. Then it comes up, and its cards with it. */
+.street-stage {
+  transition: opacity 200ms var(--rt-ease-out);
+}
+.street-quiet {
+  opacity: 0.35;
+}
+/* The height of a row of cards beside each other. */
+.street-room {
+  min-height: 393px;
+}
+.street-arrives .street-card {
+  transition: opacity 200ms var(--rt-ease-out);
+}
+@starting-style {
+  .street-arrives .street-card {
+    opacity: 0;
+  }
+}
+
+.street-moon {
+  display: none;
+  position: absolute;
+  top: 8px;
+  left: 60%;
+  width: 400px;
+  pointer-events: none;
+}
+@media (width > 900px) {
+  .dark .street-moon {
+    display: block;
+  }
+}
+
+/* One block per service: those that shook are taller too, so colour is not the only sign. */
+.street-blocks {
+  display: inline-grid;
+  grid-template-columns: repeat(7, 16px);
+  align-items: end;
+  gap: 5px;
+  height: 22px;
+}
+.street-blocks > i {
+  height: 11px;
+  border-radius: 3px 3px 0 0;
+  background: var(--rt-track);
+}
+.street-blocks > i[data-on] {
+  height: 22px;
+  background: var(--rt-alarm);
+}
+
+/*
+ * The Evaluation page's scores: a square per run with a known cause, filled when the answer was right. Two systems
+ * stand beside the question, as in the design; three or four go under it, in columns.
+ */
+.score,
+.score-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 34px;
+}
+.score-number {
+  font-size: clamp(56px, 7vw, 92px);
+  line-height: 0.85;
+  font-weight: 800;
+  font-stretch: 112%;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+.score-number > span {
+  font-size: 0.36em;
+  letter-spacing: 0;
+}
+.score-squares {
+  display: grid;
+  gap: 3px;
+  margin-top: 14px;
+}
+.score-squares > i {
+  height: 36px;
+  border: 3px solid currentColor;
+  border-radius: 4px;
+}
+.score-squares[data-rows] > i {
+  height: 24px;
+}
+.score-squares > i[data-square='right'] {
+  background: currentColor;
+}
+.score-squares[data-ours] > i[data-square='right'] {
+  background: var(--rt-cobalt);
+}
+.misses,
+.misses-groups {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 34px;
+  align-items: start;
+}
+@media (width > 900px) {
+  .score[data-systems='1'],
+  .score[data-systems='2'] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    gap: 70px;
+    align-items: center;
+  }
+  .score[data-systems='3'] > .score-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 44px;
+    align-items: end; /* the squares line up when one name needs another line */
+  }
+  .score[data-systems='3'] .score-number {
+    font-size: clamp(56px, 5.4vw, 70px);
+  }
+  .score[data-systems='4'] > .score-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 44px 70px;
+    align-items: end;
+  }
+  .score[data-systems='1'] .score-squares,
+  .score[data-systems='2'] .score-squares {
+    gap: 6px;
+  }
+  .score[data-systems='1'] .score-squares:not([data-rows]) > i,
+  .score[data-systems='2'] .score-squares:not([data-rows]) > i {
+    height: 52px;
+    border-width: 4px;
+  }
+  .misses {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: 50px;
+  }
+  .misses-groups:has(> :nth-child(2)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 44px 50px;
+  }
+}
+/* The run table has 13 columns. Between a phone and a wide window it scrolls in its own box. */
+@media (width > 700px) {
+  .run-table {
+    min-width: 1320px;
+  }
+}
+
+/*
+ * The Audit page's line: 6px, through the middle of the 26px marks. Solid where the check has been, dashed where it
+ * has not, and a crack in place of the line at the entry where it stopped.
+ */
+.audit-day,
+.audit-row,
+.audit-details {
+  position: relative;
+}
+.audit-day::before,
+.audit-row::before,
+.audit-details::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 10px;
+  width: 6px;
+  background: currentColor;
+}
+[data-line='unchecked']::before {
+  width: 0;
+  border-left: 6px dashed;
+  background: none;
+}
+[data-line='broken']::before {
+  display: none;
+}
+.audit-day {
+  padding: 44px 0 26px 50px;
+}
+.audit-row {
+  display: grid;
+  grid-template-columns: 26px 104px minmax(0, 1.2fr) 96px minmax(0, 1fr) 44px;
+  gap: 4px 24px;
+  align-items: center;
+  min-height: 82px;
+  padding-block: 12px;
+}
+.audit-row[data-line='broken'] {
+  min-height: 132px;
+}
+.audit-crack {
+  position: absolute;
+  top: 0;
+  left: -10px;
+  width: 46px;
+  height: 100%;
+  fill: var(--rt-critical);
+}
+.audit-details {
+  padding: 4px 0 24px 50px;
+}
+@media (width <= 900px) {
+  .audit-day {
+    padding: 36px 0 18px 40px;
+  }
+  .audit-row {
+    grid-template-columns: 26px 98px minmax(0, 1fr) 44px;
+    column-gap: 14px;
+    align-items: start;
+  }
+  .audit-row > .audit-event,
+  .audit-row > .audit-who,
+  .audit-row > .audit-what {
+    grid-column: 3;
+  }
+  .audit-row > .audit-open {
+    grid-row: 1 / span 3;
+    grid-column: 4;
+  }
+  .audit-details {
+    padding-left: 40px;
+  }
+}
+/* On a phone the time stands over the title. */
+@media (width <= 480px) {
+  .audit-row {
+    grid-template-columns: 26px minmax(0, 1fr) 44px;
+  }
+  .audit-row > time,
+  .audit-row > .audit-event,
+  .audit-row > .audit-who,
+  .audit-row > .audit-what {
+    grid-column: 2;
+  }
+  .audit-row > .audit-open {
+    grid-column: 3;
+  }
+}
+
+/* Nothing moves: a building leans or stands, a crack is open or closed, at once. */
+@media (prefers-reduced-motion: reduce) {
+  .street-shake {
+    animation: none;
+  }
+  .street-building,
+  .street-crack,
+  .ground-break {
+    transition: none;
+  }
+  .street-stage,
+  .street-arrives .street-card {
+    transition: none;
+  }
+  .mend-scene,
+  .mend-half,
+  .mend-broken,
+  .mend-open,
+  .mend-crack {
+    transition: none;
+  }
+}
+
+/* A table row stacks into a block on a phone, so nothing scrolls sideways. StreetTable keeps the roles. */
+@media (width <= 700px) {
+  .street-table,
+  .street-table tbody {
+    display: block;
+  }
+  .street-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .street-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 14px;
+    padding-block: 14px;
+  }
+  .street-table td {
+    display: block;
+    height: auto;
+    padding: 0;
+  }
+  .street-table tbody th {
+    display: block;
+    grid-column: 1 / -1;
+    height: auto;
+    padding-block: 0 2px;
+    font-weight: 700;
+  }
+  /* A measure and its values, or a run and its facts: every value has its heading in front. */
+  .street-table[data-facts] tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .street-table[data-facts='2'] tr {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .street-table[data-facts='2'] td:not([data-label]) {
+    grid-column: 1 / -1;
+  }
+  .street-table td[data-none] {
+    display: none;
+  }
+  /* The column headings are off screen here, so a value that needs one carries it. */
+  .street-table td[data-label]::before {
+    content: attr(data-label) ': ';
+    color: var(--rt-ink-muted);
+    font-weight: 400;
+  }
+}

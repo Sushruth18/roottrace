@@ -66,6 +66,11 @@ export function formatIstDateTime(iso: string | null | undefined, empty = '—')
   return withTime(iso, empty, (w) => `${date(w)}, ${clock(w)} ${ZONE_LABEL}`)
 }
 
+/** "23 Dec 2026, 21:00", to the minute: write IST after it, or in the column's heading. */
+export function formatIstMinute(iso: string | null | undefined, empty = '—'): string {
+  return withTime(iso, empty, (w) => `${date(w)}, ${clock(w, false)}`)
+}
+
 /** "21:00:38 IST", where the date is clear from what is around it. */
 export function formatIstTime(iso: string | null | undefined, empty = '—'): string {
   return withTime(iso, empty, (w) => `${clock(w)} ${ZONE_LABEL}`)

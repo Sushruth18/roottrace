@@ -31,6 +31,7 @@ import type {
   AuditLogEntry,
   AuditLogFilters,
   AuditVerifyResult,
+  Challenge,
   CitationVerification,
   Confidence,
   CoverageMatrix,
@@ -401,6 +402,21 @@ export async function rerunInvestigation(
     `/incidents/${encodeURIComponent(incidentId)}/investigations`,
     reason ? { reason } : {},
   )
+}
+
+/** What the stored evidence says for the AI's answer and for another suspect, by fixed rules. */
+export async function getChallenge(
+  investigationId: string,
+  service: Service,
+  category: FaultCategory,
+): Promise<Challenge> {
+  if (USE_MOCKS) {
+    // Loaded on its own: the made-up incident's results are of no use to the real app.
+    const { mockGetChallenge } = await import('@/mocks/challenge')
+    return mockGetChallenge(investigationId, service, category)
+  }
+  const search = new URLSearchParams({ service, category })
+  return apiGet<Challenge>(`/investigations/${encodeURIComponent(investigationId)}/challenge?${search.toString()}`)
 }
 
 export async function listLlmCalls(investigationId: string): Promise<LlmCallsResponse> {

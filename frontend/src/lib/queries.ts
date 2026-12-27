@@ -8,6 +8,7 @@ import {
   decideAction,
   dryRunAction,
   executeAction,
+  getChallenge,
   getEvalResults,
   getIncident,
   getInvestigation,
@@ -26,6 +27,7 @@ import {
   verifyAuditChain,
 } from '@/lib/api'
 import { istInputToUtc } from '@/lib/time'
+import type { ChallengePick } from '@/lib/challenge'
 import type {
   ActionRecord,
   ActionReasonPayload,
@@ -47,6 +49,9 @@ export const queryKeys = {
   // Evidence IDs are unique ONLY per investigation; investigationId must be in the key.
   evidenceList: (investigationId: string, filters?: EvidenceFilters) =>
     ['evidence', investigationId, 'list', filters?.type ?? 'all', filters?.service ?? 'all'] as const,
+  // The answer is part of the key, so a result is never shown next to another answer.
+  challenge: (investigationId: string, answerId: string | null, pick: ChallengePick | null) =>
+    ['challenge', investigationId, answerId ?? 'no answer', pick?.service ?? '', pick?.category ?? ''] as const,
   llmCalls: (investigationId: string) => ['llm-calls', investigationId] as const,
   alerts: (params?: ListAlertsParams) =>
     ['alerts', params?.since ?? '', params?.status ?? 'all', params?.limit ?? 0] as const,
@@ -131,6 +136,20 @@ export function useEvidenceList(investigationId: string, filters?: EvidenceFilte
     queryKey: queryKeys.evidenceList(investigationId, filters),
     queryFn: () => listEvidence(investigationId, filters),
     enabled: Boolean(investigationId),
+  })
+}
+
+/** Asked for once a suspect is picked. Each pick has its own entry, so one pick never shows another's result. */
+export function useChallenge(investigationId: string, answerId: string | null, pick: ChallengePick | null) {
+  return useQuery({
+    queryKey: queryKeys.challenge(investigationId, answerId, pick),
+    queryFn: () => {
+      if (!pick) throw new Error('No suspect picked')
+      return getChallenge(investigationId, pick.service, pick.category)
+    },
+    enabled: pick !== null,
+    // A finished run's evidence and the rules do not change while the page is open.
+    staleTime: Infinity,
   })
 }
 

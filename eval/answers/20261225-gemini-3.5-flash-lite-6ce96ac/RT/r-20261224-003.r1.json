@@ -1,0 +1,104 @@
+{
+  "run_id": "r-20261224-003",
+  "system": "RT",
+  "repetition": 1,
+  "model": "gemini-3.5-flash-lite",
+  "status": "answered",
+  "degraded": false,
+  "degraded_reason": null,
+  "prompt_version": "investigate_v3",
+  "prompt_sha256": "795210d6e269e58f1f1bb0e55ff97966cf57bdca4473d67cfe6f900c885eaea1",
+  "hypotheses": [
+    {
+      "rank": 1,
+      "service": "order",
+      "category": "memory_exhaustion",
+      "confidence": {
+        "score": 0.86,
+        "level": "high",
+        "source": "computed"
+      },
+      "status": "evidence_verified"
+    }
+  ],
+  "citations": [
+    {
+      "hypothesis_rank": 1,
+      "id": "E-K-004",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Container order was OOMKilled on pod order-68dbb8db96-58zf8.",
+      "item": "k8s_event | order | OOMKilled on Pod/order-68dbb8db96-58zf8 (pod status) | {\"exit_code\":137,\"last_at\":\"2026-12-24T02:05:29Z\",\"last_message\":\"Container order last stopped: OOMKilled, exit code 137\",\"object\":\"Pod/order-68dbb8db96-58zf8\",\"reason\":\"OOMKilled\",\"restart_count\":5,\"source\":\"pod_status\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-K-003",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Container order entered CrashLoopBackOff after being OOMKilled.",
+      "item": "k8s_event | order | CrashLoopBackOff on Pod/order-68dbb8db96-58zf8 (pod status) | {\"exit_code\":137,\"last_at\":\"2026-12-24T02:05:29Z\",\"last_message\":\"Container order is waiting: CrashLoopBackOff; last stopped: OOMKilled, exit code 137\",\"object\":\"Pod/order-68dbb8db96-58zf8\",\"reason\":\"CrashLoopBackOff\",\"restart_count\":5,\"source\":\"pod_status\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-002",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway logged connection refused errors when calling the order service.",
+      "item": "log_cluster | gateway | New template 'create_order failed: order: connection refused' | {\"count_prior_window\":0,\"count_window\":145,\"examples\":[{\"line\":\"create_order failed: order: connection refused\",\"trace_id\":\"e573c56eba49c672763e9ea792b5d5ca\"},{\"line\":\"create_order failed: order: connection refused\",\"trace_id\":\"665dc9db5c093659d2a91a68ccefe743\"}],\"first_seen\":\"2026-12-24T01:58:19Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-M-001",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway 5xx error ratio increased sharply during the incident window.",
+      "item": "metric | gateway | gateway 5xx ratio (1m rate) | {\"baseline\":{\"max\":0.0,\"mean\":0.0},\"onset\":\"2026-12-24T01:59:00Z\",\"points\":[[\"01:46\",0.0],[\"01:47\",0.0],[\"01:48\",0.0],[\"01:49\",0.0],[\"01:50\",0.0],[\"01:51\",0.0],[\"01:52\",0.0],[\"01:53\",0.0],[\"01:54\",0.0],[\"01:55\",0.0],[\"01:56\",0.0],[\"01:57\",0.0],[\"01:58\",0.0],[\"01:59\",0.0612],[\"02:00\",0.1285],[\"02:01\",0.2066],[\"02:02\",0.1664],[\"02:03\",0.1384],[\"02:04\",0.3451],[\"02:05\",0.2779]],\"unit\":\"ratio\",\"window\":{\"max\":0.3451,\"mean\":0.0602},\"z\":69.0184}"
+    }
+  ],
+  "considered_changes": [],
+  "proposed_actions": [
+    {
+      "action_id": "scale_deployment",
+      "target": "order",
+      "status": "blocked"
+    }
+  ],
+  "hallucinated_dropped": 0,
+  "rule_based_ranking": [],
+  "rule": null,
+  "tokens": {
+    "input": 11828,
+    "output": 878,
+    "thinking": null,
+    "pack_est": 8585
+  },
+  "calls": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 1,
+      "status": "ok",
+      "http_code": null,
+      "latency_ms": 5060,
+      "input_tokens": 11828,
+      "output_tokens": 878,
+      "thinking_tokens": null,
+      "est_cost_usd": 0.0057434,
+      "injected": false
+    }
+  ],
+  "latency_s": 4.143,
+  "failures": [],
+  "alerts_used": {
+    "count": 2,
+    "derivation": "history"
+  },
+  "truncation": null
+}

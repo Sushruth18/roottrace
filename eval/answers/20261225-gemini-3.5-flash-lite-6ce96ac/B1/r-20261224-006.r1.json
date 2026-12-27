@@ -1,0 +1,98 @@
+{
+  "run_id": "r-20261224-006",
+  "system": "B1",
+  "repetition": 1,
+  "model": "gemini-3.5-flash-lite",
+  "status": "answered",
+  "degraded": false,
+  "degraded_reason": null,
+  "prompt_version": "b1_rawlog_v2",
+  "prompt_sha256": "1d8a1f91d2fbe2057410daaaf1431e63bc96d29fdd7fa1d6d58315c0056cc0aa",
+  "hypotheses": [
+    {
+      "rank": 1,
+      "service": "inventory",
+      "category": "deployment_regression",
+      "confidence": {
+        "score": 0.9,
+        "level": "high",
+        "source": "model label, not computed"
+      },
+      "status": "not_verified"
+    }
+  ],
+  "citations": [
+    {
+      "hypothesis_rank": 1,
+      "id": "B-53",
+      "role": "supports",
+      "verification": "unverified",
+      "exists": true,
+      "source": "model",
+      "claim": "Inventory service logs segment checksum mismatch errors preventing stock index loading.",
+      "item": "2026-12-24T04:52:49.361Z inventory ERROR failed to load stock index: segment checksum mismatch version=1.7.0"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "B-1",
+      "role": "supports",
+      "verification": "unverified",
+      "exists": true,
+      "source": "model",
+      "claim": "Order service fails to reserve inventory due to connection refused.",
+      "item": "2026-12-24T04:52:41.713Z order ERROR connection refused calling inventory error=connection refused upstream=inventory duration_ms=9.75 version=2.0.1 operation=reserve trace=a7be28a2"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "B-2",
+      "role": "supports",
+      "verification": "unverified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway service fails to create orders because of upstream errors from the order service.",
+      "item": "2026-12-24T04:52:41.714Z gateway ERROR create_order failed: order: HTTP 500 connection refused calling inventory error=HTTP 500 connection refused calling inventory status=502 upstream=order duration_ms=14.16 version=3.1.0 operation=create_order trace=a7be28a2"
+    }
+  ],
+  "considered_changes": [],
+  "proposed_actions": [
+    {
+      "action_id": "rollback_deployment",
+      "target": "inventory",
+      "status": "unchecked"
+    }
+  ],
+  "hallucinated_dropped": null,
+  "rule_based_ranking": [],
+  "rule": null,
+  "tokens": {
+    "input": 91338,
+    "output": 718,
+    "thinking": null,
+    "pack_est": 96288
+  },
+  "calls": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 1,
+      "status": "ok",
+      "http_code": null,
+      "latency_ms": 4756,
+      "input_tokens": 91338,
+      "output_tokens": 718,
+      "thinking_tokens": null,
+      "est_cost_usd": 0.029196399999999997,
+      "injected": false
+    }
+  ],
+  "latency_s": 5.17,
+  "failures": [],
+  "alerts_used": {
+    "count": 4,
+    "derivation": "history"
+  },
+  "truncation": {
+    "lines_total": 1004,
+    "lines_sent": 1004,
+    "omitted": 0
+  }
+}

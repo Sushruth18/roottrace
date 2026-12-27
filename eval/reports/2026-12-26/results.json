@@ -1,0 +1,2852 @@
+{
+  "answers_per_run": {
+    "RT": 2,
+    "A0": 1,
+    "B1": 2,
+    "B2": 1
+  },
+  "rules": {
+    "A0": "a0_rules_v3",
+    "B2": "b2_loudest_v1"
+  },
+  "version": 1,
+  "eval_id": "20261225-gemini-3.5-flash-lite-6ce96ac",
+  "generated_at": "2026-12-26T21:43:07+00:00",
+  "git_sha": "6ce96ac",
+  "git_dirty": false,
+  "k": 2,
+  "b1_token_cap": 210000,
+  "prompts": {
+    "RT": {
+      "version": "investigate_v3",
+      "sha256": "795210d6e269e58f1f1bb0e55ff97966cf57bdca4473d67cfe6f900c885eaea1"
+    },
+    "B1": {
+      "version": "b1_rawlog_v2",
+      "sha256": "1d8a1f91d2fbe2057410daaaf1431e63bc96d29fdd7fa1d6d58315c0056cc0aa"
+    }
+  },
+  "summary": [
+    {
+      "system": "RT",
+      "models": [
+        "gemini-3.5-flash-lite"
+      ],
+      "top1": {
+        "test": {
+          "correct": 19,
+          "total": 20
+        },
+        "dev": {
+          "correct": 0,
+          "total": 0
+        },
+        "all": {
+          "correct": 19,
+          "total": 20
+        }
+      },
+      "service_top1": {
+        "test": {
+          "correct": 19,
+          "total": 20
+        },
+        "dev": {
+          "correct": 0,
+          "total": 0
+        },
+        "all": {
+          "correct": 19,
+          "total": 20
+        }
+      },
+      "top3": {
+        "test": {
+          "correct": 19,
+          "total": 20
+        },
+        "dev": {
+          "correct": 0,
+          "total": 0
+        },
+        "all": {
+          "correct": 19,
+          "total": 20
+        }
+      },
+      "false_positives": {
+        "count": 0,
+        "total": 0,
+        "unanswered": 0
+      },
+      "no_cause_correct": {
+        "correct": 0,
+        "total": 0
+      },
+      "coincidental_ok": {
+        "correct": 0,
+        "total": 0
+      },
+      "citations": {
+        "verified_system": true,
+        "cited": 77,
+        "invented": 0,
+        "shown_invented": 0,
+        "dropped_anywhere": 0
+      },
+      "tokens": {
+        "input": {
+          "mean": 12748.0,
+          "median": 13031.5,
+          "max": 15075,
+          "n": 20
+        },
+        "output": {
+          "mean": 826.75,
+          "median": 809.5,
+          "max": 1093,
+          "n": 20
+        },
+        "thinking": null
+      },
+      "cost_usd": {
+        "stats": {
+          "mean": 0.005891275,
+          "median": 0.0058103,
+          "max": 0.0072028000000000005,
+          "n": 20
+        },
+        "total": 0.1178255,
+        "unknown": 0
+      },
+      "latency_s": {
+        "mean": 4.50965,
+        "median": 3.3404999999999996,
+        "max": 14.498,
+        "n": 20
+      },
+      "api": {
+        "calls": 24,
+        "failed_calls": 4,
+        "retries": 4,
+        "blocked": 1,
+        "injected": 0,
+        "degraded": 0,
+        "failed_runs": 0,
+        "not_run_quota": 0,
+        "missing": 0
+      }
+    },
+    {
+      "system": "A0",
+      "models": [],
+      "top1": {
+        "test": {
+          "correct": 4,
+          "total": 10
+        },
+        "dev": {
+          "correct": 0,
+          "total": 0
+        },
+        "all": {
+          "correct": 4,
+          "total": 10
+        }
+      },
+      "service_top1": {
+        "test": {
+          "correct": 4,
+          "total": 10
+        },
+        "dev": {
+          "correct": 0,
+          "total": 0
+        },
+        "all": {
+          "correct": 4,
+          "total": 10
+        }
+      },
+      "top3": {
+        "test": {
+          "correct": 4,
+          "total": 10
+        },
+        "dev": {
+          "correct": 0,
+          "total": 0
+        },
+        "all": {
+          "correct": 4,
+          "total": 10
+        }
+      },
+      "false_positives": {
+        "count": 0,
+        "total": 0,
+        "unanswered": 0
+      },
+      "no_cause_correct": {
+        "correct": 0,
+        "total": 0
+      },
+      "coincidental_ok": {
+        "correct": 0,
+        "total": 0
+      },
+      "citations": {
+        "verified_system": false,
+        "cited": 0,
+        "invented": 0,
+        "shown_invented": null,
+        "dropped_anywhere": null
+      },
+      "tokens": {
+        "input": {
+          "mean": 0.0,
+          "median": 0.0,
+          "max": 0,
+          "n": 10
+        },
+        "output": {
+          "mean": 0.0,
+          "median": 0.0,
+          "max": 0,
+          "n": 10
+        },
+        "thinking": {
+          "mean": 0.0,
+          "median": 0.0,
+          "max": 0,
+          "n": 10
+        }
+      },
+      "cost_usd": {
+        "stats": {
+          "mean": 0.0,
+          "median": 0.0,
+          "max": 0.0,
+          "n": 10
+        },
+        "total": 0.0,
+        "unknown": 0
+      },
+      "latency_s": {
+        "mean": 0.1662,
+        "median": 0.16299999999999998,
+        "max": 0.331,
+        "n": 10
+      },
+      "api": {
+        "calls": 0,
+        "failed_calls": 0,
+        "retries": 0,
+        "blocked": 0,
+        "injected": 0,
+        "degraded": 0,
+        "failed_runs": 0,
+        "not_run_quota": 0,
+        "missing": 0
+      }
+    },
+    {
+      "system": "B1",
+      "models": [
+        "gemini-3.5-flash-lite"
+      ],
+      "top1": {
+        "test": {
+          "correct": 3,
+          "total": 20
+        },
+        "dev": {
+          "correct": 0,
+          "total": 0
+        },
+        "all": {
+          "correct": 3,
+          "total": 20
+        }
+      },
+      "service_top1": {
+        "test": {
+          "correct": 12,
+          "total": 20
+        },
+        "dev": {
+          "correct": 0,
+          "total": 0
+        },
+        "all": {
+          "correct": 12,
+          "total": 20
+        }
+      },
+      "top3": {
+        "test": {
+          "correct": 3,
+          "total": 20
+        },
+        "dev": {
+          "correct": 0,
+          "total": 0
+        },
+        "all": {
+          "correct": 3,
+          "total": 20
+        }
+      },
+      "false_positives": {
+        "count": 0,
+        "total": 0,
+        "unanswered": 0
+      },
+      "no_cause_correct": {
+        "correct": 0,
+        "total": 0
+      },
+      "coincidental_ok": {
+        "correct": 0,
+        "total": 0
+      },
+      "citations": {
+        "verified_system": false,
+        "cited": 41,
+        "invented": 0,
+        "shown_invented": null,
+        "dropped_anywhere": null
+      },
+      "tokens": {
+        "input": {
+          "mean": 71305.8,
+          "median": 89307.5,
+          "max": 124780,
+          "n": 20
+        },
+        "output": {
+          "mean": 575.8,
+          "median": 575.5,
+          "max": 718,
+          "n": 20
+        },
+        "thinking": null
+      },
+      "cost_usd": {
+        "stats": {
+          "mean": 0.02283124,
+          "median": 0.02816975,
+          "max": 0.0391765,
+          "n": 20
+        },
+        "total": 0.4566248,
+        "unknown": 0
+      },
+      "latency_s": {
+        "mean": 4.5779499999999995,
+        "median": 4.633,
+        "max": 8.404,
+        "n": 20
+      },
+      "api": {
+        "calls": 22,
+        "failed_calls": 2,
+        "retries": 2,
+        "blocked": 0,
+        "injected": 0,
+        "degraded": 0,
+        "failed_runs": 0,
+        "not_run_quota": 0,
+        "missing": 0
+      }
+    },
+    {
+      "system": "B2",
+      "models": [],
+      "top1": {
+        "test": {
+          "correct": 0,
+          "total": 0
+        },
+        "dev": {
+          "correct": 0,
+          "total": 0
+        },
+        "all": {
+          "correct": 0,
+          "total": 0
+        }
+      },
+      "service_top1": {
+        "test": {
+          "correct": 3,
+          "total": 10
+        },
+        "dev": {
+          "correct": 0,
+          "total": 0
+        },
+        "all": {
+          "correct": 3,
+          "total": 10
+        }
+      },
+      "top3": {
+        "test": {
+          "correct": 0,
+          "total": 0
+        },
+        "dev": {
+          "correct": 0,
+          "total": 0
+        },
+        "all": {
+          "correct": 0,
+          "total": 0
+        }
+      },
+      "false_positives": {
+        "count": 0,
+        "total": 0,
+        "unanswered": 0
+      },
+      "no_cause_correct": {
+        "correct": 0,
+        "total": 0
+      },
+      "coincidental_ok": {
+        "correct": 0,
+        "total": 0
+      },
+      "citations": {
+        "verified_system": false,
+        "cited": 0,
+        "invented": 0,
+        "shown_invented": null,
+        "dropped_anywhere": null
+      },
+      "tokens": {
+        "input": {
+          "mean": 0.0,
+          "median": 0.0,
+          "max": 0,
+          "n": 10
+        },
+        "output": {
+          "mean": 0.0,
+          "median": 0.0,
+          "max": 0,
+          "n": 10
+        },
+        "thinking": {
+          "mean": 0.0,
+          "median": 0.0,
+          "max": 0,
+          "n": 10
+        }
+      },
+      "cost_usd": {
+        "stats": {
+          "mean": 0.0,
+          "median": 0.0,
+          "max": 0.0,
+          "n": 10
+        },
+        "total": 0.0,
+        "unknown": 0
+      },
+      "latency_s": {
+        "mean": 0.036699999999999997,
+        "median": 0.042499999999999996,
+        "max": 0.063,
+        "n": 10
+      },
+      "api": {
+        "calls": 0,
+        "failed_calls": 0,
+        "retries": 0,
+        "blocked": 0,
+        "injected": 0,
+        "degraded": 0,
+        "failed_runs": 0,
+        "not_run_quota": 0,
+        "missing": 0
+      }
+    }
+  ],
+  "citation_grades": {
+    "sampled": 20,
+    "graded": 20,
+    "supports": 20,
+    "partly": 0,
+    "does_not_support": 0
+  },
+  "runs": [
+    {
+      "run_id": "r-20261223-002",
+      "system": "RT",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "payment",
+        "category": "deployment_regression",
+        "level": "high"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "deployment_regression"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 5,
+      "invented": 0,
+      "tokens_input": 15075,
+      "tokens_output": 912,
+      "cost_usd": 0.0068025,
+      "latency_s": 14.498,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261223-002",
+      "system": "RT",
+      "repetition": 2,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "payment",
+        "category": "deployment_regression",
+        "level": "high"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "deployment_regression"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 4,
+      "invented": 0,
+      "tokens_input": 15075,
+      "tokens_output": 883,
+      "cost_usd": 0.00673,
+      "latency_s": 3.447,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261223-002",
+      "system": "A0",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": null,
+      "answer": {
+        "service": "payment",
+        "category": "deployment_regression",
+        "level": "medium"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "deployment_regression"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 0,
+      "invented": 0,
+      "tokens_input": 0,
+      "tokens_output": 0,
+      "cost_usd": 0.0,
+      "latency_s": 0.22,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261223-002",
+      "system": "B1",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "payment",
+        "category": "config_error",
+        "level": "high"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "deployment_regression"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 3,
+      "invented": 0,
+      "tokens_input": 124582,
+      "tokens_output": 585,
+      "cost_usd": 0.0388371,
+      "latency_s": 4.448,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261223-002",
+      "system": "B1",
+      "repetition": 2,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "payment",
+        "category": "unknown",
+        "level": "high"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "deployment_regression"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 3,
+      "invented": 0,
+      "tokens_input": 124582,
+      "tokens_output": 613,
+      "cost_usd": 0.0389071,
+      "latency_s": 4.651,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261223-002",
+      "system": "B2",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": null,
+      "answer": {
+        "service": "order",
+        "category": "unknown",
+        "level": "low"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "deployment_regression"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": null,
+      "in_top3": null,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 0,
+      "invented": 0,
+      "tokens_input": 0,
+      "tokens_output": 0,
+      "cost_usd": 0.0,
+      "latency_s": 0.063,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261223-003",
+      "system": "RT",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "order",
+        "category": "memory_exhaustion",
+        "level": "high"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "memory_exhaustion"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 4,
+      "invented": 0,
+      "tokens_input": 12570,
+      "tokens_output": 813,
+      "cost_usd": 0.0058035,
+      "latency_s": 3.425,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261223-003",
+      "system": "RT",
+      "repetition": 2,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "order",
+        "category": "memory_exhaustion",
+        "level": "high"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "memory_exhaustion"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 4,
+      "invented": 0,
+      "tokens_input": 12570,
+      "tokens_output": 785,
+      "cost_usd": 0.0057335,
+      "latency_s": 3.027,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261223-003",
+      "system": "A0",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": null,
+      "answer": {
+        "service": "gateway",
+        "category": "unknown",
+        "level": "low"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "memory_exhaustion"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 0,
+      "invented": 0,
+      "tokens_input": 0,
+      "tokens_output": 0,
+      "cost_usd": 0.0,
+      "latency_s": 0.134,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261223-003",
+      "system": "B1",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "order",
+        "category": "dependency_unavailable",
+        "level": "high"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "memory_exhaustion"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 2,
+      "invented": 0,
+      "tokens_input": 49360,
+      "tokens_output": 525,
+      "cost_usd": 0.0161205,
+      "latency_s": 4.511,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261223-003",
+      "system": "B1",
+      "repetition": 2,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "order",
+        "category": "dependency_unavailable",
+        "level": "high"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "memory_exhaustion"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 2,
+      "invented": 0,
+      "tokens_input": 49360,
+      "tokens_output": 519,
+      "cost_usd": 0.0161055,
+      "latency_s": 8.404,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261223-003",
+      "system": "B2",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": null,
+      "answer": {
+        "service": "gateway",
+        "category": "unknown",
+        "level": "low"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "memory_exhaustion"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": null,
+      "in_top3": null,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 0,
+      "invented": 0,
+      "tokens_input": 0,
+      "tokens_output": 0,
+      "cost_usd": 0.0,
+      "latency_s": 0.025,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261223-004",
+      "system": "RT",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "order",
+        "category": "config_error",
+        "level": "high"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "config_error"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 4,
+      "invented": 0,
+      "tokens_input": 13273,
+      "tokens_output": 931,
+      "cost_usd": 0.0063094,
+      "latency_s": 3.057,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261223-004",
+      "system": "RT",
+      "repetition": 2,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "order",
+        "category": "config_error",
+        "level": "high"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "config_error"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 4,
+      "invented": 0,
+      "tokens_input": 13273,
+      "tokens_output": 959,
+      "cost_usd": 0.0063793999999999995,
+      "latency_s": 2.957,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261223-004",
+      "system": "A0",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": null,
+      "answer": {
+        "service": "order",
+        "category": "config_error",
+        "level": "medium"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "config_error"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 0,
+      "invented": 0,
+      "tokens_input": 0,
+      "tokens_output": 0,
+      "cost_usd": 0.0,
+      "latency_s": 0.331,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261223-004",
+      "system": "B1",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "payment",
+        "category": "network_latency",
+        "level": "high"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "config_error"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 1,
+      "invented": 0,
+      "tokens_input": 89541,
+      "tokens_output": 533,
+      "cost_usd": 0.0281948,
+      "latency_s": 4.785,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261223-004",
+      "system": "B1",
+      "repetition": 2,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "payment",
+        "category": "unknown",
+        "level": "high"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "config_error"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 3,
+      "invented": 0,
+      "tokens_input": 89541,
+      "tokens_output": 619,
+      "cost_usd": 0.0284098,
+      "latency_s": 3.164,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261223-004",
+      "system": "B2",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": null,
+      "answer": {
+        "service": "order",
+        "category": "unknown",
+        "level": "low"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "config_error"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": null,
+      "in_top3": null,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 0,
+      "invented": 0,
+      "tokens_input": 0,
+      "tokens_output": 0,
+      "cost_usd": 0.0,
+      "latency_s": 0.048,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-001",
+      "system": "RT",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "inventory",
+        "category": "pod_failure",
+        "level": "high"
+      },
+      "truth": {
+        "service": "inventory",
+        "categories": [
+          "pod_failure"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 4,
+      "invented": 0,
+      "tokens_input": 12956,
+      "tokens_output": 811,
+      "cost_usd": 0.005914299999999999,
+      "latency_s": 3.846,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-001",
+      "system": "RT",
+      "repetition": 2,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "inventory",
+        "category": "pod_failure",
+        "level": "high"
+      },
+      "truth": {
+        "service": "inventory",
+        "categories": [
+          "pod_failure"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 3,
+      "invented": 0,
+      "tokens_input": 12956,
+      "tokens_output": 745,
+      "cost_usd": 0.005749299999999999,
+      "latency_s": 13.038,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-001",
+      "system": "A0",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": null,
+      "answer": {
+        "service": "order",
+        "category": "unknown",
+        "level": "low"
+      },
+      "truth": {
+        "service": "inventory",
+        "categories": [
+          "pod_failure"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 0,
+      "invented": 0,
+      "tokens_input": 0,
+      "tokens_output": 0,
+      "cost_usd": 0.0,
+      "latency_s": 0.182,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-001",
+      "system": "B1",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "inventory",
+        "category": "pod_failure",
+        "level": "high"
+      },
+      "truth": {
+        "service": "inventory",
+        "categories": [
+          "pod_failure"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 3,
+      "invented": 0,
+      "tokens_input": 91460,
+      "tokens_output": 686,
+      "cost_usd": 0.029153,
+      "latency_s": 4.377,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-001",
+      "system": "B1",
+      "repetition": 2,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "inventory",
+        "category": "pod_failure",
+        "level": "high"
+      },
+      "truth": {
+        "service": "inventory",
+        "categories": [
+          "pod_failure"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 3,
+      "invented": 0,
+      "tokens_input": 91460,
+      "tokens_output": 691,
+      "cost_usd": 0.0291655,
+      "latency_s": 6.391,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-001",
+      "system": "B2",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": null,
+      "answer": {
+        "service": "order",
+        "category": "unknown",
+        "level": "low"
+      },
+      "truth": {
+        "service": "inventory",
+        "categories": [
+          "pod_failure"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": null,
+      "in_top3": null,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 0,
+      "invented": 0,
+      "tokens_input": 0,
+      "tokens_output": 0,
+      "cost_usd": 0.0,
+      "latency_s": 0.046,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-002",
+      "system": "RT",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "payment",
+        "category": "network_latency",
+        "level": "high"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "network_latency"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 2,
+      "invented": 0,
+      "tokens_input": 10736,
+      "tokens_output": 606,
+      "cost_usd": 0.004735799999999999,
+      "latency_s": 2.863,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-002",
+      "system": "RT",
+      "repetition": 2,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "payment",
+        "category": "network_latency",
+        "level": "high"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "network_latency"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 3,
+      "invented": 0,
+      "tokens_input": 10736,
+      "tokens_output": 714,
+      "cost_usd": 0.0050057999999999995,
+      "latency_s": 2.999,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-002",
+      "system": "A0",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": null,
+      "answer": {
+        "service": "gateway",
+        "category": "unknown",
+        "level": "low"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "network_latency"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 0,
+      "invented": 0,
+      "tokens_input": 0,
+      "tokens_output": 0,
+      "cost_usd": 0.0,
+      "latency_s": 0.107,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-002",
+      "system": "B1",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "order",
+        "category": "unknown",
+        "level": "low"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "network_latency"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 1,
+      "invented": 0,
+      "tokens_input": 2353,
+      "tokens_output": 508,
+      "cost_usd": 0.0019759,
+      "latency_s": 2.242,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-002",
+      "system": "B1",
+      "repetition": 2,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "order",
+        "category": "unknown",
+        "level": "low"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "network_latency"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 1,
+      "invented": 0,
+      "tokens_input": 2353,
+      "tokens_output": 517,
+      "cost_usd": 0.0019984,
+      "latency_s": 2.243,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-002",
+      "system": "B2",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": null,
+      "answer": {
+        "service": "gateway",
+        "category": "unknown",
+        "level": "low"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "network_latency"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": null,
+      "in_top3": null,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 0,
+      "invented": 0,
+      "tokens_input": 0,
+      "tokens_output": 0,
+      "cost_usd": 0.0,
+      "latency_s": 0.009,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-003",
+      "system": "RT",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "order",
+        "category": "memory_exhaustion",
+        "level": "high"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "memory_exhaustion"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 4,
+      "invented": 0,
+      "tokens_input": 11828,
+      "tokens_output": 878,
+      "cost_usd": 0.0057434,
+      "latency_s": 4.143,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-003",
+      "system": "RT",
+      "repetition": 2,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "order",
+        "category": "memory_exhaustion",
+        "level": "high"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "memory_exhaustion"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 4,
+      "invented": 0,
+      "tokens_input": 11828,
+      "tokens_output": 777,
+      "cost_usd": 0.0054909,
+      "latency_s": 3.041,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-003",
+      "system": "A0",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": null,
+      "answer": {
+        "service": "gateway",
+        "category": "unknown",
+        "level": "low"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "memory_exhaustion"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 0,
+      "invented": 0,
+      "tokens_input": 0,
+      "tokens_output": 0,
+      "cost_usd": 0.0,
+      "latency_s": 0.119,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-003",
+      "system": "B1",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "order",
+        "category": "dependency_unavailable",
+        "level": "high"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "memory_exhaustion"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 2,
+      "invented": 0,
+      "tokens_input": 49517,
+      "tokens_output": 582,
+      "cost_usd": 0.016310099999999998,
+      "latency_s": 4.797,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-003",
+      "system": "B1",
+      "repetition": 2,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "order",
+        "category": "dependency_unavailable",
+        "level": "high"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "memory_exhaustion"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 2,
+      "invented": 0,
+      "tokens_input": 49517,
+      "tokens_output": 560,
+      "cost_usd": 0.016255099999999998,
+      "latency_s": 5.331,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-003",
+      "system": "B2",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": null,
+      "answer": {
+        "service": "gateway",
+        "category": "unknown",
+        "level": "low"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "memory_exhaustion"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": null,
+      "in_top3": null,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 0,
+      "invented": 0,
+      "tokens_input": 0,
+      "tokens_output": 0,
+      "cost_usd": 0.0,
+      "latency_s": 0.024,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-004",
+      "system": "RT",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "payment",
+        "category": "deployment_regression",
+        "level": "high"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "deployment_regression"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 5,
+      "invented": 0,
+      "tokens_input": 14901,
+      "tokens_output": 1093,
+      "cost_usd": 0.0072028000000000005,
+      "latency_s": 6.91,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-004",
+      "system": "RT",
+      "repetition": 2,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "payment",
+        "category": "deployment_regression",
+        "level": "high"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "deployment_regression"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 5,
+      "invented": 0,
+      "tokens_input": 14901,
+      "tokens_output": 1014,
+      "cost_usd": 0.0070053,
+      "latency_s": 3.82,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-004",
+      "system": "A0",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": null,
+      "answer": {
+        "service": "payment",
+        "category": "deployment_regression",
+        "level": "medium"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "deployment_regression"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 0,
+      "invented": 0,
+      "tokens_input": 0,
+      "tokens_output": 0,
+      "cost_usd": 0.0,
+      "latency_s": 0.182,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-004",
+      "system": "B1",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "payment",
+        "category": "config_error",
+        "level": "high"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "deployment_regression"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 3,
+      "invented": 0,
+      "tokens_input": 124780,
+      "tokens_output": 664,
+      "cost_usd": 0.039094,
+      "latency_s": 4.445,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-004",
+      "system": "B1",
+      "repetition": 2,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "payment",
+        "category": "deployment_regression",
+        "level": "high"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "deployment_regression"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 3,
+      "invented": 0,
+      "tokens_input": 124780,
+      "tokens_output": 697,
+      "cost_usd": 0.0391765,
+      "latency_s": 4.736,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-004",
+      "system": "B2",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": null,
+      "answer": {
+        "service": "payment",
+        "category": "unknown",
+        "level": "low"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "deployment_regression"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": null,
+      "in_top3": null,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 0,
+      "invented": 0,
+      "tokens_input": 0,
+      "tokens_output": 0,
+      "cost_usd": 0.0,
+      "latency_s": 0.06,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-005",
+      "system": "RT",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "order",
+        "category": "config_error",
+        "level": "high"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "config_error"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 4,
+      "invented": 0,
+      "tokens_input": 13275,
+      "tokens_output": 934,
+      "cost_usd": 0.0063175,
+      "latency_s": 3.549,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-005",
+      "system": "RT",
+      "repetition": 2,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "order",
+        "category": "config_error",
+        "level": "high"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "config_error"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 3,
+      "invented": 0,
+      "tokens_input": 13275,
+      "tokens_output": 808,
+      "cost_usd": 0.0060025,
+      "latency_s": 3.106,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-005",
+      "system": "A0",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": null,
+      "answer": {
+        "service": "order",
+        "category": "config_error",
+        "level": "medium"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "config_error"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 0,
+      "invented": 0,
+      "tokens_input": 0,
+      "tokens_output": 0,
+      "cost_usd": 0.0,
+      "latency_s": 0.147,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-005",
+      "system": "B1",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "payment",
+        "category": "dependency_unavailable",
+        "level": "medium"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "config_error"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 1,
+      "invented": 0,
+      "tokens_input": 89074,
+      "tokens_output": 466,
+      "cost_usd": 0.0278872,
+      "latency_s": 4.615,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-005",
+      "system": "B1",
+      "repetition": 2,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "payment",
+        "category": "unknown",
+        "level": "high"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "config_error"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 2,
+      "invented": 0,
+      "tokens_input": 89074,
+      "tokens_output": 569,
+      "cost_usd": 0.0281447,
+      "latency_s": 4.768,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-005",
+      "system": "B2",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": null,
+      "answer": {
+        "service": "order",
+        "category": "unknown",
+        "level": "low"
+      },
+      "truth": {
+        "service": "order",
+        "categories": [
+          "config_error"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": null,
+      "in_top3": null,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 0,
+      "invented": 0,
+      "tokens_input": 0,
+      "tokens_output": 0,
+      "cost_usd": 0.0,
+      "latency_s": 0.047,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-006",
+      "system": "RT",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "inventory",
+        "category": "pod_failure",
+        "level": "low"
+      },
+      "truth": {
+        "service": "inventory",
+        "categories": [
+          "pod_failure"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 4,
+      "invented": 0,
+      "tokens_input": 13107,
+      "tokens_output": 725,
+      "cost_usd": 0.005744600000000001,
+      "latency_s": 3.454,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-006",
+      "system": "RT",
+      "repetition": 2,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "inventory",
+        "category": "pod_failure",
+        "level": "low"
+      },
+      "truth": {
+        "service": "inventory",
+        "categories": [
+          "pod_failure"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 5,
+      "invented": 0,
+      "tokens_input": 13107,
+      "tokens_output": 754,
+      "cost_usd": 0.0058171,
+      "latency_s": 2.985,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-006",
+      "system": "A0",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": null,
+      "answer": {
+        "service": "order",
+        "category": "unknown",
+        "level": "low"
+      },
+      "truth": {
+        "service": "inventory",
+        "categories": [
+          "pod_failure"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 0,
+      "invented": 0,
+      "tokens_input": 0,
+      "tokens_output": 0,
+      "cost_usd": 0.0,
+      "latency_s": 0.179,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-006",
+      "system": "B1",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "inventory",
+        "category": "deployment_regression",
+        "level": "high"
+      },
+      "truth": {
+        "service": "inventory",
+        "categories": [
+          "pod_failure"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 3,
+      "invented": 0,
+      "tokens_input": 91338,
+      "tokens_output": 718,
+      "cost_usd": 0.029196399999999997,
+      "latency_s": 5.17,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-006",
+      "system": "B1",
+      "repetition": 2,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "inventory",
+        "category": "deployment_regression",
+        "level": "high"
+      },
+      "truth": {
+        "service": "inventory",
+        "categories": [
+          "pod_failure"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 3,
+      "invented": 0,
+      "tokens_input": 91338,
+      "tokens_output": 625,
+      "cost_usd": 0.028963899999999997,
+      "latency_s": 4.275,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261224-006",
+      "system": "B2",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": null,
+      "answer": {
+        "service": "order",
+        "category": "unknown",
+        "level": "low"
+      },
+      "truth": {
+        "service": "inventory",
+        "categories": [
+          "pod_failure"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": null,
+      "in_top3": null,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 0,
+      "invented": 0,
+      "tokens_input": 0,
+      "tokens_output": 0,
+      "cost_usd": 0.0,
+      "latency_s": 0.039,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261225-001",
+      "system": "RT",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "payment",
+        "category": "network_latency",
+        "level": "high"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "network_latency"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": true,
+      "in_top3": true,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 3,
+      "invented": 0,
+      "tokens_input": 9759,
+      "tokens_output": 737,
+      "cost_usd": 0.0047702,
+      "latency_s": 3.256,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261225-001",
+      "system": "RT",
+      "repetition": 2,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "order",
+        "category": "network_latency",
+        "level": "low"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "network_latency"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 3,
+      "invented": 0,
+      "tokens_input": 9759,
+      "tokens_output": 656,
+      "cost_usd": 0.0045677,
+      "latency_s": 2.772,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261225-001",
+      "system": "A0",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": null,
+      "answer": {
+        "service": "order",
+        "category": "unknown",
+        "level": "low"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "network_latency"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 0,
+      "invented": 0,
+      "tokens_input": 0,
+      "tokens_output": 0,
+      "cost_usd": 0.0,
+      "latency_s": 0.061,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261225-001",
+      "system": "B1",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "gateway",
+        "category": "no_clear_fault",
+        "level": "low"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "network_latency"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 0,
+      "invented": 0,
+      "tokens_input": 1053,
+      "tokens_output": 433,
+      "cost_usd": 0.0013984000000000002,
+      "latency_s": 6.137,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261225-001",
+      "system": "B1",
+      "repetition": 2,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": "gemini-3.5-flash-lite",
+      "answer": {
+        "service": "gateway",
+        "category": "no_clear_fault",
+        "level": "low"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "network_latency"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": false,
+      "in_top3": false,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 0,
+      "invented": 0,
+      "tokens_input": 1053,
+      "tokens_output": 406,
+      "cost_usd": 0.0013309,
+      "latency_s": 2.069,
+      "reason": null
+    },
+    {
+      "run_id": "r-20261225-001",
+      "system": "B2",
+      "repetition": 1,
+      "split": "test",
+      "kind": "fault",
+      "status": "answered",
+      "model": null,
+      "answer": {
+        "service": "order",
+        "category": "unknown",
+        "level": "low"
+      },
+      "truth": {
+        "service": "payment",
+        "categories": [
+          "network_latency"
+        ],
+        "harmless": []
+      },
+      "rule_based": null,
+      "correct_top1": null,
+      "in_top3": null,
+      "control_correct": null,
+      "false_positive": null,
+      "coincidental_ok": null,
+      "cited": 0,
+      "invented": 0,
+      "tokens_input": 0,
+      "tokens_output": 0,
+      "cost_usd": 0.0,
+      "latency_s": 0.006,
+      "reason": null
+    }
+  ],
+  "failures": [
+    {
+      "run_id": "r-20261223-002",
+      "system": "B1",
+      "repetition": 1,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong category",
+      "answer": "payment / config_error (high)",
+      "truth": "payment / deployment_regression"
+    },
+    {
+      "run_id": "r-20261223-002",
+      "system": "B1",
+      "repetition": 2,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong category",
+      "answer": "payment / unknown (high)",
+      "truth": "payment / deployment_regression"
+    },
+    {
+      "run_id": "r-20261223-002",
+      "system": "B2",
+      "repetition": 1,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong service",
+      "answer": "order / unknown (low)",
+      "truth": "payment / deployment_regression"
+    },
+    {
+      "run_id": "r-20261223-003",
+      "system": "A0",
+      "repetition": 1,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong service",
+      "answer": "gateway / unknown (low)",
+      "truth": "order / memory_exhaustion"
+    },
+    {
+      "run_id": "r-20261223-003",
+      "system": "B1",
+      "repetition": 1,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong category",
+      "answer": "order / dependency_unavailable (high)",
+      "truth": "order / memory_exhaustion"
+    },
+    {
+      "run_id": "r-20261223-003",
+      "system": "B1",
+      "repetition": 2,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong category",
+      "answer": "order / dependency_unavailable (high)",
+      "truth": "order / memory_exhaustion"
+    },
+    {
+      "run_id": "r-20261223-003",
+      "system": "B2",
+      "repetition": 1,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong service",
+      "answer": "gateway / unknown (low)",
+      "truth": "order / memory_exhaustion"
+    },
+    {
+      "run_id": "r-20261223-004",
+      "system": "B1",
+      "repetition": 1,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong service",
+      "answer": "payment / network_latency (high)",
+      "truth": "order / config_error"
+    },
+    {
+      "run_id": "r-20261223-004",
+      "system": "B1",
+      "repetition": 2,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong service",
+      "answer": "payment / unknown (high)",
+      "truth": "order / config_error"
+    },
+    {
+      "run_id": "r-20261224-001",
+      "system": "A0",
+      "repetition": 1,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong service",
+      "answer": "order / unknown (low)",
+      "truth": "inventory / pod_failure"
+    },
+    {
+      "run_id": "r-20261224-001",
+      "system": "B2",
+      "repetition": 1,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong service",
+      "answer": "order / unknown (low)",
+      "truth": "inventory / pod_failure"
+    },
+    {
+      "run_id": "r-20261224-002",
+      "system": "A0",
+      "repetition": 1,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong service",
+      "answer": "gateway / unknown (low)",
+      "truth": "payment / network_latency"
+    },
+    {
+      "run_id": "r-20261224-002",
+      "system": "B1",
+      "repetition": 1,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong service",
+      "answer": "order / unknown (low)",
+      "truth": "payment / network_latency"
+    },
+    {
+      "run_id": "r-20261224-002",
+      "system": "B1",
+      "repetition": 2,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong service",
+      "answer": "order / unknown (low)",
+      "truth": "payment / network_latency"
+    },
+    {
+      "run_id": "r-20261224-002",
+      "system": "B2",
+      "repetition": 1,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong service",
+      "answer": "gateway / unknown (low)",
+      "truth": "payment / network_latency"
+    },
+    {
+      "run_id": "r-20261224-003",
+      "system": "A0",
+      "repetition": 1,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong service",
+      "answer": "gateway / unknown (low)",
+      "truth": "order / memory_exhaustion"
+    },
+    {
+      "run_id": "r-20261224-003",
+      "system": "B1",
+      "repetition": 1,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong category",
+      "answer": "order / dependency_unavailable (high)",
+      "truth": "order / memory_exhaustion"
+    },
+    {
+      "run_id": "r-20261224-003",
+      "system": "B1",
+      "repetition": 2,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong category",
+      "answer": "order / dependency_unavailable (high)",
+      "truth": "order / memory_exhaustion"
+    },
+    {
+      "run_id": "r-20261224-003",
+      "system": "B2",
+      "repetition": 1,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong service",
+      "answer": "gateway / unknown (low)",
+      "truth": "order / memory_exhaustion"
+    },
+    {
+      "run_id": "r-20261224-004",
+      "system": "B1",
+      "repetition": 1,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong category",
+      "answer": "payment / config_error (high)",
+      "truth": "payment / deployment_regression"
+    },
+    {
+      "run_id": "r-20261224-005",
+      "system": "B1",
+      "repetition": 1,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong service",
+      "answer": "payment / dependency_unavailable (medium)",
+      "truth": "order / config_error"
+    },
+    {
+      "run_id": "r-20261224-005",
+      "system": "B1",
+      "repetition": 2,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong service",
+      "answer": "payment / unknown (high)",
+      "truth": "order / config_error"
+    },
+    {
+      "run_id": "r-20261224-006",
+      "system": "A0",
+      "repetition": 1,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong service",
+      "answer": "order / unknown (low)",
+      "truth": "inventory / pod_failure"
+    },
+    {
+      "run_id": "r-20261224-006",
+      "system": "B1",
+      "repetition": 1,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong category",
+      "answer": "inventory / deployment_regression (high)",
+      "truth": "inventory / pod_failure"
+    },
+    {
+      "run_id": "r-20261224-006",
+      "system": "B1",
+      "repetition": 2,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong category",
+      "answer": "inventory / deployment_regression (high)",
+      "truth": "inventory / pod_failure"
+    },
+    {
+      "run_id": "r-20261224-006",
+      "system": "B2",
+      "repetition": 1,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong service",
+      "answer": "order / unknown (low)",
+      "truth": "inventory / pod_failure"
+    },
+    {
+      "run_id": "r-20261225-001",
+      "system": "RT",
+      "repetition": 2,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong service",
+      "answer": "order / network_latency (low)",
+      "truth": "payment / network_latency"
+    },
+    {
+      "run_id": "r-20261225-001",
+      "system": "A0",
+      "repetition": 1,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong service",
+      "answer": "order / unknown (low)",
+      "truth": "payment / network_latency"
+    },
+    {
+      "run_id": "r-20261225-001",
+      "system": "B1",
+      "repetition": 1,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong service",
+      "answer": "gateway / no_clear_fault (low)",
+      "truth": "payment / network_latency"
+    },
+    {
+      "run_id": "r-20261225-001",
+      "system": "B1",
+      "repetition": 2,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong service",
+      "answer": "gateway / no_clear_fault (low)",
+      "truth": "payment / network_latency"
+    },
+    {
+      "run_id": "r-20261225-001",
+      "system": "B2",
+      "repetition": 1,
+      "split": "test",
+      "kind": "miss",
+      "detail": "wrong service",
+      "answer": "order / unknown (low)",
+      "truth": "payment / network_latency"
+    }
+  ],
+  "excluded": [],
+  "unscored": [],
+  "b1_limitation": "B1 sees only the ERROR/CRITICAL log lines the bundle kept (at most 500 per service) plus the alert list: no metrics, traces, Kubernetes events, topology or change history; truncation drops older lines; cost grows with log volume; its line references are not verified. In this set, 4 of 12 bundles give it 2 lines or fewer.",
+  "threats": [
+    "Small n: one run moves a rate by many points (10 runs). No significance is claimed.",
+    "Synthetic application.",
+    "Our own ground truth.",
+    "The model is not deterministic.",
+    "Answers per run: RT 2, A0 1, B1 2, B2 1. Every answer counts in a rate, and answers to the same run are not independent, so repeating does not make the sample larger.",
+    "RT and B1 on Flash-Lite, not the configured Flash.",
+    "Latency on a bundle is pipeline latency, not time saved for a person.",
+    "B1 sees only the ERROR/CRITICAL lines the bundle kept (1 of 10 bundles give it 2 lines or fewer).",
+    "B2 is judged fairly only on \"right service\" (M1b). It names the loudest service and cannot name a cause: its category is always \"unknown\". Every metric that needs a category or a confidence is n/a for it, not 0."
+  ]
+}

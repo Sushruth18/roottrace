@@ -1,0 +1,114 @@
+{
+  "run_id": "r-20261224-006",
+  "system": "RT",
+  "repetition": 1,
+  "model": "gemini-3.5-flash-lite",
+  "status": "answered",
+  "degraded": false,
+  "degraded_reason": null,
+  "prompt_version": "investigate_v3",
+  "prompt_sha256": "795210d6e269e58f1f1bb0e55ff97966cf57bdca4473d67cfe6f900c885eaea1",
+  "hypotheses": [
+    {
+      "rank": 1,
+      "service": "inventory",
+      "category": "pod_failure",
+      "confidence": {
+        "score": 0.449,
+        "level": "low",
+        "source": "computed"
+      },
+      "status": "unsupported"
+    }
+  ],
+  "citations": [
+    {
+      "hypothesis_rank": 1,
+      "id": "E-K-001",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Inventory pod experienced readiness probe failures.",
+      "item": "k8s_event | inventory | Unhealthy on Pod/inventory-77555989f5-5p6z7, 13 times | at 2026-12-23T04:31:24Z | {\"count\":13,\"first_at\":\"2026-12-23T04:31:24Z\",\"first_message\":\"Readiness probe failed: Get \\\"http://10.244.0.16:8000/readyz\\\": dial tcp 10.244.0.16:8000: connect: connection refused\",\"last_at\":\"2026-12-24T04:56:12Z\",\"last_message\":\"Readiness probe failed: Get \\\"http://10.244.0.16:8000/readyz\\\": dial tcp 10.244.0.16:8000: connect: connection refused\",\"object\":\"Pod/inventory-77555989f5-5p6z7\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-K-002",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Inventory container repeatedly restarted.",
+      "item": "k8s_event | inventory | BackOff on Pod/inventory-77555989f5-5p6z7, 21 times | at 2026-12-24T00:03:49Z | {\"count\":21,\"first_at\":\"2026-12-24T00:03:49Z\",\"first_message\":\"Back-off restarting failed container inventory in pod inventory-77555989f5-5p6z7_shop(a061b1d5-e1c7-4468-91ba-369c48d36002)\",\"last_at\":\"2026-12-24T04:54:45Z\",\"last_message\":\"Back-off restarting failed container inventory in pod inventory-77555989f5-5p6z7_shop(a061b1d5-e1c7-4468-91ba-369c48d36002)\",\"object\":\"Pod/inventory-77555989f5-5p6z7\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-005",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Inventory logged errors failing to load the stock index due to segment checksum mismatch.",
+      "item": "log_cluster | inventory | New template 'failed to load stock index: segment checksum mismatch' | {\"count_prior_window\":0,\"count_window\":4,\"examples\":[{\"line\":\"failed to load stock index: segment checksum mismatch\"},{\"line\":\"failed to load stock index: segment checksum mismatch\"}],\"first_seen\":\"2026-12-24T04:52:49Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-001",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway and order logged timeout errors calling inventory.",
+      "item": "log_cluster | gateway | New template 'create_order failed: order: HTTP <*> timeout calling inventory' | {\"count_prior_window\":0,\"count_window\":383,\"examples\":[{\"line\":\"create_order failed: order: HTTP 500 timeout calling inventory\",\"trace_id\":\"b13a2ffbae46ace3922d77ee48ebb69f\"},{\"line\":\"create_order failed: order: HTTP 500 timeout calling inventory\",\"trace_id\":\"478382de882ab4a1d21da8c62acd0918\"}],\"first_seen\":\"2026-12-24T04:52:45Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-005",
+      "role": "contradicts",
+      "verification": "contradicted",
+      "exists": true,
+      "source": "verifier",
+      "claim": "the cause starts more than 60 s after the symptoms: cause onset 04:52:49Z, symptom onset 04:37:00Z",
+      "item": "log_cluster | inventory | New template 'failed to load stock index: segment checksum mismatch' | {\"count_prior_window\":0,\"count_window\":4,\"examples\":[{\"line\":\"failed to load stock index: segment checksum mismatch\"},{\"line\":\"failed to load stock index: segment checksum mismatch\"}],\"first_seen\":\"2026-12-24T04:52:49Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    }
+  ],
+  "considered_changes": [],
+  "proposed_actions": [
+    {
+      "action_id": "restart_deployment",
+      "target": "inventory",
+      "status": "blocked"
+    }
+  ],
+  "hallucinated_dropped": 0,
+  "rule_based_ranking": [],
+  "rule": null,
+  "tokens": {
+    "input": 13107,
+    "output": 725,
+    "thinking": null,
+    "pack_est": 9928
+  },
+  "calls": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 1,
+      "status": "ok",
+      "http_code": null,
+      "latency_ms": 3263,
+      "input_tokens": 13107,
+      "output_tokens": 725,
+      "thinking_tokens": null,
+      "est_cost_usd": 0.005744600000000001,
+      "injected": false
+    }
+  ],
+  "latency_s": 3.454,
+  "failures": [],
+  "alerts_used": {
+    "count": 4,
+    "derivation": "history"
+  },
+  "truncation": null
+}

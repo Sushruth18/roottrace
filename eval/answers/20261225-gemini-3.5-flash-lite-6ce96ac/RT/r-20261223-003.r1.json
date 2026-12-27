@@ -1,0 +1,104 @@
+{
+  "run_id": "r-20261223-003",
+  "system": "RT",
+  "repetition": 1,
+  "model": "gemini-3.5-flash-lite",
+  "status": "answered",
+  "degraded": false,
+  "degraded_reason": null,
+  "prompt_version": "investigate_v3",
+  "prompt_sha256": "795210d6e269e58f1f1bb0e55ff97966cf57bdca4473d67cfe6f900c885eaea1",
+  "hypotheses": [
+    {
+      "rank": 1,
+      "service": "order",
+      "category": "memory_exhaustion",
+      "confidence": {
+        "score": 0.86,
+        "level": "high",
+        "source": "computed"
+      },
+      "status": "evidence_verified"
+    }
+  ],
+  "citations": [
+    {
+      "hypothesis_rank": 1,
+      "id": "E-K-003",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Container order is in CrashLoopBackOff due to OOMKilled.",
+      "item": "k8s_event | order | CrashLoopBackOff on Pod/order-544b4c859-nbt6c (pod status) | {\"exit_code\":137,\"last_at\":\"2026-12-23T21:10:54Z\",\"last_message\":\"Container order is waiting: CrashLoopBackOff; last stopped: OOMKilled, exit code 137\",\"object\":\"Pod/order-544b4c859-nbt6c\",\"reason\":\"CrashLoopBackOff\",\"restart_count\":46,\"source\":\"pod_status\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-K-004",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Container order was OOMKilled with exit code 137.",
+      "item": "k8s_event | order | OOMKilled on Pod/order-544b4c859-nbt6c (pod status) | {\"exit_code\":137,\"last_at\":\"2026-12-23T21:10:54Z\",\"last_message\":\"Container order last stopped: OOMKilled, exit code 137\",\"object\":\"Pod/order-544b4c859-nbt6c\",\"reason\":\"OOMKilled\",\"restart_count\":46,\"source\":\"pod_status\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-L-002",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway logged connection refused errors when calling order.",
+      "item": "log_cluster | gateway | New template 'create_order failed: order: connection refused' | {\"count_prior_window\":0,\"count_window\":156,\"examples\":[{\"line\":\"create_order failed: order: connection refused\",\"trace_id\":\"e8563bf95fc58944d8f551e7bc2eb022\"},{\"line\":\"create_order failed: order: connection refused\",\"trace_id\":\"f415e0ec728e0fd4f0605990c9472410\"}],\"first_seen\":\"2026-12-23T21:04:41Z\",\"is_new\":true,\"level\":\"ERROR\"}"
+    },
+    {
+      "hypothesis_rank": 1,
+      "id": "E-M-001",
+      "role": "supports",
+      "verification": "verified",
+      "exists": true,
+      "source": "model",
+      "claim": "Gateway 5xx error rate increased significantly starting around 21:05.",
+      "item": "metric | gateway | gateway 5xx ratio (1m rate) | {\"baseline\":{\"max\":0.0,\"mean\":0.0},\"onset\":\"2026-12-23T21:05:00Z\",\"points\":[[\"20:52\",0.0],[\"20:53\",0.0],[\"20:54\",0.0],[\"20:55\",0.0],[\"20:56\",0.0],[\"20:57\",0.0],[\"20:58\",0.0],[\"20:59\",0.0],[\"21:00\",0.0],[\"21:01\",0.0],[\"21:02\",0.0],[\"21:03\",0.0],[\"21:04\",0.0],[\"21:05\",0.0707],[\"21:06\",0.0161],[\"21:07\",0.0657],[\"21:08\",0.2176],[\"21:09\",0.0134],[\"21:10\",0.3429],[\"21:11\",0.0]],\"unit\":\"ratio\",\"window\":{\"max\":0.3429,\"mean\":0.0363},\"z\":68.5801}"
+    }
+  ],
+  "considered_changes": [],
+  "proposed_actions": [
+    {
+      "action_id": "scale_deployment",
+      "target": "order",
+      "status": "blocked"
+    }
+  ],
+  "hallucinated_dropped": 0,
+  "rule_based_ranking": [],
+  "rule": null,
+  "tokens": {
+    "input": 12570,
+    "output": 813,
+    "thinking": null,
+    "pack_est": 9370
+  },
+  "calls": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "attempt": 1,
+      "status": "ok",
+      "http_code": null,
+      "latency_ms": 3299,
+      "input_tokens": 12570,
+      "output_tokens": 813,
+      "thinking_tokens": null,
+      "est_cost_usd": 0.0058035,
+      "injected": false
+    }
+  ],
+  "latency_s": 3.425,
+  "failures": [],
+  "alerts_used": {
+    "count": 1,
+    "derivation": "history"
+  },
+  "truncation": null
+}

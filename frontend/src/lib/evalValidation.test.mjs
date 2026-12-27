@@ -131,8 +131,8 @@ test('formatFailureField and FailureList render strings, null, answer, and truth
   assert.ok(!html.includes('[object Object]'))
 })
 
-test('static Dec 10 report passes validateEvalResults and matches evalStatic loader', () => {
-  const reportUrl = new URL('../../../eval/reports/2026-12-10/results.json', import.meta.url)
+test('the bundled report passes validateEvalResults and matches evalStatic loader', () => {
+  const reportUrl = new URL('../../../eval/reports/2026-12-26/results.json', import.meta.url)
   const raw = JSON.parse(readFileSync(reportUrl, 'utf8'))
 
   const res = validation.validateEvalResults(raw)

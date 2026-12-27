@@ -23,7 +23,7 @@ import '@/components/landing/landing.css'
  * It follows the app's theme. Every number comes from src/landing/inc0030.ts or the bundled evaluation report.
  */
 
-const { ours, baseline, recordings, tries, sameTries } = landingResults()
+const { ours, baseline, recordings, tries, sameTries, measuredOn } = landingResults()
 
 /** The phone's browser bar takes the page's own colour, in either theme. In the app TopNav sets that page's. */
 function usePageColour() {
@@ -202,7 +202,10 @@ function Results() {
             It’s an early version, tested only on a small shop we made ourselves, with{' '}
             {tries === 1 ? 'one try' : `${sameTries ? '' : 'up to '}${tries} tries`} at each failure.
           </p>
-          <p>The only fix it can carry out today is going back to an earlier version.</p>
+          <p className="mb-3">
+            It can carry out two fixes today: going back to an earlier version, or putting a changed setting back.
+          </p>
+          <p>These scores were measured on {measuredOn}, before the latest changes.</p>
         </div>
       </div>
     </section>

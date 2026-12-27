@@ -71,6 +71,7 @@ describe('landingResults', () => {
       recordings: 11,
       tries: 1,
       sameTries: true,
+      measuredOn: '10 Dec 2026',
     })
   })
 })

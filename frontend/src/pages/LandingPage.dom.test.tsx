@@ -6,10 +6,11 @@ import { Profiler, useLayoutEffect, type ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import rawReport from '../../../eval/reports/2026-12-10/results.json'
+import rawReport from '../../../eval/reports/2026-12-26/results.json'
 import { Providers } from '@/app/providers'
 import { Crack } from '@/components/landing/Crack'
 import { INC30 } from '@/landing/inc0030'
+import { formatIstDate } from '@/lib/time'
 import { LandingPage } from '@/pages/LandingPage'
 
 const renderLanding = (onRender = () => {}) =>
@@ -26,6 +27,9 @@ const renderLanding = (onRender = () => {}) =>
 const text = () => document.body.textContent ?? ''
 const ratio = (service: string) => INC30.alerts.find((a) => a.value.service === service && a.value.ratioPercent !== null)!.value.ratioPercent!
 const top1 = (system: string) => rawReport.summary.find((s) => s.system === system)!.top1.all
+/** Recorded failures with a known cause, each counted once however many tries it got. */
+const recordings = new Set(rawReport.runs.filter((r) => r.kind === 'fault' || r.kind === 'coincidental').map((r) => r.run_id)).size
+const measuredOn = formatIstDate(rawReport.generated_at)
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -291,7 +295,8 @@ describe('facts', () => {
   it('takes the results from the report, and draws the bars to scale', () => {
     renderLanding()
     const results = document.getElementById('results')!
-    expect(results.textContent).toContain(`the cause of ${top1('RT').total} recorded failures`)
+    expect(results.textContent).toContain(`the cause of ${recordings} recorded failures, ${rawReport.k} times each`)
+    expect(top1('RT').total).toBe(recordings * rawReport.k)
     expect(top1('B1').total).toBe(top1('RT').total)
     const rows = [
       ['Hypocenter', top1('RT')],
@@ -310,8 +315,8 @@ describe('facts', () => {
     const [ours, theirs] = ['RT', 'B1'].map((s) => rawReport.summary.find((x) => x.system === s)!.models)
     expect(theirs).toEqual(ours) // "the same AI"
     expect([...ours, INC30.cause.model.value].every((m) => m.startsWith('gemini'))).toBe(true)
-    expect(rawReport.k).toBe(1)
-    expect(text()).toMatch(/with one try at each failure/)
+    expect([rawReport.answers_per_run.RT, rawReport.answers_per_run.B1]).toEqual([rawReport.k, rawReport.k])
+    expect(text()).toContain(`with ${rawReport.k} tries at each failure.`)
   })
 
   it('shows no number that is not in the facts file or the report', () => {
@@ -319,7 +324,8 @@ describe('facts', () => {
     const allowed = new Set([
       '2026', // Code Red 2026, the event's name
       ...[ratio('gateway'), ratio('order'), INC30.versionSplit.newer.ratio5xx.value * 100].map((n) => String(Math.round(n))),
-      ...[INC30.incident.alertCount.value, top1('RT').correct, top1('RT').total, top1('B1').correct].map(String),
+      ...[INC30.incident.alertCount.value, top1('RT').correct, top1('RT').total, top1('B1').correct, recordings, rawReport.k].map(String),
+      ...measuredOn.match(/\d+/g)!, // the report's date
     ])
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
     const numbers: string[] = []
@@ -363,6 +369,9 @@ describe('words', () => {
   it('says plainly that we caused the failures, and what it can’t do', () => {
     renderLanding()
     expect(text()).toMatch(/We broke our own test shop on purpose/)
-    expect(text()).toMatch(/The only fix it can carry out today is going back to an earlier version\./)
+    expect(text()).toContain(
+      'It can carry out two fixes today: going back to an earlier version, or putting a changed setting back.',
+    )
+    expect(text()).toContain(`These scores were measured on ${measuredOn}, before the latest changes.`)
   })
 })

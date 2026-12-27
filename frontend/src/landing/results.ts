@@ -4,6 +4,7 @@
  */
 import { getStaticEvalResults } from '@/lib/evalStatic'
 import { attemptsBySystem, OUR_SYSTEM, RAW_LOGS, recordingsWithCause, systemLabel } from '@/lib/evalView'
+import { formatIstDate } from '@/lib/time'
 import type { EvalResults } from '@/types/api'
 
 export interface SystemResult {
@@ -22,6 +23,8 @@ export interface LandingResults {
   /** Tries at each recording: the most either of the two had. */
   tries: number
   sameTries: boolean
+  /** The IST day the report was made: "10 Dec 2026". */
+  measuredOn: string
 }
 
 export function landingResults(report: EvalResults = getStaticEvalResults()): LandingResults {
@@ -39,5 +42,6 @@ export function landingResults(report: EvalResults = getStaticEvalResults()): La
     recordings: recordingsWithCause(report),
     tries: Math.max(...tries),
     sameTries: tries[0] === tries[1],
+    measuredOn: formatIstDate(report.generated_at),
   }
 }

@@ -1,5 +1,5 @@
 /**
- * Evaluation reports for tests. The first is the one the app ships with; the others are made from it and are
+ * Evaluation reports for tests. The first is the real 10 Dec report; the others are made from it and are
  * invented. They live here, not in src/mocks, so no invented number can reach a screen.
  */
 import real from '../../../eval/reports/2026-12-10/results.json'

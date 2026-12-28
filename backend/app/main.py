@@ -15,6 +15,8 @@ from app.api import (
     alerts,
     audit,
     auth,
+    code,
+    code_fix,
     evaluation,
     evidence,
     health,
@@ -41,6 +43,8 @@ AREAS = (
     audit,
     evaluation,
     auth,
+    code,
+    code_fix,
     internal,
 )
 

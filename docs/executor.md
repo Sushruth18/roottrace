@@ -3,9 +3,16 @@
 Owner: SK. Code: `backend/executor/`. Identity: `roottrace-executor` ([rbac.md](rbac.md)).
 Hackathon prototype: it acts only on a person's approval.
 
-It does one thing: roll back a ShopLite Deployment in namespace `shop` to its previous
-ReplicaSet, like `kubectl rollout undo`. It is a library plus an operator CLI; it has no
-endpoint of its own. The RootTrace worker runs it in-process: see "Wiring (merged Dec 11)".
+It runs two actions in namespace `shop`:
+
+- `rollback_deployment`: roll a ShopLite Deployment back to its previous ReplicaSet, like
+  `kubectl rollout undo`;
+- `revert_configmap`: put back the earlier values of a service's ConfigMap, then restart
+  that service's Deployment. See "ConfigMap revert".
+
+Restart and scale on their own are refused. The executor is a library plus an operator CLI;
+it has no endpoint of its own. The RootTrace worker runs it in-process: see "Wiring (merged
+Dec 11)". The CLI's `dry-run` and `execute` examples below are for rollback.
 
 ```
 make executor-dry-run DEPLOY=payment          # server-side dry run, changes nothing
@@ -23,7 +30,7 @@ cd backend && uv run python -m executor execute --action-file /tmp/a.json --toke
 | `RT_EXECUTOR_KUBECONFIG` | Default `secrets/roottrace-executor.kubeconfig` (from the repo root). Token kubeconfigs only. Tokens last 24 h: `make rbac-tokens`. |
 | `RT_DATABASE_URL` | Where the audit records go. |
 
-## The action
+## The rollback action
 
 The executor takes an `actions` row as `app/actions` has it: the ORM object, the API's
 `ActionOut`, or a dict with the same fields. It reads six of them and ignores the rest.
@@ -49,8 +56,8 @@ The executor takes an `actions` row as `app/actions` has it: the ORM object, the
 ```
 
 - `id`: `actions.id`, a lower-case hyphenated UUID. It marks the rollback in the cluster.
-- `action_id`: the catalog entry, exactly `rollback_deployment`. Every other value is
-  refused with "type not allowed".
+- `action_id`: the catalog entry, `rollback_deployment` here or `revert_configmap` (below).
+  Every other value is refused with "type not allowed".
 - `params`: `{}`.
 - `dry_run_diff`: empty before the dry run, then `DryRunResult.ui_diff()` stored unchanged
   (it also has `from_revision`, `to_revision`, `replicas`, `changes`, `warnings`).
@@ -62,7 +69,8 @@ The executor takes an `actions` row as `app/actions` has it: the ORM object, the
 
 ## Approval token
 
-The executor has no crypto of its own. It uses MS's code:
+The executor has no crypto of its own. It uses MS's code (shown here for a rollback; a
+revert's hash covers its own `expected` block, see "ConfigMap revert"):
 
 - hash: `app.actions.hashing.compute_action_hash`, over MS's canonical payload: `id`,
   type `rollback_deployment`, namespace `shop`, kind `Deployment`, name (`target`), `params`
@@ -147,10 +155,11 @@ The action-id annotation stays on the template until something replaces it.
 
 | Code | When |
 |---|---|
-| `type_not_allowed` | anything but `rollback_deployment`: delete, scale, restart, ... |
+| `type_not_allowed` | anything but `rollback_deployment` or `revert_configmap`: delete, scale, restart, ... |
 | `malformed_action` | a missing or wrongly typed field; no proper `expected` block; a dry run of another Deployment |
-| `namespace_not_allowed`, `kind_not_allowed` | not `shop`, not a Deployment |
+| `namespace_not_allowed`, `kind_not_allowed` | not `shop`; not a Deployment (rollback) or a ConfigMap (revert) |
 | `deployment_not_allowed` | not a ShopLite service in `deploy/shop` (postgres is not one) |
+| `config_*` | a revert's change, values, target or live ConfigMap do not check out (see "ConfigMap revert") |
 | `scale_to_zero`, `params_not_allowed` | `params.replicas` 0 or a Deployment at 0; any params |
 | `status_not_allowed` | row status is cancelled, blocked, rejected or expired |
 | `key_missing` | no usable `RT_APPROVAL_HMAC_KEY` |
@@ -164,6 +173,49 @@ The action-id annotation stays on the template until something replaces it.
 | `kubernetes_error` | the API server refused or was unreachable (401: `make rbac-tokens`) |
 | `fence_unavailable` | the worker's fence could not be taken (not `Fenced`, e.g. database down): nothing was sent |
 | `fenced` | audit only: the fence raised `Fenced`, nothing was sent, and `Fenced` is re-raised to the worker |
+
+## ConfigMap revert
+
+`revert_configmap` works on `catalog-config`, `order-config`, `payment-config` and
+`inventory-config` only (`backend/app/actions/catalog.py`, `deploy/rbac/executor.yaml`).
+Code: `executor/configmap.py` and `app/actions/configmap.py`.
+
+**When it is offered.** The cause must have category `config_error` and cite exactly one
+ConfigMap change that the change watcher recorded. The old values come from that record,
+never from the model or the client. Only replaced values can be put back. It is refused when
+a key was deleted, when a value is missing, redacted or looks like a secret, or when the
+ConfigMap was recreated or changed since.
+
+**Dry run.** Reads the live ConfigMap and its Deployment, sends the change with
+`dryRun=All`, and shows each key with its current and restored value. The approval hash
+covers the ConfigMap's identity and resource version, the key changes and the Deployment's
+identity, generation and revision.
+
+**Execute.** Two PATCHes, each inside its own fence (`patch_sent_at`, then
+`restart_sent_at`): the ConfigMap values, then a restart of the Deployment. Between them the
+executor reads both again. If anything differs, or the restart is refused or does not roll
+out, the old values stay and the action is marked `failed` with `configmap_restored: true`,
+`restart_confirmed: false` and `needs_inspection`: a person has to look. A PATCH without an
+answer is not sent again; the worker reconciles by reading the cluster.
+
+**Verification** uses the same error, latency and alert conditions as a rollback. In place
+of the image check, the restored values and the restarted Deployment are checked.
+
+The API contract is in [configmap-action-api.md](configmap-action-api.md). Its tests use a
+fake cluster.
+
+**Live test (2026-12-27, INC-0034).** From the team's test notes; the repo holds no record
+of this run.
+
+- Fault: `PAYMENT_TIMEOUT_MS` changed from 1500 to 40 in `order-config`.
+- Diagnosis: order, config error, high confidence, `gemini-3.5-flash-lite`, 4 supporting
+  items, 0 against.
+- The dry run warned that order restarts. A person approved at 20:45:32 IST.
+- Verified at 20:47:27 IST: order and gateway healthy for 30 s, about 5 minutes after the
+  first alert.
+
+Limits: this was one run, and the restored value was not read back separately with
+`kubectl`.
 
 ## Audit
 
@@ -209,7 +261,7 @@ This bypasses the typed approval in the UI: use it to test the executor, not to 
 Check the diff first. "Previous" means the revision before this one, which after an
 experiment run can be the bad version.
 
-## Live test (Dec 7)
+## Live test (Dec 7, rollback only)
 
 On the kind cluster `kind-roottrace`, Deployment `shop/catalog` only, through the CLI, with
 the real signing key and the test signing helper. Times are UTC. Action id
@@ -269,7 +321,8 @@ repeat row 21 (`action.executed`, `replayed`). The test approver id is on rows 1
 
 ## Verification
 
-Code: `executor/verify.py` (logic), `executor/verify_job.py` (database and job glue). After a
+Code: `executor/verify.py` (logic), `executor/verify_job.py` (database and job glue). The pod
+and image condition below is the rollback's; see "ConfigMap revert" for the other. After a
 successful execute it looks for recovery. It only reads, with the **roottrace-reader**
 identity (`RT_K8S_KUBECONFIG`), Prometheus, and RootTrace's `alerts` table. The worker runs
 it as job `verify_action`: see "Wiring (merged Dec 11)".
@@ -380,7 +433,8 @@ MS's `feat/approval-contract` runs the executor in-process in the worker
 PATCH and nothing else (not the rollout wait), and leaves it cleanly when the PATCH got no
 answer, so `patch_sent_at` records that it may have landed. A replay (the action id is
 already in the cluster) never enters it. Without a fence (CLI) the same code runs under
-`nullcontext()`.
+`nullcontext()`. A ConfigMap revert has a second fence around its restart PATCH
+(`restart_sent_at`).
 
 **Does the reason still stand?** `app.actions.reason` runs at approve, at execute and last in
 the fence; the two checks on the cluster (the last two below) also run on the dry run's result.
@@ -394,7 +448,9 @@ It refuses when:
 - the incident is resolved;
 - the rollback would bring back a version that an earlier rollback took off the same service
   (below);
-- the target's pod template was changed after the investigation looked at it (below).
+- the target's pod template was changed after the investigation looked at it (below);
+- for a ConfigMap revert: the policy no longer allows it, the recorded change no longer
+  checks out, or the ConfigMap was changed by something else after the investigation.
 
 It locks the incident's hypotheses, its investigations and the incident `FOR SHARE`, in that
 order after the action row, and the fence keeps those locks until the PATCH is answered: a
@@ -486,9 +542,11 @@ action is open and the newest run after its own ended without a supported answer
 | raises `Fenced`, lease or status changed meanwhile | left as the newer owner set it |
 | raises anything else | `indeterminate`, code `execution_error`, reconcile queued; the job fails |
 
-`actions.result` is `result.to_dict()`. The execute job is never retried.
+`actions.result` is `result.to_dict()`. The execute job is never retried. A ConfigMap
+revert that stops half way is `failed`, with the two step results (see "ConfigMap revert").
 
-**Reconcile** (`reconcile_action_handler`): `app.actions.fencing.default_observe_action`
+**Reconcile** (`reconcile_action_handler`; the fields and rules below are for a rollback, and
+a revert is judged on both of its steps): `app.actions.fencing.default_observe_action`
 finds `executor.service.observe_action`, which builds an executor and calls
 `Executor.observe_action(row)`. It reads the Deployment and its ReplicaSets with the
 executor identity and returns MS's `Observation`:

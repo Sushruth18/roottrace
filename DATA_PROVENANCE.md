@@ -17,7 +17,7 @@ faults we injected on purpose.
 | Alerts | Our own Prometheus alert rules on 5xx rate and p95 latency per service (`deploy/observability/prometheus/rules/standard.yaml`; the demo uses shorter `for:` times, [docs/demo-profile.md](docs/demo-profile.md)) |
 | Kubernetes events, pods, ReplicaSets | The kind cluster's API for namespace `shop`, read as `roottrace-reader` ([docs/rbac.md](docs/rbac.md)) |
 | Changes (rollouts, ConfigMap edits) | The change watcher, which records them as they happen ([docs/change-watcher.md](docs/change-watcher.md)) |
-| Faults | We inject them with `chaos/inject.py` and the scenario files in `chaos/scenarios/`: a bad payment release (S7), a too-short payment timeout in order's ConfigMap (S6), network delay from payment to order through Chaos Mesh (S4), inventory failing to start (S1) and memory growth in order (S3). Control C1 has no fault; control C2 adds a harmless catalog release next to a real fault ([chaos/console/catalog.py](chaos/console/catalog.py) describes each one) |
+| Faults | We inject them with `chaos/inject.py` and the scenario files in `chaos/scenarios/`: a bad payment release (S7), a too-short payment timeout in order's ConfigMap (S6) or in order's Deployment environment (S8), network delay from payment to order through Chaos Mesh (S4), inventory failing to start (S1) and memory growth in order (S3). Control C1 has no fault; control C2 adds a harmless catalog release next to a real fault ([chaos/console/catalog.py](chaos/console/catalog.py) describes each one) |
 | Planted fake secrets | ShopLite logs a few fake credentials at start-up (`apps/shoplite/shoplite/startup_notices.py`). Copies of them, called canaries, are in `backend/app/ai/canaries.py`, so tests can prove they never reach Gemini |
 | UI mock data | Made up by us, in `frontend/src/mocks/` |
 
@@ -76,8 +76,8 @@ canaries only because it knows their values.
 One request per investigation, to the model named in `RT_MODEL_INVESTIGATE` (or one
 fallback request to `RT_MODEL_LIGHT`):
 
-- the system instruction, `backend/app/ai/prompts/investigate_v3.md` (the Dec 10 result was
-  made with `investigate_v1.md`);
+- the system instruction, `backend/app/ai/prompts/investigate_v4.md` (eval v2 was scored
+  with `investigate_v3.md`, the Dec 10 result with `investigate_v1.md`);
 - the evidence pack as JSON, after redaction: the incident window and alerts; evidence
   items with stable IDs (metric summaries, log templates with a few example lines, trace
   summaries, Kubernetes events, changes, request and error counts per release version);
@@ -91,5 +91,5 @@ approval key. No credential is sent on purpose, but see the known gap above.
 The evaluation's baseline (B1) sends the alert list and the redacted ERROR and CRITICAL
 log lines of a bundle ([docs/eval/b1-baseline.md](docs/eval/b1-baseline.md)).
 
-TODO: we used the Gemini API through Google AI Studio. Check which data-use terms applied
-to the key we used, and state them here.
+**Data-use terms.** We used the free tier of Google AI Studio. Google may use free-tier
+requests to improve its products. We therefore sent only our own synthetic, redacted data.

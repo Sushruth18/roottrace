@@ -11,7 +11,7 @@ everything runs on one machine.
 | API | `make rt-api` (127.0.0.1:8000) | `backend/app/main.py`, `backend/app/api/` | REST and server-sent events for the UI. Never writes to Kubernetes |
 | Worker | `make rt-worker` | `backend/app/workers/` | Job loop on Postgres (`SKIP LOCKED`): alert polling every 10 s, health checks, investigations, and the action jobs (dry run, execute, reconcile, verify) |
 | Change watcher | `make rt-watcher` | `backend/app/ingest/change_watcher.py` | Watches namespace `shop`; records rollouts, restarts, scales and ConfigMap edits in `change_events`, and Kubernetes problems (OOMKilled, CrashLoopBackOff, ...) as alerts |
-| Executor | inside the worker | `backend/executor/` | The only code that writes to Kubernetes: one rollback, with a valid approval |
+| Executor | inside the worker | `backend/executor/` | The only code that writes to Kubernetes: a rollback or a ConfigMap revert, with a valid approval |
 | UI | `cd frontend && npm run dev` (:5173) | `frontend/` | React app; proxies `/api` to the API |
 | Database | `make rt-db` (container `roottrace-pg`, 127.0.0.1:5434) | `backend/app/db/`, Alembic migrations | All state, the job queue and the audit log |
 
@@ -36,7 +36,7 @@ Prometheus alerts --poll--> alerts --group (5 min, 2 hops)--> incident
                                                                  |
                   person: confirm / correct / reject the cause; dry run; approve by typing the target
                                                                  |
-                  worker: executor rollback (HMAC token bound to the action hash) --> verify recovery
+              worker: executor rollback or ConfigMap revert (HMAC token bound to the action hash) --> verify recovery
 ```
 
 ### 1. Alerts and incidents
@@ -114,10 +114,12 @@ suggested action:
 2. `POST /api/actions/{id}/approve` with the typed target name: the API checks the policy
    (`backend/app/actions/policy.py`), recomputes the action hash and issues an HMAC-SHA256
    approval token bound to it. The token is stored on the row, never returned.
-3. `POST /api/actions/{id}/execute`: the worker takes the token, checks it again, checks that
-   the cluster still matches the dry run, and sends one PATCH inside a database fence.
+3. `POST /api/actions/{id}/execute`: the worker takes the token, checks it again and checks
+   that the cluster still matches the dry run. A rollback is one PATCH inside a database
+   fence. A ConfigMap revert is two PATCHes, each inside its own fence: the old values, then
+   a restart of the service.
 4. The worker then watches for recovery: 5xx below 1%, p95 below 0.8 s, no alert firing, and
-   the target's pods Ready, held for `RT_VERIFY_STABLE_S`. Only then does the cause become
+   the target's pods Ready (for a revert, also the old values still in place), held for `RT_VERIFY_STABLE_S`. Only then does the cause become
    `confirmed_by_remediation`.
 
 Details: [executor.md](executor.md), [rbac.md](rbac.md), [security.md](security.md).
@@ -145,15 +147,15 @@ raw-log baseline on frozen bundles. `eval/score.py`, the only code that reads
 - **One user.** There is no login. `get_current_user()` (`backend/app/api/deps.py`) returns
   the seeded `dev-approver`, so everyone is the same dev user, and roles are not enforced
   between people.
-- **One working fix.** The policy allows only `rollback_deployment`. Restart, scale and
-  ConfigMap revert are in the catalog (`backend/app/actions/catalog.py`) but refused, so only
-  a bad release can be fixed from Hypocenter.
-- **One attempt per test.** The evaluation answered each bundle once (k = 1).
+- **Two fixes.** The policy allows `rollback_deployment` and `revert_configmap`. Restart
+  and scale are in the catalog (`backend/app/actions/catalog.py`) but refused.
+- **Small evaluations.** Eval v1 answered each bundle once, eval v2 twice
+  ([evaluation.md](evaluation.md)).
 - **Audit chain has no key.** The hash chain is not signed with a secret. Someone with full
   database access can change rows and rebuild every hash, and verification will pass.
 - **Whole-minute metrics.** Metric series and error counts stop at the window's last whole
   minute, so in a live investigation errors from the last seconds can show in the logs but not
   yet in the metrics.
 - **Single machine.** One API, one worker, one database. The Gemini circuit breaker lives in
-  the worker, so on 2026-12-10 `/api/health` in the API process always reported it as closed
-  ([eval/r3-2026-12-10.md](eval/r3-2026-12-10.md)).
+  the worker; `/api/health` shows the state the worker last reported, or "unknown" without a
+  recent report.

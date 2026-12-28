@@ -63,6 +63,8 @@ make shoplite-load  # Locust against the gateway (DURATION=60, HOST=http://local
 make shop-up        # build+load images, deploy ShopLite (ns shop) and Locust (ns loadgen) to kind; idempotent
 make shop-down      # remove workloads, keep DB data and Secret; PURGE=1 removes those too; namespaces stay
 make shop-status    # pods with image, commit annotation, restarts
+scripts/release_from_shop_repo.sh <service> <tag>   # release from a ../shoplite tag (--build-only: build + load)
+scripts/setup_discounts.sh   # product discounts before the S9 demo; safe to rerun (resets them)
 make loadgen-stop   # scale the load generator to 0 (loadgen-start: back to 1)
 uv run chaos/inject.py run --scenario S7 --target payment --baseline 3m --observe 5m --recover 2m
 uv run chaos/inject.py run --scenario S6 --target order --baseline 3m --observe 5m --recover 2m

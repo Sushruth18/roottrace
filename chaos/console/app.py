@@ -6,7 +6,7 @@ GET  /api/status               per-service health, loadgen, alerts, active fault
 GET  /api/series?service=x     last 10 min of rps / 5xx ratio / p95 (15 s step); all without x
 GET  /api/events               last 30 events and the demo timeline
 GET  /api/faults               the buttons
-POST /api/faults/{id}/inject   S7, S4, S1, S3, S6, catalog-rollout ({"params": {...}} optional)
+POST /api/faults/{id}/inject   S7, S9, S4, S1, S3, S6, S8, catalog-rollout ({"params": {...}} optional)
 POST /api/faults/clear         the active fault ({"id": "catalog-rollout"}: undo the rollout)
 POST /api/baseline/check       what differs from deploy/shop and no-fault
 POST /api/baseline/restore     put those back (only after a check)

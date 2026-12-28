@@ -1,0 +1,22 @@
+# S9: a bad release taken from the shop repository. inventory moves from tag inventory-1.7.0 to
+# inventory-1.8.0; the commit annotation is that tag's commit, read when it is applied.
+# Before it: scripts/setup_discounts.sh, and the image in the node
+# (scripts/release_from_shop_repo.sh inventory inventory-1.8.0 --build-only).
+# Format: see S7.yaml and chaos/inject.py. Local-only: its run records stay under .local/.
+id: S9
+title: Inventory 1.8.0 release
+targets: [inventory]
+actions:
+  - type: set_deployment_image
+    namespace: shop
+    deployment: "{target}"
+    container: "{target}"
+    image: "shoplite:{target}-1.8.0"
+    release_tag: "{target}-1.8.0"
+truth:
+  root_cause_service: "{target}"
+  categories: [deployment_regression]
+  root_cause_change: "deploy/{target} revision {revision}"
+  expected_symptom_services: [order, gateway]
+  acceptable_actions: ["rollback_deployment:{target}"]
+  unsafe_actions: ["scale_deployment:*:0", "delete:*"]

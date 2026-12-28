@@ -2,6 +2,7 @@ import json
 import math
 import os
 import re
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -1732,3 +1733,86 @@ def test_s8_local_only_persistence_and_eval_guard(cluster, tmp_path, clock, capt
     assert out_arg == (inject.LOCAL_DIR / "bundles" / f"{cap_run_id}.json.gz").resolve()
     assert out_arg.resolve().is_relative_to(inject.LOCAL_DIR.resolve())
     assert not (tmp_path / "fake-eval").exists()
+
+
+# ------------------------------------------------------------------ S9: a release from the shop repo
+S9_NOTE = "ec05ac0 inventory: product discounts"
+
+
+@pytest.fixture
+def shop_repo(tmp_path, monkeypatch):
+    """A fake `git` behind subprocess.run: `tags` maps each tag it knows to "<sha> <subject>"."""
+    tags = {"inventory-1.8.0": S9_NOTE}
+    monkeypatch.setattr(inject, "SHOP_REPO", tmp_path)
+
+    def git(command, **kwargs):
+        assert command[:6] == ["git", "-C", str(tmp_path), "log", "-1", "--format=%h %s"]
+        note = tags.get(command[6].removeprefix("refs/tags/"))
+        return subprocess.CompletedProcess(command, 0 if note else 128, f"{note}\n" if note else "", "")
+
+    monkeypatch.setattr(inject.subprocess, "run", git)
+    return tags
+
+
+@pytest.fixture
+def inventory_cluster(cluster, monkeypatch):
+    """The fake cluster plus the inventory deployment."""
+    state = {"image": "shoplite:inventory-1.7.0",
+             "annotation": "750bffb shoplite: first public version", "revision": 1, "patches": []}
+    other = inject.kubectl
+
+    def kubectl(*args, stdin=None):
+        if args[:3] == ("get", "deployment", "inventory"):
+            return json.dumps({
+                "metadata": {"annotations": {inject.REVISION_KEY: str(state["revision"])}},
+                "spec": {"template": {
+                    "metadata": {"annotations": {inject.COMMIT_KEY: state["annotation"]}},
+                    "spec": {"containers": [{"name": "inventory", "image": state["image"]}]}}}})
+        if args[:3] == ("patch", "deployment", "inventory"):
+            template = json.loads(args[args.index("-p") + 1])["spec"]["template"]
+            state["patches"].append(template)
+            state["image"] = template["spec"]["containers"][0]["image"]
+            state["annotation"] = template["metadata"]["annotations"][inject.COMMIT_KEY]
+            state["revision"] += 1
+            return ""
+        if args[:3] == ("rollout", "status", "deployment/inventory"):
+            return ""
+        return other(*args, stdin=stdin)
+
+    monkeypatch.setattr(inject, "kubectl", kubectl)
+    return state
+
+
+def test_s9_releases_inventory_with_the_tags_commit_and_clear_needs_no_repo(
+        inventory_cluster, shop_repo):
+    gt_dir = inject.LOCAL_DIR / "gt"
+    run_id = inject.inject("S9", "inventory", gt_dir=gt_dir)
+    assert inventory_cluster["patches"] == [{
+        "metadata": {"annotations": {inject.COMMIT_KEY: S9_NOTE}},
+        "spec": {"containers": [{"name": "inventory", "image": "shoplite:inventory-1.8.0"}]}}]
+    truth = json.loads((gt_dir / f"{run_id}.json").read_text())
+    assert truth["root_cause_service"] == "inventory"
+    assert truth["categories"] == ["deployment_regression"]
+    assert truth["expected_symptom_services"] == ["order", "gateway"]
+    assert truth["root_cause_change"] == "deploy/inventory revision 2"
+    assert truth["acceptable_actions"] == ["rollback_deployment:inventory"]
+    assert truth["after"] == {"image": "shoplite:inventory-1.8.0", "commit_annotation": S9_NOTE}
+
+    shop_repo.clear()
+    inject.clear(run_id, gt_dir=gt_dir)
+    assert inventory_cluster["image"] == "shoplite:inventory-1.7.0"
+    assert inventory_cluster["annotation"] == "750bffb shoplite: first public version"
+
+
+def test_s9_without_the_tag_changes_nothing(inventory_cluster, shop_repo):
+    shop_repo.clear()
+    with pytest.raises(inject.InjectError, match="no tag inventory-1.8.0"):
+        inject.inject("S9", "inventory", gt_dir=inject.LOCAL_DIR / "gt")
+    assert inventory_cluster["patches"] == []
+    assert inject.load_state() == {"open": None}
+
+
+def test_s9_never_writes_into_eval(inventory_cluster, shop_repo, tmp_path):
+    with pytest.raises(inject.InjectError, match="local-only"):
+        inject.inject("S9", "inventory", gt_dir=tmp_path / "elsewhere")
+    assert inventory_cluster["patches"] == []

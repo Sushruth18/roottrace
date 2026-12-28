@@ -7,6 +7,7 @@ are the handlers in `inject.py` (`ACTIONS`). Details: the docstrings of `inject.
 | Scenario | Target | What changes | Ground truth |
 |---|---|---|---|
 | S7 | payment | image 1.5.0 + commit annotation (rollout) | payment / deployment_regression |
+| S9 | inventory | image 1.7.0 -> 1.8.0 + the tag's commit from `../shoplite` (rollout); local-only | inventory / deployment_regression |
 | S6 | order | ConfigMap `PAYMENT_TIMEOUT_MS`, restart | order / config_error |
 | S4 | payment | Chaos Mesh NetworkChaos: payment -> order delayed | payment / network_latency |
 | S1 | inventory | admin call: process exits, start-up fails until `hold_s` (CrashLoopBackOff) | inventory / pod_failure |
@@ -29,7 +30,7 @@ Tests (no cluster): `cd chaos && uv run --no-project --with pytest --with pyyaml
 ## Console (`console/`)
 
 `make console` serves a page on http://127.0.0.1:8090 for the live demo: health per service,
-buttons for S7, S4, S1, S3, S6 and the catalog rollout (C2's first step), and a timeline
+buttons for S7, S9, S4, S1, S3, S6 and the catalog rollout (C2's first step), and a timeline
 (injected -> first alert -> RootTrace incident). Each button runs `inject.inject()` as a dev
 run without `--capture` (ground truth in `.local/console/runs/`, run IDs `r-YYYYMMDD-9NN`,
 never `eval/`); Clear runs `inject.clear()`. One fault at a time, shared with this command

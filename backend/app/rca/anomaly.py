@@ -163,6 +163,35 @@ def event_onset(
 _NO_BASELINE = ("series_starts_in_window", "insufficient_baseline", "missing")
 
 
+def _refine(events: list[ErrorEvent], service: str, metric: datetime):
+    """The service's event onset around a metric onset, or None."""
+    return event_onset(
+        events,
+        service,
+        metric - config.REFINE_BEFORE,
+        metric + config.REFINE_AFTER,
+    )
+
+
+def _error_onset(
+    results: Sequence[OnsetResult],
+    events: list[ErrorEvent],
+    service: str,
+    window_start: datetime,
+) -> datetime | None:
+    """The onset of errors alone, by service_onset's rules applied to the error
+    signal."""
+    errors = [r for r in results if r.signal == "error_ratio_5xx"]
+    metric = min((r.onset_ts for r in errors if r.status == "ok"), default=None)
+    if metric is not None:
+        ev = _refine(events, service, metric)
+        return metric if ev is None else ev.at
+    if errors and not any(r.status in _NO_BASELINE for r in errors):
+        return None
+    ev = event_onset(events, service, start=floor_minute(window_start))
+    return None if ev is None else ev.at
+
+
 def service_onset(
     service: str,
     signals: Iterable[SignalInput],
@@ -199,12 +228,7 @@ def service_onset(
     onset_ts = metric
     source = "metric" if metric is not None else None
     if metric is not None:
-        ev = event_onset(
-            events,
-            service,
-            metric - config.REFINE_BEFORE,
-            metric + config.REFINE_AFTER,
-        )
+        ev = _refine(events, service, metric)
         if ev is not None:
             onset_ts, source = ev.at, ev.source
     elif not results or any(r.status in _NO_BASELINE for r in results):
@@ -217,6 +241,7 @@ def service_onset(
         onset_ts=onset_ts,
         onset_source=source,
         metric_onset_ts=metric,
+        error_onset_ts=_error_onset(results, events, service, window_start),
         strength_a=strength,
         missing_data=missing,
         signals=results,

@@ -157,7 +157,7 @@ remediation state, and executes nothing.
 |---|---|---|
 | V1 | Every ID is in the pack (exact match) | Dropped, counted once in `hallucinated_dropped`, removed from free text as `[removed ID]` |
 | V2 | The claim type fits the category (table below) | Unsupported |
-| V3 | Cause onset <= symptom onset + 60 s. A restart, back-off or OOMKilled event gives no cause onset: Kubernetes reports it after the failure | Contradiction, Unsupported |
+| V3 | Cause onset <= symptom onset + 60 s (which symptom onset: see Choices). A restart, back-off or OOMKilled event gives no cause onset: Kubernetes reports it after the failure | Contradiction, Unsupported |
 | V4 | The service has an anomaly of its own: A > 0.3 (z > 3), O > 0, self-time rose or K; for `network_latency` also the client-server gap, by the same test as V2. "Self-time rose" is on means, as in rca's T | Contradiction, Unsupported |
 | V5 | `deployment_regression` with both versions: new error share >= 2x old (or old <= 0.5% and new above it) | Contradiction, Unsupported. On success the V item is added as support |
 | V6 | Rank-1 action: in the catalog, targets the suspected service, passes policy | Action blocked; status unchanged. An unsupported answer and `no_clear_fault` carry no action at all |
@@ -205,6 +205,13 @@ boundaries.
   it can be up to 120 s before the scoring start, where rca refines a metric onset to
   the error burst behind it. It has no evidence ID, so a V3 contradiction cites the
   cause item only; its reason gives both times.
+- V3 only, for a `deployment_regression` that passes V5: the symptom onset is the
+  earliest onset of the signal kind that alerted, among the same symptom services.
+  `HighErrorRate`: rca's `error_onset_ts`. `LatencyP95High`: the `latency_p95` metric
+  onset. Both alerts: the earlier. Platform alerts (`ProbeFailing`, `OOMKilled`,
+  `CrashLoopBackOff`) are ignored. With any other alert, only platform alerts, or no
+  onset for an alerted kind, the onset above is used. V5 itself always uses the onset
+  above, so after an early anomaly it needs rca's version split to name the new one.
 - V5 versions come from the pack's version split, else rca's. "New" is the last rollout
   before the symptoms (so a later rollback is not new), else rca's. Under 5 requests on
   a side: not applicable.
@@ -246,6 +253,10 @@ medium 0.45-0.70, high above 0.70.
 
 ## Decision log
 
+- V3 by alert kind, only for a release that passes V5, Dec 28; seen on INC-0041, where
+  a p95 step 10 min before a release outdated its errors. Accepted: a release that
+  passes V5 is no longer rejected for an earlier anomaly of another kind. Threshold and
+  weights unchanged. The published evaluation was judged by the earlier rule.
 - V3/V5 onsets from rca.onsets, Dec 7; bug seen on dev run r-20261205-004 (INC-0007);
   thresholds and weights unchanged.
 

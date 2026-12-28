@@ -79,6 +79,12 @@ _FAILURE_EVENT = re.compile(
 SATURATION_Z: Final = rca_config.Z_THRESHOLD  # a resource metric rose abnormally
 ANOMALY_A: Final = rca_config.Z_THRESHOLD / rca_config.A_CAP  # V4: A above this
 SYMPTOM_SLACK: Final = timedelta(seconds=60)  # V3
+# V3, a release that passes V5: the signal kind each alert is about. Platform alerts
+# name none. Any other alert could be about anything.
+ALERT_KINDS: Final = MappingProxyType(
+    {"HighErrorRate": "error", "LatencyP95High": "latency"}
+)
+PLATFORM_ALERTS: Final = frozenset({"ProbeFailing", "OOMKilled", "CrashLoopBackOff"})
 VERSION_ERROR_ZERO: Final = rca_config.EPS["error_ratio_5xx"]  # V5: "about 0"
 VERSION_ERROR_FACTOR: Final = 2.0  # V5
 VERSION_MIN_REQUESTS: Final = rca_config.MIN_VERSION_SPANS  # V5, per side
@@ -547,18 +553,57 @@ def _symptom_onset(
     return min(alerts, default=None)
 
 
+def _alert_kinds(pack: Mapping[str, Any]) -> list[str]:
+    """The signal kinds the incident's alerts are about; [] when that cannot be told."""
+    names = {a.get("name") for a in pack.get("incident", {}).get("alerts", [])}
+    names -= PLATFORM_ALERTS
+    if not names <= ALERT_KINDS.keys():
+        return []
+    return sorted(ALERT_KINDS[n] for n in names)
+
+
+def _kind_onsets(rca: RcaResult, symptoms: frozenset[str], kind: str) -> list[datetime]:
+    """The onsets of one signal kind among the symptom services."""
+    rows = [o for o in rca.onsets if o.service in symptoms]
+    if kind == "error":
+        return [o.error_onset_ts for o in rows if o.error_onset_ts is not None]
+    return [
+        s.onset_ts
+        for o in rows
+        for s in o.signals
+        if s.signal == "latency_p95" and s.onset_ts is not None
+    ]
+
+
+def _alerted_onset(
+    pack: Mapping[str, Any], rca: RcaResult, symptoms: frozenset[str]
+) -> tuple[datetime, str] | None:
+    """(earliest onset of the alerted signal kinds, their names). None unless every
+    alerted kind has one, so that missing data never loosens V3."""
+    kinds = _alert_kinds(pack)
+    found = [_kind_onsets(rca, symptoms, kind) for kind in kinds]
+    if not kinds or not all(found):
+        return None
+    return min(min(times) for times in found), " and ".join(kinds)
+
+
 def _clock(t: datetime) -> str:
     return t.strftime("%H:%M:%SZ")
 
 
 def _check_v3(
-    own: Iterable[Item], symptom: datetime | None, since: datetime
+    own: Iterable[Item],
+    symptom: datetime | None,
+    since: datetime,
+    kinds: str | None = None,
 ) -> tuple[RuleResult, Contradiction | None]:
     cause = _earliest(own, since)
     if cause is None or symptom is None:
         which = "cause" if cause is None else "symptom"
         return RuleResult("V3", None, f"{which} onset unknown"), None
     detail = f"cause onset {_clock(cause[0])}, symptom onset {_clock(symptom)}"
+    if kinds is not None:
+        detail += f" ({kinds} onsets)"
     if cause[0] <= symptom + SYMPTOM_SLACK:
         return RuleResult("V3", True, detail), None
     reason = f"the cause starts more than 60 s after the symptoms: {detail}"
@@ -858,16 +903,18 @@ def _verify_hypothesis(
     v3 = RuleResult("V3", None, f"not applicable to {category}")
     v4 = RuleResult("V4", None, f"not applicable to {category}")
     v5 = RuleResult("V5", None, "deployment regressions only")
-    found: list[Contradiction | None] = []
+    c3 = c4 = c5 = None
     split_item = None
-    if category not in _UNJUDGED:
-        v3, c3 = _check_v3(own, symptom, since)
-        v4, c4 = _check_v4(service, category, pack, rca)
-        found += [c3, c4]
     if category == "deployment_regression":
         v5, split_item, c5 = _check_v5(service, pack, rca, symptom)
-        found.append(c5)
-    contradictions = [c for c in found if c is not None]
+    if category not in _UNJUDGED:
+        # A release whose errors sit on the new version is timed against the signals
+        # that alerted: something else moving earlier does not rule it out.
+        alerted = _alerted_onset(pack, rca, symptoms - {service}) if v5.passed else None
+        onset, kinds = alerted or (symptom, None)
+        v3, c3 = _check_v3(own, onset, since, kinds)
+        v4, c4 = _check_v4(service, category, pack, rca)
+    contradictions = [c for c in (c3, c4, c5) if c is not None]
 
     citations: dict[tuple[str, str], CheckedCitation] = {}
 

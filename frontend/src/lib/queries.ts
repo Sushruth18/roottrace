@@ -9,6 +9,9 @@ import {
   dryRunAction,
   executeAction,
   getChallenge,
+  getCode,
+  getCodeFix,
+  writeCodeFix,
   getSecondOpinion,
   getEvalResults,
   getIncident,
@@ -45,6 +48,8 @@ import type {
 export const queryKeys = {
   incidents: (status?: IncidentStatus) => ['incidents', status ?? 'all'] as const,
   incident: (id: string) => ['incident', id] as const,
+  code: (id: string) => ['code', id] as const,
+  codeFix: (id: string) => ['code-fix', id] as const,
   investigation: (id: string) => ['investigation', id] as const,
   investigations: (incidentId: string) => ['investigations', incidentId] as const,
   // Evidence IDs are unique ONLY per investigation; investigationId must be in the key.
@@ -440,4 +445,26 @@ export function useEvalResults() {
     queryKey: queryKeys.evaluation(),
     queryFn: () => getEvalResults(),
   })
+}
+
+export function useCodeReview(id: string) {
+  const client = useQueryClient()
+  const code = useQuery({ queryKey: queryKeys.code(id), queryFn: () => getCode(id), enabled: !!id, retry: false })
+  const refresh = () => client.invalidateQueries({ queryKey: queryKeys.codeFix(id), exact: true })
+  const fix = useQuery({
+    queryKey: queryKeys.codeFix(id),
+    queryFn: () => getCodeFix(id),
+    // The reader can ship before the fix route. Keep its error until an explicit retry.
+    retryOnMount: false,
+    refetchOnReconnect: (query) => query.state.status !== 'error',
+    enabled: !!id,
+    retry: false,
+    refetchInterval: (q) => (q.state.data?.status === 'testing' ? 2000 : false),
+  })
+  const write = useMutation({
+    mutationFn: (args: Parameters<typeof writeCodeFix>) => writeCodeFix(...args),
+    retry: false,
+    onSuccess: (_, [origin]) => client.invalidateQueries({ queryKey: queryKeys.codeFix(origin), exact: true }),
+  })
+  return { code, fix, write, refresh }
 }

@@ -4,6 +4,7 @@ import type { UseQueryResult } from '@tanstack/react-query'
 import { Link, useParams, useSearchParams } from 'react-router'
 
 import { ActionsTab } from '@/components/actions/ActionsTab'
+import { CodeFixTab } from '@/components/incident/CodeFixTab'
 import { EvidenceDrawer } from '@/components/evidence/EvidenceDrawer'
 import { DiagnosisTab } from '@/components/incident/DiagnosisTab'
 import { IncidentHeader } from '@/components/incident/IncidentHeader'
@@ -45,6 +46,7 @@ const TAB_LABELS: Record<WorkspaceTab, string> = {
   signals: 'Signals',
   timeline: 'Timeline',
   actions: 'Actions',
+  'code-fix': 'Code Fix',
 }
 
 /** The column of the tabs that are one band. */
@@ -228,6 +230,7 @@ function Workspace() {
     signals: 'paper',
     timeline: 'paper',
     actions: topAction ? actionBand(topAction) : 'paper',
+    'code-fix': 'paper',
   }
   // A verified fix stands on the header's own colour, so a ground line parts the two and the tab joins that.
   const onGround = firstBand[tab] === 'sky'
@@ -274,7 +277,7 @@ function Workspace() {
                     value={t}
                     data-band={t === tab && !onGround ? firstBand[t] : undefined}
                     className={cn(
-                      'h-auto flex-none rounded-t-chip rounded-b-none px-5.5 py-3.25 text-[17px] leading-normal font-bold text-ink not-data-active:hover:bg-current/10 hover:text-ink dark:hover:text-ink max-[901px]:px-2.75 max-[901px]:py-3 max-[901px]:text-[15px]',
+                      'after:hidden h-auto flex-none rounded-t-chip rounded-b-none px-5.5 py-3.25 text-[17px] leading-normal font-bold text-ink not-data-active:hover:bg-current/10 hover:text-ink dark:hover:text-ink max-[901px]:px-2.75 max-[901px]:py-3 max-[901px]:text-[15px]',
                       onGround
                         ? 'data-active:bg-edge data-active:text-on-layer dark:data-active:text-on-layer'
                         : 'data-active:bg-(--band) data-active:text-(--on-band) dark:data-active:text-(--on-band)',
@@ -372,6 +375,13 @@ function Workspace() {
               freshFixes={freshFixes}
               runInProgress={runIsActive(run)}
             />
+          </TabsContent>
+          <TabsContent value="code-fix" className="flex min-w-0 flex-col text-base">
+            <Band tone="paper" className="min-w-0 flex-1">
+              <StreetColumn className={TAB_COLUMN}>
+                <CodeFixTab investigationId={latestInvestigationId} evidence={evidenceQuery.data ?? []} onSelectEvidence={handleSelectEvidence} />
+              </StreetColumn>
+            </Band>
           </TabsContent>
         </Tabs>
 

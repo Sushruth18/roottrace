@@ -1,3 +1,4 @@
+import { demoIncident, demoRun, sampleLog } from './codefix'
 import { ApiError } from '@/lib/apiError'
 import {
   ensureFirstMockRun,
@@ -100,6 +101,7 @@ const evidenceByKey = new Map<string, EvidenceItem>(
     s7EvidenceItems.map((item) => [`${inv.id}:${item.id}`, { ...item, investigation_id: inv.id }] as const),
   ),
 )
+evidenceByKey.set(`${demoRun.id}:${demoRun.evidence_ids[0]}`, sampleLog(demoRun.id))
 let actionsState: ActionRecord[] = reasons.actions
 /**
  * The seed log ends with the first investigation's own record (investigation.started to action.proposed).
@@ -272,6 +274,7 @@ function incidentStatus(incident: IncidentSummary, latest: Investigation | null)
 }
 
 export async function mockGetIncident(id: string): Promise<IncidentDetail> {
+  if (id === demoRun.incident_id) return demoIncident
   catchUp()
   const incident = incidentsState.find((inc) => inc.id === id)
   if (!incident) {
@@ -312,6 +315,7 @@ export async function mockGetIncident(id: string): Promise<IncidentDetail> {
 
 /** Every investigation of an incident, newest first, as GET /incidents/{id}/investigations lists them. */
 export async function mockListInvestigations(incidentId: string): Promise<InvestigationSummary[]> {
+  if (incidentId === demoRun.incident_id) return [demoIncident.latest_investigation!]
   if (!incidentsState.some((inc) => inc.id === incidentId)) {
     throw new Error(`Incident ${incidentId} not found`)
   }
@@ -332,6 +336,7 @@ export async function mockListInvestigations(incidentId: string): Promise<Invest
 }
 
 export async function mockGetInvestigation(id: string): Promise<Investigation> {
+  if (id === demoRun.id) return demoRun
   const inv = investigationsById.get(id)
   if (!inv) {
     throw new Error(`Investigation ${id} not found`)
@@ -492,6 +497,7 @@ export async function mockGetStats(): Promise<InboxStats> {
 export async function mockRerunInvestigation(
   incidentId: string,
 ): Promise<StartInvestigationResponse> {
+  if (incidentId === demoRun.incident_id) throw new Error('This sample has a single recorded investigation.')
   const incident = incidentsState.find((inc) => inc.id === incidentId)
   if (!incident) {
     throw new Error(`Incident ${incidentId} not found`)
@@ -612,6 +618,9 @@ const VERDICT_TO_STATUS: Record<ReviewVerdict, HypothesisStatus> = {
 }
 
 export async function mockGetTopology(incidentId: string): Promise<IncidentTopology> {
+  if (incidentId === demoRun.incident_id) {
+    return { nodes: [{ service: 'inventory', anomaly: 'warning', role: 'unknown' }], edges: [] }
+  }
   const incident = incidentsState.find((inc) => inc.id === incidentId)
   if (!incident) {
     throw new Error(`Incident ${incidentId} not found`)

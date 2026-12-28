@@ -14,10 +14,10 @@ import { IncidentWorkspacePage } from '@/pages/IncidentWorkspacePage'
 // The whole incident page, several clicks: on a busy machine that can pass vitest's 5 seconds.
 vi.setConfig({ testTimeout: 30_000 })
 
-function setup() {
+function setup(incidentId: string = s7IncidentId, search = "") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   const router = createMemoryRouter([{ path: '/incidents/:id', element: <IncidentWorkspacePage /> }], {
-    initialEntries: [`/incidents/${s7IncidentId}`],
+    initialEntries: [`/incidents/${incidentId}${search}`],
   })
   const pushes: string[] = []
   router.subscribe((state) => {
@@ -69,4 +69,36 @@ describe('workspace tabs in the history', () => {
     await screen.findByRole('tab', { name: 'Actions', selected: true })
     expect(pushes).toEqual(['?tab=actions', '?tab=actions'])
   })
+})
+
+it('opens Code Fix once and returns focus after inspecting the isolated log', async () => {
+  const { user, router, pushes } = setup('INC-9001')
+  await user.click(await screen.findByRole('tab', { name: 'Code Fix' }))
+  expect(pushes).toEqual(['?tab=code-fix'])
+  const chip = await screen.findByRole('button', { name: /E-L-901/ })
+  chip.focus()
+  await user.keyboard('{Enter}')
+  expect(router.state.location.search).toContain('ev=E-L-901')
+  expect((await screen.findByRole('complementary', { name: 'Evidence detail' })).textContent).toContain('TypeError')
+  await user.keyboard('{Escape}')
+  expect(document.activeElement).toBe(chip)
+  expect(router.state.location.search).toBe('?tab=code-fix')
+  await router.navigate(-1)
+  await screen.findByRole('tab', { name: 'Diagnosis', selected: true })
+})
+
+it('opens the dedicated demo directly and renders one complete comparison', async () => {
+  const { user } = setup('INC-9001', '?tab=code-fix')
+  await user.click(await screen.findByRole('button', { name: 'Draft a fix' }))
+  await screen.findByText('Awaiting human approval.')
+  expect(screen.getAllByRole('heading', {name: 'Proof'})).toHaveLength(1)
+  expect(screen.getByText('ec05ac0')).toBeTruthy()
+  expect(screen.getByText(/discount_percent or 0/).textContent).toBe('    return price_cents - price_cents * (discount_percent or 0) // 100')
+})
+
+it('does not offer the inventory workflow on an unrelated investigation', async () => {
+  setup(s7IncidentId, '?tab=code-fix')
+  await screen.findByText('Code unavailable')
+  expect(screen.queryByLabelText('Sample state')).toBeNull()
+  expect(screen.queryByText('Draft a fix')).toBeNull()
 })

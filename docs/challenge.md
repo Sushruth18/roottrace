@@ -199,7 +199,7 @@ confidence and no action, and a disagreement blocks nothing. Code: `app/challeng
 | `disagrees` | at least one rival fits the stored evidence better than the AI's answer |
 | `agrees` | rivals could be compared and none fits better; some may fit equally well |
 | `cannot_compare` | the AI's answer is `unknown`, or no rival could be compared |
-| `no_ai_answer` | degraded or failed investigation: a suspect is named only if exactly one is on top with a score of at least 3 |
+| `no_ai_answer` | a degraded investigation, or a failed one that stored no answer: a suspect is named only if exactly one is on top with a score of at least 3 |
 
 `rivals` holds the best comparable rival, or all that tie for best; `compared` and `equal` count the
 rivals. 404 for an unknown investigation, 409 while it runs. Replay numbers:

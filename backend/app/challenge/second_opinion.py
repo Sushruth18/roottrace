@@ -118,6 +118,7 @@ def second_opinion_of_investigation(
     if investigation.status not in TERMINAL_INVESTIGATION_STATUSES:
         raise UnfinishedInvestigationError(investigation.status)
     answer = None
-    if investigation.status == "done" and top is not None:
+    # A failed run can hold an answer: it is stored before the run is marked done.
+    if investigation.status != "degraded" and top is not None:
         answer = (top.service, top.category)
     return second_opinion(str(investigation_id), answer, evidence)

@@ -182,6 +182,19 @@ def test_route_without_an_ai_answer(client, sessions, status):  # noqa: F811
     assert got.json()["status"] == "no_ai_answer"
 
 
+def test_route_compares_an_answer_stored_before_the_run_failed(client, sessions):  # noqa: F811
+    """The answer is committed before the run is marked done: a failure in between
+    leaves a failed run whose answer the page still shows."""
+    inv = store(
+        sessions,
+        answer=("payment", "cpu_saturation"),
+        status="failed",
+        items=ITEMS,
+        coverage=COVERAGE,
+    )
+    assert get(client, inv).json()["status"] == "disagrees"
+
+
 @pytest.mark.parametrize(
     "status", ["queued", "collecting", "scoring", "gemini", "verifying"]
 )

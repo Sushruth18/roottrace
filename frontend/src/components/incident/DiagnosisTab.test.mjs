@@ -46,11 +46,11 @@ test('degraded banner displays trimmed degraded_reason when provided', () => {
   })
   assert.ok(html.includes('role="alert"'))
   assert.ok(html.includes('Gemini rate limit (429) — using scorer fallback.'))
-  assert.ok(!html.includes('Gemini unavailable — ranking below is rule-based only.'))
+  assert.ok(!html.includes('Gemini unavailable. This run has no AI answer.'))
 })
 
 test('degraded banner falls back to default message when degraded_reason is null, undefined, or empty', () => {
-  const fallbackText = 'Gemini unavailable — ranking below is rule-based only.'
+  const fallbackText = 'Gemini unavailable. This run has no AI answer.'
   for (const degraded_reason of [null, undefined, '   ']) {
     const html = renderDiagnosis({
       status: 'degraded',

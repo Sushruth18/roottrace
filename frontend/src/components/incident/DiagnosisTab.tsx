@@ -13,13 +13,14 @@ import { LazyServiceMap } from '@/components/incident/LazyServiceMap'
 import { StormTile } from '@/components/incident/StormTile'
 import { Part } from '@/components/incident/Part'
 import { Proof } from '@/components/incident/Proof'
+import { SecondOpinionLine } from '@/components/incident/SecondOpinionLine'
 import { UncertaintyPanel } from '@/components/incident/UncertaintyPanel'
 import { InvestigatingTile, RunEndedTile } from '@/components/incident/InvestigatingTile'
 import { LoadFailed } from '@/components/layout/Section'
 import { Band, StreetColumn } from '@/components/street/Band'
 import { Button } from '@/components/ui/button'
 import { useAiTimes } from '@/lib/aiTextTimes'
-import { canChallenge, readForm, writeForm } from '@/lib/challenge'
+import { canChallenge, readForm, writeForm, type ChallengeForm } from '@/lib/challenge'
 import { useDraft } from '@/lib/drafts'
 import { groundOf, isHealed } from '@/lib/ground'
 import { EMPTY_RUN, type RunState } from '@/lib/investigationRun'
@@ -39,7 +40,7 @@ import type {
   Service,
 } from '@/types/api'
 
-const DEFAULT_DEGRADED_BANNER = 'Gemini unavailable — ranking below is rule-based only.'
+const DEFAULT_DEGRADED_BANNER = 'Gemini unavailable. This run has no AI answer.'
 
 interface DiagnosisTabProps {
   incident: IncidentSummary
@@ -158,15 +159,18 @@ export function DiagnosisTab({
   // What can be challenged: the answer on the page, which is the earlier run's after a run without one.
   const challenged = earlierShown ?? (firing || !investigation || !canChallenge(investigation) ? null : investigation)
   const challengedAnswer = (earlierShown ? earlierLead : ranked[0]) ?? null
+  // The second opinion is about the answer on the page too, and is asked for finished runs only.
+  const finished = !firing && ['done', 'degraded', 'failed'].includes(investigation?.status ?? '')
+  const secondOpinionOf = earlierShown?.id ?? (finished ? (investigation?.id ?? null) : null)
   // Kept per run and answer: a new one starts with nothing picked, and another tab does not lose the pick.
   const [formText, setFormText] = useDraft(`challenge ${challenged?.id ?? ''} ${challengedAnswer?.id ?? ''}`)
   const form = readForm(formText)
   const challengeId = useId()
   const challengeButton = useRef<HTMLButtonElement>(null)
   const challengeHeading = useRef<HTMLHeadingElement>(null)
-  const openChallenge = () => {
+  const openChallenge = (pick?: Pick<ChallengeForm, 'service' | 'category'>) => {
     // Drawn at once, so that there is a heading to go to.
-    flushSync(() => setFormText(writeForm({ ...form, open: true })))
+    flushSync(() => setFormText(writeForm({ ...form, ...pick, open: true })))
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     challengeHeading.current?.scrollIntoView({ behavior: reduced ? 'instant' : 'smooth', block: 'start' })
     challengeHeading.current?.focus({ preventScroll: true })
@@ -282,6 +286,12 @@ export function DiagnosisTab({
                   )}
                 </section>
               )}
+              <SecondOpinionLine
+                investigationId={secondOpinionOf}
+                answer={challengedAnswer}
+                controls={form.open ? challengeId : undefined}
+                onCompare={(rival) => openChallenge({ service: rival.service ?? '', category: rival.category })}
+              />
               {challenged ? (
                 <div className="mt-9 flex flex-col items-start gap-3 border-t border-line-strong pt-6">
                   <p className="max-w-[60ch] text-base">
@@ -295,7 +305,7 @@ export function DiagnosisTab({
                     variant="line"
                     size="street"
                     aria-controls={form.open ? challengeId : undefined}
-                    onClick={openChallenge}
+                    onClick={() => openChallenge()}
                   >
                     {challengedAnswer ? 'Challenge this answer' : 'Check a suspect'}
                   </Button>

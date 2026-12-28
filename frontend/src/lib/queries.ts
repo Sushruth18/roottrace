@@ -9,6 +9,7 @@ import {
   dryRunAction,
   executeAction,
   getChallenge,
+  getSecondOpinion,
   getEvalResults,
   getIncident,
   getInvestigation,
@@ -52,6 +53,8 @@ export const queryKeys = {
   // The answer is part of the key, so a result is never shown next to another answer.
   challenge: (investigationId: string, answerId: string | null, pick: ChallengePick | null) =>
     ['challenge', investigationId, answerId ?? 'no answer', pick?.service ?? '', pick?.category ?? ''] as const,
+  secondOpinion: (investigationId: string, answerId: string | null) =>
+    ['second-opinion', investigationId, answerId ?? 'no answer'] as const,
   llmCalls: (investigationId: string) => ['llm-calls', investigationId] as const,
   alerts: (params?: ListAlertsParams) =>
     ['alerts', params?.since ?? '', params?.status ?? 'all', params?.limit ?? 0] as const,
@@ -149,6 +152,16 @@ export function useChallenge(investigationId: string, answerId: string | null, p
     },
     enabled: pick !== null,
     // A finished run's evidence and the rules do not change while the page is open.
+    staleTime: Infinity,
+  })
+}
+
+/** The key has the answer in it, as for a challenge. No id: nothing is asked. */
+export function useSecondOpinion(investigationId: string | null, answerId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.secondOpinion(investigationId ?? '', answerId),
+    queryFn: () => getSecondOpinion(investigationId ?? ''),
+    enabled: investigationId !== null,
     staleTime: Infinity,
   })
 }

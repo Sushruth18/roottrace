@@ -34,7 +34,7 @@ spec:
         app: inventory
         app.kubernetes.io/part-of: shoplite
       annotations:
-        roottrace.io/commit: "@COMMIT@ inventory: release 1.7.0"
+        roottrace.io/commit: "@INVENTORY_RELEASE@"
     spec:
       securityContext:
         runAsNonRoot: true

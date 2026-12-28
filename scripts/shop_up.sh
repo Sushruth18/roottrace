@@ -25,6 +25,8 @@ for service, version in DEFAULT_VERSIONS.items():
     print(service, version)')
 }
 check_versions
+# The healthy inventory is release 1.7.0 of the shop repository: its annotation names that commit.
+inventory_release="$(tag_release inventory-1.7.0)"
 
 if [[ -z ${SKIP_BUILD:-} ]]; then
   echo "== images"
@@ -59,7 +61,10 @@ echo "== shop"
 # The last commit that touched ShopLite, not HEAD: unrelated commits must not roll the pods.
 commit="$(git log -1 --format=%h -- apps/shoplite)"
 [[ -n $commit ]] || die "no commit touches apps/shoplite yet"
-kc kustomize deploy/shop | sed "s/@COMMIT@/$commit/" | kc apply -f -
+escaped="$(printf '%s' "$inventory_release" | sed 's/[&|\\]/\\&/g')"
+kc kustomize deploy/shop |
+  sed -e "s/@COMMIT@/$commit/" -e "s|@INVENTORY_RELEASE@|$escaped|" |
+  kc apply -f -
 kc -n shop rollout status deploy/postgres --timeout=300s
 for service in gateway auth catalog order payment inventory; do
   kc -n shop rollout status "deploy/$service" --timeout=300s

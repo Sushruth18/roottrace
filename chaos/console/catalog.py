@@ -17,6 +17,15 @@ FAULTS: list[dict] = [
         "lasts_s": None,
     },
     {
+        "id": "S9", "scenario": "S9", "target": "inventory",
+        "title": "inventory 1.8.0 release",
+        "description": "Roll inventory from 1.7.0 to 1.8.0 (product discounts) with that tag's "
+                       "commit. Run scripts/setup_discounts.sh and build the image first.",
+        "symptom": "some orders fail: inventory and order 500, gateway 5xx; HighErrorRate. A "
+                   "rollback of inventory fixes it.",
+        "lasts_s": None,
+    },
+    {
         "id": "S4", "scenario": "S4", "target": "payment",
         "title": "slow payment -> order network",
         "description": "Delay packets from payment to order by 600 ms +-100 ms (Chaos Mesh object "

@@ -103,8 +103,10 @@ SCENARIO_DIR = Path(__file__).resolve().parent / "scenarios"
 DEFAULT_GT_DIR = ROOT / "eval" / "ground_truth"
 EVAL_DIR = ROOT / "eval"
 LOCAL_DIR = ROOT / ".local"
-LOCAL_ONLY_SCENARIOS = frozenset({"S8"})
+LOCAL_ONLY_SCENARIOS = frozenset({"S8", "S9"})
 STATE_FILE = LOCAL_DIR / "inject_state.json"
+# The ShopLite release repository: a release_tag action takes its commit annotation from there.
+SHOP_REPO = Path(os.environ.get("RT_SHOP_REPO") or ROOT.parent / "shoplite")
 CONTEXT = "kind-roottrace"
 ROLLOUT_TIMEOUT = "300s"
 BACKEND_DIR = ROOT / "backend"
@@ -423,8 +425,20 @@ def _image_patch(action: dict, image: str, annotation: str | None) -> dict:
     }}}
 
 
+def release_note(tag: str) -> str:
+    """"<short sha> <subject>" of the commit a release tag of SHOP_REPO points at."""
+    result = subprocess.run(
+        ["git", "-C", str(SHOP_REPO), "log", "-1", "--format=%h %s", f"refs/tags/{tag}", "--"],
+        capture_output=True, text=True, check=False,
+    )
+    if result.returncode != 0 or not result.stdout.strip():
+        raise InjectError(f"no tag {tag} in {SHOP_REPO} (RT_SHOP_REPO)")
+    return result.stdout.strip()
+
+
 class SetDeploymentImage(Handler):
-    """Move a deployment to another image and set its commit annotation."""
+    """Move a deployment to another image and set its commit annotation: the one given in
+    `annotations`, or with `release_tag` the commit of that tag, read when it is applied."""
 
     def capture(self, action: dict, kube: Kube) -> dict:
         return kube.deployment_state(action["namespace"], action["deployment"], action["container"])
@@ -432,7 +446,10 @@ class SetDeploymentImage(Handler):
     state = capture
 
     def apply(self, action: dict, before: dict, kube: Kube) -> None:
-        annotation = action.get("annotations", {}).get(COMMIT_KEY)
+        if tag := action.get("release_tag"):
+            annotation = release_note(tag)
+        else:
+            annotation = action.get("annotations", {}).get(COMMIT_KEY)
         kube.patch_deployment(action["namespace"], action["deployment"],
                               _image_patch(action, action["image"], annotation))
 

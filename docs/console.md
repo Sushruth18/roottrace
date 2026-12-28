@@ -38,6 +38,7 @@ build step, so it works offline.
 | Button | What inject.py changes | Expected | Ends |
 |---|---|---|---|
 | S7 | payment 1.4.0 -> 1.5.0 + release note | 5xx on order and gateway, HighErrorRate | Clear, or Hypocenter's rollback |
+| S9 | inventory 1.7.0 -> 1.8.0 + that tag's commit, from `../shoplite` | some orders fail: inventory and order 500, gateway 5xx, HighErrorRate | Clear, or Hypocenter's rollback |
 | S4 | NetworkChaos payment -> order 600 ms +-100 ms (chaos-testing) | p95 > 800 ms on order and gateway, LatencyP95High | by itself after 5 min; Clear deletes the object |
 | S1 | inventory admin call: exits, start-up fails for 300 s | inventory CrashLoopBackOff, 500/502 on orders | by itself after 300 s |
 | S3 | order admin call: 340 KiB per paid order kept | order OOMKilled about every 2 min | by itself after 600 s; Clear calls DELETE /state |
@@ -45,6 +46,7 @@ build step, so it works offline.
 | S8 | Deployment `order` container `order` explicit env `PAYMENT_TIMEOUT_MS=40` (`order-config` unchanged) | Payment timeouts may cause order failures and gateway 5xx responses | Clear, or rollback of `order` |
 | catalog-rollout | catalog 2.3.0 -> 2.3.1 + release note (C2's first step) | nothing | Undo |
 
+- **Before S9:** `bash scripts/setup_discounts.sh` (without it every reservation fails on 1.8.0, not only some) and `bash scripts/release_from_shop_repo.sh inventory inventory-1.8.0 --build-only` (puts the image in the node). Like S8, its run records stay under `.local/`.
 - **S6 vs. S8:** `S6` modifies ConfigMap `order-config` (optional `payment_timeout_ms` param) and restarts `order`; `S8` adds an explicit `PAYMENT_TIMEOUT_MS="40"` env override on the `order` container inside `Deployment/order` (fixed at `40` ms) while leaving `order-config` at `"1500"`. Because `S8` changes `Deployment/order`'s pod template, rolling back `Deployment/order` restores the previous template without touching `order-config`.
 - **Confirmation & Clear:** Pressing the `S8` button opens the existing confirmation panel (nothing changes in the cluster until **Inject** is pressed, and **Cancel** aborts without calling `POST /api/faults/S8/inject`). Manual **Clear** removes only the explicit `PAYMENT_TIMEOUT_MS` entry via strategic-merge `$patch: delete` and waits for `Deployment/order` rollout.
 - **Local-only persistence:** `S8` run records are restricted strictly to `.local/` (`.local/console/runs/` from the console; `.local/ground_truth/` from `inject.py` directly) and never write into `eval/`.

@@ -474,7 +474,7 @@ def test_console_binds_loopback_only(capsys):
 def test_faults_catalog(client):
     body = client.get("/api/faults").json()
     ids = [f["id"] for f in body["faults"]]
-    assert ids == ["S7", "S4", "S1", "S3", "S6", "S8", "catalog-rollout"]
+    assert ids == ["S7", "S9", "S4", "S1", "S3", "S6", "S8", "catalog-rollout"]
     for fault in body["faults"]:
         assert fault["description"] and fault["symptom"] and fault["target"]
     assert [f["id"] for f in body["faults"] if f["coexists"]] == ["catalog-rollout"]
@@ -521,7 +521,7 @@ def test_open_command_line_run_blocks_and_is_not_cleared_here(client, env):
 
 
 def test_unknown_fault_and_bad_params(client, env):
-    assert client.post("/api/faults/S9/inject", headers=HEADERS).status_code == 404
+    assert client.post("/api/faults/S99/inject", headers=HEADERS).status_code == 404
     response = client.post("/api/faults/S6/inject", headers=HEADERS,
                            json={"params": {"nope": "1"}})
     assert response.status_code == 400

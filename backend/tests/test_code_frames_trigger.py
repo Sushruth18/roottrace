@@ -245,3 +245,17 @@ def test_a_secret_field_does_not_compete_and_is_never_the_example_field(name):
 def test_a_harmless_name_is_still_compared(name):
     trigger, _ = find_trigger(fail(**{name: 1}), work(**{name: 2}), CODE)
     assert trigger.field == name
+
+
+def test_secret_names_the_shared_rules_miss_are_dropped_whole_names_only():
+    names = [
+        *("secret_key", "secretKey", "password_hash", "passwordHash", "PASS", "passwd"),
+        *("credential", "credentials", "Cookie", "session", "session_id", "session-id"),
+    ]
+    compared = {}
+    for name in [*names, "passengers", "session_count", "cookies_sold", "passed"]:
+        trigger, _ = find_trigger(fail(**{name: "x1"}), work(**{name: "x2"}), CODE)
+        compared[name] = trigger is not None
+    assert [n for n in names if compared[n]] == []
+    assert compared["passengers"] and compared["session_count"]
+    assert compared["cookies_sold"] and compared["passed"]

@@ -24,7 +24,7 @@ class SourceFile:
 @dataclass(frozen=True)
 class ServiceSource:
     clone: Path  # absolute
-    clone_label: str  # as written in the file, for messages
+    clone_label: str  # for messages: as written in the file, or the folder name
     files: tuple[SourceFile, ...]
     test_file: str | None
 
@@ -55,6 +55,12 @@ def safe_relative(value: object, what: str) -> str:
     return value
 
 
+def _label(clone_text: str) -> str:
+    """What to call the clone in a message: never an absolute path of this machine."""
+    path = Path(clone_text)
+    return (path.name or "clone") if path.is_absolute() else clone_text
+
+
 def load_sources(path: Path | None = None, repo_root: Path = REPO_ROOT) -> CodeSources:
     """Read and check the settings. Raises ValueError for a file that is wrong."""
     with open(path or DEFAULT_SOURCES_FILE, "rb") as handle:
@@ -80,7 +86,7 @@ def load_sources(path: Path | None = None, repo_root: Path = REPO_ROOT) -> CodeS
             test_file = safe_relative(test_file, f"services.{name}.test_file")
         services[name] = ServiceSource(
             clone=clone.resolve(),
-            clone_label=clone_text,
+            clone_label=_label(clone_text),
             files=tuple(files),
             test_file=test_file,
         )

@@ -1,8 +1,10 @@
 # Evaluation
 
-How we test whether Hypocenter (code name RootTrace) names the right cause, and what the
-first evaluation found. Numbers are from [eval/eval-v1-summary.md](eval/eval-v1-summary.md),
-report dated 2026-12-10. Metric definitions: [eval/metrics.md](eval/metrics.md). How to run
+How we test whether Hypocenter (code name RootTrace) names the right cause, and what the two
+evaluations found. v2 numbers are from the
+[v2 report](../eval/reports/2026-12-26/report.md), dated 2026-12-26. v1 numbers are from
+[eval/eval-v1-summary.md](eval/eval-v1-summary.md), dated 2026-12-10. The two used different
+recordings and different versions, so do not add or average them. Metric definitions: [eval/metrics.md](eval/metrics.md). How to run
 it: [eval/README.md](../eval/README.md).
 
 ## Method
@@ -17,13 +19,61 @@ it: [eval/README.md](../eval/README.md).
    - **RT** is Hypocenter's full pipeline: collect, score, evidence pack, Gemini, verify.
    - **B1** is the baseline: one Gemini request on the bundle's ERROR and CRITICAL log lines
      and the alert list, with nothing verified ([eval/b1-baseline.md](eval/b1-baseline.md)).
+   - **A0** and **B2** (v2 only) use fixed rules and no model. A0 is Hypocenter's ranking
+     with simple category rules. B2 names the loudest service and no cause
+     ([eval/a0-b2-baselines.md](eval/a0-b2-baselines.md)).
 3. **Score.** After every answer is stored, `eval/score.py`, the only code that reads the
    ground truth, compares them and writes the report, with every miss in it.
 
-Both systems get up to 3 attempts per run from the same client. A run is repeated with
-`--resume` only after a transient API error (429, 500, 503, 504, timeout, connection
-error), by the same rule for both systems. Bundles never contain the words fault, chaos,
+RT and B1 get up to 3 attempts per answer from the same client. A job is repeated with
+`--resume` only after a quota stop, a crash or a transient API error (429, 500, 503, 504,
+timeout, connection error), by the same rule for every system. Bundles never contain the words fault, chaos,
 scenario, inject, canary or ground truth, or a run ID; a leak scan checks each one.
+
+## Eval v2
+
+- Code and prompts frozen at `6ce96ac` ([ai/freeze-2026-12-25.md](ai/freeze-2026-12-25.md)):
+  prompt `investigate_v3` for RT, `b1_rawlog_v2` for B1.
+- Model: `gemini-3.5-flash-lite` for RT and B1.
+- 10 new recordings, all counted as test runs. No controls.
+- k = 2 for RT and B1: each answered every recording twice. A0 and B2 answered once.
+
+| Metric | RT | A0 | B1 | B2 |
+|---|---|---|---|---|
+| M1 right service and category first | 19 of 20 (95%) | 4 of 10 (40%) | 3 of 20 (15%) | n/a: names no cause |
+| M1b right service first | 19 of 20 (95%) | 4 of 10 (40%) | 12 of 20 (60%) | 3 of 10 (30%) |
+| M2 right answer in the top 3 | 19 of 20 (95%) | 4 of 10 (40%) | 3 of 20 (15%) | n/a: names no cause |
+| M5 cited IDs not in its input | 0 of 77 | no citations | 0 of 41 | no citations |
+| M5 human-graded citations: supports / partly / does not support | 20 / 0 / 0 of 20 | no citations | not graded | no citations |
+| M10 mean input / output tokens | 12,748 / 827 | 0 / 0 | 71,306 / 576 | 0 / 0 |
+| M11 mean cost per investigation, list price | $0.0059 | $0.0000 | $0.0228 | $0.0000 |
+| M12 failed Gemini calls | 4 of 24 | none sent | 2 of 22 | none sent |
+
+The daily quota stopped the run several times. Every replaced attempt is listed in the
+report.
+
+### The RT miss
+
+| Run | Answer | Answered | Truth |
+|---|---|---|---|
+| r-20261225-001 | second of two | order / network_latency (low) | payment / network_latency |
+
+The first answer on the same recording was right. Every miss of the other three systems is
+in the report.
+
+### Limits of v2
+
+- **10 incidents answered twice, not 20 incidents.** Two answers to one recording are not
+  independent. No significance is claimed.
+- **Same kinds of fault as practice.** The recordings are new, but they have the same five
+  fault types and services as the v1 runs, which v2's prompt and rules were tuned on. The
+  v2 recordings already existed while that tuning was going on.
+- **No control runs.** v2 does not test a no-fault case or a harmless change. On Dec 10 a
+  harmless release did fool RT.
+- **B1 sees little:** only ERROR and CRITICAL log lines and the alert list. 1 of the 10
+  recordings gives it 2 lines or fewer.
+- **The live app is newer than what was scored:** prompt `investigate_v4` and newer rules,
+  including the ConfigMap revert.
 
 ## Eval v1
 
@@ -103,25 +153,30 @@ code and its tests on 2026-12-24; the live test itself was not repeated:
 
 ## Live run
 
-On 2026-12-13 (INC-0017), with the `gemini-3.6-flash` model, a bad payment release raised 4
+On 2026-12-24 (INC-0030), with the `gemini-3.6-flash` model, a bad payment release raised 4
 alerts. Hypocenter ranked payment / deployment_regression first at high confidence (0.985)
-with 4 of 4 citations verified, and a person confirmed it. The fault was run twice that
-day; after the second round a person approved the rollback, and recovery was verified.
-This is one run, not part of the scored evaluation. Source: `frontend/src/landing/inc0017.ts`.
+with 7 of 7 citations verified. A person approved the rollback, and recovery was verified.
+Nobody reviewed the cause itself. This is one run, not part of a scored evaluation. Source:
+[inc0030.ts](../frontend/src/landing/inc0030.ts).
 
 ## Limits
 
-- **One attempt per test.** k = 1. The model is not deterministic, and a rerun could score
-  differently. With 5 test runs, one run moves the test score by 20 points. No significance
-  is claimed.
-- **Small and synthetic.** 12 bundles from our own shop, with faults and ground truth we
-  wrote ourselves.
-- **Not the demo model.** Eval v1 ran on Flash-Lite. `docs/eval/` has no scored run on
-  `gemini-3.6-flash` (TODO: update if a later run is scored).
-- **Only one fault has a working fix.** The evaluation scores the diagnosis. Of the faults
-  tested, only the bad release (S7) can be fixed from Hypocenter, by rollback.
-- **B1 sees little in some bundles:** 4 of 12 bundles give it 2 error lines or fewer.
+The v2 limits are listed above. These apply to v1, or to both.
+
+- **One attempt per test in v1.** k = 1. The model is not deterministic, and a rerun could
+  score differently. With 5 test runs, one run moves the test score by 20 points. No
+  significance is claimed.
+- **Small and synthetic.** 12 bundles in v1 and 10 recordings in v2, from our own shop, with
+  faults and ground truth we wrote ourselves.
+- **Not the demo model.** Both evaluations ran on Flash-Lite. Neither has a scored run on
+  `gemini-3.6-flash`.
+- **The score is for the diagnosis, not the fix.** Neither evaluation runs an action. The
+  policy now allows a fix for a bad release (rollback) and for a bad ConfigMap value
+  (ConfigMap revert). The revert was tested live once, on 2026-12-27; the restored value was
+  not read back separately with `kubectl`. Source: the team's test notes; the repo holds no
+  record of the run ([executor.md](executor.md)).
+- **B1 sees little in some v1 bundles:** 4 of 12 give it 2 error lines or fewer.
 - **Latency on a bundle is pipeline time,** not time saved for a person.
 - **Human grades:** M5 grades were drafted by a model; TG made the final grade on every row.
-- **Redaction:** the eval inputs held no canaries, so eval v1 says nothing about redaction.
-  The planted-canary test is the evidence for that.
+- **Redaction:** the v1 eval inputs held no canaries, so eval v1 says nothing about
+  redaction. The planted-canary test is the evidence for that.

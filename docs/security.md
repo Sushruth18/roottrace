@@ -34,11 +34,12 @@ Hypocenter never uses the admin kubeconfig.
 ## The action path
 
 1. **Policy** (`backend/app/actions/policy.py`): pure rules. Delete actions are refused.
-   Only `rollback_deployment` is allowed. Restart, scale and ConfigMap revert are in the
-   catalog but refused. An action for a rejected cause is refused. The executor repeats
-   these checks and also refuses scale to 0 and any target that is not one of the six
-   ShopLite services, so postgres cannot be touched; the executor identity cannot patch it
-   either.
+   Two actions are allowed: `rollback_deployment` and `revert_configmap`. Restart and scale
+   are in the catalog but refused. An action for a rejected cause is refused. A ConfigMap
+   revert also needs a cause of category `config_error`, and only `catalog`, `order`,
+   `payment` and `inventory` have a ConfigMap that can be reverted. The executor checks the
+   action type and target again, and refuses any target outside the ShopLite services, so
+   postgres cannot be touched; the executor identity cannot patch it either.
 2. **Dry run:** the change is sent to the API server with `dryRun=All`, and the person sees
    the diff before approving.
 3. **Approval:** `POST /api/actions/{id}/approve` needs the approver role and the target's
@@ -49,21 +50,27 @@ Hypocenter never uses the admin kubeconfig.
    default and 300 s in `.env.example`. The token is stored on the action row until the
    worker takes it, and is never returned by the API or written to logs, jobs or audit
    records.
-4. **Execute:** the executor checks the token, the hash, the policy and the row status
-   again. It then checks that the Deployment is still at the revision and images the person
-   saw (`stale_approval`) and that the rollback target has not changed. It sends one PATCH,
-   inside a database fence so that two workers cannot both send it. A PATCH without an
-   answer is never sent again; the worker reconciles by reading the cluster.
+4. **Execute:** the executor checks the token, the hash, the action type and target and the
+   row status again. For a rollback it then checks that the Deployment is still at the
+   revision and images the person saw (`stale_approval`) and that the rollback target has
+   not changed, and sends one PATCH. For a ConfigMap revert it checks that the ConfigMap and
+   Deployment are as the person saw them, then sends two PATCHes: the old values, then a
+   restart of the service. Each PATCH is inside a database fence so that two workers cannot
+   both send it. A PATCH without an answer is never sent again; the worker reconciles by
+   reading the cluster.
    Approve, execute and the fence each check that the action's reason still stands: the cause
    not rejected, corrected away or unsupported, no other cause confirmed, no newer investigation
    with a different answer, the incident not resolved, not a version that an earlier rollback
-   already removed, and no edit of the pod template since the investigation ([executor.md](executor.md)).
+   already removed, and no edit of the pod template (or of the ConfigMap, for a revert)
+   since the investigation ([executor.md](executor.md)).
 5. **Verification:** the service must stay healthy for `RT_VERIFY_STABLE_S` before the cause
    is marked `confirmed_by_remediation`.
 
 Every refusal has a code and an audit record ([executor.md](executor.md) lists them). In the
 2026-12-07 live test, 14 refusals each changed nothing and wrote an audit record, and one
-rollback succeeded.
+rollback succeeded. That test came before the ConfigMap revert. The revert was tested live
+once, on 2026-12-27; the restored value was not read back separately with `kubectl`. Source:
+the team's test notes; the repo holds no record of the run ([executor.md](executor.md)).
 
 ## Audit log
 
@@ -106,9 +113,12 @@ Log lines, event messages and ConfigMap values could contain text aimed at the m
   `get_current_user()` in `backend/app/api/deps.py` returns the seeded `dev-approver`, so
   every request has the approver role. The typed target and the token prove that someone
   approved this exact action, not who. Rate limiting is not built.
-- **A bad release is the only fault with a working fix.** The policy allows only
-  `rollback_deployment`. For a bad setting, a crash loop or network delay, Hypocenter names
-  a cause but offers no fix it can run.
+- **Only two kinds of change can be undone:** a release or other pod template change
+  (`rollback_deployment`) and ConfigMap values (`revert_configmap`). Restart and scale are
+  refused. A cause that neither one fixes, such as network delay, gets no fix that
+  Hypocenter can run.
+- **A ConfigMap revert is two writes.** If the restart fails after the old values are back,
+  the action is marked failed and a person has to inspect the service.
 - **The audit chain has no key.** Anyone who can write to the database can change or delete
   rows and recompute every hash, and `GET /api/audit/verify` will pass. The chain detects
   accidental edits only. Deleting the newest rows leaves a valid, shorter chain. Nothing in

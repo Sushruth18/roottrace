@@ -1,0 +1,19 @@
+# Which service's code may be read, and from where. Read by app/codefix/sources.py.
+#
+#   clone           a local git clone. A relative path is resolved from the repo root
+#                   (not the working directory). RootTrace never fetches into it.
+#   files           the only paths that may be read, as paths inside the clone.
+#     path            the path inside the clone
+#     runtime_suffix  the end of the path in a traceback (the image installs the code
+#                     under site-packages); defaults to `path`
+#   test_file       the service's test file inside the clone
+#
+# A service that is not listed here has no code access.
+
+[services.inventory]
+clone = "../shoplite"
+test_file = "tests/test_inventory.py"
+
+[[services.inventory.files]]
+path = "shoplite/services/inventory.py"
+runtime_suffix = "shoplite/services/inventory.py"

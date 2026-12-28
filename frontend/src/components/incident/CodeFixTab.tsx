@@ -1,0 +1,212 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { USE_MOCKS } from '@/lib/config'
+import type { SelectEvidence } from '@/lib/openEvidence'
+import { useCodeReview } from '@/lib/queries'
+import { useSingleFlight } from '@/lib/useSingleFlight'
+import { hasCodeSample, selectSample } from '@/mocks/codefix'
+import type { EvidenceItem } from '@/types/api'
+import { CodeContext } from './CodeContext'
+import { CodeFixDraft, Confirmation } from './CodeFixDraft'
+import { CodeFixProof } from './CodeFixProof'
+
+const reviewMessages = {
+  drafted: 'Awaiting human approval.',
+  testing: 'Testing in progress.',
+  proven: 'Testing completed successfully.',
+  rejected: 'Draft rejected.',
+  refused: 'Fix generation refused.',
+  not_proven: 'Correction could not be verified.',
+}
+interface Props {
+  investigationId: string
+  evidence: EvidenceItem[]
+  onSelectEvidence: SelectEvidence
+}
+export function CodeFixTab(props: Props) {
+  if (!props.investigationId) return <p role="status">No active investigation.</p>
+  if (!USE_MOCKS && hasCodeSample(props.investigationId)) {
+    return <p role="status">This investigation requires mock mode.</p>
+  }
+  return <Review key={props.investigationId} {...props} />
+}
+
+function Review({ investigationId: id, evidence, onSelectEvidence }: Props) {
+  const { code, fix, write, refresh } = useCodeReview(id)
+  const single = useSingleFlight()
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const draft = fix.data
+  const service = code.data?.service ?? null
+  const hash = draft?.draft_hash
+  const identity = JSON.stringify([id, service, hash, draft?.status])
+  const active = useRef(false)
+  useLayoutEffect(() => {
+    active.current = true
+    return () => {
+      active.current = false
+    }
+  }, [])
+  const submit = (action: 'approve' | 'reject' | 'draft', input = '') =>
+    single(async () => {
+      setBusy(true)
+      setNotice('')
+      try {
+        if (action === 'draft') {
+          if (draft === null) await write.mutateAsync([id, 'draft'])
+          return
+        }
+        if (!hash || draft?.status !== 'drafted' || !input.trim()) return
+        const [current, source] = await Promise.all([fix.refetch(), code.refetch()])
+        if (!active.current) return
+        if (
+          current.isError ||
+          source.isError ||
+          current.data?.status !== 'drafted' ||
+          current.data.draft_hash !== hash ||
+          source.data?.service !== service ||
+          current.data.approved_by !== null
+        ) {
+          setNotice('The draft or service changed or could not be checked. Review it again.')
+          return
+        }
+        if (action === 'approve') {
+          if (service && input === service)
+            await write.mutateAsync([id, 'approve', { typed_target: input, draft_hash: hash }])
+        } else {
+          // The reason-only API cannot guard against a redraft between this read and the write.
+          await write.mutateAsync([id, 'reject', { reason: input.trim() }])
+        }
+      } catch (error) {
+        setNotice(
+          'Could not confirm the result. Refresh before trying again. ' +
+            (error instanceof Error ? error.message : ''),
+        )
+      } finally {
+        setBusy(false)
+      }
+    })
+  if (USE_MOCKS && !hasCodeSample(id))
+    return (
+      <section className="space-y-3">
+        <h2 className="type-street-heading">Code unavailable</h2>
+        <p>Sample data — no code fix is linked to this investigation.</p>
+      </section>
+    )
+  const locked = busy || write.isPending || write.isError
+  return (
+    <div className="min-w-0 divide-y divide-line-strong wrap-anywhere text-lg leading-normal [&>section]:py-6 [&_h2]:text-3xl">
+      {USE_MOCKS && (
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
+          <strong>Sample data — all actions and test results are simulated locally.</strong>
+          <label>
+            Sample state{' '}
+            <select
+              className="rounded-control border border-line-strong bg-tile p-2 text-ink"
+              disabled={busy}
+              value={draft?.status ?? 'none'}
+              onChange={(e) => {
+                selectSample(id, e.target.value as Parameters<typeof selectSample>[1])
+                setNotice('')
+                write.reset()
+                void refresh()
+              }}
+            >
+              <option value="none">No draft</option>
+              <option value="drafted">Drafted</option>
+              <option value="refused">Refusal</option>
+              <option value="rejected">After rejection</option>
+              <option value="testing">Running tests</option>
+              <option value="not_proven">Setup failure</option>
+              <option value="proven">Successful run</option>
+            </select>
+          </label>
+        </div>
+      )}
+      {code.isLoading && <p role="status">Loading code…</p>}
+      {code.isError && (
+        <p role="alert">
+          Could not load code. {code.error.message}{' '}
+          <Button variant="line" onClick={() => void code.refetch()}>
+            Retry code
+          </Button>
+        </p>
+      )}
+      {code.data && (
+        <CodeContext
+          code={code.data}
+          evidence={evidence.filter((e) => e.investigation_id === id)}
+          onSelectEvidence={onSelectEvidence}
+        />
+      )}
+      <section className="min-w-0 space-y-4">
+        <h2 className="type-street-heading">The fix</h2>
+        {USE_MOCKS && <strong className="block">Sample data</strong>}
+        {fix.isLoading && <p role="status">Loading fix…</p>}
+        {fix.isError && (
+          <p role="alert">
+            Could not load the current fix. {fix.error.message}{' '}
+            <Button variant="line" onClick={() => void refresh()}>
+              Retry fix
+            </Button>
+          </p>
+        )}
+        {draft === null && (
+          <>
+            <p>No draft yet.</p>
+            {USE_MOCKS && (
+              <Button
+                variant="solid"
+                size="street"
+                disabled={locked || fix.isError}
+                onClick={() => void submit('draft')}
+              >
+                Draft a fix
+              </Button>
+            )}
+          </>
+        )}
+        {draft && <CodeFixDraft fix={draft} />}
+      </section>
+      <section className="space-y-4">
+        <h2 className="type-street-heading">Approve and Reject</h2>
+        <p role="status" className="font-bold">
+          {fix.isError
+            ? 'Review status unavailable.'
+            : draft
+              ? reviewMessages[draft.status]
+              : draft === null
+                ? 'Awaiting fix generation.'
+                : 'Loading review…'}
+        </p>
+        {!USE_MOCKS ? (
+          <p>Live code fix actions are unavailable.</p>
+        ) : (
+          <>
+            <strong>Sample data — local review only</strong>
+            {draft?.status === 'drafted' && hash && !draft.approved_by && !fix.isError && !code.isError && (
+              <Confirmation key={identity} service={service} busy={locked} submit={submit} />
+            )}
+          </>
+        )}
+        {busy && <p role="status">Checking request…</p>}
+        {notice && <p role="alert">{notice}</p>}
+        {write.isError && (
+          <Button
+            variant="line"
+            onClick={async () => {
+              const result = await fix.refetch()
+              if (result.isSuccess) {
+                write.reset()
+                setNotice('')
+              }
+            }}
+          >
+            Refresh status
+          </Button>
+        )}
+      </section>
+      <CodeFixProof sample={USE_MOCKS} fix={draft ?? null} />
+    </div>
+  )
+}

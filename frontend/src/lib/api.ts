@@ -1,3 +1,5 @@
+import { mockWrite, mockFix, sampleCode, hasCodeSample, unavailableCode } from '@/mocks/codefix'
+import type { CodeResponse, CodeFixResponse, ApproveCodeFixRequest, RejectCodeFixRequest } from '@/types/codefix'
 import { ApiError } from '@/lib/apiError'
 import { API_BASE_URL, USE_MOCKS } from '@/lib/config'
 import {
@@ -550,4 +552,25 @@ export async function listAuditLog(filters?: AuditLogFilters): Promise<AuditLogE
 export async function verifyAuditChain(): Promise<AuditVerifyResult> {
   if (USE_MOCKS) return mockVerifyAuditChain()
   return apiGet<AuditVerifyResult>('/audit/verify')
+}
+
+const codePath = (id: string) => `/investigations/${encodeURIComponent(id)}/code`
+export async function getCode(id: string) {
+  if (USE_MOCKS) return hasCodeSample(id) ? sampleCode : unavailableCode
+  return apiGet<CodeResponse>(codePath(id))
+}
+export async function getCodeFix(id: string) {
+  if (USE_MOCKS) return hasCodeSample(id) ? mockFix(id) : null
+  return apiGet<CodeFixResponse>(codePath(id) + '-fix')
+}
+
+// Live handlers and the no-draft representation are pending. Never infer absence from a 404.
+export async function writeCodeFix(
+  ...args:
+    [string, 'draft'] | [string, 'approve', ApproveCodeFixRequest] | [string, 'reject', RejectCodeFixRequest]
+) {
+  if (!USE_MOCKS) throw Error('Code fix writes are unavailable.')
+
+  if (!hasCodeSample(args[0])) throw Error('No code sample for this investigation.')
+  mockWrite(args[0], args[1], args[2])
 }

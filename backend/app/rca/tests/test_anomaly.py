@@ -215,3 +215,34 @@ def test_shuffled_events_give_identical_output():
         random.Random(seed).shuffle(ev)
         random.Random(seed).shuffle(sg)
         assert service_onset(SVC, sg, ev, WS) == ref
+
+
+# ------------------------------------------------------------------ error onset
+
+# Latency steps at 10:01, errors at 10:05.
+EARLY_LATENCY = sig(noisy_baseline() + window({m: 2.0 for m in range(1, 15)}))
+LATE_ERRORS = sig(noisy_baseline() + STEP, signal="error_ratio_5xx")
+
+
+def test_error_onset_is_the_error_signal_s_own_not_the_earlier_latency_one():
+    r = service_onset(SVC, [EARLY_LATENCY, LATE_ERRORS], burst(at(4, 35)), WS)
+    assert r.onset_ts == minute(1)  # the service's onset stays the earliest of all
+    assert r.error_onset_ts == at(4, 35)  # refined like any metric onset
+
+
+def test_error_onset_without_an_event_is_the_grid_minute():
+    r = service_onset(SVC, [EARLY_LATENCY, LATE_ERRORS], [], WS)
+    assert r.error_onset_ts == minute(5)
+
+
+def test_quiet_error_signal_has_no_error_onset():
+    quiet = sig(noisy_baseline() + window({}), signal="error_ratio_5xx")
+    r = service_onset(SVC, [EARLY_LATENCY, quiet], burst(at(4)), WS)
+    assert r.onset_ts == minute(1)
+    assert r.error_onset_ts is None
+
+
+def test_error_signal_without_a_baseline_uses_events_alone():
+    new = sig([p for p in STEP if p.at >= minute(3)], signal="error_ratio_5xx")
+    r = service_onset(SVC, [EARLY_LATENCY, new], burst(at(4, 10)), WS)
+    assert r.error_onset_ts == at(4, 10)

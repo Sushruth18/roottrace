@@ -88,6 +88,9 @@ class ServiceOnset(_Model):
     onset_ts: AwareDatetime | None
     onset_source: OnsetSource | None
     metric_onset_ts: AwareDatetime | None  # earliest ok grid-minute onset, if any
+    # The error signal's own onset, refined by the same events; for the verifier only,
+    # never scored or put in the pack.
+    error_onset_ts: AwareDatetime | None = None
     strength_a: float  # min(A_CAP, max |z|) / A_CAP over signals with a valid baseline
     missing_data: bool
     signals: tuple[OnsetResult, ...]

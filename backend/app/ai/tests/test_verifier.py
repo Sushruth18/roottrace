@@ -16,10 +16,12 @@ from app.core import domain
 from app.rca.types import (
     CandidateScore,
     EdgeGap,
+    OnsetResult,
     OriginShares,
     RcaResult,
     SelfTimeShares,
     ServiceOnset,
+    VersionSplit,
 )
 from app.telemetry.changes import Change, to_pack_change
 
@@ -1144,3 +1146,129 @@ def test_image_only_rollout_does_not_back_config_error() -> None:
     assert rule(checked, "V2") is False
     assert checked.status == "unsupported"
     assert checked.action is None  # an unsupported hypothesis carries no action
+
+
+# ------------------------------------------------------------------ V3 by alert kind
+# The rollout is at 10:07 and the symptom services are order and gateway.
+
+
+def kind_onsets(first, errors=None, latency=None, service="order"):
+    """One rca.onsets row. `first` is the earliest onset of any signal."""
+    signals = []
+    if latency is not None:
+        signals.append(
+            OnsetResult(
+                service=service,
+                signal="latency_p95",
+                status="ok",
+                onset_ts=datetime.fromisoformat(latency),
+            )
+        )
+    return (
+        ServiceOnset(
+            service=service,
+            onset_ts=datetime.fromisoformat(first),
+            onset_source="metric",
+            metric_onset_ts=datetime.fromisoformat(first),
+            error_onset_ts=None if errors is None else datetime.fromisoformat(errors),
+            strength_a=1.0,
+            missing_data=False,
+            signals=tuple(signals),
+        ),
+    )
+
+
+def alerted(alerts, at, new=(100, 0.2), **result):
+    """The verified rollout hypothesis of an incident with these alert names."""
+    pack = make_pack(rollout(at=ts(7)), split(new=new))
+    pack.pack["incident"]["alerts"] = [
+        {"name": name, "first_fired_at": ts(9)} for name in alerts
+    ]
+    cause = hyp(support=("E-C-001",), **result)
+    # As in a live run, rca names 1.5.0 as new: it is absent from the baseline. V5
+    # needs that when the earliest onset is before the rollout.
+    absent_from_baseline = VersionSplit(
+        service="payment",
+        versions=(),
+        new_version="1.5.0",
+        new_version_source="baseline",
+        old_pooled=None,
+        verdict="worse",
+        reason="test",
+    )
+    rca = make_rca(at=at).model_copy(update={"version_splits": (absent_from_baseline,)})
+    return run(pack, answer(cause), rca).hypotheses[0]
+
+
+ERRORS = ("HighErrorRate",)
+LATENCY = ("LatencyP95High",)
+LATENCY_STEP = kind_onsets(first=ts(1), latency=ts(1), errors=ts(8))
+
+
+def test_v3_latency_before_the_release_does_not_date_error_symptoms():
+    first = alerted(ERRORS, LATENCY_STEP)
+    assert rule(first, "V5") is True
+    assert rule(first, "V3") is True
+    assert first.status == "evidence_verified"
+    assert first.action.status == "proposed"
+
+
+def test_v3_errors_that_start_before_the_release_still_contradict():
+    at = kind_onsets(first=ts(1), latency=ts(1), errors=ts(2))
+    first = alerted(ERRORS, at)
+    assert rule(first, "V5") is True
+    assert rule(first, "V3") is False
+    assert "symptom onset 10:02:00Z (error onsets)" in first.status_reason
+
+
+def test_v3_latency_alerts_still_count_latency_before_the_release():
+    first = alerted(LATENCY, LATENCY_STEP)
+    assert rule(first, "V3") is False
+    assert "symptom onset 10:01:00Z (latency onsets)" in first.status_reason
+
+
+def test_v3_a_release_that_slows_first_and_errors_later_passes():
+    at = kind_onsets(first=ts(8), latency=ts(8), errors=ts(12))
+    for alerts in (ERRORS, LATENCY, ERRORS + LATENCY):
+        assert rule(alerted(alerts, at), "V3") is True
+
+
+def test_v3_both_alert_kinds_use_the_earlier_onset():
+    assert rule(alerted(ERRORS + LATENCY, LATENCY_STEP), "V3") is False
+
+
+@pytest.mark.parametrize("platform", ["ProbeFailing", "OOMKilled", "CrashLoopBackOff"])
+def test_v3_platform_alerts_do_not_change_the_kind(platform):
+    assert rule(alerted((platform, *ERRORS), LATENCY_STEP), "V3") is True
+    assert rule(alerted((platform,), LATENCY_STEP), "V3") is False
+
+
+@pytest.mark.parametrize(
+    ("alerts", "at"),
+    [
+        ((*ERRORS, "checkout is slow"), LATENCY_STEP),  # unknown alert
+        (ERRORS, kind_onsets(first=ts(1), latency=ts(1))),  # no error onset
+        (LATENCY, kind_onsets(first=ts(1), errors=ts(8))),  # no latency onset
+        (ERRORS + LATENCY, kind_onsets(first=ts(1), errors=ts(8))),
+    ],
+)
+def test_v3_keeps_the_earliest_onset_when_the_kind_cannot_be_used(alerts, at):
+    assert rule(alerted(alerts, at), "V3") is False
+
+
+@pytest.mark.parametrize(
+    ("new", "category", "v5"),
+    [
+        ((100, 0.0), "deployment_regression", False),  # V5 fails
+        ((0, 0.0), "deployment_regression", None),  # V5 not judged
+        ((100, 0.2), "config_error", None),
+        ((100, 0.2), "pod_failure", None),
+    ],
+)
+def test_v3_only_a_release_that_passes_v5_gets_the_alert_kind_s_onset(
+    new, category, v5
+):
+    first = alerted(ERRORS, LATENCY_STEP, new=new, fault_category=category)
+    assert rule(first, "V5") is v5
+    assert rule(first, "V3") is False
+    assert "symptom onset 10:01:00Z" in first.status_reason

@@ -364,8 +364,8 @@ V2_CASES = {
         None,
     ),
     "database_connectivity": (
-        [log(template="database connection pool exhausted")],
-        [log(template="charge declined")],
+        [log(service="order", template="database connection pool exhausted")],
+        [log(service="order", template="charge declined")],
         None,
     ),
     "database_slow_query": (
@@ -381,7 +381,12 @@ V2_CASES = {
 }
 
 
+# payment has no database, so its connectivity cases are about order.
+V2_SERVICE = {"database_connectivity": "order"}
+
+
 def v2(category, items, rca=None, **overrides):
+    overrides.setdefault("suspected_service", V2_SERVICE.get(category, "payment"))
     ids = tuple(i["id"] for i in items)
     result = answer(hyp(support=ids, fault_category=category, **overrides))
     return run(make_pack(*items), result, rca).hypotheses[0]
@@ -412,6 +417,21 @@ def test_v2_other_passing_signals():
     refused = log(service="order", template="database connection refused")
     postgres = v2("database_connectivity", [refused], suspected_service="postgres")
     assert rule(postgres, "V2") is True
+
+
+@pytest.mark.parametrize("service", ["gateway", "auth", "payment"])
+def test_v2_database_connectivity_needs_a_service_with_a_database(service):
+    refused = log(service=service, template="database connection pool exhausted")
+    checked = v2("database_connectivity", [refused], suspected_service=service)
+    assert rule(checked, "V2") is False
+    assert checked.status == "unsupported"
+
+
+@pytest.mark.parametrize("service", ["catalog", "order", "inventory"])
+def test_v2_database_connectivity_passes_for_a_database_user(service):
+    refused = log(service=service, template="database connection pool exhausted")
+    checked = v2("database_connectivity", [refused], suspected_service=service)
+    assert rule(checked, "V2") is True
 
 
 @pytest.mark.parametrize(

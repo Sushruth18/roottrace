@@ -9,6 +9,9 @@ GET  /api/investigations/{investigation_id}
 GET  /api/investigations/{investigation_id}/challenge?service=&category=
     the signs expected of the AI's answer and of another suspect, checked by fixed
     rules against the stored evidence (docs/challenge.md). 422 for the AI's own answer.
+GET  /api/investigations/{investigation_id}/second-opinion
+    every other suspect compared with the AI's answer by the same rules; says when one
+    fits better. Advice only. 409 while the investigation is unfinished.
 """
 
 from __future__ import annotations
@@ -21,7 +24,11 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.api.errors import error_response
-from app.challenge.schemas import ChallengeOut
+from app.challenge.schemas import ChallengeOut, SecondOpinionOut
+from app.challenge.second_opinion import (
+    UnfinishedInvestigationError,
+    second_opinion_of_investigation,
+)
 from app.challenge.service import (
     InvestigationNotFoundError,
     SameSuspectError,
@@ -134,3 +141,26 @@ def get_challenge(
         raise HTTPException(
             422, "this is already the AI's answer: pick another service or cause"
         ) from None
+
+
+@router.get(
+    "/investigations/{investigation_id}/second-opinion",
+    response_model=SecondOpinionOut,
+)
+def get_second_opinion(
+    investigation_id: str, session: SessionDep
+) -> SecondOpinionOut | JSONResponse:
+    try:
+        inv_uuid = uuid.UUID(investigation_id)
+    except ValueError:
+        raise HTTPException(404, "investigation not found") from None
+    try:
+        return second_opinion_of_investigation(session, inv_uuid)
+    except InvestigationNotFoundError:
+        raise HTTPException(404, "investigation not found") from None
+    except UnfinishedInvestigationError as error:
+        return error_response(
+            409,
+            "investigation_running",
+            f"investigation {inv_uuid} is still {error}",
+        )

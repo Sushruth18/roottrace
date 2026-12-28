@@ -25,6 +25,7 @@ from app.ai.schemas import Hypothesis, InvestigationResult
 from app.rca import config as rca_config
 from app.rca.anomaly import floor_minute
 from app.rca.types import RcaResult
+from app.telemetry.topology import static_edges
 
 # ------------------------------------------------------------------ constants
 
@@ -428,6 +429,9 @@ def _dependency_unavailable(c: _Claim) -> list[str]:
 
 
 def _database_connectivity(c: _Claim) -> list[str]:
+    users = {e.caller for e in static_edges() if e.callee == "postgres"}
+    if c.service != "postgres" and c.service not in users:
+        return []  # no database to lose the connection to
     found = c.log(DB_CONNECTION_LOG_KEYWORDS)
     if c.service == "postgres":
         found += [
@@ -486,7 +490,7 @@ V2_RULES: Final[Mapping[str, tuple[Callable[[_Claim], list[str]] | None, str]]] 
             ),
             "database_connectivity": (
                 _database_connectivity,
-                "a database connection error",
+                "a database connection error of a service with a database",
             ),
             "database_slow_query": (
                 _database_slow_query,

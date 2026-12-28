@@ -185,7 +185,7 @@ supporting citations that passed V1 count.
 | `pod_failure` | K CrashLoopBackOff, BackOff or restart event | blueprint |
 | `cpu_saturation` | CPU M item with z > 3 | ours |
 | `dependency_unavailable` | K failure event, scale to 0, or a direct caller's L item naming the service as refused, unavailable or unknown host (the one exception to "belongs") | ours |
-| `database_connectivity` | L connection error of the service; for `postgres` also a direct caller's database connection error, or a K failure event | ours |
+| `database_connectivity` | L connection error of a service that calls postgres (`telemetry/topology.yaml`); for `postgres` also a direct caller's database connection error, or a K failure event. A service without a database never passes | ours |
 | `database_slow_query` | L slow-query or statement-timeout item, or a T item whose largest self-time is a database span of the service | ours |
 | `no_clear_fault` | not applicable (V3, V4, V5 neither); carries no action | ours |
 | `unknown` | not applicable (V3 and V4 still run); always `unsupported` | ours |

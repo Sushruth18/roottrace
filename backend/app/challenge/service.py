@@ -1,5 +1,5 @@
 """Judge a suspect against stored evidence and compare two suspects. Pure functions;
-`challenge_investigation` is the only one that reads the database."""
+`load_investigation` is the only one that reads the database."""
 
 from __future__ import annotations
 
@@ -176,10 +176,10 @@ def build_challenge(
     )
 
 
-def challenge_investigation(
-    session: Session, investigation_id: uuid.UUID, service: str, category: str
-) -> ChallengeOut:
-    """Read only. Raises InvestigationNotFoundError or SameSuspectError."""
+def load_investigation(
+    session: Session, investigation_id: uuid.UUID
+) -> tuple[Investigation, Hypothesis | None, Evidence]:
+    """The investigation, its rank-1 hypothesis and its stored evidence. Read only."""
     investigation = session.get(Investigation, investigation_id)
     if investigation is None:
         raise InvestigationNotFoundError(str(investigation_id))
@@ -188,8 +188,6 @@ def challenge_investigation(
             Hypothesis.investigation_id == investigation_id, Hypothesis.rank == 1
         )
     ).one_or_none()
-    if top is not None and (top.service, top.category) == (service, category):
-        raise SameSuspectError
     items = session.scalars(
         select(EvidenceItem).where(EvidenceItem.investigation_id == investigation_id)
     )
@@ -199,6 +197,16 @@ def challenge_investigation(
         investigation.data_gaps,
         investigation.window_end,
     )
+    return investigation, top, evidence
+
+
+def challenge_investigation(
+    session: Session, investigation_id: uuid.UUID, service: str, category: str
+) -> ChallengeOut:
+    """Read only. Raises InvestigationNotFoundError or SameSuspectError."""
+    _, top, evidence = load_investigation(session, investigation_id)
+    if top is not None and (top.service, top.category) == (service, category):
+        raise SameSuspectError
     answer = None
     if top is not None:
         answer = {

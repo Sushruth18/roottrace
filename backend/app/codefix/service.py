@@ -55,6 +55,13 @@ WORKING_LIMIT = 2000
 BELOW_WARNING = ("DEBUG", "INFO", "NOTSET", "TRACE")
 SNIPPET_BEFORE, SNIPPET_AFTER = 3, 2
 
+# Absolute paths in a message: in quotes (may hold spaces), then bare. Relative paths,
+# web addresses and API paths ("GET /loki/...") are left alone.
+_QUOTED_PATH = re.compile(r"(?P<q>['\"])/(?!/)(?P<path>[^'\"\n]*)(?P=q)")
+_BARE_PATH = re.compile(
+    r"(?:file://|(?<![\w.~/-])(?<!GET ))/(?!/)(?P<path>[^\s'\":;,()]+)"
+)
+
 _SERVICE_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 _VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")
 
@@ -75,8 +82,25 @@ def code_of_investigation(
         )
     ).one_or_none()
     response = _build(session, investigation, top, source, sources)
+    if response.reason:
+        entry = sources.get(response.service) if response.service else None
+        response.reason = _without_paths(response.reason, entry)
     # Everything above compared raw text; only now is the answer redacted.
     return CodeResponse.model_validate(redact_obj(response.model_dump()))
+
+
+def _without_paths(text: str, entry: ServiceSource | None) -> str:
+    """The text with no absolute path of this machine: the clone by its label, any
+    other path by its last part."""
+
+    def last_part(match: re.Match[str]) -> str:
+        quote = match.groupdict().get("q") or ""
+        name = match["path"].rstrip("/").rpartition("/")[2] or "a local path"
+        return f"{quote}{name}{quote}"
+
+    if entry is not None:
+        text = text.replace(str(entry.clone), entry.clone_label)
+    return _BARE_PATH.sub(last_part, _QUOTED_PATH.sub(last_part, text))
 
 
 def _unavailable(reason: str, service: str | None = None) -> CodeResponse:

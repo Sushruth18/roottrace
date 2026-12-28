@@ -3,6 +3,7 @@ log lines, a temporary git repo, no cluster."""
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import timedelta
 
@@ -28,6 +29,7 @@ from sqlalchemy import func, select
 
 from app.api import code as code_api
 from app.challenge.service import InvestigationNotFoundError
+from app.codefix.gitread import Git, GitError
 from app.codefix.schemas import CodeResponse
 from app.codefix.service import code_of_investigation
 from app.codefix.sources import load_sources
@@ -517,6 +519,42 @@ def test_a_secret_value_under_a_harmless_field_is_redacted(tmp_path, sessions):
 def test_a_secret_in_the_reason_is_redacted(world, sessions):
     got, _ = good(world, sessions, FakeLoki(missing="refused password=hunter2"))
     assert "REDACTED" in got.reason and "hunter2" not in got.reason
+
+
+def test_the_reason_never_shows_an_absolute_path(world, sessions, monkeypatch):
+    clone, settings = world["repo"].path, world["settings"]
+    inv = store(sessions, [rollout_row(5, world["c1"], world["c3"])])
+    reasons = []
+
+    # The settings name a clone that is not there, by its absolute path.
+    gone = write_sources(world["dir"], world["dir"] / "nowhere")
+    reasons.append(ask(sessions, inv, FakeLoki(), gone).reason)
+    # A relative name is shown as it is written.
+    relative = write_sources(world["dir"], "../no-such-clone-here")
+    reasons.append(ask(sessions, inv, FakeLoki(), relative).reason)
+    settings = write_sources(world["dir"], clone)
+    # The telemetry source could not open its file.
+    for missing in (
+        "[Errno 2] No such file or directory: '/Users/ada/My Files/b/r-1.json.gz'",
+        "/Users/ada/bundles/r-1.json.gz is not a complete bundle",
+        "cannot read:/Users/ada/bundles/r-1.json.gz",
+    ):
+        reasons.append(ask(sessions, inv, FakeLoki(missing=missing), settings).reason)
+
+    # Git names folders in what it prints.
+    def broken(self, sha):
+        raise GitError(f"fatal: bad object in '{self.clone}/.git/objects'")
+
+    monkeypatch.setattr(Git, "resolve", broken)
+    reasons.append(ask(sessions, inv, FakeLoki(), settings).reason)
+
+    for reason in reasons:
+        assert str(clone.parent) not in reason and "/Users/" not in reason
+        assert not re.search(r"(?<![\w.~/-])/[^\s/]", reason), reason
+    assert "the clone nowhere was not found" in reasons[0]
+    assert "../no-such-clone-here" in reasons[1]
+    assert all("r-1.json.gz" in reason for reason in reasons[2:5])
+    assert "fatal: bad object" in reasons[5]
 
 
 # --- line numbers that cannot be right ---------------------------------------

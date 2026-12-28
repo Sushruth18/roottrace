@@ -31,12 +31,24 @@ _IGNORED = frozenset(
 _TIME_SUFFIXES = ("_at", "_ts", "_time", "_timestamp")
 
 
+# Names the shared redaction rules miss. Whole names, without case, "_" or "-".
+_MORE_SECRET_NAMES = frozenset(
+    {
+        "secretkey", "passwordhash", "pass", "passwd", "credential", "credentials",
+        "cookie", "session", "sessionid",
+    }
+)  # fmt: skip
+
+
 @lru_cache(maxsize=1024)
 def is_secret_name(field: str) -> bool:
-    """Whether the redaction rules would hide any value written after this name.
+    """Whether the redaction rules would hide any value written after this name, or
+    it is on the short list of names they miss.
 
     The answer carries a field's name and value apart, where those rules cannot see
     that they belong together, so such a field is dropped before the comparison."""
+    if field.lower().replace("_", "").replace("-", "") in _MORE_SECRET_NAMES:
+        return True
     counts = redact(f"{field}: Basic placeholder").counts_by_type
     return "kv_secret" in counts or "basic_auth" in counts
 

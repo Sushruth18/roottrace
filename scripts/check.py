@@ -364,6 +364,26 @@ def call_records(source: Source) -> tuple[list[list[dict]], list[str]]:
     return ledgers, names
 
 
+def attempts_left(ledgers: list[list[dict]], limits: dict,
+                  now: float) -> tuple[dict[str, int], dict[str, int]]:
+    """Per model: calls sent this quota day, and how many more the app will send."""
+    since = quota_day_start(now)
+    # The highest count wins, as in the app's CombinedSink.
+    used = {model: max(_count(ledger, model, since) for ledger in ledgers) for model in limits}
+    # No caller in the app sets use_demo_reserve, so it stops at rpd - demo_reserve.
+    left = {m: max(0, v["rpd"] - v["demo_reserve"] - used[m]) for m, v in limits.items()}
+    return used, left
+
+
+def investigate_model(source: Source, ledgers: list[list[dict]]) -> tuple[str | None, str]:
+    """(model, where the name came from): the environment, else the last investigation call."""
+    if model := source.model_investigate():
+        return model, "RT_MODEL_INVESTIGATE"
+    past = [r for ledger in ledgers for r in ledger if r.get("purpose") == "investigate"]
+    latest = max(past, key=lambda r: datetime.fromisoformat(r["created_at"]), default=None)
+    return (latest["model"], "last investigation call") if latest else (None, "")
+
+
 def gemini(source: Source, demo: bool, now: float) -> list[Row]:
     limits = tomllib.loads(LIMITS_PATH.read_text())
     ledgers, names = call_records(source)
@@ -372,22 +392,14 @@ def gemini(source: Source, demo: bool, now: float) -> list[Row]:
         if demo:
             rows.append(Row(FAIL, "flash calls left for demo", "not checked"))
         return rows
-    since = quota_day_start(now)
-    # The highest count wins, as in the app's CombinedSink.
-    used = {model: max(_count(ledger, model, since) for ledger in ledgers) for model in limits}
-    # No caller in the app sets use_demo_reserve, so it stops at rpd - demo_reserve.
-    left = {m: max(0, v["rpd"] - v["demo_reserve"] - used[m]) for m, v in limits.items()}
+    used, left = attempts_left(ledgers, limits, now)
     rows = [Row(INFO, f"gemini {model}",
                 f"{used[model]}/{v['rpd']} used today; the app will send {left[model]} more "
                 f"(holds back {v['demo_reserve']}); from {' + '.join(names)}")
             for model, v in limits.items()]
     if not demo:
         return rows
-    model, why = source.model_investigate(), "RT_MODEL_INVESTIGATE"
-    if not model:
-        past = [r for ledger in ledgers for r in ledger if r.get("purpose") == "investigate"]
-        latest = max(past, key=lambda r: datetime.fromisoformat(r["created_at"]), default=None)
-        model, why = (latest["model"], "last investigation call") if latest else (None, "")
+    model, why = investigate_model(source, ledgers)
     if model not in limits:
         rows.append(Row(FAIL, "flash calls left for demo",
                         f"model {model or 'unknown'} has no entry in limits.toml; export "

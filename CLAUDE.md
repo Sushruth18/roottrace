@@ -65,6 +65,9 @@ make shop-down      # remove workloads, keep DB data and Secret; PURGE=1 removes
 make shop-status    # pods with image, commit annotation, restarts
 scripts/release_from_shop_repo.sh <service> <tag>   # release from a ../shoplite tag (--build-only: build + load)
 scripts/setup_discounts.sh   # product discounts before the S9 demo; safe to rerun (resets them)
+scripts/reset_demo.sh        # release inventory-1.7.0, reset discounts, wait for quiet, print the next safe release time
+scripts/check_code_demo.sh   # read-only PASS/FAIL for the code demo (export RT_CODE_TEST_IMAGE)
+scripts/repair_data.sh       # list products with an empty discount; --apply sets them to 0
 make loadgen-stop   # scale the load generator to 0 (loadgen-start: back to 1)
 uv run chaos/inject.py run --scenario S7 --target payment --baseline 3m --observe 5m --recover 2m
 uv run chaos/inject.py run --scenario S6 --target order --baseline 3m --observe 5m --recover 2m

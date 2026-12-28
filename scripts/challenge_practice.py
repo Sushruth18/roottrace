@@ -25,8 +25,8 @@ for folder in (ROOT / "backend", ROOT / "eval"):
 
 from alerts import derive_alerts
 
+from app.ai import pipeline
 from app.ai.pack_collect import gaps_of
-from app.ai.pipeline import build_evidence
 from app.ai.rca_adapter import choose_baseline, drop_tooling
 from app.challenge.evidence import Evidence
 from app.challenge.service import SHOP_WIDE, compare, judge_evidence, score
@@ -64,8 +64,9 @@ def suspects() -> list[tuple[str, str]]:
     return [(s, c) for s in domain.SERVICES for c in causes] + [NO_FAULT]
 
 
-def evidence_of(run_id: str) -> Evidence:
-    """What an investigation of this recording would store."""
+def load_run(run_id: str) -> tuple[Evidence, pipeline.Evidence]:
+    """What an investigation of this recording would store, and what the verifier
+    would check its answer against."""
     if run_id not in RIGHT_ANSWERS:
         raise SystemExit(f"{run_id} is not one of the 12 practice recordings")
     source = BundleTelemetrySource.from_file(
@@ -73,14 +74,21 @@ def evidence_of(run_id: str) -> Evidence:
     )
     raw, _ = drop_tooling(collect_raw(source, source.window()))
     alerts = derive_alerts(source, raw).alerts
-    pack = build_evidence(source, alerts).pack
+    built = pipeline.build_evidence(source, alerts)
+    pack = built.pack
     baseline = choose_baseline(raw, min(a.first_fired_at for a in alerts))
-    return Evidence(
+    stored = Evidence(
         pack.index.values(),
         pack.pack["coverage"],
         [*gaps_of(raw, baseline), *pack.data_gaps],
         raw.window.end,
     )
+    return stored, built
+
+
+def evidence_of(run_id: str) -> Evidence:
+    """What an investigation of this recording would store."""
+    return load_run(run_id)[0]
 
 
 @dataclass(frozen=True)

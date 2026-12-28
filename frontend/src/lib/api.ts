@@ -32,6 +32,7 @@ import type {
   AuditLogFilters,
   AuditVerifyResult,
   Challenge,
+  SecondOpinion,
   CitationVerification,
   Confidence,
   CoverageMatrix,
@@ -417,6 +418,14 @@ export async function getChallenge(
   }
   const search = new URLSearchParams({ service, category })
   return apiGet<Challenge>(`/investigations/${encodeURIComponent(investigationId)}/challenge?${search.toString()}`)
+}
+
+export async function getSecondOpinion(investigationId: string): Promise<SecondOpinion> {
+  if (USE_MOCKS) {
+    const { mockGetSecondOpinion } = await import('@/mocks/challenge')
+    return mockGetSecondOpinion(investigationId)
+  }
+  return apiGet<SecondOpinion>(`/investigations/${encodeURIComponent(investigationId)}/second-opinion`)
 }
 
 export async function listLlmCalls(investigationId: string): Promise<LlmCallsResponse> {

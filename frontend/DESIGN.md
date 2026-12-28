@@ -658,6 +658,11 @@ What the alerts were and where the answer says it started (`GroundPicture.tsx`, 
 - The comparing sentence is the backend's, unchanged, its first sentence in bold, in a live region. No percentages, never "proved". A line says that these are fixed rules, not the AI, and that they don't settle the cause.
 - The pick is kept per run and answer while the page is open; a new run starts empty. A result only ever shows under the pick it was asked for.
 
+### Second opinion
+- One line of text directly under the AI's answer, finished runs only, from `GET /api/investigations/{id}/second-opinion`: the same fixed rules, run against every other suspect. No colour of its own, no icon, never green, no motion.
+- When it names a suspect, one `line` button, "Compare the two" ("See the signs" without an AI answer), opens "Challenge this answer" with that suspect picked and moves focus to its heading.
+- The rules' own comparing sentence is not shown here: it speaks of "your suspect". A failed request says "Second opinion unavailable." and never holds back the answer. Advice only: review and actions don't change.
+
 ### Suggested fix
 - The heading names the action for the four in the backend's catalogue: "Suggested fix: roll back payment", "restart", "scale", "revert the config of". Any other action keeps its own name under a plain "Suggested fix"; several are "Suggested fixes" with an h3 each.
 - Its status, risk and expected effect follow, and "Open the Actions tab". Dry-run and approval stay on that tab.

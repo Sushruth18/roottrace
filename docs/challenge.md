@@ -90,10 +90,14 @@ Four for every cause, so that counts can be compared.
 ### config_error: a wrong, missing or changed setting
 | Sign | Why | Found | Speaks against |
 |---|---|---|---|
-| A setting changed before the trouble | A changed setting is the usual trigger | ConfigMap change 0 to 15 min before the service's trouble | the only one came after all of the service's trouble began |
+| A setting changed before the trouble | A changed setting is the usual trigger | settings change 0 to 15 min before the service's trouble | the only one came after all of the service's trouble began |
 | Its error logs mention a setting or a time limit | Code complains about the value it was given | such a log message in the window; not a timeout for a service that became slower or cannot be reached | - |
 | The trouble starts in this service | see above | see above | see above |
-| The service got worse after the change | A setting that harms nothing is not the cause | as above, after the ConfigMap change | both stayed normal |
+| The service got worse after the change | A setting that harms nothing is not the cause | as above, after the settings change | both stayed normal |
+
+A **settings change** is a ConfigMap change, or a Deployment rollout that kept its image and added,
+removed or changed an env variable. A rollout with a new image is a new version, even if env changed
+too. An env rollout starts pods, so for failed probes it counts as a start; a ConfigMap edit does not.
 
 A setting can also be wrong from the start: then sign 1 is not seen, and the logs carry the case.
 
@@ -182,6 +186,24 @@ recordings we have could not justify any, and no percentage.
 - If not one sign of a suspect could be checked, we say that we cannot compare: missing
   data must not make a suspect look worse. The same goes for `unknown` and for an
   investigation without an AI answer.
+
+## Second opinion
+
+`GET /api/investigations/{id}/second-opinion` runs the comparison above against **every** other
+suspect: each service with each cause except `unknown`, and `no_clear_fault` once. It is computed
+when asked, from the stored evidence, and never stored. No AI. It is advice only: it changes no
+confidence and no action, and a disagreement blocks nothing. Code: `app/challenge/second_opinion.py`.
+
+| status | When |
+|---|---|
+| `disagrees` | at least one rival fits the stored evidence better than the AI's answer |
+| `agrees` | rivals could be compared and none fits better; some may fit equally well |
+| `cannot_compare` | the AI's answer is `unknown`, or no rival could be compared |
+| `no_ai_answer` | a degraded investigation, or a failed one that stored no answer: a suspect is named only if exactly one is on top with a score of at least 3 |
+
+`rivals` holds the best comparable rival, or all that tie for best; `compared` and `equal` count the
+rivals. 404 for an unknown investigation, 409 while it runs. Replay numbers:
+[second-opinion.md](second-opinion.md).
 
 ## Practice numbers, not results
 

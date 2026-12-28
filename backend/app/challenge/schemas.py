@@ -1,4 +1,4 @@
-"""Response of GET /api/investigations/{investigation_id}/challenge."""
+"""Responses of GET /api/investigations/{investigation_id}/challenge and /second-opinion."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 SignState = Literal["found", "not_seen", "speaks_against", "no_data"]
 Outcome = Literal["answer_better", "challenger_better", "equal", "cannot_compare"]
+OpinionStatus = Literal["agrees", "disagrees", "cannot_compare", "no_ai_answer"]
 
 
 class SignOut(BaseModel):
@@ -51,3 +52,21 @@ class ChallengeOut(BaseModel):
     answer: AnswerOut | None  # None: the investigation has no AI answer
     challenger: SuspectOut
     comparison: ComparisonOut  # "cannot_compare" when answer is None
+
+
+class RivalOut(BaseModel):
+    service: str | None  # None: "no_clear_fault", which is about the whole shop
+    category: str
+    found: int
+    total_signs: int
+    text: str = Field(description="The comparison text of the Challenge rules.")
+
+
+class SecondOpinionOut(BaseModel):
+    investigation_id: str
+    status: OpinionStatus
+    compared: int = Field(description="Rivals that could be compared with the answer.")
+    equal: int = Field(description="Rivals that fit the evidence equally well.")
+    # The best rival, or all that tie for best. Without an AI answer: the one suspect
+    # on top, if it is clear enough.
+    rivals: list[RivalOut]

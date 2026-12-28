@@ -70,7 +70,8 @@ PROBE_FAILED = re.compile(r"unhealthy|probe failed", re.IGNORECASE)
 NOT_RUNNING = re.compile(
     r"FailedScheduling|Evicted|ImagePullBackOff|ErrImagePull", re.IGNORECASE
 )
-DB_SETTING = re.compile(r"pool|database|(?:^|_)db(?:_|$)", re.IGNORECASE)
+# "." for the name after "env.".
+DB_SETTING = re.compile(r"pool|database|(?:^|[_.])db(?:_|$)", re.IGNORECASE)
 # SIGKILL (by the memory limit or by a failed probe), a clean end, a requested stop.
 NO_OWN_ERROR: Final = (None, 137, 0, 143)
 STOPPED_SHARE = 0.1  # of the usual traffic: "stopped arriving"
@@ -168,8 +169,18 @@ def _new_image(item: Item) -> bool:
     return item.data.get("kind") == "rollout" and new is not None and old != new
 
 
+def _env_change(item: Item) -> bool:
+    """A Deployment that kept its image and changed an env variable ("env.NAME")."""
+    data = item.data
+    return (
+        data.get("kind") == "rollout"
+        and data.get("from") == data.get("to")
+        and any(str(k).startswith("env.") for k in mapping(data.get("keys")))
+    )
+
+
 def _setting(item: Item) -> bool:
-    return item.data.get("kind") == "configmap"
+    return item.data.get("kind") == "configmap" or _env_change(item)
 
 
 def _changes(
@@ -641,8 +652,11 @@ def _other_stop_reason(ev: Evidence, service: str) -> Finding:
 
 def _probes_failed(ev: Evidence, service: str) -> Finding:
     grace = rca_config.PROBE_STARTUP_GRACE
+    # A ConfigMap edit starts no pod. An env change in a Deployment does.
     starts = [
-        c.at for c in ev.of("change", service) if c.at is not None and not _setting(c)
+        c.at
+        for c in ev.of("change", service)
+        if c.at is not None and c.data.get("kind") != "configmap"
     ]
 
     def ended(i: Item) -> datetime | None:

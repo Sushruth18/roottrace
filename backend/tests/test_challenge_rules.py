@@ -93,6 +93,11 @@ def setting(service, at="19:30", key="X_TIMEOUT_MS"):
     return item("change", service, "x", {"kind": "configmap", "keys": {key: {}}}, at=at)
 
 
+def env_rollout(service, at="19:30", key="env.X_TIMEOUT_MS", new="app:1"):
+    data = {"kind": "rollout", "from": "app:1", "to": new, "keys": {key: {}}}
+    return item("change", service, "x", data, at=at)
+
+
 def versions(service, old=(100, 0.0), new=(100, 0.0)):
     data = {
         "1": {"requests": old[0], "ratio_5xx": old[1]},
@@ -934,3 +939,38 @@ def test_a_verdict_that_missing_data_could_turn_says_so_first():
     text = compare(suspect(2, no_data=0), suspect(1, no_data=2)).text
     assert text.startswith("On the signs we could check, the AI's answer fits")
     assert compare(suspect(3), suspect(1)).text.startswith("The AI's answer fits")
+
+
+# ------------------------------------------------------------------ an env change in a
+# Deployment is a settings change
+
+
+def test_an_env_change_is_a_settings_change():
+    items = [env_rollout("order"), metric("order", "errors", 20, "20:00")]
+    for key in ("setting_changed_before", "worse_after_setting"):
+        assert state(key, "order", "config_error", items) == "found"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        env_rollout("order", new="app:2"),  # a new version, not only a setting
+        env_rollout("order", key="template"),
+    ],
+)
+def test_other_rollouts_are_no_settings_change(change):
+    items = [change, metric("order", "errors", 20, "20:00")]
+    assert state("setting_changed_before", "order", "config_error", items) != "found"
+
+
+def test_an_env_rollout_still_starts_pods():
+    old_pod = event("payment", "Unhealthy", at="01:00", last="20:00")
+    items = [old_pod, env_rollout("payment", at="19:30")]
+    assert state("probes_failed", "payment", "pod_failure", items) == "not_seen"
+
+
+@pytest.mark.parametrize("name", ["env.DB_HOST", "env.order.DB_HOST"])
+def test_a_database_setting_in_env_explains_lost_connections(name):
+    items = [env_rollout("order", key=name), metric("order", "errors", 20, "20:00")]
+    got = state("reason_no_connection", "order", "database_connectivity", items)
+    assert got == "found"

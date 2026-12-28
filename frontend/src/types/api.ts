@@ -666,3 +666,23 @@ export interface Challenge {
   challenger: ChallengeSuspect
   comparison: { outcome: ChallengeOutcome; text: string }
 }
+
+/** GET /investigations/{id}/second-opinion: every other suspect by the same rules. Advice only. */
+export type SecondOpinionStatus = 'agrees' | 'disagrees' | 'cannot_compare' | 'no_ai_answer'
+
+export interface SecondOpinionRival {
+  /** Null: "no clear fault", which is about the whole shop. */
+  service: Service | null
+  category: FaultCategory
+  found: number
+  total_signs: number
+  text: string
+}
+
+export interface SecondOpinion {
+  investigation_id: string
+  status: SecondOpinionStatus
+  compared: number
+  equal: number
+  rivals: SecondOpinionRival[]
+}

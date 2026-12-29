@@ -21,6 +21,7 @@ from app.db.models import (
     Hypothesis,
     Incident,
     Investigation,
+    Review,
     User,
 )
 from app.main import create_app
@@ -387,6 +388,45 @@ def test_approved_once_and_audited(api, sessions, monkeypatch):
         assert row.event == "code_fix.approved" and row.entity_id == key
 
 
+def test_approval_after_a_verified_rollback(api, sessions, shop, monkeypatch):
+    """The rollback is recorded after the incident window, and the verifier has
+    moved the diagnosis to confirmed_by_remediation."""
+    repo, release = shop
+    later = git(repo, "rev-parse", "HEAD")
+    with sessions.begin() as session:
+        session.scalar(select(ChangeEvent)).commit = later
+        add_rollout(session, later, release, verdict="coincidental", later_s=7200)
+        session.scalar(select(Hypothesis)).status = "confirmed_by_remediation"
+    assert approve_and_read_release(api, sessions, monkeypatch) == (202, later)
+    assert store.load_fix(api[1]).status == "proven"
+
+
+def test_a_corrected_diagnosis_stays_refused_after_a_rollback(
+    api, sessions, shop, monkeypatch
+):
+    """A person changed only the category, so a verified rollback of the same
+    service still moves the diagnosis to confirmed_by_remediation."""
+    repo, release = shop
+    later = git(repo, "rev-parse", "HEAD")
+    with sessions.begin() as session:
+        session.scalar(select(ChangeEvent)).commit = later
+        add_rollout(session, later, release, verdict="coincidental", later_s=7200)
+        hypothesis = session.scalar(select(Hypothesis))
+        hypothesis.status = "confirmed_by_remediation"
+        session.add(
+            Review(
+                hypothesis_id=hypothesis.id,
+                user_id=session.scalar(select(User.id).where(User.role == "responder")),
+                verdict="correct",
+                corrected_service="inventory",
+                corrected_category="config_error",
+            )
+        )
+    assert approve_and_read_release(api, sessions, monkeypatch) == (409, None)
+    assert store.load_fix(api[1]) == draft()
+    assert not git(repo, "branch", "--list", "fix/*")
+
+
 @pytest.mark.parametrize(
     ("case", "code"),
     [
@@ -396,6 +436,8 @@ def test_approved_once_and_audited(api, sessions, monkeypatch):
         ("inactive", 403),
         ("target", 422),
         ("rejected", 409),
+        ("corrected", 409),
+        ("inconclusive", 409),
         ("proposed", 409),
         ("unsupported", 409),
         ("superseded", 409),
@@ -427,6 +469,10 @@ def test_approval_guards(api, sessions, monkeypatch, shop, case, code):
             body["typed_target"] = "order"
         elif case == "rejected":
             session.scalar(select(Hypothesis)).status = "human_rejected"
+        elif case == "corrected":
+            session.scalar(select(Hypothesis)).status = "human_corrected"
+        elif case == "inconclusive":
+            session.scalar(select(Hypothesis)).status = "remediation_inconclusive"
         elif case in ("unsupported", "proposed"):
             session.scalar(select(Hypothesis)).status = case
         elif case == "superseded":

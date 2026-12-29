@@ -33,7 +33,7 @@ from app.codefix.schemas import (
 from app.codefix.service import rollout_rows
 from app.codefix.sources import CodeSources
 from app.core import audit
-from app.db.models import ConsideredChange, Hypothesis, Investigation, User
+from app.db.models import ConsideredChange, Hypothesis, Investigation, Review, User
 from app.reviews.newer_runs import is_reviewable
 
 router = APIRouter(tags=["code-fix"])
@@ -98,10 +98,17 @@ def _release(
     if (
         not hypothesis
         or investigation.status != "done"
-        or hypothesis.status not in ("evidence_verified", "human_confirmed")
+        or hypothesis.status
+        not in ("evidence_verified", "human_confirmed", "confirmed_by_remediation")
         or not is_reviewable(session, investigation)
     ):
         raise HTTPException(409, "The diagnosis is unsupported or no longer current")
+    # A verified rollback can move a corrected diagnosis on; the correction stands.
+    corrected = select(Review.id).where(
+        Review.hypothesis_id == hypothesis.id, Review.verdict == "correct"
+    )
+    if session.scalar(corrected.limit(1)) is not None:
+        raise HTTPException(409, "A person corrected this diagnosis")
     if target != hypothesis.service:
         raise HTTPException(422, "Type the diagnosed service name exactly")
 

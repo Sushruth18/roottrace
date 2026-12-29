@@ -30,6 +30,7 @@ PARTS: dict[str, tuple[str, ...]] = {
         f"{_HERE}{name}.py"
         for name in (
             "drafts",
+            "launcher",
             "logs",
             "reader",
             "report",

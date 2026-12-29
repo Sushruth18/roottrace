@@ -1,0 +1,136 @@
+{
+  "at": "2026-12-29T02:42:13+00:00",
+  "image": "roottrace-shop-tests:local",
+  "bugs": {
+    "b1": {
+      "runs": {
+        "new_test_before": {
+          "ok": false,
+          "summary": "1 failed",
+          "output": "FAILED tests/test_catalog.py::test_card_null_badge - AssertionError: assert {..."
+        },
+        "new_test_after": {
+          "ok": true,
+          "summary": "1 passed",
+          "output": ""
+        },
+        "all_tests_after": {
+          "ok": true,
+          "summary": "234 passed, 1 deselected",
+          "output": ""
+        }
+      },
+      "broken": {},
+      "bug_shown_before": "  File \"/work/shoplite/services/catalog.py\", line 67, in _card\n    return ProductCard(sku=row[0], title=row[1], badge=row[2].upper())\n                                                       ^^^^^^^^^^^^\nAttributeError: 'NoneType' object has no attribute 'upper'",
+      "outputs": {
+        "new_test_before": "F                                                                        [100%]\n=================================== FAILURES ===================================\n_____________________________ test_card_null_badge _____________________________\ntests/test_catalog.py:43: in test_card_null_badge\n    assert response.json() == {\"sku\": \"ELE-001\", \"title\": \"Wireless Mouse\", \"badge\": \"\"}\nE   AssertionError: assert {'detail': 'p...quest failed'} == {'sku': 'ELE-..., 'badge': ''}\nE     \nE     Left contains 1 more item:\nE     {'detail': 'product card request failed'}\nE     Right contains 3 more items:\nE     {'badge': '', 'sku': 'ELE-001', 'title': 'Wireless Mouse'}\nE     Use -v to get more diff\n------------------------------ Captured log call -------------------------------\nERROR    shoplite.catalog:catalog.py:84 product card request failed\nTraceback (most recent call last):\n  File \"/work/shoplite/services/catalog.py\", line 82, in get_card\n    card = _card(row)\n           ^^^^^^^^^^\n  File \"/work/shoplite/services/catalog.py\", line 67, in _card\n    return ProductCard(sku=row[0], title=row[1], badge=row[2].upper())\n                                                       ^^^^^^^^^^^^\nAttributeError: 'NoneType' object has no attribute 'upper'\n=========================== short test summary info ============================\nFAILED tests/test_catalog.py::test_card_null_badge - AssertionError: assert {...\n1 failed in 0.09s\n",
+        "new_test_after": ".                                                                        [100%]\n1 passed in 0.06s\n",
+        "all_tests_after": "........................................................................ [ 30%]\n........................................................................ [ 61%]\n........................................................................ [ 92%]\n..................                                                       [100%]\n234 passed, 1 deselected in 19.03s\n"
+      }
+    },
+    "b2": {
+      "runs": {
+        "new_test_before": {
+          "ok": false,
+          "summary": "1 failed",
+          "output": "FAILED tests/test_payment.py::test_fee_inr - AssertionError: assert {'detail'..."
+        },
+        "new_test_after": {
+          "ok": true,
+          "summary": "1 passed",
+          "output": ""
+        },
+        "all_tests_after": {
+          "ok": true,
+          "summary": "234 passed, 1 deselected",
+          "output": ""
+        }
+      },
+      "broken": {},
+      "bug_shown_before": "  File \"/work/shoplite/services/payment.py\", line 113, in processing_fee\n    return amount_cents * FEE_BASIS_POINTS[currency] // 10_000\n                          ~~~~~~~~~~~~~~~~^^^^^^^^^^\nKeyError: 'INR'",
+      "outputs": {
+        "new_test_before": "F                                                                        [100%]\n=================================== FAILURES ===================================\n_________________________________ test_fee_inr _________________________________\ntests/test_payment.py:135: in test_fee_inr\n    assert response.json() == {\"order_id\": 1, \"fee_cents\": 270}\nE   AssertionError: assert {'detail': 'f...quest failed'} == {'order_id': ...e_cents': 270}\nE     \nE     Left contains 1 more item:\nE     {'detail': 'fee quote request failed'}\nE     Right contains 2 more items:\nE     {'fee_cents': 270, 'order_id': 1}\nE     Use -v to get more diff\n------------------------------ Captured log call -------------------------------\nERROR    shoplite.payment:payment.py:126 fee quote request failed\nTraceback (most recent call last):\n  File \"/work/shoplite/services/payment.py\", line 124, in quote_fee\n    fee_cents = processing_fee(body.amount_cents, body.currency)\n                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/shoplite/services/payment.py\", line 113, in processing_fee\n    return amount_cents * FEE_BASIS_POINTS[currency] // 10_000\n                          ~~~~~~~~~~~~~~~~^^^^^^^^^^\nKeyError: 'INR'\n=========================== short test summary info ============================\nFAILED tests/test_payment.py::test_fee_inr - AssertionError: assert {'detail'...\n1 failed in 0.09s\n",
+        "new_test_after": ".                                                                        [100%]\n1 passed in 0.06s\n",
+        "all_tests_after": "........................................................................ [ 30%]\n........................................................................ [ 61%]\n........................................................................ [ 92%]\n..................                                                       [100%]\n234 passed, 1 deselected in 18.79s\n"
+      }
+    },
+    "b3": {
+      "runs": {
+        "new_test_before": {
+          "ok": false,
+          "summary": "1 failed",
+          "output": "FAILED tests/test_inventory.py::test_packs_invalid_size - ValueError: invalid..."
+        },
+        "new_test_after": {
+          "ok": true,
+          "summary": "1 passed",
+          "output": ""
+        },
+        "all_tests_after": {
+          "ok": true,
+          "summary": "234 passed, 1 deselected",
+          "output": ""
+        }
+      },
+      "broken": {},
+      "bug_shown_before": "shoplite/services/inventory.py:79: in full_packs\n    return stock // int(pack_size)\n                    ^^^^^^^^^^^^^^\nE   ValueError: invalid literal for int() with base 10: 'n/a'",
+      "outputs": {
+        "new_test_before": "F                                                                        [100%]\n=================================== FAILURES ===================================\n___________________________ test_packs_invalid_size ____________________________\ntests/test_inventory.py:59: in test_packs_invalid_size\n    assert full_packs(100, \"n/a\") == 0\n           ^^^^^^^^^^^^^^^^^^^^^^\nshoplite/services/inventory.py:79: in full_packs\n    return stock // int(pack_size)\n                    ^^^^^^^^^^^^^^\nE   ValueError: invalid literal for int() with base 10: 'n/a'\n=========================== short test summary info ============================\nFAILED tests/test_inventory.py::test_packs_invalid_size - ValueError: invalid...\n1 failed in 0.07s\n",
+        "new_test_after": ".                                                                        [100%]\n1 passed in 0.02s\n",
+        "all_tests_after": "........................................................................ [ 30%]\n........................................................................ [ 61%]\n........................................................................ [ 92%]\n..................                                                       [100%]\n234 passed, 1 deselected in 18.51s\n"
+      }
+    },
+    "b4": {
+      "runs": {
+        "new_test_before": {
+          "ok": false,
+          "summary": "1 failed",
+          "output": "FAILED tests/test_catalog.py::test_unit_price_zero_weight - AssertionError: a..."
+        },
+        "new_test_after": {
+          "ok": true,
+          "summary": "1 passed",
+          "output": ""
+        },
+        "all_tests_after": {
+          "ok": true,
+          "summary": "234 passed, 1 deselected",
+          "output": ""
+        }
+      },
+      "broken": {},
+      "bug_shown_before": "  File \"/work/shoplite/services/catalog.py\", line 66, in _unit_price\n    return price_cents * 100 // net_weight_g\n           ~~~~~~~~~~~~~~~~~~^^~~~~~~~~~~~~~\nZeroDivisionError: integer division or modulo by zero",
+      "outputs": {
+        "new_test_before": "F                                                                        [100%]\n=================================== FAILURES ===================================\n_________________________ test_unit_price_zero_weight __________________________\ntests/test_catalog.py:43: in test_unit_price_zero_weight\n    assert response.json() == {\"sku\": \"ELE-001\", \"cents_per_100_g\": 0}\nE   AssertionError: assert {'detail': 'u...quest failed'} == {'sku': 'ELE-...per_100_g': 0}\nE     \nE     Left contains 1 more item:\nE     {'detail': 'unit price request failed'}\nE     Right contains 2 more items:\nE     {'cents_per_100_g': 0, 'sku': 'ELE-001'}\nE     Use -v to get more diff\n------------------------------ Captured log call -------------------------------\nERROR    shoplite.catalog:catalog.py:84 unit price request failed\nTraceback (most recent call last):\n  File \"/work/shoplite/services/catalog.py\", line 82, in get_unit_price\n    cents = _unit_price(price_cents, net_weight_g)\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/shoplite/services/catalog.py\", line 66, in _unit_price\n    return price_cents * 100 // net_weight_g\n           ~~~~~~~~~~~~~~~~~~^^~~~~~~~~~~~~~\nZeroDivisionError: integer division or modulo by zero\n=========================== short test summary info ============================\nFAILED tests/test_catalog.py::test_unit_price_zero_weight - AssertionError: a...\n1 failed in 0.08s\n",
+        "new_test_after": ".                                                                        [100%]\n1 passed in 0.04s\n",
+        "all_tests_after": "........................................................................ [ 30%]\n........................................................................ [ 61%]\n........................................................................ [ 92%]\n..................                                                       [100%]\n234 passed, 1 deselected in 18.00s\n"
+      }
+    },
+    "b5": {
+      "runs": {
+        "new_test_before": {
+          "ok": false,
+          "summary": "1 failed",
+          "output": "FAILED tests/test_inventory.py::test_region_invalid_sku - assert 500 == 400"
+        },
+        "new_test_after": {
+          "ok": false,
+          "summary": "1 failed",
+          "output": "FAILED tests/test_inventory.py::test_region_invalid_sku - assert 500 == 400"
+        },
+        "all_tests_after": {
+          "ok": true,
+          "summary": "234 passed, 1 deselected",
+          "output": ""
+        }
+      },
+      "broken": {},
+      "bug_shown_before": "  File \"/work/shoplite/services/inventory.py\", line 81, in region_of\n    return parts[2]\n           ~~~~~^^^\nIndexError: list index out of range",
+      "outputs": {
+        "new_test_before": "F                                                                        [100%]\n=================================== FAILURES ===================================\n___________________________ test_region_invalid_sku ____________________________\ntests/test_inventory.py:61: in test_region_invalid_sku\n    assert response.status_code == 400\nE   assert 500 == 400\nE    +  where 500 = <Response [500 Internal Server Error]>.status_code\n------------------------------ Captured log call -------------------------------\nERROR    shoplite.inventory:inventory.py:96 stock region request failed\nTraceback (most recent call last):\n  File \"/work/shoplite/services/inventory.py\", line 94, in get_region\n    region = region_of(sku)\n             ^^^^^^^^^^^^^^\n  File \"/work/shoplite/services/inventory.py\", line 81, in region_of\n    return parts[2]\n           ~~~~~^^^\nIndexError: list index out of range\n=========================== short test summary info ============================\nFAILED tests/test_inventory.py::test_region_invalid_sku - assert 500 == 400\n1 failed in 0.10s\n",
+        "new_test_after": "F                                                                        [100%]\n=================================== FAILURES ===================================\n___________________________ test_region_invalid_sku ____________________________\ntests/test_inventory.py:61: in test_region_invalid_sku\n    assert response.status_code == 400\nE   assert 500 == 400\nE    +  where 500 = <Response [500 Internal Server Error]>.status_code\n------------------------------ Captured log call -------------------------------\nERROR    shoplite.inventory:inventory.py:98 stock region request failed\nTraceback (most recent call last):\n  File \"/work/shoplite/services/inventory.py\", line 96, in get_region\n    region = region_of(sku)\n             ^^^^^^^^^^^^^^\n  File \"/work/shoplite/services/inventory.py\", line 82, in region_of\n    raise HTTPException(400, \"invalid sku format\")\nfastapi.exceptions.HTTPException: 400: invalid sku format\n=========================== short test summary info ============================\nFAILED tests/test_inventory.py::test_region_invalid_sku - assert 500 == 400\n1 failed in 0.10s\n",
+        "all_tests_after": "........................................................................ [ 30%]\n........................................................................ [ 61%]\n........................................................................ [ 92%]\n..................                                                       [100%]\n234 passed, 1 deselected in 18.36s\n"
+      }
+    }
+  }
+}

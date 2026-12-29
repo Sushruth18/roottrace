@@ -24,7 +24,7 @@ sys.path[:] = [
 
 from sqlalchemy.orm import Session
 
-from codefix_eval import drafts, history, report, runner, score, shop
+from codefix_eval import drafts, history, launcher, report, score, shop
 from codefix_eval.bugs import BUGS, Bug
 from codefix_eval.cell import Cell
 from codefix_eval.reader import read_code, sources_for
@@ -54,7 +54,7 @@ def evaluate(
     bug: Bug,
     truth: dict,
     session: Session,
-    drafted_code_runner: tuple[runner.Runner | None, str | None],
+    cannot_test: str | None,
     gemini: dict,
 ) -> dict:
     """One bug, from the shop copy to the last column. The copy is gone afterwards."""
@@ -85,23 +85,22 @@ def evaluate(
             drafted = drafts.draft(bug.id, code, sources, **gemini)
         cells["draft"] = drafted.cell
 
-        ready, why = drafted_code_runner
+        tests = None
         if drafted.cell.value == "n/a":
             cells |= dict.fromkeys(RUNS, drafted.cell)
         elif drafted.cell.value != "yes":
             cells |= dict.fromkeys(RUNS, Cell("not run", "there is no accepted draft"))
-        elif ready is None:
-            cells |= dict.fromkeys(RUNS, Cell("not run", why))
+        elif cannot_test:
+            cells |= dict.fromkeys(RUNS, Cell("not run", cannot_test))
         else:
             assert drafted.fix is not None
-            ran, why = runner.try_run(
-                ready, release.clone, release.new, drafted.fix, bug.test_path
-            )
-            cells |= (
-                score.runs(ran, truth["feature_tests"])
-                if ran is not None
-                else dict.fromkeys(RUNS, Cell("not run", why))
-            )
+            try:
+                proof = launcher.prove(release, drafted.fix, bug.test_path)
+            except launcher.Broken as exc:
+                cells |= dict.fromkeys(RUNS, Cell("not run", str(exc)))
+            else:
+                cells |= launcher.cells(proof, truth)
+                tests = launcher.saved(proof, truth)
     return {
         "cells": cells,
         "rollback": rollback,
@@ -109,6 +108,7 @@ def evaluate(
         "reader": code.model_dump(mode="json"),
         "draft": drafted.fix.model_dump(mode="json") if drafted.fix else None,
         "saved": drafted.saved,
+        "tests": tests,  # goes to test_runs.json, not to results.json
     }
 
 
@@ -183,6 +183,7 @@ def main() -> None:
     if reason := shop.missing():
         sys.exit(reason)
     check_truth_is_recorded()
+    launcher.check_disk()
 
     gemini: dict = {}
     if args.gemini:
@@ -200,8 +201,9 @@ def main() -> None:
     truth = score.load_truth()
     chosen = args.bugs or [b.id for b in BUGS]
     hashes = history.hashes()  # of the code that is loaded, not of a later edit
-    ready = runner.load()
+    cannot_test = launcher.missing()
     rows: list[dict] = []
+    tested: dict[str, dict] = {}
     seen = False
 
     def work(session: Session) -> None:
@@ -216,7 +218,7 @@ def main() -> None:
             result = None
             if bug.id in chosen:
                 try:
-                    result = evaluate(bug, truth[bug.id], session, ready, gemini)
+                    result = evaluate(bug, truth[bug.id], session, cannot_test, gemini)
                     seen = True
                 except Exception as exc:  # noqa: BLE001 -- one bug must not hide the others
                     waiting = f"stopped: {type(exc).__name__}: {str(exc)[:300]}"
@@ -226,6 +228,8 @@ def main() -> None:
                 cell = Cell("not run", waiting)
                 result = {"cells": dict.fromkeys(score.COLUMNS, cell)}
                 result["rollback"] = NOT_RUN
+            if tests := result.pop("tests", None):
+                tested[bug.id] = tests
             result["cells"] = {
                 name: {"value": cell.value, "reason": cell.reason}
                 for name, cell in result["cells"].items()
@@ -241,7 +245,7 @@ def main() -> None:
         "base": shop.BASE,
         "base_commit": shop.BASE_COMMIT,
         "truth_sha256": history.truth_hash(),
-        "runner": ready[1] or "used",
+        "runner": cannot_test or "used",
         "bugs": rows,
     }
     history.append(
@@ -257,9 +261,15 @@ def main() -> None:
     (HERE / "results.json").write_text(
         json.dumps(results, indent=2, ensure_ascii=False) + "\n"
     )
-    text = report.render(results, history.load(), report.load_review())
+    test_runs = {"at": results["at"], "image": launcher.IMAGE, "bugs": tested}
+    (HERE / "test_runs.json").write_text(
+        json.dumps(test_runs, indent=2, ensure_ascii=False) + "\n"
+    )
+    text = report.render(
+        results, history.load(), report.load_review(), tested, report.load_outcome()
+    )
     (HERE / "report.md").write_text(text)
-    print(f"wrote {HERE.name}/results.json and {HERE.name}/report.md")
+    print(f"wrote results.json, test_runs.json and report.md in {HERE.name}")
 
 
 if __name__ == "__main__":

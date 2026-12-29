@@ -1,0 +1,18 @@
+{
+  "at": "2026-12-29T00:39:44+00:00",
+  "role": "light",
+  "model": "gemini-3.5-flash-lite",
+  "request_sha256": "b0730b4fd5be2d2cf63a4f5fcaf0dab18307b5553ee144b7353cacb73dfcb8df",
+  "requests": 1,
+  "raw_replies": [
+    "{\n \"explanation\": \"The function region_of assumed SKUs have at least three parts separated by hyphens, causing an IndexError when a SKU had fewer parts. The change safely checks the length of the parts list and returns a default or raises an appropriate HTTP error if parts are missing.\",\n \"old_text\": \"def region_of(sku: str) -> str:\\n    parts = sku.split(\\\"-\\\")\\n    return parts[2]\",\n \"new_text\": \"def region_of(sku: str) -> str:\\n    parts = sku.split(\\\"-\\\")\\n    if len(parts) < 3:\\n        raise HTTPException(400, \\\"invalid sku format\\\")\\n    return parts[2]\",\n \"test_name\": \"test_region_invalid_sku\",\n \"test_code\": \"def test_region_invalid_sku(start):\\n    client, _ = start(\\\"inventory\\\", lambda sql, params: [(100,)])\\n    response = client.get(\\\"/stock/ELE-001/region\\\")\\n    assert response.status_code == 400\\n    assert response.json() == {\\\"detail\\\": \\\"invalid sku format\\\"}\"\n}"
+  ],
+  "error": null,
+  "answer": {
+    "explanation": "The function region_of assumed SKUs have at least three parts separated by hyphens, causing an IndexError when a SKU had fewer parts. The change safely checks the length of the parts list and returns a default or raises an appropriate HTTP error if parts are missing.",
+    "old_text": "def region_of(sku: str) -> str:\n    parts = sku.split(\"-\")\n    return parts[2]",
+    "new_text": "def region_of(sku: str) -> str:\n    parts = sku.split(\"-\")\n    if len(parts) < 3:\n        raise HTTPException(400, \"invalid sku format\")\n    return parts[2]",
+    "test_name": "test_region_invalid_sku",
+    "test_code": "def test_region_invalid_sku(start):\n    client, _ = start(\"inventory\", lambda sql, params: [(100,)])\n    response = client.get(\"/stock/ELE-001/region\")\n    assert response.status_code == 400\n    assert response.json() == {\"detail\": \"invalid sku format\"}"
+  }
+}

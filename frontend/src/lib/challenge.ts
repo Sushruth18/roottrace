@@ -1,5 +1,6 @@
 /** "Challenge this answer" (DESIGN.md): which suspect a person picked, and which picks are possible. */
 import { humanize } from '@/lib/statusStyles'
+import { keepsEarlierAnswer } from '@/lib/earlierAnswer'
 import type { FaultCategory, HypothesisView, Investigation, Service } from '@/types/api'
 import { FAULT_CATEGORIES, SERVICES } from '@/types/domain'
 
@@ -46,8 +47,25 @@ export function canChallenge(investigation: Investigation): boolean {
   return finished && (investigation.hypotheses.length > 0 || investigation.evidence_ids.length > 0)
 }
 
+/**
+ * What can be challenged: the answer on the page, which is the earlier run's after a run without one.
+ * `busy`: a run is in progress, so the latest one cannot be challenged yet.
+ */
+export function challengeTarget(investigation: Investigation | null, earlier: Investigation | null, busy: boolean) {
+  const earlierShown =
+    !busy && investigation && keepsEarlierAnswer(investigation) && earlier && earlier.id !== investigation.id &&
+    earlier.hypotheses.length > 0
+      ? earlier
+      : null
+  const run = earlierShown ?? investigation
+  return {
+    earlierShown,
+    challenged: earlierShown ?? (!busy && investigation && canChallenge(investigation) ? investigation : null),
+    answer: [...(run?.hypotheses ?? [])].sort((a, b) => a.rank - b.rank)[0] ?? null,
+  }
+}
+
 export interface ChallengeForm {
-  open: boolean
   service: Service | ''
   category: FaultCategory | ''
 }
@@ -56,5 +74,5 @@ export interface ChallengeForm {
 export const writeForm = (form: ChallengeForm) => JSON.stringify(form)
 
 export function readForm(text: string): ChallengeForm {
-  return text ? (JSON.parse(text) as ChallengeForm) : { open: false, service: '', category: '' }
+  return text ? (JSON.parse(text) as ChallengeForm) : { service: '', category: '' }
 }

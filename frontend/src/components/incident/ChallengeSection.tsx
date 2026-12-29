@@ -1,11 +1,10 @@
-import { useId, type Ref } from 'react'
+import { useId, type ReactNode } from 'react'
 import { CircleHelpIcon, EyeIcon, EyeOffIcon, XIcon, type LucideIcon } from 'lucide-react'
 
 import { CitationChip } from '@/components/incident/CitationChip'
 import { LoadFailed } from '@/components/layout/Section'
 import { Band, StreetColumn } from '@/components/street/Band'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useAiTimes } from '@/lib/aiTextTimes'
@@ -32,15 +31,49 @@ const STATES: Record<SignState, { word: string; Icon: LucideIcon; className: str
   no_data: { word: 'No data', Icon: CircleHelpIcon, className: 'border-dashed border-line-strong text-ink-muted' },
 }
 
+// The order the groups are read in.
+const GROUPS: readonly SignState[] = ['found', 'speaks_against', 'not_seen', 'no_data']
+
+/** The tab's band and heading, with or without something to challenge. */
+export function ChallengeFrame({ title, children }: { title: string; children: ReactNode }) {
+  const headingId = useId()
+  return (
+    <Band as="section" tone="fog" className="flex-1" aria-labelledby={headingId}>
+      <StreetColumn className="flex flex-col gap-6 pt-13 pb-15 max-[901px]:pt-10 max-[901px]:pb-12">
+        <div>
+          <h2 id={headingId} className="type-street-heading">
+            {title}
+          </h2>
+          <p className="mt-2 text-[13px] text-ink-muted">
+            Worked out locally by fixed rules from this incident&apos;s stored evidence. No AI is used here.
+          </p>
+        </div>
+        {children}
+      </StreetColumn>
+    </Band>
+  )
+}
+
+/** How many of the signs that could be checked were found. "No data" was not checked, so it is never counted. */
+function Share({ suspect }: { suspect: ChallengeSuspect }) {
+  const checkable = suspect.found + suspect.not_seen + suspect.speaks_against
+  if (checkable === 0) return <p className="mt-1.5 mb-4 text-base font-bold">No sign could be checked</p>
+  return (
+    <div className="mt-1.5 mb-4">
+      <p className="text-base font-bold">
+        {suspect.found} of {checkable} checkable {checkable === 1 ? 'sign' : 'signs'} found (
+        {Math.round((suspect.found / checkable) * 100)}%)
+      </p>
+      <p className="text-[13px] text-ink-muted">A share of signs, not a probability or a confidence score.</p>
+    </div>
+  )
+}
+
 function Sign({ sign, onSelectEvidence }: { sign: ChallengeSign; onSelectEvidence: SelectEvidence }) {
   const aiTimes = useAiTimes()
-  const { word, Icon, className } = STATES[sign.state]
   return (
-    <li data-state={sign.state} className="flex flex-col items-start gap-2 border-t border-rule py-4.5 first:border-t-0">
-      <Badge variant="outline" className={className}>
-        <Icon aria-hidden />
-        {word}
-      </Badge>
+    <li>
+      <div className="flex flex-col items-start gap-2">
       <p className="max-w-[60ch] text-[18px] leading-[1.35] font-bold wrap-anywhere">{sign.text}</p>
       <p className="max-w-[62ch] text-base wrap-anywhere">{aiTimes(sign.detail)}</p>
       {sign.evidence_ids.length > 0 ? (
@@ -54,6 +87,7 @@ function Sign({ sign, onSelectEvidence }: { sign: ChallengeSign; onSelectEvidenc
         </ul>
       ) : null}
       <p className="max-w-[62ch] text-[15px] wrap-anywhere text-ink-muted">Why we would expect it: {sign.why}</p>
+      </div>
     </li>
   )
 }
@@ -86,22 +120,34 @@ function SuspectColumn({
         )}
       </p>
       {note ? <p className="text-[15px] text-ink-muted">{note}</p> : null}
+      <Share suspect={suspect} />
       {suspect.signs.length === 0 ? (
-        <p className="mt-4 border-t-3 border-current pt-4.5 text-base">
+        <p className="border-t-3 border-current pt-4.5 text-base">
           This names no cause, so there are no signs to look for.
         </p>
       ) : (
-        <>
-          <p className="mt-1.5 mb-4 text-base">
-            {suspect.found} found, {suspect.not_seen} not seen, {suspect.speaks_against} against, {suspect.no_data} no
-            data
-          </p>
-          <ul className="flex flex-col border-t-2 border-current">
-            {suspect.signs.map((sign) => (
-              <Sign key={sign.key} sign={sign} onSelectEvidence={onSelectEvidence} />
-            ))}
-          </ul>
-        </>
+        <div className="flex flex-col border-t-2 border-current">
+          {GROUPS.map((state) => {
+            const signs = suspect.signs.filter((sign) => sign.state === state)
+            if (signs.length === 0) return null
+            const { word, Icon, className } = STATES[state]
+            return (
+              <div key={state} data-state={state} className="border-t border-rule py-4.5 first:border-t-0">
+                <h4 className="mb-3">
+                  <Badge variant="outline" className={className}>
+                    <Icon aria-hidden />
+                    {word}
+                  </Badge>
+                </h4>
+                <ul className="flex list-disc flex-col gap-4.5 pl-5">
+                  {signs.map((sign) => (
+                    <Sign key={sign.key} sign={sign} onSelectEvidence={onSelectEvidence} />
+                  ))}
+                </ul>
+              </div>
+            )
+          })}
+        </div>
       )}
     </section>
   )
@@ -109,55 +155,38 @@ function SuspectColumn({
 
 /**
  * The signs the AI's answer would leave and the signs another suspect would, side by side. Every state, count
- * and the comparing sentence come from the backend's rules; nothing is worked out here.
+ * and the comparing sentence come from the backend's rules; only the share of signs is worked out here.
  */
 export function ChallengeSection({
-  id,
   investigationId,
   answer,
   form,
   onChange,
-  onClose,
   onSelectEvidence,
   fromRun = null,
-  headingRef,
 }: {
-  id: string
   investigationId: string
   /** Rank 1, or null for a run without an answer: then there is one column. */
   answer: HypothesisView | null
   form: ChallengeForm
   onChange: (form: ChallengeForm) => void
-  onClose: () => void
   onSelectEvidence: SelectEvidence
   /** Which run this is about, when it is not the latest. */
   fromRun?: string | null
-  headingRef?: Ref<HTMLHeadingElement>
 }) {
   const fieldId = useId()
   const { service, category } = form
   const pick = completePick(answer, service, category)
   const { data, isLoading, isError, error, refetch } = useChallenge(investigationId, answer?.id ?? null, pick)
   const matters = serviceMatters(category)
-  const headingId = `${fieldId}-heading`
   // The backend's sentence unchanged; its first one, which says who does better, is in bold.
   const verdict = /^.*?[.](?=\s|$)/.exec(data?.comparison.text ?? '')?.[0] ?? ''
 
   return (
-    <Band as="section" tone="fog" id={id} aria-labelledby={headingId}>
-      <StreetColumn className="flex flex-col gap-6 pt-14 pb-15 max-[901px]:pt-11 max-[901px]:pb-12">
-        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-          <h2 ref={headingRef} id={headingId} tabIndex={-1} className="type-street-heading">
-            {answer ? "Challenge the AI's answer" : 'Check a suspect'}
-          </h2>
-          <Button type="button" variant="line" size="street" onClick={onClose}>
-            Close
-          </Button>
-        </div>
+    <ChallengeFrame title={answer ? "Challenge the AI's answer" : 'Check a suspect'}>
         {fromRun ? <p className="text-base font-bold">{fromRun}</p> : null}
         <p className="max-w-[62ch] text-base">
-          Pick the service and cause you suspect. Fixed rules, not the AI, look for the signs in the stored evidence.
-          They don&apos;t settle the cause.
+          Pick the service and cause you suspect. The signs don&apos;t settle the cause.
         </p>
 
         <div role="group" aria-label="Your suspect" className="grid max-w-160 gap-4 sm:grid-cols-2">
@@ -221,7 +250,7 @@ export function ChallengeSection({
         <div role="status" className="empty:hidden">
           {isLoading ? <p className="text-base">Checking the stored evidence…</p> : null}
           {data ? (
-            <p className="max-w-[62ch] border-l-3 border-ink pl-4 text-[18px] leading-[1.45] wrap-anywhere">
+            <p className="rounded-chip border-3 border-ink px-5 py-4 text-[22px] leading-[1.4] wrap-anywhere">
               <b>{verdict}</b>
               {data.comparison.text.slice(verdict.length)}
             </p>
@@ -256,7 +285,6 @@ export function ChallengeSection({
             </div>
           </>
         ) : null}
-      </StreetColumn>
-    </Band>
+    </ChallengeFrame>
   )
 }

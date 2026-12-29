@@ -4,6 +4,7 @@ import type { UseQueryResult } from '@tanstack/react-query'
 import { Link, useParams, useSearchParams } from 'react-router'
 
 import { ActionsTab } from '@/components/actions/ActionsTab'
+import { ChallengeTab } from '@/components/incident/ChallengeTab'
 import { CodeFixTab } from '@/components/incident/CodeFixTab'
 import { EvidenceDrawer } from '@/components/evidence/EvidenceDrawer'
 import { DiagnosisTab } from '@/components/incident/DiagnosisTab'
@@ -47,6 +48,7 @@ const TAB_LABELS: Record<WorkspaceTab, string> = {
   signals: 'Signals',
   timeline: 'Timeline',
   actions: 'Actions',
+  challenge: 'Challenge',
   'code-fix': 'Code Fix',
 }
 
@@ -139,12 +141,13 @@ function Workspace() {
   // One click on a tab asks twice (Radix calls onValueChange on mousedown and again on focus) before the
   // URL has changed, and each ask would add a history entry. The tab asked for is kept until the URL
   // shows a tab again, so a click is one entry and Back takes one press.
-  const codeTab = useRef<HTMLButtonElement>(null)
-  const focusCodeTab = useRef(false)
+  // A button on a tab that opens another one: focus follows to that tab, as its own button is gone.
+  const openTabRef = useRef<HTMLButtonElement>(null)
+  const focusTab = useRef<WorkspaceTab | null>(null)
   const requestedTab = useRef<WorkspaceTab | null>(null)
   useEffect(() => {
-    if (focusCodeTab.current && tab === 'code-fix') codeTab.current?.focus()
-    focusCodeTab.current = false
+    if (focusTab.current === tab) openTabRef.current?.focus()
+    focusTab.current = null
     requestedTab.current = null
   }, [tab])
   const selectTab = (value: string) => {
@@ -155,6 +158,11 @@ function Workspace() {
       next.set('tab', value)
       return next
     })
+  }
+
+  const openTab = (value: WorkspaceTab) => {
+    focusTab.current = value
+    selectTab(value)
   }
 
   // The URL follows the drawer without adding history entries.
@@ -236,6 +244,7 @@ function Workspace() {
     signals: 'paper',
     timeline: 'paper',
     actions: topAction ? actionBand(topAction) : 'paper',
+    challenge: 'fog',
     'code-fix': 'paper',
   }
   // A verified fix stands on the header's own colour, so a ground line parts the two and the tab joins that.
@@ -279,7 +288,7 @@ function Workspace() {
               <TabsList className="mt-7.5 flex w-full justify-start gap-1.5 overflow-x-auto overscroll-x-contain rounded-none bg-transparent p-0 group-data-horizontal/tabs:h-auto max-[901px]:gap-0">
                 {WORKSPACE_TABS.map((t) => (
                   <TabsTrigger
-                    ref={t === 'code-fix' ? codeTab : undefined}
+                    ref={t === tab ? openTabRef : undefined}
                     key={t}
                     value={t}
                     data-band={t === tab && !onGround ? firstBand[t] : undefined}
@@ -307,10 +316,8 @@ function Workspace() {
               </Band>
             ) : (
               <DiagnosisTab
-                onOpenCodeFix={() => {
-                  focusCodeTab.current = true
-                  selectTab('code-fix')
-                }}
+                onOpenCodeFix={() => openTab('code-fix')}
+                onOpenChallenge={() => openTab('challenge')}
                 incident={incident}
                 investigation={investigation}
                 loadError={investigationQuery.isError ? investigationQuery.error : null}
@@ -385,6 +392,20 @@ function Workspace() {
               earlierRuns={earlierRuns}
               freshFixes={freshFixes}
               runInProgress={runIsActive(run)}
+            />
+          </TabsContent>
+          <TabsContent value="challenge" className="flex flex-col text-base">
+            <ChallengeTab
+              investigation={investigation}
+              earlier={earlier}
+              run={run}
+              loading={investigationQuery.isLoading}
+              loadFailed={investigationQuery.isError}
+              onRetryLoad={() => void investigationQuery.refetch()}
+              selectedEvidenceId={drawerShowsEarlier ? null : selectedEvidence}
+              earlierOpenEvidence={drawerShowsEarlier ? selectedEvidence : null}
+              onSelectEvidence={handleSelectEvidence}
+              onSelectEarlierEvidence={handleSelectEarlierEvidence}
             />
           </TabsContent>
           <TabsContent value="code-fix" className="flex min-w-0 flex-col text-base">

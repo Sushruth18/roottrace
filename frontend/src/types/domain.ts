@@ -95,7 +95,7 @@ export type HypothesisStatus =
   | 'confirmed_by_remediation'
   | 'remediation_inconclusive'
 
-export const WORKSPACE_TABS = ['diagnosis', 'signals', 'timeline', 'actions', 'code-fix'] as const
+export const WORKSPACE_TABS = ['diagnosis', 'signals', 'timeline', 'actions', 'challenge', 'code-fix'] as const
 export type WorkspaceTab = (typeof WORKSPACE_TABS)[number]
 
 export interface IncidentSummary {

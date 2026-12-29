@@ -239,6 +239,7 @@ function normalizeIncidentSummary(raw: RawIncidentSummary): IncidentSummary {
     title: raw.title,
     status: raw.status as IncidentStatus,
     severity,
+    first_alert_at: raw.first_alert_at,
     opened_at: raw.first_alert_at ?? raw.window_start ?? '',
     window_start: raw.window_start,
     window_end: raw.window_end,
@@ -561,10 +562,16 @@ export async function getCode(id: string) {
 }
 export async function getCodeFix(id: string) {
   if (USE_MOCKS) return hasCodeSample(id) ? mockFix(id) : null
-  return apiGet<CodeFixResponse>(codePath(id) + '-fix')
+  try {
+    return await apiGet<CodeFixResponse>(codePath(id) + '-fix')
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404 && error.code === 'not_found' &&
+        error.message === 'no code fix for this investigation') return null
+    throw error
+  }
 }
 
-// Live handlers and the no-draft representation are pending. Never infer absence from a 404.
+// Live generation and review are deliberately disabled.
 export async function writeCodeFix(
   ...args:
     [string, 'draft'] | [string, 'approve', ApproveCodeFixRequest] | [string, 'reject', RejectCodeFixRequest]

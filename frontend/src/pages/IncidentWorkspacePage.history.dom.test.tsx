@@ -1,7 +1,7 @@
 // The workspace tabs are places in the history: one click on a tab is one entry, so Back goes to the tab
 // before it in one press. Radix asks for the new tab twice in one click (on mousedown and on focus),
 // before the URL has changed.
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryRouter, RouterProvider } from 'react-router'
@@ -101,4 +101,31 @@ it('does not offer the inventory workflow on an unrelated investigation', async 
   await screen.findByText('Code unavailable')
   expect(screen.queryByLabelText('Sample state')).toBeNull()
   expect(screen.queryByText('Draft a fix')).toBeNull()
+})
+
+it('opens the current code by keyboard with one cached read, preserves search and navigates both ways', async () => {
+  const api = await import('@/lib/api')
+  const read = vi.spyOn(api, 'getCode')
+  const write = vi.spyOn(api, 'writeCodeFix')
+  try {
+    const { user, router, pushes } = setup('INC-9001', '?keep=yes')
+    const link = await screen.findByRole('button', { name: 'View Code Fix' })
+    link.focus()
+    await user.keyboard('{Enter}')
+    const tab = await screen.findByRole('tab', { name: 'Code Fix', selected: true })
+    expect(document.activeElement).toBe(tab)
+    expect(pushes).toEqual(['?keep=yes&tab=code-fix'])
+    expect(router.state.location.pathname).toBe('/incidents/INC-9001')
+    await act(async () => { await router.navigate(-1) })
+    expect(router.state.location.search).toBe('?keep=yes')
+    await screen.findByRole('button', { name: 'View Code Fix' })
+    await act(async () => { await router.navigate(1) })
+    expect(router.state.location.search).toBe('?keep=yes&tab=code-fix')
+    await screen.findByRole('list', { name: 'Correction progress' })
+    expect(read.mock.calls).toEqual([['INV-9001']])
+    expect(write).not.toHaveBeenCalled()
+  } finally {
+    read.mockRestore()
+    write.mockRestore()
+  }
 })

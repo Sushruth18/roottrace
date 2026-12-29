@@ -138,8 +138,12 @@ function Workspace() {
   // One click on a tab asks twice (Radix calls onValueChange on mousedown and again on focus) before the
   // URL has changed, and each ask would add a history entry. The tab asked for is kept until the URL
   // shows a tab again, so a click is one entry and Back takes one press.
+  const codeTab = useRef<HTMLButtonElement>(null)
+  const focusCodeTab = useRef(false)
   const requestedTab = useRef<WorkspaceTab | null>(null)
   useEffect(() => {
+    if (focusCodeTab.current && tab === 'code-fix') codeTab.current?.focus()
+    focusCodeTab.current = false
     requestedTab.current = null
   }, [tab])
   const selectTab = (value: string) => {
@@ -222,7 +226,8 @@ function Workspace() {
   }
 
   const { incident, alerts } = incidentQuery.data
-  const investigation = latestInvestigationId ? (investigationQuery.data ?? null) : null
+  const investigation = investigationQuery.data?.id === latestInvestigationId &&
+    investigationQuery.data.incident_id === incident.id ? investigationQuery.data : null
   const topAction = actionsInOrder(actionsQuery.data ?? []).at(0)
   /** The band right under the tabs: the open tab has its colour. */
   const firstBand: Record<WorkspaceTab, BandTone> = {
@@ -258,7 +263,7 @@ function Workspace() {
                 investigation={investigation}
                 liveStepStatus={liveStepStatus}
                 failedAt={failedAt}
-                tabHasSteps={tab === 'actions' && topAction !== undefined}
+                tabHasSteps={(tab === 'actions' && topAction !== undefined) || (tab === 'code-fix' && !!latestInvestigationId)}
                 connectionState={connectionState}
                 runInProgress={runIsActive(run)}
                 fixVerifiedAt={fixVerifiedAt(actionsQuery.data)}
@@ -273,6 +278,7 @@ function Workspace() {
               <TabsList className="mt-7.5 flex w-full justify-start gap-1.5 overflow-x-auto overscroll-x-contain rounded-none bg-transparent p-0 group-data-horizontal/tabs:h-auto max-[901px]:gap-0">
                 {WORKSPACE_TABS.map((t) => (
                   <TabsTrigger
+                    ref={t === 'code-fix' ? codeTab : undefined}
                     key={t}
                     value={t}
                     data-band={t === tab && !onGround ? firstBand[t] : undefined}
@@ -300,6 +306,10 @@ function Workspace() {
               </Band>
             ) : (
               <DiagnosisTab
+                onOpenCodeFix={() => {
+                  focusCodeTab.current = true
+                  selectTab('code-fix')
+                }}
                 incident={incident}
                 investigation={investigation}
                 loadError={investigationQuery.isError ? investigationQuery.error : null}
@@ -379,7 +389,14 @@ function Workspace() {
           <TabsContent value="code-fix" className="flex min-w-0 flex-col text-base">
             <Band tone="paper" className="min-w-0 flex-1">
               <StreetColumn className={TAB_COLUMN}>
-                <CodeFixTab investigationId={latestInvestigationId} evidence={evidenceQuery.data ?? []} onSelectEvidence={handleSelectEvidence} />
+                <CodeFixTab
+                  investigationId={latestInvestigationId}
+                  incident={incident}
+                  alerts={alerts}
+                  investigation={investigation}
+                  evidence={evidenceQuery.data ?? []}
+                  onSelectEvidence={handleSelectEvidence}
+                />
               </StreetColumn>
             </Band>
           </TabsContent>

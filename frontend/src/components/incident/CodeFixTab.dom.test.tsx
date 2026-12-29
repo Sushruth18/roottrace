@@ -47,6 +47,7 @@ it('keeps sample actions local, requires exact confirmation and submits once', a
   fireEvent.click(button)
   fireEvent.click(button)
   await screen.findByText('Testing')
+  expect(await screen.findByText('Approved locally')).toBeTruthy()
   expect(write).toHaveBeenCalledTimes(2)
   expect(write).toHaveBeenLastCalledWith('approve', 'approve', {
     typed_target: 'inventory',
@@ -254,4 +255,12 @@ it('distinguishes the empty string from null and retains the display label and z
   expect(screen.getByText('""')).toBeTruthy()
   expect(screen.getByText('Shown as blank text')).toBeTruthy()
   expect(screen.getByText('0 of 0')).toBeTruthy()
+})
+
+it('distinguishes simulated interaction from selecting a proof result', async () => {
+  setup('proof-selection')
+  await screen.findByText('Draft a fix')
+  fireEvent.change(screen.getByLabelText('Sample state'), { target: { value: 'proven' } })
+  await screen.findByText('Testing completed successfully.')
+  expect(screen.queryByText('Approved locally')).toBeNull()
 })

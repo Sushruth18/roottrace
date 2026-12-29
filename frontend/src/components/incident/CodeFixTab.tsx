@@ -4,10 +4,11 @@ import { USE_MOCKS } from '@/lib/config'
 import type { SelectEvidence } from '@/lib/openEvidence'
 import { useCodeReview } from '@/lib/queries'
 import { useSingleFlight } from '@/lib/useSingleFlight'
-import { hasCodeSample, selectSample } from '@/mocks/codefix'
-import type { EvidenceItem } from '@/types/api'
+import { approvedLocally, hasCodeSample, selectSample } from '@/mocks/codefix'
+import type { Alert, IncidentSummary, Investigation, EvidenceItem } from '@/types/api'
 import { CodeContext } from './CodeContext'
 import { CodeFixDraft, Confirmation } from './CodeFixDraft'
+import { CodeFixSteps } from './CodeFixSteps'
 import { CodeFixProof } from './CodeFixProof'
 
 const reviewMessages = {
@@ -19,6 +20,9 @@ const reviewMessages = {
   not_proven: 'Correction could not be verified.',
 }
 interface Props {
+  incident?: IncidentSummary
+  investigation?: Investigation | null
+  alerts?: Alert[]
   investigationId: string
   evidence: EvidenceItem[]
   onSelectEvidence: SelectEvidence
@@ -31,7 +35,7 @@ export function CodeFixTab(props: Props) {
   return <Review key={props.investigationId} {...props} />
 }
 
-function Review({ investigationId: id, evidence, onSelectEvidence }: Props) {
+function Review({ investigationId: id, incident, investigation, alerts, evidence, onSelectEvidence }: Props) {
   const { code, fix, write, refresh } = useCodeReview(id)
   const single = useSingleFlight()
   const [busy, setBusy] = useState(false)
@@ -86,9 +90,23 @@ function Review({ investigationId: id, evidence, onSelectEvidence }: Props) {
         setBusy(false)
       }
     })
+  const steps = (
+    <CodeFixSteps
+      id={id}
+      incident={incident}
+      investigation={investigation}
+      alerts={alerts}
+      evidence={evidence}
+      code={code.isError ? undefined : code.data}
+      fix={fix.isError ? undefined : draft}
+      sample={USE_MOCKS}
+      localApproval={USE_MOCKS && approvedLocally(id, hash)}
+    />
+  )
   if (USE_MOCKS && !hasCodeSample(id))
     return (
       <section className="space-y-3">
+        {steps}
         <h2 className="type-street-heading">Code unavailable</h2>
         <p>Sample data — no code fix is linked to this investigation.</p>
       </section>
@@ -123,6 +141,7 @@ function Review({ investigationId: id, evidence, onSelectEvidence }: Props) {
           </label>
         </div>
       )}
+      {steps}
       {code.isLoading && <p role="status">Loading code…</p>}
       {code.isError && (
         <p role="alert">

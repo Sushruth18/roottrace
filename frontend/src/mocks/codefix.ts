@@ -66,7 +66,26 @@ export const demoRun: Investigation = {
   uncertainty: null,
   data_gaps: [],
   considered_changes: [],
-  hypotheses: [],
+  hypotheses: [
+    {
+      id: 'sample-pricing',
+      rank: 1,
+      suspected_service: 'inventory',
+      fault_category: 'deployment_regression',
+      mechanism: 'Sample data — quoting a price fails when the discount is empty.',
+      causality_note: null,
+      confirm_by: null,
+      status: 'evidence_verified',
+      confidence: 'high',
+      confidence_breakdown: null,
+      missing_evidence: [],
+      contradicting_evidence: [],
+      allowed_verdicts: [],
+      supporting_evidence: [
+        { evidence_id: 'E-L-901', claim: 'The pricing calculation raised a TypeError.', verification: 'verified' },
+      ],
+    },
+  ],
   evidence_ids: ['E-L-901'],
   coverage: {},
   llm_calls: [],
@@ -78,7 +97,7 @@ export const demoIncident: IncidentDetail = {
     title: 'Sample data — inventory pricing errors',
     status: 'diagnosed',
     severity: 'critical',
-    opened_at: new Date().toISOString(),
+    opened_at: '', // The isolated sample has no recorded first alert.
     alert_count: 0,
     services: ['inventory'],
   },
@@ -133,9 +152,18 @@ export const sampleFix: CodeFixResponse = {
   pull_request: null,
   runs: { new_test_before: null, new_test_after: null, all_tests_after: null },
 }
+// Only a local review click records approval. Selecting a sample result resets it.
+const localApprovals = new Map<string, string>()
+export function approvedLocally(id: string, hash: string | null | undefined) {
+  return !!hash && localApprovals.get(id) === hash
+}
 const entries = new Map<string, CodeFixResponse>()
 const deadlines = new Map<string, number>()
 export function selectSample(id: string, status: CodeFixStatus | 'none') {
+  localApprovals.delete(id)
+  setSample(id, status)
+}
+function setSample(id: string, status: CodeFixStatus | 'none') {
   deadlines.delete(id)
   if (status === 'none') {
     entries.delete(id)
@@ -171,7 +199,7 @@ export function selectSample(id: string, status: CodeFixStatus | 'none') {
   entries.set(id, fix)
 }
 export function mockFix(id: string) {
-  if ((deadlines.get(id) ?? Infinity) <= Date.now()) selectSample(id, 'proven')
+  if ((deadlines.get(id) ?? Infinity) <= Date.now()) setSample(id, 'proven')
   return entries.get(id) ?? null
 }
 export function mockWrite(
@@ -187,8 +215,10 @@ export function mockWrite(
     'typed_target' in body &&
     body.typed_target === sampleCode.service &&
     body.draft_hash === current.draft_hash
-  )
-    return selectSample(id, 'testing')
+  ) {
+    localApprovals.set(id, body.draft_hash)
+    return setSample(id, 'testing')
+  }
   if (action === 'reject' && 'reason' in body && body.reason.trim()) {
     entries.set(id, { ...current, status: 'rejected', reason: body.reason })
     return

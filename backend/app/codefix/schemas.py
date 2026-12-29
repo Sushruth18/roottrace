@@ -47,6 +47,17 @@ class SnippetLine(_Strict):
     failing: bool
 
 
+class CodeLog(_Strict):
+    """The newest failing log line whose traceback ends at the reported line."""
+
+    at: str | None
+    message: str
+    trace_id: str | None
+    traceback: str
+    ending_here: int
+    tracebacks_total: int
+
+
 class CodeLocation(_Strict):
     path: str
     function: str
@@ -56,6 +67,7 @@ class CodeLocation(_Strict):
     line_confirmed: bool
     added_by_release: bool
     snippet: list[SnippetLine]
+    log: CodeLog | None = None
 
 
 class CodeTrigger(_Strict):

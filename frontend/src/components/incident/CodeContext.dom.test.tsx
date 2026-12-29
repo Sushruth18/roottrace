@@ -44,3 +44,50 @@ it.each<[string, Partial<CodeResponse>]>([
 ])('shows no link for %s', (_, override) => {
   expect(link({ ...sampleCode, ...override })).toBeNull()
 })
+
+const traceback = [
+  'Traceback (most recent call last):',
+  '  File "/site-packages/framework/app.py", line 35, in handle',
+  '    return view(request)',
+  '  File "/site-packages/shoplite/services/inventory.py", line 35, in quoted_price',
+  '    return price_cents - price_cents * discount_percent // 100',
+  "TypeError: unsupported operand type(s) for *: 'int' and 'NoneType'",
+].join('\n')
+const log = {
+  at: '2026-12-01T10:30:00+00:00',
+  message: 'quote failed',
+  trace_id: 'abc123',
+  traceback,
+  ending_here: 3,
+  tracebacks_total: 4,
+}
+const heading = 'The log that points to this line'
+const show = (override: Partial<typeof location>) =>
+  render(
+    <CodeContext code={{ ...sampleCode, location: { ...location, ...override } }} evidence={[]} onSelectEvidence={() => {}} />,
+  )
+
+it('shows the log under where it failed, with only the frame for this line marked', () => {
+  const { container } = show({ log })
+  const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+  expect(headings.slice(0, 2)).toEqual(['Where it failed', heading])
+  const section = screen.getByRole('heading', { name: heading }).closest('section')!
+  for (const text of ['Loki', 'inventory', '1 Dec 2026, 16:00:00 IST', 'abc123', 'quote failed', '3 of 4 tracebacks end at this line'])
+    expect(section.textContent).toContain(text)
+  expect(section.textContent).toContain('checked against the code at the release commit')
+  expect(section.textContent).not.toMatch(/metric/i)
+  const marked = [...container.querySelectorAll('[data-frame] code')].map((e) => e.textContent)
+  expect(marked).toEqual(traceback.split('\n').slice(3, 5))
+})
+
+it('does not claim an unconfirmed line was checked', () => {
+  show({ log, line_confirmed: false })
+  const section = screen.getByRole('heading', { name: heading }).closest('section')!
+  expect(section.textContent).toContain('could not be confirmed')
+  expect(section.textContent).not.toContain('checked against the code')
+})
+
+it.each([undefined, null])('shows nothing when the log is %s', (missing) => {
+  show({ log: missing })
+  expect(screen.queryByRole('heading', { name: heading })).toBeNull()
+})

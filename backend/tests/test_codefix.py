@@ -43,6 +43,7 @@ CODE_EXAMPLE = {
             {"n": 34, "text": "    ...", "failing": False},
             {"n": 35, "text": "    return price_cents - ...", "failing": True},
         ],
+        "log": None,
     },
     "trigger": {
         "field": "discount_percent",

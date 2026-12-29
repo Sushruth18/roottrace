@@ -2,8 +2,19 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
+from codefix_eval.drafts import MAX_REQUESTS
 from codefix_eval.history import changes
 from codefix_eval.score import COLUMNS
+
+REVIEW_FILE = Path(__file__).with_name("review.json")
+
+
+def load_review() -> dict | None:
+    """Notes from reading the drafts. No score uses them."""
+    return json.loads(REVIEW_FILE.read_text()) if REVIEW_FILE.exists() else None
 
 
 def _text(value: object) -> str:
@@ -28,7 +39,27 @@ def _count(values: list[str]) -> list[object]:
     ]  # fmt: skip
 
 
-def render(results: dict, events: list[dict]) -> str:
+def _draft(bug: dict) -> list[str]:
+    """One saved draft: what became of it, and its lines. The product keeps no lines of a
+    refused draft, so those come from the saved answer."""
+    saved, fix = bug["saved"], bug["draft"]
+    out = [f"### {bug['id']}: {bug['title']}", ""]
+    if saved["answer"] is None:
+        return [*out, f"No answer: {saved['error']}.", ""]
+    if fix["status"] == "refused":
+        out.append(f"Refused: {bug['cells']['draft']['reason']}.")
+        before = [f"- {t}" for t in saved["answer"]["old_text"].split("\n")]
+        after = [f"+ {t}" for t in saved["answer"]["new_text"].split("\n")]
+    else:
+        out.append(
+            "Accepted by the fixed checks. Not tested, and a person must read it."
+        )
+        before = [f"- {d['n']} | {d['text']}" for d in fix["before"]]
+        after = [f"+ {d['n']} | {d['text']}" for d in fix["after"]]
+    return [*out, "", "````diff", *before, *after, "````", ""]
+
+
+def render(results: dict, events: list[dict], review: dict | None = None) -> str:
     bugs = results["bugs"]
     out = [
         "# Code reader and drafted fix: six small bugs",
@@ -87,6 +118,37 @@ def render(results: dict, events: list[dict]) -> str:
         else ["None in the columns that were run.", ""]
     )
 
+    drafted = [b for b in bugs if b.get("saved")]
+    if drafted:
+        sent = sum(b["saved"]["requests"] or 0 for b in drafted)
+        models = ", ".join(sorted({f"`{b['saved']['model']}`" for b in drafted}))
+        out += [
+            "## Drafts",
+            "",
+            f"Requests to Gemini for these drafts: {sent} (limit {MAX_REQUESTS}).",
+            f"Model: {models}.",
+            "One draft per bug, saved as it came and never asked for again.",
+            "",
+        ]
+        for b in drafted:
+            out += _draft(b)
+
+    if review:
+        out += [
+            "## Review of the drafts by reading",
+            "",
+            review["written"],
+            "It is an opinion and changes no score above.",
+            "",
+            *(f"- {bug}: {note}" for bug, note in review["notes"].items()),
+            "",
+            (
+                '"Accepted" means the draft passed form and safety checks, not that it '
+                "is correct, so a person approves every fix."
+            ),
+            "",
+        ]
+
     out += ["## Not run, and does not apply", ""]
     reasons: dict[tuple[str, str], dict[str, list[str]]] = {}
     for b in bugs:
@@ -123,6 +185,8 @@ def render(results: dict, events: list[dict]) -> str:
         "",
         "- These are six bugs we wrote ourselves, small and in small files. They say",
         "  nothing about how often real bugs are read or fixed correctly.",
+        "- The bugs were written after reading the reader's code, and they are small and",
+        "  clean, so this is not a general success rate.",
         "- The service was given to the reader. In the product the diagnosis names it,",
         "  and it can be wrong.",
         "- The error logging was added with each release. The shop does not log request",

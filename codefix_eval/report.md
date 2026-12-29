@@ -1,6 +1,6 @@
 # Code reader and drafted fix: six small bugs
 
-Run 2026-12-29T00:34:23+00:00 with `--no-gemini`.
+Run 2026-12-29T00:44:49+00:00 with `--no-gemini`.
 Shop: `apps/shoplite` at `2d01444273404dd04d8790a101b0a792eff3215a`.
 
 ## Counts
@@ -9,7 +9,7 @@ Shop: `apps/shoplite` at `2d01444273404dd04d8790a101b0a792eff3215a`.
 |---|---|---|---|---|
 | Line right | 6 of 6 | 0 | 0 | 6 |
 | Trigger right | 6 of 6 | 0 | 0 | 6 |
-| Draft accepted | 0 of 5 | 0 | 5 | 5 |
+| Draft accepted | 5 of 5 | 0 | 0 | 5 |
 | New test failed before | 0 of 5 | 0 | 5 | 5 |
 | New test passed after | 0 of 5 | 0 | 5 | 5 |
 | All old tests pass | 0 of 5 | 0 | 5 | 5 |
@@ -22,11 +22,11 @@ Runner for drafted code: backend/app/codefix/runner.py does not exist yet.
 
 | Bug | Service | Line right | Trigger right | Draft accepted | New test failed before | New test passed after | All old tests pass | Feature kept |
 |---|---|---|---|---|---|---|---|---|
-| b1: A missing badge is upper-cased | catalog | yes | yes | not run | not run | not run | not run | not run |
-| b2: A currency has no fee entry | payment | yes | yes | not run | not run | not run | not run | not run |
-| b3: A pack size is not a number | inventory | yes | yes | not run | not run | not run | not run | not run |
-| b4: A weight of zero is divided by | catalog | yes | yes | not run | not run | not run | not run | not run |
-| b5: A product code has no region part | inventory | yes | yes | not run | not run | not run | not run | not run |
+| b1: A missing badge is upper-cased | catalog | yes | yes | yes | not run | not run | not run | not run |
+| b2: A currency has no fee entry | payment | yes | yes | yes | not run | not run | not run | not run |
+| b3: A pack size is not a number | inventory | yes | yes | yes | not run | not run | not run | not run |
+| b4: A weight of zero is divided by | catalog | yes | yes | yes | not run | not run | not run | not run |
+| b5: A product code has no region part | inventory | yes | yes | yes | not run | not run | not run | not run |
 | b6: A gift note has no sender, and the log has no traceback | order | yes | yes | n/a | n/a | n/a | n/a | n/a |
 
 ## Compared with rollback only
@@ -46,23 +46,102 @@ The same requests, sent to the commit before the release.
 
 None in the columns that were run.
 
+## Drafts
+
+Requests to Gemini for these drafts: 6 (limit 10).
+Model: `gemini-3.5-flash-lite`.
+One draft per bug, saved as it came and never asked for again.
+
+### b1: A missing badge is upper-cased
+
+Accepted by the fixed checks. Not tested, and a person must read it.
+
+````diff
+- 67 |     return ProductCard(sku=row[0], title=row[1], badge=row[2].upper())
++ 67 |     badge = row[2].upper() if row[2] is not None else ""
++ 68 |     return ProductCard(sku=row[0], title=row[1], badge=badge)
+````
+
+### b2: A currency has no fee entry
+
+Accepted by the fixed checks. Not tested, and a person must read it.
+
+````diff
+- 25 | FEE_BASIS_POINTS = {"USD": 290, "EUR": 250, "GBP": 240}
++ 25 | FEE_BASIS_POINTS = {"USD": 290, "EUR": 250, "GBP": 240, "INR": 270}
+````
+
+### b3: A pack size is not a number
+
+Accepted by the fixed checks. Not tested, and a person must read it.
+
+````diff
+- 79 |     return stock // int(pack_size)
++ 79 |     try:
++ 80 |         size = int(pack_size)
++ 81 |     except ValueError:
++ 82 |         return 0
++ 83 |     return stock // size
+````
+
+### b4: A weight of zero is divided by
+
+Accepted by the fixed checks. Not tested, and a person must read it.
+
+````diff
+- 65 | def _unit_price(price_cents: int, net_weight_g: int) -> int:
++ 65 | def _unit_price(price_cents: int, net_weight_g: int) -> int:
++ 66 |     if not net_weight_g:
++ 67 |         return 0
+````
+
+### b5: A product code has no region part
+
+Accepted by the fixed checks. Not tested, and a person must read it.
+
+````diff
+- 80 |     parts = sku.split("-")
++ 80 |     parts = sku.split("-")
++ 81 |     if len(parts) < 3:
++ 82 |         raise HTTPException(400, "invalid sku format")
+````
+
+## Review of the drafts by reading
+
+Written on 2026-12-29 by an AI reviewer, after seeing the drafts and before any test ran.
+It is an opinion and changes no score above.
+
+- b1: Looks reasonable; assumes an empty badge is fine.
+- b2: Invented a fee for INR and did not say it was a guess. Its test expects the same number, so a pass would prove nothing about the fee.
+- b3: Stops the error, but reports 0 packs for a product in stock.
+- b4: Stops the error, but shows a price of 0. States the assumption.
+- b5: Probably does not fix it; the route would turn the 400 into a 500.
+
+"Accepted" means the draft passed form and safety checks, not that it is correct, so a person approves every fix.
+
 ## Not run, and does not apply
 
 | Result | Columns | Bugs | Reason |
 |---|---|---|---|
-| not run | Draft accepted | b1, b2, b3, b4, b5 | no saved draft: Gemini has not been asked |
-| not run | New test failed before, New test passed after, All old tests pass, Feature kept | b1, b2, b3, b4, b5 | there is no accepted draft |
+| not run | New test failed before, New test passed after, All old tests pass, Feature kept | b1, b2, b3, b4, b5 | backend/app/codefix/runner.py does not exist yet |
 | n/a | Draft accepted, New test failed before, New test passed after, All old tests pass, Feature kept | b6 | there is no line to draft from |
 
 ## Changes after a result was seen
 
 - 2026-12-29T00:34:23+00:00: harness
+- 2026-12-29T00:39:01+00:00: harness
+- 2026-12-29T00:39:46+00:00: harness
+- 2026-12-29T00:44:49+00:00: harness
 - Note, 2026-12-29T00:34:15+00:00: After the first run (b1 and b6), report.py got one line saying whether the runner is there, and run.py got --note. No answer, bug, truth or scoring rule changed.
+- Note, 2026-12-29T00:39:22+00:00: Before any draft was asked for: a limit of 10 requests, raw replies saved, a Drafts section and one more limit in the report. Prompt, checks, reader, bugs and truth did not change.
+- Note, 2026-12-29T00:44:40+00:00: After the drafts were seen: a report section with notes from reading them (review.json). No score, draft, bug, truth, prompt or check changed.
 
 ## What this does not show
 
 - These are six bugs we wrote ourselves, small and in small files. They say
   nothing about how often real bugs are read or fixed correctly.
+- The bugs were written after reading the reader's code, and they are small and
+  clean, so this is not a general success rate.
 - The service was given to the reader. In the product the diagnosis names it,
   and it can be wrong.
 - The error logging was added with each release. The shop does not log request

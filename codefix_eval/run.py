@@ -108,6 +108,7 @@ def evaluate(
         "requests": {"failing": len(bug.failing), "working": len(bug.working)},
         "reader": code.model_dump(mode="json"),
         "draft": drafted.fix.model_dump(mode="json") if drafted.fix else None,
+        "saved": drafted.saved,
     }
 
 
@@ -185,14 +186,16 @@ def main() -> None:
 
     gemini: dict = {}
     if args.gemini:
-        from app.ai.gemini_client import GeminiClient
+        from app.ai.gemini_client import GeminiClient, RealTransport
         from app.ai.llm_config import GeminiSettings
 
-        client = GeminiClient(GeminiSettings.from_env())
-        gemini = {
-            "make_real": lambda: client,
-            "model": client.settings.model_for(drafts.ROLE),
-        }
+        settings = GeminiSettings.from_env()
+        model = settings.model_for(drafts.ROLE)
+        if model == settings.model_investigate:
+            sys.exit(f"the light model is the investigate model ({model}): not asked")
+        wire = drafts.Counted(RealTransport(settings))
+        client = GeminiClient(settings, transport=wire)
+        gemini = {"make_real": lambda: client, "model": model, "wire": wire}
 
     truth = score.load_truth()
     chosen = args.bugs or [b.id for b in BUGS]
@@ -254,7 +257,8 @@ def main() -> None:
     (HERE / "results.json").write_text(
         json.dumps(results, indent=2, ensure_ascii=False) + "\n"
     )
-    (HERE / "report.md").write_text(report.render(results, history.load()))
+    text = report.render(results, history.load(), report.load_review())
+    (HERE / "report.md").write_text(text)
     print(f"wrote {HERE.name}/results.json and {HERE.name}/report.md")
 
 

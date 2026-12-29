@@ -22,6 +22,7 @@ is deleted when its bug is finished.
 | `bugs.py` | the six releases, their feature tests and requests |
 | `truth.json` | the right answers, written and hashed before the first run; only `score.py` opens it |
 | `drafts/` | one saved Gemini answer per bug, never written twice; `--no-gemini` replays them |
+| `review.json` | notes from reading the drafts, shown in the report; no score uses them |
 | `history.jsonl` | every run with a hash of each part, only ever added to |
 | `results.json`, `report.md` | the last run |
 

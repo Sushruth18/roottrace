@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-29T00:34:23+00:00",
+  "at": "2026-12-29T00:44:49+00:00",
   "mode": "--no-gemini",
   "base": "apps/shoplite",
   "base_commit": "2d01444273404dd04d8790a101b0a792eff3215a",
@@ -20,24 +20,24 @@
           "reason": null
         },
         "draft": {
-          "value": "not run",
-          "reason": "no saved draft: Gemini has not been asked"
+          "value": "yes",
+          "reason": null
         },
         "before": {
           "value": "not run",
-          "reason": "there is no accepted draft"
+          "reason": "backend/app/codefix/runner.py does not exist yet"
         },
         "after": {
           "value": "not run",
-          "reason": "there is no accepted draft"
+          "reason": "backend/app/codefix/runner.py does not exist yet"
         },
         "old_tests": {
           "value": "not run",
-          "reason": "there is no accepted draft"
+          "reason": "backend/app/codefix/runner.py does not exist yet"
         },
         "kept": {
           "value": "not run",
-          "reason": "there is no accepted draft"
+          "reason": "backend/app/codefix/runner.py does not exist yet"
         }
       },
       "rollback": {
@@ -124,7 +124,95 @@
           "examples_total": 8
         }
       },
-      "draft": null
+      "draft": {
+        "status": "drafted",
+        "reason": null,
+        "explanation": "The product card creation failed when the badge value from the database was null. We updated the _card function to handle null badges by defaulting to an empty string.",
+        "path": "shoplite/services/catalog.py",
+        "before": [
+          {
+            "n": 67,
+            "text": "    return ProductCard(sku=row[0], title=row[1], badge=row[2].upper())"
+          }
+        ],
+        "after": [
+          {
+            "n": 67,
+            "text": "    badge = row[2].upper() if row[2] is not None else \"\""
+          },
+          {
+            "n": 68,
+            "text": "    return ProductCard(sku=row[0], title=row[1], badge=badge)"
+          }
+        ],
+        "test_name": "test_card_null_badge",
+        "test_code": "def test_card_null_badge(start):\n    client, _ = start(\"catalog\", lambda sql, params: [(\"ELE-001\", \"Wireless Mouse\", None)])\n    response = client.get(\"/products/ELE-001/card\")\n    assert response.json() == {\"sku\": \"ELE-001\", \"title\": \"Wireless Mouse\", \"badge\": \"\"}\n",
+        "checks": [
+          {
+            "name": "Only the failing file changes",
+            "ok": true
+          },
+          {
+            "name": "At most 20 lines change",
+            "ok": true
+          },
+          {
+            "name": "The changed file is valid Python",
+            "ok": true
+          },
+          {
+            "name": "No new imports in the failing file",
+            "ok": true
+          },
+          {
+            "name": "No function, input or returned field is removed",
+            "ok": true
+          },
+          {
+            "name": "The test file only gains one new test",
+            "ok": true
+          },
+          {
+            "name": "The new test imports only from the failing file",
+            "ok": true
+          },
+          {
+            "name": "No file, process or network calls are added",
+            "ok": true
+          },
+          {
+            "name": "No hidden values in the draft",
+            "ok": true
+          }
+        ],
+        "draft_hash": "04c007acb557f77793ba025395bc286ba9623a6466bea95bd93761f2de733354",
+        "approved_by": null,
+        "branch": null,
+        "pull_request": null,
+        "runs": {
+          "new_test_before": null,
+          "new_test_after": null,
+          "all_tests_after": null
+        }
+      },
+      "saved": {
+        "at": "2026-12-29T00:39:30+00:00",
+        "role": "light",
+        "model": "gemini-3.5-flash-lite",
+        "request_sha256": "a58719eb7daba64bf9b1276d84e59dc7afaa40521db120add15816417293d949",
+        "requests": 2,
+        "raw_replies": [
+          "{\n  \"explanation\": \"The product card creation failed when the badge value from the database was null. We updated the _card function to handle null badges by defaulting to an empty string.\",\n  \"old_text\": \"def _card(row: tuple) -> ProductCard:\\n    return ProductCard(sku=row[0], title=row[1], badge=row[2].upper())\",\n  \"new_text\": \"def _card(row: tuple) -> ProductCard:\\n    badge = row[2].upper() if row[2] is not None else \\\"\\\"\\n    return ProductCard(sku=row[0], title=row[1], badge=badge)\",\n  \"test_name\": \"test_card_null_badge\",\n  \"test_code\": \"def test_card_null_badge(start):\\n    client, _ = start(\\\"catalog\\\", lambda sql, params: [(\\\"ELE-001\\\", \\\"Wireless Mouse\\\", None)])\\n    response = client.get(\\\"/products/ELE-001/card\\\")\\n    assert response.json() == {\\\"sku\\\": \\\"ELE-001\\\", \\\"title\\\": \\\"Wireless Mouse\\\", \\\"badge\\\": \\\"\\\"}\"\n}"
+        ],
+        "error": null,
+        "answer": {
+          "explanation": "The product card creation failed when the badge value from the database was null. We updated the _card function to handle null badges by defaulting to an empty string.",
+          "old_text": "def _card(row: tuple) -> ProductCard:\n    return ProductCard(sku=row[0], title=row[1], badge=row[2].upper())",
+          "new_text": "def _card(row: tuple) -> ProductCard:\n    badge = row[2].upper() if row[2] is not None else \"\"\n    return ProductCard(sku=row[0], title=row[1], badge=badge)",
+          "test_name": "test_card_null_badge",
+          "test_code": "def test_card_null_badge(start):\n    client, _ = start(\"catalog\", lambda sql, params: [(\"ELE-001\", \"Wireless Mouse\", None)])\n    response = client.get(\"/products/ELE-001/card\")\n    assert response.json() == {\"sku\": \"ELE-001\", \"title\": \"Wireless Mouse\", \"badge\": \"\"}"
+        }
+      }
     },
     {
       "id": "b2",
@@ -140,24 +228,24 @@
           "reason": null
         },
         "draft": {
-          "value": "not run",
-          "reason": "no saved draft: Gemini has not been asked"
+          "value": "yes",
+          "reason": null
         },
         "before": {
           "value": "not run",
-          "reason": "there is no accepted draft"
+          "reason": "backend/app/codefix/runner.py does not exist yet"
         },
         "after": {
           "value": "not run",
-          "reason": "there is no accepted draft"
+          "reason": "backend/app/codefix/runner.py does not exist yet"
         },
         "old_tests": {
           "value": "not run",
-          "reason": "there is no accepted draft"
+          "reason": "backend/app/codefix/runner.py does not exist yet"
         },
         "kept": {
           "value": "not run",
-          "reason": "there is no accepted draft"
+          "reason": "backend/app/codefix/runner.py does not exist yet"
         }
       },
       "rollback": {
@@ -244,7 +332,91 @@
           "examples_total": 8
         }
       },
-      "draft": null
+      "draft": {
+        "status": "drafted",
+        "reason": null,
+        "explanation": "INR was missing from FEE_BASIS_POINTS, causing a KeyError when calculating fees for INR currency. We add INR with a fee basis point value to handle it correctly.",
+        "path": "shoplite/services/payment.py",
+        "before": [
+          {
+            "n": 25,
+            "text": "FEE_BASIS_POINTS = {\"USD\": 290, \"EUR\": 250, \"GBP\": 240}"
+          }
+        ],
+        "after": [
+          {
+            "n": 25,
+            "text": "FEE_BASIS_POINTS = {\"USD\": 290, \"EUR\": 250, \"GBP\": 240, \"INR\": 270}"
+          }
+        ],
+        "test_name": "test_fee_inr",
+        "test_code": "def test_fee_inr(start):\n    client, _ = start(\"payment\")\n    response = client.post(\"/fees\", json=CHARGE | {\"amount_cents\": 10_000, \"currency\": \"INR\"})\n    assert response.json() == {\"order_id\": 1, \"fee_cents\": 270}\n",
+        "checks": [
+          {
+            "name": "Only the failing file changes",
+            "ok": true
+          },
+          {
+            "name": "At most 20 lines change",
+            "ok": true
+          },
+          {
+            "name": "The changed file is valid Python",
+            "ok": true
+          },
+          {
+            "name": "No new imports in the failing file",
+            "ok": true
+          },
+          {
+            "name": "No function, input or returned field is removed",
+            "ok": true
+          },
+          {
+            "name": "The test file only gains one new test",
+            "ok": true
+          },
+          {
+            "name": "The new test imports only from the failing file",
+            "ok": true
+          },
+          {
+            "name": "No file, process or network calls are added",
+            "ok": true
+          },
+          {
+            "name": "No hidden values in the draft",
+            "ok": true
+          }
+        ],
+        "draft_hash": "2f658407cd758f19a601c5545716871cd4ccf4bb7d53328e1f9b82ae6aeadd18",
+        "approved_by": null,
+        "branch": null,
+        "pull_request": null,
+        "runs": {
+          "new_test_before": null,
+          "new_test_after": null,
+          "all_tests_after": null
+        }
+      },
+      "saved": {
+        "at": "2026-12-29T00:39:33+00:00",
+        "role": "light",
+        "model": "gemini-3.5-flash-lite",
+        "request_sha256": "3212d9d8c607c474d3e4081617b1116af599978570847b5066f96f750cefeaa8",
+        "requests": 1,
+        "raw_replies": [
+          "{\n \"explanation\": \"INR was missing from FEE_BASIS_POINTS, causing a KeyError when calculating fees for INR currency. We add INR with a fee basis point value to handle it correctly.\",\n \"old_text\": \"FEE_BASIS_POINTS = {\\\"USD\\\": 290, \\\"EUR\\\": 250, \\\"GBP\\\": 240}\",\n \"new_text\": \"FEE_BASIS_POINTS = {\\\"USD\\\": 290, \\\"EUR\\\": 250, \\\"GBP\\\": 240, \\\"INR\\\": 270}\",\n \"test_name\": \"test_fee_inr\",\n \"test_code\": \"def test_fee_inr(start):\\n    client, _ = start(\\\"payment\\\")\\n    response = client.post(\\\"/fees\\\", json=CHARGE | {\\\"amount_cents\\\": 10_000, \\\"currency\\\": \\\"INR\\\"})\\n    assert response.json() == {\\\"order_id\\\": 1, \\\"fee_cents\\\": 270}\\n\"\n}"
+        ],
+        "error": null,
+        "answer": {
+          "explanation": "INR was missing from FEE_BASIS_POINTS, causing a KeyError when calculating fees for INR currency. We add INR with a fee basis point value to handle it correctly.",
+          "old_text": "FEE_BASIS_POINTS = {\"USD\": 290, \"EUR\": 250, \"GBP\": 240}",
+          "new_text": "FEE_BASIS_POINTS = {\"USD\": 290, \"EUR\": 250, \"GBP\": 240, \"INR\": 270}",
+          "test_name": "test_fee_inr",
+          "test_code": "def test_fee_inr(start):\n    client, _ = start(\"payment\")\n    response = client.post(\"/fees\", json=CHARGE | {\"amount_cents\": 10_000, \"currency\": \"INR\"})\n    assert response.json() == {\"order_id\": 1, \"fee_cents\": 270}\n"
+        }
+      }
     },
     {
       "id": "b3",
@@ -260,24 +432,24 @@
           "reason": null
         },
         "draft": {
-          "value": "not run",
-          "reason": "no saved draft: Gemini has not been asked"
+          "value": "yes",
+          "reason": null
         },
         "before": {
           "value": "not run",
-          "reason": "there is no accepted draft"
+          "reason": "backend/app/codefix/runner.py does not exist yet"
         },
         "after": {
           "value": "not run",
-          "reason": "there is no accepted draft"
+          "reason": "backend/app/codefix/runner.py does not exist yet"
         },
         "old_tests": {
           "value": "not run",
-          "reason": "there is no accepted draft"
+          "reason": "backend/app/codefix/runner.py does not exist yet"
         },
         "kept": {
           "value": "not run",
-          "reason": "there is no accepted draft"
+          "reason": "backend/app/codefix/runner.py does not exist yet"
         }
       },
       "rollback": {
@@ -364,7 +536,107 @@
           "examples_total": 8
         }
       },
-      "draft": null
+      "draft": {
+        "status": "drafted",
+        "reason": null,
+        "explanation": "The pack size can be stored as a non-integer string like 'n/a', causing a ValueError when converting to int. The full_packs function now returns 0 when the pack size is not a valid integer.",
+        "path": "shoplite/services/inventory.py",
+        "before": [
+          {
+            "n": 79,
+            "text": "    return stock // int(pack_size)"
+          }
+        ],
+        "after": [
+          {
+            "n": 79,
+            "text": "    try:"
+          },
+          {
+            "n": 80,
+            "text": "        size = int(pack_size)"
+          },
+          {
+            "n": 81,
+            "text": "    except ValueError:"
+          },
+          {
+            "n": 82,
+            "text": "        return 0"
+          },
+          {
+            "n": 83,
+            "text": "    return stock // size"
+          }
+        ],
+        "test_name": "test_packs_invalid_size",
+        "test_code": "def test_packs_invalid_size(start):\n    from shoplite.services.inventory import full_packs\n    assert full_packs(100, \"n/a\") == 0\n",
+        "checks": [
+          {
+            "name": "Only the failing file changes",
+            "ok": true
+          },
+          {
+            "name": "At most 20 lines change",
+            "ok": true
+          },
+          {
+            "name": "The changed file is valid Python",
+            "ok": true
+          },
+          {
+            "name": "No new imports in the failing file",
+            "ok": true
+          },
+          {
+            "name": "No function, input or returned field is removed",
+            "ok": true
+          },
+          {
+            "name": "The test file only gains one new test",
+            "ok": true
+          },
+          {
+            "name": "The new test imports only from the failing file",
+            "ok": true
+          },
+          {
+            "name": "No file, process or network calls are added",
+            "ok": true
+          },
+          {
+            "name": "No hidden values in the draft",
+            "ok": true
+          }
+        ],
+        "draft_hash": "a56044f7dfdbd5936f4f1cbe462e98a885b98037312fcd3e103b91d4cd9c23a9",
+        "approved_by": null,
+        "branch": null,
+        "pull_request": null,
+        "runs": {
+          "new_test_before": null,
+          "new_test_after": null,
+          "all_tests_after": null
+        }
+      },
+      "saved": {
+        "at": "2026-12-29T00:39:39+00:00",
+        "role": "light",
+        "model": "gemini-3.5-flash-lite",
+        "request_sha256": "342d454437d4e56b73db55f43e6c00cadefe2ea09626a633d6a23a8dfb175b75",
+        "requests": 1,
+        "raw_replies": [
+          "{\n  \"explanation\": \"The pack size can be stored as a non-integer string like 'n/a', causing a ValueError when converting to int. The full_packs function now returns 0 when the pack size is not a valid integer.\",\n  \"old_text\": \"def full_packs(stock: int, pack_size: str) -> int:\\n    return stock // int(pack_size)\",\n  \"new_text\": \"def full_packs(stock: int, pack_size: str) -> int:\\n    try:\\n        size = int(pack_size)\\n    except ValueError:\\n        return 0\\n    return stock // size\",\n  \"test_name\": \"test_packs_invalid_size\",\n  \"test_code\": \"def test_packs_invalid_size(start):\\n    from shoplite.services.inventory import full_packs\\n    assert full_packs(100, \\\"n/a\\\") == 0\"\n}"
+        ],
+        "error": null,
+        "answer": {
+          "explanation": "The pack size can be stored as a non-integer string like 'n/a', causing a ValueError when converting to int. The full_packs function now returns 0 when the pack size is not a valid integer.",
+          "old_text": "def full_packs(stock: int, pack_size: str) -> int:\n    return stock // int(pack_size)",
+          "new_text": "def full_packs(stock: int, pack_size: str) -> int:\n    try:\n        size = int(pack_size)\n    except ValueError:\n        return 0\n    return stock // size",
+          "test_name": "test_packs_invalid_size",
+          "test_code": "def test_packs_invalid_size(start):\n    from shoplite.services.inventory import full_packs\n    assert full_packs(100, \"n/a\") == 0"
+        }
+      }
     },
     {
       "id": "b4",
@@ -380,24 +652,24 @@
           "reason": null
         },
         "draft": {
-          "value": "not run",
-          "reason": "no saved draft: Gemini has not been asked"
+          "value": "yes",
+          "reason": null
         },
         "before": {
           "value": "not run",
-          "reason": "there is no accepted draft"
+          "reason": "backend/app/codefix/runner.py does not exist yet"
         },
         "after": {
           "value": "not run",
-          "reason": "there is no accepted draft"
+          "reason": "backend/app/codefix/runner.py does not exist yet"
         },
         "old_tests": {
           "value": "not run",
-          "reason": "there is no accepted draft"
+          "reason": "backend/app/codefix/runner.py does not exist yet"
         },
         "kept": {
           "value": "not run",
-          "reason": "there is no accepted draft"
+          "reason": "backend/app/codefix/runner.py does not exist yet"
         }
       },
       "rollback": {
@@ -484,7 +756,99 @@
           "examples_total": 8
         }
       },
-      "draft": null
+      "draft": {
+        "status": "drafted",
+        "reason": null,
+        "explanation": "When net_weight_g is zero, _unit_price raises a ZeroDivisionError. The code now checks if net_weight_g is zero and returns 0 in that case, assuming an item with no weight has no unit price.",
+        "path": "shoplite/services/catalog.py",
+        "before": [
+          {
+            "n": 65,
+            "text": "def _unit_price(price_cents: int, net_weight_g: int) -> int:"
+          }
+        ],
+        "after": [
+          {
+            "n": 65,
+            "text": "def _unit_price(price_cents: int, net_weight_g: int) -> int:"
+          },
+          {
+            "n": 66,
+            "text": "    if not net_weight_g:"
+          },
+          {
+            "n": 67,
+            "text": "        return 0"
+          }
+        ],
+        "test_name": "test_unit_price_zero_weight",
+        "test_code": "def test_unit_price_zero_weight(start):\n    client, _ = start(\"catalog\", lambda sql, params: [(1250, 0)])\n    response = client.get(\"/products/ELE-001/unit-price\")\n    assert response.json() == {\"sku\": \"ELE-001\", \"cents_per_100_g\": 0}\n",
+        "checks": [
+          {
+            "name": "Only the failing file changes",
+            "ok": true
+          },
+          {
+            "name": "At most 20 lines change",
+            "ok": true
+          },
+          {
+            "name": "The changed file is valid Python",
+            "ok": true
+          },
+          {
+            "name": "No new imports in the failing file",
+            "ok": true
+          },
+          {
+            "name": "No function, input or returned field is removed",
+            "ok": true
+          },
+          {
+            "name": "The test file only gains one new test",
+            "ok": true
+          },
+          {
+            "name": "The new test imports only from the failing file",
+            "ok": true
+          },
+          {
+            "name": "No file, process or network calls are added",
+            "ok": true
+          },
+          {
+            "name": "No hidden values in the draft",
+            "ok": true
+          }
+        ],
+        "draft_hash": "b6d77e5e952a69d8aebd056903f87df1f2f982be171b03da41ff167dd9f6a1e9",
+        "approved_by": null,
+        "branch": null,
+        "pull_request": null,
+        "runs": {
+          "new_test_before": null,
+          "new_test_after": null,
+          "all_tests_after": null
+        }
+      },
+      "saved": {
+        "at": "2026-12-29T00:39:42+00:00",
+        "role": "light",
+        "model": "gemini-3.5-flash-lite",
+        "request_sha256": "361459f8bc3e83e3f3b7b78e9b43f22cf57a38245d33ae6e3c9c8b11f05cf600",
+        "requests": 1,
+        "raw_replies": [
+          "{\n \"explanation\": \"When net_weight_g is zero, _unit_price raises a ZeroDivisionError. The code now checks if net_weight_g is zero and returns 0 in that case, assuming an item with no weight has no unit price.\",\n \"old_text\": \"def _unit_price(price_cents: int, net_weight_g: int) -> int:\\n    return price_cents * 100 // net_weight_g\",\n \"new_text\": \"def _unit_price(price_cents: int, net_weight_g: int) -> int:\\n    if not net_weight_g:\\n        return 0\\n    return price_cents * 100 // net_weight_g\",\n \"test_name\": \"test_unit_price_zero_weight\",\n \"test_code\": \"def test_unit_price_zero_weight(start):\\n    client, _ = start(\\\"catalog\\\", lambda sql, params: [(1250, 0)])\\n    response = client.get(\\\"/products/ELE-001/unit-price\\\")\\n    assert response.json() == {\\\"sku\\\": \\\"ELE-001\\\", \\\"cents_per_100_g\\\": 0}\"\n}"
+        ],
+        "error": null,
+        "answer": {
+          "explanation": "When net_weight_g is zero, _unit_price raises a ZeroDivisionError. The code now checks if net_weight_g is zero and returns 0 in that case, assuming an item with no weight has no unit price.",
+          "old_text": "def _unit_price(price_cents: int, net_weight_g: int) -> int:\n    return price_cents * 100 // net_weight_g",
+          "new_text": "def _unit_price(price_cents: int, net_weight_g: int) -> int:\n    if not net_weight_g:\n        return 0\n    return price_cents * 100 // net_weight_g",
+          "test_name": "test_unit_price_zero_weight",
+          "test_code": "def test_unit_price_zero_weight(start):\n    client, _ = start(\"catalog\", lambda sql, params: [(1250, 0)])\n    response = client.get(\"/products/ELE-001/unit-price\")\n    assert response.json() == {\"sku\": \"ELE-001\", \"cents_per_100_g\": 0}"
+        }
+      }
     },
     {
       "id": "b5",
@@ -500,24 +864,24 @@
           "reason": null
         },
         "draft": {
-          "value": "not run",
-          "reason": "no saved draft: Gemini has not been asked"
+          "value": "yes",
+          "reason": null
         },
         "before": {
           "value": "not run",
-          "reason": "there is no accepted draft"
+          "reason": "backend/app/codefix/runner.py does not exist yet"
         },
         "after": {
           "value": "not run",
-          "reason": "there is no accepted draft"
+          "reason": "backend/app/codefix/runner.py does not exist yet"
         },
         "old_tests": {
           "value": "not run",
-          "reason": "there is no accepted draft"
+          "reason": "backend/app/codefix/runner.py does not exist yet"
         },
         "kept": {
           "value": "not run",
-          "reason": "there is no accepted draft"
+          "reason": "backend/app/codefix/runner.py does not exist yet"
         }
       },
       "rollback": {
@@ -584,7 +948,99 @@
         },
         "trigger": null
       },
-      "draft": null
+      "draft": {
+        "status": "drafted",
+        "reason": null,
+        "explanation": "The function region_of assumed SKUs have at least three parts separated by hyphens, causing an IndexError when a SKU had fewer parts. The change safely checks the length of the parts list and returns a default or raises an appropriate HTTP error if parts are missing.",
+        "path": "shoplite/services/inventory.py",
+        "before": [
+          {
+            "n": 80,
+            "text": "    parts = sku.split(\"-\")"
+          }
+        ],
+        "after": [
+          {
+            "n": 80,
+            "text": "    parts = sku.split(\"-\")"
+          },
+          {
+            "n": 81,
+            "text": "    if len(parts) < 3:"
+          },
+          {
+            "n": 82,
+            "text": "        raise HTTPException(400, \"invalid sku format\")"
+          }
+        ],
+        "test_name": "test_region_invalid_sku",
+        "test_code": "def test_region_invalid_sku(start):\n    client, _ = start(\"inventory\", lambda sql, params: [(100,)])\n    response = client.get(\"/stock/ELE-001/region\")\n    assert response.status_code == 400\n    assert response.json() == {\"detail\": \"invalid sku format\"}\n",
+        "checks": [
+          {
+            "name": "Only the failing file changes",
+            "ok": true
+          },
+          {
+            "name": "At most 20 lines change",
+            "ok": true
+          },
+          {
+            "name": "The changed file is valid Python",
+            "ok": true
+          },
+          {
+            "name": "No new imports in the failing file",
+            "ok": true
+          },
+          {
+            "name": "No function, input or returned field is removed",
+            "ok": true
+          },
+          {
+            "name": "The test file only gains one new test",
+            "ok": true
+          },
+          {
+            "name": "The new test imports only from the failing file",
+            "ok": true
+          },
+          {
+            "name": "No file, process or network calls are added",
+            "ok": true
+          },
+          {
+            "name": "No hidden values in the draft",
+            "ok": true
+          }
+        ],
+        "draft_hash": "75e2be8b6c7ea5c352f32258b8c7cce505b0a8bda56785ea5ee37ebc6c9eafe9",
+        "approved_by": null,
+        "branch": null,
+        "pull_request": null,
+        "runs": {
+          "new_test_before": null,
+          "new_test_after": null,
+          "all_tests_after": null
+        }
+      },
+      "saved": {
+        "at": "2026-12-29T00:39:44+00:00",
+        "role": "light",
+        "model": "gemini-3.5-flash-lite",
+        "request_sha256": "b0730b4fd5be2d2cf63a4f5fcaf0dab18307b5553ee144b7353cacb73dfcb8df",
+        "requests": 1,
+        "raw_replies": [
+          "{\n \"explanation\": \"The function region_of assumed SKUs have at least three parts separated by hyphens, causing an IndexError when a SKU had fewer parts. The change safely checks the length of the parts list and returns a default or raises an appropriate HTTP error if parts are missing.\",\n \"old_text\": \"def region_of(sku: str) -> str:\\n    parts = sku.split(\\\"-\\\")\\n    return parts[2]\",\n \"new_text\": \"def region_of(sku: str) -> str:\\n    parts = sku.split(\\\"-\\\")\\n    if len(parts) < 3:\\n        raise HTTPException(400, \\\"invalid sku format\\\")\\n    return parts[2]\",\n \"test_name\": \"test_region_invalid_sku\",\n \"test_code\": \"def test_region_invalid_sku(start):\\n    client, _ = start(\\\"inventory\\\", lambda sql, params: [(100,)])\\n    response = client.get(\\\"/stock/ELE-001/region\\\")\\n    assert response.status_code == 400\\n    assert response.json() == {\\\"detail\\\": \\\"invalid sku format\\\"}\"\n}"
+        ],
+        "error": null,
+        "answer": {
+          "explanation": "The function region_of assumed SKUs have at least three parts separated by hyphens, causing an IndexError when a SKU had fewer parts. The change safely checks the length of the parts list and returns a default or raises an appropriate HTTP error if parts are missing.",
+          "old_text": "def region_of(sku: str) -> str:\n    parts = sku.split(\"-\")\n    return parts[2]",
+          "new_text": "def region_of(sku: str) -> str:\n    parts = sku.split(\"-\")\n    if len(parts) < 3:\n        raise HTTPException(400, \"invalid sku format\")\n    return parts[2]",
+          "test_name": "test_region_invalid_sku",
+          "test_code": "def test_region_invalid_sku(start):\n    client, _ = start(\"inventory\", lambda sql, params: [(100,)])\n    response = client.get(\"/stock/ELE-001/region\")\n    assert response.status_code == 400\n    assert response.json() == {\"detail\": \"invalid sku format\"}"
+        }
+      }
     },
     {
       "id": "b6",
@@ -644,7 +1100,8 @@
         "location": null,
         "trigger": null
       },
-      "draft": null
+      "draft": null,
+      "saved": null
     }
   ]
 }

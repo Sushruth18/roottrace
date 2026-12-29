@@ -18,7 +18,9 @@ from codefix_support import (
     write_sources,
 )
 
-from app.ai.llm_policy import GeminiUnavailable
+from app.ai.gemini_client import GeminiClient, TransportResult
+from app.ai.llm_config import GeminiSettings, ModelLimits
+from app.ai.llm_policy import CircuitBreaker, GeminiUnavailable, RateLimiter
 
 # isort: split
 from codefix_eval import drafts, history, report, runner, score
@@ -267,7 +269,55 @@ def test_a_failed_call_is_saved_and_never_repeated(
         got = drafts.draft("b1", code, release[3], tmp_path, lambda: gemini, "m")
         assert (got.cell.value, got.fix) == (want, None)
         assert reason in got.cell.reason
+        assert ("no answer" in got.cell.reason) == (reason == "timeout")
     assert len(gemini.calls) == 1
+
+
+class FakeTransport:
+    def __init__(self, *texts):
+        self.texts = list(texts)
+
+    def send(self, request):
+        return TransportResult(self.texts.pop(0), "STOP")
+
+
+def real_client(transport, tmp_path) -> GeminiClient:
+    settings = GeminiSettings(
+        api_key="",
+        model_investigate="big",
+        model_light="small",
+        call_log_path=tmp_path / "calls.jsonl",
+    )
+    return GeminiClient(
+        settings,
+        transport=transport,
+        limits={m: ModelLimits(100, 100, 0) for m in ("big", "small")},
+        breaker=CircuitBreaker(),
+        rate_limiter=RateLimiter(),
+        sleep=lambda s: None,
+    )
+
+
+def test_every_raw_reply_and_the_number_of_requests_are_saved(code, release, tmp_path):
+    """Also a reply that is not valid, which the client itself throws away."""
+    wire = drafts.Counted(FakeTransport("not json", json.dumps(GOOD), "bad", "bad"))
+    client = real_client(wire, tmp_path)
+    folder = tmp_path / "saved"
+    got = drafts.draft("b1", code, release[3], folder, lambda: client, "small", wire)
+    assert got.cell.value == "yes"
+    assert got.saved["requests"] == 2
+    assert got.saved["raw_replies"] == ["not json", json.dumps(GOOD)]
+    got = drafts.draft("b2", code, release[3], folder, lambda: client, "small", wire)
+    assert (got.cell.value, got.saved["requests"]) == ("no", 2)
+    assert got.saved["raw_replies"] == ["bad", "bad"]
+    assert wire.sent == 4
+
+
+def test_no_request_goes_over_the_limit(code, release, tmp_path):
+    wire = drafts.Counted(FakeTransport("bad", json.dumps(GOOD)), limit=1)
+    client = real_client(wire, tmp_path)
+    got = drafts.draft("b1", code, release[3], tmp_path, lambda: client, "small", wire)
+    assert (got.cell.value, wire.sent, got.saved["requests"]) == ("not run", 1, 1)
 
 
 def test_a_saved_draft_for_another_request_is_not_used(code, release, tmp_path):
@@ -393,6 +443,14 @@ def results() -> dict:
             k: {"value": c.value, "reason": c.reason} for k, c in bug["cells"].items()
         }
         bug["rollback"] = {"failures_stop": "yes", "feature_lost": "yes"}
+    line = {"n": 3, "text": "    return a"}
+    bugs[0]["saved"] = {
+        "model": "small", "requests": 1, "error": None, "answer": GOOD,
+        "raw_replies": [],
+    }  # fmt: skip
+    bugs[0]["draft"] = {
+        "status": "drafted", "before": [line], "after": [line | {"text": "    return b"}],
+    }  # fmt: skip
     bugs[2]["rollback"] = {"failures_stop": "not run", "feature_lost": "not run"}
     return {
         "at": "t2", "mode": "--no-gemini", "base": "apps/shoplite",
@@ -412,6 +470,44 @@ def test_the_report_counts_and_never_uses_percentages():
     assert "wrong field \\| item" in text  # every miss, and it cannot break the table
 
 
+def test_the_report_shows_each_draft_also_a_refused_one():
+    body = results()
+    text = report.render(body, [])
+    assert "Requests to Gemini for these drafts: 1 (limit 10)" in text
+    assert "- 3 |     return a\n+ 3 |     return b" in text
+    body["bugs"][0]["draft"] = {"status": "refused", "before": None, "after": None}
+    body["bugs"][0]["cells"]["draft"] = {"value": "no", "reason": "too long"}
+    text = report.render(body, [])
+    assert "Refused: too long" in text
+    assert "- base * rate // scale\n+ base * (rate or 0) // scale" in text
+    body["bugs"][0]["saved"] |= {"answer": None, "error": "timeout"}
+    body["bugs"][0]["draft"] = None
+    assert "No answer: timeout" in report.render(body, [])
+
+
+def test_the_review_by_reading_stands_apart_and_changes_no_score():
+    review = {"written": "By a reviewer, before any test.", "notes": {"b1": "Guesses."}}
+    body = results()
+    plain, text = report.render(body, []), report.render(body, [], review)
+    title = "## Review of the drafts by reading"
+    assert title not in plain
+    before, rest = text.split(title)
+    section, after = rest.split("\n## ", 1)
+    assert before + "## " + after == plain  # nothing else moved
+    assert "By a reviewer, before any test." in section
+    assert "- b1: Guesses." in section
+    assert "not that it is correct, so a person approves every fix." in section
+
+
+def test_the_stored_review_covers_every_saved_draft():
+    review = report.load_review()
+    assert "AI reviewer" in review["written"]
+    assert "before any test ran" in review["written"]
+    assert sorted(review["notes"]) == sorted(
+        f.stem for f in drafts.SAVED.glob("*.json")
+    )
+
+
 def test_the_report_states_its_limits_and_changes():
     clean = report.render(results(), [event("t1")])
     assert "No code changed after a result was seen" in clean
@@ -419,7 +515,8 @@ def test_the_report_states_its_limits_and_changes():
     assert "No code changed after a result was seen" not in changed
     assert "reader" in changed.split("## Changes after a result was seen")[1]
     for words in (
-        "six bugs we wrote ourselves", "service was given", "error logging was added",
+        "six bugs we wrote ourselves", "after reading the reader's code",
+        "not a general success rate", "service was given", "error logging was added",
         "Gemini sees the feature tests", "apps/shoplite", "abc", "injected_dependency",
     ):  # fmt: skip
         assert words in clean

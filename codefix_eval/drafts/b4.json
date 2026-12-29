@@ -1,0 +1,18 @@
+{
+  "at": "2026-12-29T00:39:42+00:00",
+  "role": "light",
+  "model": "gemini-3.5-flash-lite",
+  "request_sha256": "361459f8bc3e83e3f3b7b78e9b43f22cf57a38245d33ae6e3c9c8b11f05cf600",
+  "requests": 1,
+  "raw_replies": [
+    "{\n \"explanation\": \"When net_weight_g is zero, _unit_price raises a ZeroDivisionError. The code now checks if net_weight_g is zero and returns 0 in that case, assuming an item with no weight has no unit price.\",\n \"old_text\": \"def _unit_price(price_cents: int, net_weight_g: int) -> int:\\n    return price_cents * 100 // net_weight_g\",\n \"new_text\": \"def _unit_price(price_cents: int, net_weight_g: int) -> int:\\n    if not net_weight_g:\\n        return 0\\n    return price_cents * 100 // net_weight_g\",\n \"test_name\": \"test_unit_price_zero_weight\",\n \"test_code\": \"def test_unit_price_zero_weight(start):\\n    client, _ = start(\\\"catalog\\\", lambda sql, params: [(1250, 0)])\\n    response = client.get(\\\"/products/ELE-001/unit-price\\\")\\n    assert response.json() == {\\\"sku\\\": \\\"ELE-001\\\", \\\"cents_per_100_g\\\": 0}\"\n}"
+  ],
+  "error": null,
+  "answer": {
+    "explanation": "When net_weight_g is zero, _unit_price raises a ZeroDivisionError. The code now checks if net_weight_g is zero and returns 0 in that case, assuming an item with no weight has no unit price.",
+    "old_text": "def _unit_price(price_cents: int, net_weight_g: int) -> int:\n    return price_cents * 100 // net_weight_g",
+    "new_text": "def _unit_price(price_cents: int, net_weight_g: int) -> int:\n    if not net_weight_g:\n        return 0\n    return price_cents * 100 // net_weight_g",
+    "test_name": "test_unit_price_zero_weight",
+    "test_code": "def test_unit_price_zero_weight(start):\n    client, _ = start(\"catalog\", lambda sql, params: [(1250, 0)])\n    response = client.get(\"/products/ELE-001/unit-price\")\n    assert response.json() == {\"sku\": \"ELE-001\", \"cents_per_100_g\": 0}"
+  }
+}

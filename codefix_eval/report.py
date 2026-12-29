@@ -5,16 +5,30 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from codefix_eval import launcher
 from codefix_eval.drafts import MAX_REQUESTS
 from codefix_eval.history import changes
 from codefix_eval.score import COLUMNS
 
 REVIEW_FILE = Path(__file__).with_name("review.json")
+OUTCOME_FILE = Path(__file__).with_name("review_outcome.json")
+STEPS = {
+    "new_test_before": "New test, without the fix",
+    "new_test_after": "New test, with the fix",
+    "all_tests_after": "All old tests, with the fix",
+    "all_tests_before": "All old tests, without the fix",
+}
+TAIL_LINES = 12
 
 
 def load_review() -> dict | None:
     """Notes from reading the drafts. No score uses them."""
     return json.loads(REVIEW_FILE.read_text()) if REVIEW_FILE.exists() else None
+
+
+def load_outcome() -> dict | None:
+    """Whether each of those notes turned out right, written after the tests ran."""
+    return json.loads(OUTCOME_FILE.read_text()) if OUTCOME_FILE.exists() else None
 
 
 def _text(value: object) -> str:
@@ -51,15 +65,107 @@ def _draft(bug: dict) -> list[str]:
         before = [f"- {t}" for t in saved["answer"]["old_text"].split("\n")]
         after = [f"+ {t}" for t in saved["answer"]["new_text"].split("\n")]
     else:
-        out.append(
-            "Accepted by the fixed checks. Not tested, and a person must read it."
+        ran = any(
+            bug["cells"][name]["value"] not in ("not run", "n/a")
+            for name in ("before", "after", "old_tests")
         )
+        state = "Its tests are below" if ran else "Not tested"
+        out.append(f"Accepted by the fixed checks. {state}, and a person must read it.")
         before = [f"- {d['n']} | {d['text']}" for d in fix["before"]]
         after = [f"+ {d['n']} | {d['text']}" for d in fix["after"]]
     return [*out, "", "````diff", *before, *after, "````", ""]
 
 
-def render(results: dict, events: list[dict], review: dict | None = None) -> str:
+def _flags() -> list[str]:
+    """The product's docker command next to the launcher's, one row for each part."""
+    product, ours = launcher.product_command(), launcher.our_command()
+    rows: list[list[object]] = []
+
+    def pairs(what: str, theirs: list[str], mine: list[str]) -> None:
+        for part in dict.fromkeys([*theirs, *mine]):
+            a, b = part in theirs, part in mine
+            shown = f"`{part}`"
+            rows.append(
+                [what, shown if a else "-", shown if b else "-", "same" if a and b else "differs"]
+            )  # fmt: skip
+
+    def joined(words: tuple[str, ...]) -> list[str]:
+        """A flag and its separate value as one text."""
+        text = " ".join(words)
+        for flag in ("--tmpfs", "-k", "-p", "-m"):
+            text = text.replace(f"{flag} ", f"{flag}\0")
+        return [word.replace("\0", " ") for word in text.split(" ")]
+
+    pairs("isolation", joined(product.isolation), joined(ours.isolation))
+    pairs(
+        "read-only mount",
+        [f"/work/{name}" for name in product.mounted],
+        [f"/work/{name}" for name in ours.mounted],
+    )
+    pairs("image", [product.image], [ours.image])
+    pairs("time limit", [" ".join(product.time_limit)], [" ".join(ours.time_limit)])
+    pairs("pytest", joined(product.pytest), joined(ours.pytest))
+    return _table(["Part", "`scripts/test_fix.sh`", "`launcher.py`", ""], rows)
+
+
+def _tests(tested: dict[str, dict]) -> list[str]:
+    out = [
+        "## How the drafts were tested",
+        "",
+        "- The same image and isolation as the product, but a separate launcher",
+        "  (`launcher.py`). The product's own runner was not used and not changed.",
+        "- `tests/test_leak_audit.py` was left out of the copies.",
+        "- The launcher was added after the drafts were seen.",
+        "- The product's approval would refuse these v1 drafts because of the style of",
+        "  their tests: each test takes a fixture. It would also refuse the form of",
+        "  all five changes. So this measures the fixes, not the approval step.",
+        "- Each new test was added to the test file of its bug's service. The product",
+        "  puts it in a file of its own.",
+        '- "All old tests" is every test but the new one, which has its own columns.',
+        "- A new test that fails before the fix counts only if the output shows the bug's",
+        "  own error at the bug's own line.",
+        "- `--tb=short` in place of `--tb=no` is what keeps the reason of a failure. The",
+        "  end of every output is in `test_runs.json`.",
+        "- The product also drops what docker writes to stderr; the launcher keeps it.",
+        "",
+        *_flags(),
+        "## What pytest said",
+        "",
+    ]
+    for bug, tests in tested.items():
+        rows = []
+        for step, label in STEPS.items():
+            if step in tests["broken"]:
+                rows.append([label, f"not run: {tests['broken'][step]}"])
+            elif run := tests["runs"].get(step):
+                rows.append([label, run["summary"]])
+        out += [f"### {bug}", "", *_table(["Run", "Result"], rows)]
+        if tests["bug_shown_before"]:
+            out += [
+                "Without the fix, the new test reached the bug:",
+                "", "````text", tests["bug_shown_before"], "````", "",
+            ]  # fmt: skip
+        else:
+            out += ["Without the fix, the output does not show the bug.", ""]
+        for step, label in STEPS.items():
+            run = tests["runs"].get(step)
+            failed = run is not None and not run["ok"]
+            if step in tests["broken"] or (failed and step != "new_test_before"):
+                tail = (
+                    tests["outputs"].get(step, "").rstrip().splitlines()[-TAIL_LINES:]
+                )
+                out += [f"{label}, end of the output:", ""]
+                out += ["````text", *tail, "````", ""]
+    return out
+
+
+def render(
+    results: dict,
+    events: list[dict],
+    review: dict | None = None,
+    tested: dict[str, dict] | None = None,
+    outcome: dict | None = None,
+) -> str:
     bugs = results["bugs"]
     out = [
         "# Code reader and drafted fix: six small bugs",
@@ -137,6 +243,9 @@ def render(results: dict, events: list[dict], review: dict | None = None) -> str
         for b in drafted:
             out += _draft(b)
 
+    if tested:
+        out += _tests(tested)
+
     if review:
         out += [
             "## Review of the drafts by reading",
@@ -150,6 +259,16 @@ def render(results: dict, events: list[dict], review: dict | None = None) -> str
                 '"Accepted" means the draft passed form and safety checks, not that it '
                 "is correct, so a person approves every fix."
             ),
+            "",
+        ]
+
+    if review and tested and outcome:
+        out += [
+            "## Did the review notes turn out right?",
+            "",
+            outcome["written"],
+            "",
+            *(f"- {bug}: {note}" for bug, note in outcome["notes"].items()),
             "",
         ]
 
@@ -200,7 +319,7 @@ def render(results: dict, events: list[dict], review: dict | None = None) -> str
         "- The database is the shop tests' stand-in, and the log lines go to the reader",
         "  directly and not through Loki. They are the lines the service really wrote.",
         "- Each service sent 8 failing and 10 working requests, with no other traffic.",
-        "- Drafted code is to be tested without `tests/test_leak_audit.py`. It tests a",
+        "- Drafted code is tested without `tests/test_leak_audit.py`. It tests a",
         "  script of RootTrace that is not part of the shop, so it cannot load there.",
         "- The outgoing check refuses to send code with a name such as",
         "  `injected_dependency`. None of these files has one, so this is not measured.",

@@ -1,10 +1,10 @@
 {
-  "at": "2026-12-29T00:44:49+00:00",
+  "at": "2026-12-29T02:42:13+00:00",
   "mode": "--no-gemini",
   "base": "apps/shoplite",
   "base_commit": "2d01444273404dd04d8790a101b0a792eff3215a",
   "truth_sha256": "4bdc0438060bdee4d1765196f810d98788006b651ac5fbfcfd11336e3740d53b",
-  "runner": "backend/app/codefix/runner.py does not exist yet",
+  "runner": "used",
   "bugs": [
     {
       "id": "b1",
@@ -24,20 +24,20 @@
           "reason": null
         },
         "before": {
-          "value": "not run",
-          "reason": "backend/app/codefix/runner.py does not exist yet"
+          "value": "yes",
+          "reason": null
         },
         "after": {
-          "value": "not run",
-          "reason": "backend/app/codefix/runner.py does not exist yet"
+          "value": "yes",
+          "reason": null
         },
         "old_tests": {
-          "value": "not run",
-          "reason": "backend/app/codefix/runner.py does not exist yet"
+          "value": "yes",
+          "reason": null
         },
         "kept": {
-          "value": "not run",
-          "reason": "backend/app/codefix/runner.py does not exist yet"
+          "value": "yes",
+          "reason": null
         }
       },
       "rollback": {
@@ -232,20 +232,20 @@
           "reason": null
         },
         "before": {
-          "value": "not run",
-          "reason": "backend/app/codefix/runner.py does not exist yet"
+          "value": "yes",
+          "reason": null
         },
         "after": {
-          "value": "not run",
-          "reason": "backend/app/codefix/runner.py does not exist yet"
+          "value": "yes",
+          "reason": null
         },
         "old_tests": {
-          "value": "not run",
-          "reason": "backend/app/codefix/runner.py does not exist yet"
+          "value": "yes",
+          "reason": null
         },
         "kept": {
-          "value": "not run",
-          "reason": "backend/app/codefix/runner.py does not exist yet"
+          "value": "yes",
+          "reason": null
         }
       },
       "rollback": {
@@ -436,20 +436,20 @@
           "reason": null
         },
         "before": {
-          "value": "not run",
-          "reason": "backend/app/codefix/runner.py does not exist yet"
+          "value": "yes",
+          "reason": null
         },
         "after": {
-          "value": "not run",
-          "reason": "backend/app/codefix/runner.py does not exist yet"
+          "value": "yes",
+          "reason": null
         },
         "old_tests": {
-          "value": "not run",
-          "reason": "backend/app/codefix/runner.py does not exist yet"
+          "value": "yes",
+          "reason": null
         },
         "kept": {
-          "value": "not run",
-          "reason": "backend/app/codefix/runner.py does not exist yet"
+          "value": "yes",
+          "reason": null
         }
       },
       "rollback": {
@@ -656,20 +656,20 @@
           "reason": null
         },
         "before": {
-          "value": "not run",
-          "reason": "backend/app/codefix/runner.py does not exist yet"
+          "value": "yes",
+          "reason": null
         },
         "after": {
-          "value": "not run",
-          "reason": "backend/app/codefix/runner.py does not exist yet"
+          "value": "yes",
+          "reason": null
         },
         "old_tests": {
-          "value": "not run",
-          "reason": "backend/app/codefix/runner.py does not exist yet"
+          "value": "yes",
+          "reason": null
         },
         "kept": {
-          "value": "not run",
-          "reason": "backend/app/codefix/runner.py does not exist yet"
+          "value": "yes",
+          "reason": null
         }
       },
       "rollback": {
@@ -868,20 +868,20 @@
           "reason": null
         },
         "before": {
-          "value": "not run",
-          "reason": "backend/app/codefix/runner.py does not exist yet"
+          "value": "yes",
+          "reason": null
         },
         "after": {
-          "value": "not run",
-          "reason": "backend/app/codefix/runner.py does not exist yet"
+          "value": "no",
+          "reason": "it fails with the fix: 1 failed"
         },
         "old_tests": {
-          "value": "not run",
-          "reason": "backend/app/codefix/runner.py does not exist yet"
+          "value": "yes",
+          "reason": null
         },
         "kept": {
-          "value": "not run",
-          "reason": "backend/app/codefix/runner.py does not exist yet"
+          "value": "yes",
+          "reason": null
         }
       },
       "rollback": {

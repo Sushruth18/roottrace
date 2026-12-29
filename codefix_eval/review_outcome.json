@@ -1,0 +1,10 @@
+{
+  "written": "Written on 2026-12-29 by an AI (Claude), after the tests ran, from their output. It changes no score.",
+  "notes": {
+    "b1": "Right. The fix works in every test. An empty badge for a product without one is still an assumption: the new test expects exactly that, so it does not confirm it.",
+    "b2": "Right. The tests pass, and they prove nothing about the fee: 270 is the draft's own number, in the change and in its test. A person must supply the real fee.",
+    "b3": "Right. The error is gone, and the new test itself expects 0 packs for 100 units in stock. The score is yes; the answer to the customer is doubtful.",
+    "b4": "Right. The error is gone, and the new test itself expects a price of 0 per 100 g. The draft states that assumption; a person must decide on it.",
+    "b5": "Right, and no longer only probable. The function raises the 400, the route catches it and answers 500, so the new test still fails with the fix."
+  }
+}

@@ -18,7 +18,12 @@ local branch `fix/<incident>` in the ShopLite clone. Nothing is pushed or deploy
 ## What approval checks
 
 - The typed service name equals the diagnosed service.
-- The diagnosis is verified or confirmed by a person, and still current.
+- The diagnosis is verified, confirmed by a person or confirmed by a remediation (a
+  verified rollback), and still current. A newer investigation with a different answer
+  still replaces it.
+- No person has corrected the diagnosis. A `correct` review refuses approval for good,
+  even if only the category changed and a verified rollback later moved the status to
+  `confirmed_by_remediation`.
 - The release is the one the code reader picks (`app/codefix/release.py`, clone from
   `app/codefix/code_sources.toml`), and the investigation marked it `likely_causal`.
 - The submitted, saved and recomputed draft hashes are equal (full release SHA).

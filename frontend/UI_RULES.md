@@ -50,6 +50,7 @@ Stack: Vite + React 19 + TypeScript, Tailwind v4, shadcn/ui (radix-nova), react-
 
 ## Product rules
 - Every AI-written block says "Written by <model>" (model from the API) and carries a status tag.
+- The evidence drawer's wording is in `src/lib/explain.ts`. It says what the checks did and no more: they never read a claim, so nothing there says a claim was checked.
 - Trust is the line under the answer's service name: dashed to solid to heavier, green only after remediation. Colour is never the only signal.
 - Every claim carries its evidence ID, on a proof card or a chip, and opens the evidence drawer. Contradicting evidence says "Against", in red, and is never held back. Hallucinated citations never reach the UI.
 - "What we don't know" is always visible, never a tooltip.

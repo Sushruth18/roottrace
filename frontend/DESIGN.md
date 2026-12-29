@@ -820,15 +820,20 @@ Top to bottom (`ActionCard.tsx`, rules in `src/lib/actionSteps.ts`):
 - **Closing:** Esc (anywhere on the page) or the close button closes it and returns focus to the latest trigger.
 - **URL:** kept in sync as `?ev=E-C-001` through `history.replaceState`. Loading that URL opens the drawer on that item.
 - **Content, top to bottom:**
-  1. A `layer-3` head in the night values, in both themes: previous, next, count and close, the ID in mono at 34px, then the Verified / Not verified / Not cited badge, type, service and time.
-  2. The full summary at 18px. Each part below it starts with a 3px rule and a 22px heading.
-  3. "Cited by": each claim that cites the item, with its hypothesis, a Supports badge (neutral) or a **red "Against" badge (critical tint and critical text, cross icon)**, whether the citation was verified, and the claim text.
-  4. "Raw item", in mono, by kind:
-     - change: key/value plus the image diff
-     - k8s event: key/value
-     - log cluster: key/value plus log lines
-     - metric or version split: a value table
-     - trace: a span table with the error span in `critical-text`, and span and status cells that don't wrap
+  1. A `layer-3` head in the night values, in both themes: previous, next, count and close, the ID in mono at 22px, then the Verified / Not verified / Not cited badge, type, service and time.
+  2. Then six parts for a reader who has never seen the product, each with a 22px heading and, from the second on, a 3px rule. **All their wording is in `src/lib/explain.ts`**, which names no demo service, field or product (the product name comes from `brand.ts`). Short sentences, rounded numbers, times in IST. A missing value is left out or called "not recorded", never guessed.
+     1. **What this shows:** one short statement from the item's own values, at 24px, the drawer's largest text. A log template or a Kubernetes message stands under it in mono, two lines at most.
+     2. **Why it matters:** for each citation a Supports badge (neutral) or a **red "Against" badge (critical tint and critical text, cross icon)**, the hypothesis, and the claim. A supporting claim says "AI-written, by <model>". A claim against, or on a version split, says "Written by the AI or by a fixed check", because the API does not say which.
+     3. **How we got it:** the source, the run's time window, and what the collector did for that type.
+     4. **How it was checked:** what the verifier did, never more: it checks that the item exists and that the answer's evidence has a type that fits the cause. It never reads the claim, and the text says so. No green here.
+     5. **What it does not prove:** one fixed sentence per type.
+     6. **Raw data (times in IST),** closed for every item at first: the item's start and end, the exact values, the query and the source.
+        - Timestamp fields, a series' points included, are shown in IST with the recorded UTC value as the hover text; a missing or unreadable one is "not recorded". One line says "Log lines and queries keep their original times."
+        - change: key/value plus the image diff; k8s event: key/value; log cluster: key/value plus log lines
+        - metric or version split: a value table
+        - trace: a span table with the error span in `critical-text`, and span and status cells that don't wrap
+        - Metric and log queries can be run: "Query". Any other says "Lookup, as recorded". Both have a Copy button. The source shows only when there is one.
+  - Parts 1 and 2 are in view without scrolling on a normal window. The collectors and the verifier decide what parts 3 and 4 may say: when they change, change `explain.ts`.
 - The matching evidence table row is highlighted with `link-tint`.
 - **In the React app:** build it as a plain `<aside>`. It is simpler than bending the shadcn Sheet.
   - If you use the Sheet (Radix Dialog), set `modal={false}` and render no `SheetOverlay`.
@@ -895,7 +900,8 @@ A stepper in the incident header: Queued, Collecting, Scoring, Gemini, Verifying
   - **Its day:** the date the text gives before it ("On 2026-12-13 at 20:00"), else the incident's: the UTC day that puts the clock nearest the incident's first signal (`opened_at`, provided by the incident page). The IST date is printed only when it is not that day ("at 18:00" on an incident first seen 24 Dec 01:30 IST reads "23 Dec 2026, 23:30 IST"). Outside an incident the clock is shown in IST without a date.
   - **Only a valid 24-hour clock with a two-digit hour.** Left as written: one-digit hours ("9:05"), durations ("took 00:45", "for 02:30 min"), ratios ("16:9", "3:1"), ports and addresses ("localhost:8080", "10.0.0.12:5432"), versions and image tags, evidence IDs, 12-hour times ("12:30 pm"), times that name another zone or an offset ("14:41 PST", "14:41+05:30", "UTC-05:00"), and anything out of range.
 - **Typed times are IST too.** The Audit page's "Since (IST)" takes a date or date and time in IST and keeps it in the URL as typed; the API is sent the UTC instant ("2026-12-13" asks for `2026-12-12T18:30:00Z`). A value that names its own zone, or is not a date, is sent as typed, so the API's 422 explains it.
-- **Raw payloads, queries and hashes are shown as stored**, never rewritten, and labelled UTC: the evidence drawer's "Raw item (UTC)" and "Query (UTC)", the audit entry's "Payload and hashes as stored, in UTC.", and the Submit alert dialog's "Start time, ISO 8601 in UTC".
+- **The evidence drawer's raw data shows its timestamp fields in IST**, as "30 Nov 2026, 15:37:12 IST", with the recorded UTC value as the hover text (`EvidenceRaw`). Only the fields that hold a timestamp are converted. Log lines, messages, queries, IDs and commit text are the original evidence and stay exactly as recorded; the drawer says so.
+- **Other raw payloads and hashes are shown as stored**, never rewritten, and labelled UTC: the audit entry's "Payload and hashes as stored, in UTC.", and the Submit alert dialog's "Start time, ISO 8601 in UTC".
 - The landing page shows times only in an opened record, as "24 Dec 2026, 18:05:34 IST" or a range.
 
 ## Theme setup (React, shadcn, Tailwind v4)
@@ -1129,3 +1135,5 @@ These rules stay as they are:
 | 2026-12-25 | An action whose reason is gone says the server's reason, that this is final and where a new action comes from; Approve is not offered while it would be refused; an unsupported or unknown answer has no Confirm button | Requested by Sushruth. The backend now blocks such an action, and the card said nobody had recorded why |
 | 2026-12-25 | Whether an action may still go on is the server's to say, on every read: the page's own rules for it are gone, the reason also stops Execute, and a newer run without an answer is only a note | Requested by Sushruth. The backend's rules changed, and a second copy in the page would have held back actions the server allows |
 | 2026-12-25 | "Challenge this answer": a person's suspect next to the AI's answer, sign by sign, in a band of its own that opens under the answer. Found is ink, not green | Requested. A matched rule is not a verified cause, so green's three places stay as they are |
+| 2026-12-29 | The evidence drawer explains each item in six parts, from "What this shows" to "What it does not prove"; the raw data is closed at first, and the ID goes from 34px to 22px so the statement is the largest text | Requested. "Summary", "Cited by" and "Raw item" meant nothing to someone new, and "Citation verified" read as if the claim had been checked |
+| 2026-12-29 | The evidence drawer's raw data shows its timestamp fields in IST, with the recorded UTC value on hover; log lines, messages, queries, IDs and commit text stay as recorded | Requested. Replaces, for the drawer, the 2026-12-23 rule that raw values are shown in UTC: two time zones in one panel made the values hard to match |

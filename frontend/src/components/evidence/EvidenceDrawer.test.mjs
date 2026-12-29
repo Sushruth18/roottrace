@@ -38,7 +38,7 @@ const items = Array.from({ length: 48 }, (_, i) => ({
   service: 'payment',
   ts_start: '2026-12-13T12:22:23Z',
   ts_end: '2026-12-13T12:25:33Z',
-  summary: { text: `log cluster ${i + 1}`, data: { level: 'ERROR', examples: [{ line: `line ${i + 1}` }] } },
+  summary: { text: `New template 'log cluster ${i + 1}'`, data: { level: 'ERROR', examples: [{ line: `line ${i + 1}` }] } },
   query: '{service_name="payment"}',
   source_url: 'http://localhost:3100/explore',
 }))
@@ -118,7 +118,7 @@ test('an unknown ID says so, with a close button and nothing made up', () => {
   assert.ok(text(html).includes("E-X-999 isn't in this investigation"))
   assert.ok(navButton(html, 'Close evidence'))
   assert.ok(!navButton(html, 'Next evidence'))
-  assert.doesNotMatch(text(html), / of 48|Summary|Query/)
+  assert.doesNotMatch(text(html), / of 48|What this shows|Raw data|Query/)
 })
 
 test('loading is plain text', () => {
@@ -140,8 +140,9 @@ test('it shows everything the item has', () => {
     'ERROR',
     'line 2',
     'http://localhost:3100/explore',
-    'Raw item (UTC)',
-    'Query (UTC)',
+    'Raw data (times in IST)',
+    'Query',
+    'Copy query',
   ]) {
     assert.ok(shown.includes(part), part)
   }

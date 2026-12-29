@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 
 import { ActionCard } from '@/components/actions/ActionCard'
+import { FixChoice } from '@/components/actions/FixChoice'
 import { NoActionNote } from '@/components/actions/NoActionNote'
 import { LoadFailed, RefreshFailed, StateNote } from '@/components/layout/Section'
 import { Band, StreetColumn } from '@/components/street/Band'
@@ -29,6 +30,7 @@ export function ActionsTab({
   earlierRuns = null,
   freshFixes,
   runInProgress = false,
+  onOpenCodeFix = () => {},
 }: {
   incidentId: string
   /** Set after a re-run ended without an answer: an action an earlier run proposed says so. */
@@ -37,6 +39,7 @@ export function ActionsTab({
   freshFixes?: FreshFixes
   /** An investigation is running: Re-run is not available until it ends. */
   runInProgress?: boolean
+  onOpenCodeFix?: () => void
 }) {
   const { data: actions, isLoading, isError, error, refetch } = useActions(incidentId)
   const seenHere = useFreshFixes(actions)
@@ -96,6 +99,10 @@ export function ActionsTab({
             <RefreshFailed what="actions" error={error} onRetry={() => void refetch()} />
           </StreetColumn>
         </Band>
+      ) : null}
+      {/* "below" needs a rollback to point at. */}
+      {actions.some((action) => action.action_id === 'rollback_deployment') ? (
+        <FixChoice investigationId={incident.data?.latest_investigation?.id ?? ''} onOpenCodeFix={onOpenCodeFix} />
       ) : null}
       {actionsInOrder(actions).map((action) => {
         const fromRun = runLabelFor(earlierRuns, action.investigation_id)

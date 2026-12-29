@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { CodeFixEvaluation } from '@/components/evaluation/CodeFixEvaluation'
 import { toast } from 'sonner'
 
 import { EvalSection } from '@/components/evaluation/EvalSection'
@@ -103,6 +104,7 @@ export function EvaluationPage() {
 
       {/* A new report starts from the short table and unset filters. */}
       {report ? <Report key={report.eval_id} report={report} filename={uploadedReport?.filename} loadButton={loadButton} /> : null}
+      <CodeFixEvaluation />
     </>
   )
 }

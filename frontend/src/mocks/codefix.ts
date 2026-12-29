@@ -214,7 +214,7 @@ export function mockWrite(
     action === 'approve' &&
     'typed_target' in body &&
     body.typed_target === sampleCode.service &&
-    body.draft_hash === current.draft_hash
+    'draft_hash' in body && body.draft_hash === current.draft_hash
   ) {
     localApprovals.set(id, body.draft_hash)
     return setSample(id, 'testing')

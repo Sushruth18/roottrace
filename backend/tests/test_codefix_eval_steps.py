@@ -27,7 +27,8 @@ from codefix_eval import drafts, history, report, runner, score
 from codefix_eval.logs import RealLines, UnknownQuery
 from codefix_eval.reader import read_code
 
-from app.codefix.draft import draft_fix
+from app.ai.prompting import load_prompt
+from app.codefix.draft import PROMPTS, draft_fix
 from app.codefix.schemas import CodeFixResponse, FixRuns, TestRun
 from app.codefix.sources import load_sources
 
@@ -248,6 +249,18 @@ def test_a_draft_is_asked_for_once_then_replayed_through_the_same_checks(
     offline = drafts.draft("b1", code, release[3], tmp_path)
     assert len(gemini.calls) == 1
     assert first.fix == again.fix == offline.fix
+
+
+def test_the_evaluation_stays_on_v1_and_the_checks_its_drafts_were_scored_with(
+    code, release, tmp_path
+):
+    gemini = FakeGemini()
+    got = drafts.draft("b1", code, release[3], tmp_path / "s", lambda: gemini, "m")
+    assert got.cell.value == "yes" and len(got.fix.checks) == 9
+    assert gemini.calls[0]["system_instruction"] == load_prompt(PROMPTS["v1"])
+    # The product refuses the same answer: its test needs the test file's import.
+    now = draft_fix("a", code, release[3], lambda: gemini, tmp_path / "p")
+    assert now.status == "refused" and "import" in now.reason
 
 
 def test_a_refused_draft_is_saved_too_and_gives_the_reason(code, release, tmp_path):
@@ -517,7 +530,7 @@ def test_the_report_states_its_limits_and_changes():
     for words in (
         "six bugs we wrote ourselves", "after reading the reader's code",
         "not a general success rate", "service was given", "error logging was added",
-        "Gemini sees the feature tests", "apps/shoplite", "abc", "injected_dependency",
+        "Gemini sees the feature tests", "test_leak_audit.py", "apps/shoplite", "abc", "injected_dependency",
     ):  # fmt: skip
         assert words in clean
     for words in ("resolved", "autonomous", "production-ready"):

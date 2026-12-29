@@ -11,6 +11,7 @@ import ast
 import re
 from collections import Counter
 from collections.abc import Iterator
+from copy import deepcopy
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 
@@ -18,6 +19,9 @@ from app.ai.redaction import TAG_RE, redact
 from app.codefix.schemas import DiffLine, FixCheck
 
 MAX_CHANGED_LINES = 20
+MAX_TEST_CHARS = 8192  # apply.py refuses a longer test
+APPROVAL_CHANGE = "The change has a form that approval accepts"
+APPROVAL_TEST = "The new test runs alone and makes one plain check"
 _TEST_NAME = re.compile(r"test_[A-Za-z0-9_]{1,120}")
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _DEFS = (*_FUNCTIONS, ast.ClassDef)
@@ -90,9 +94,17 @@ def module_name(runtime_path: str) -> str:
 
 
 def check_edit(
-    original: str, test_text: str, module: str, edit: Edit, trigger_field: str | None
+    original: str,
+    test_text: str,
+    module: str,
+    edit: Edit,
+    trigger_field: str | None,
+    *,
+    approval: bool = True,
 ) -> CheckedEdit:
-    """Run every rule that can be run. `original` and `test_text` must be Python."""
+    """Run every rule that can be run. `original` and `test_text` must be Python.
+    `approval`: also refuse a change or a test that approval (apply.py) would refuse.
+    False only for drafts asked for with prompt v1, before these rules."""
     out = CheckedEdit(test_code=edit.test_code.strip("\n") + "\n")
     old_tree, tests_tree = ast.parse(original), ast.parse(test_text)
 
@@ -124,14 +136,22 @@ def check_edit(
             "No function, input or returned field is removed",
             _removed(old_tree, new_tree, trigger_field),
         )
+        if approval:
+            problem = _approval_change_problem(original, out.before, out.after)
+            out.add(APPROVAL_CHANGE, problem)
 
     test_tree = _parse(out.test_code)
     test_problem = _test_problem(test_tree, tests_tree, test_text, edit, out.test_code)
     if out.add("The test file only gains one new test", test_problem):
-        out.add(
+        imports_ok = out.add(
             "The new test imports only from the failing file",
             _test_import_problem(test_tree, module),
         )
+        if approval and imports_ok:
+            problem = _approval_test_problem(
+                test_tree, out.test_code, module, old_tree, out.before
+            )
+            out.add(APPROVAL_TEST, problem)
 
     reach = _reach(new_tree) - _reach(old_tree) if new_tree else Counter()
     if test_tree is not None:
@@ -325,6 +345,146 @@ def _removed(old: ast.Module, new: ast.Module, trigger_field: str | None) -> str
     return None
 
 
+# -- what approval accepts as a change -----------------------------------------
+#
+# The same rules as `_check_edit` in apply.py, with a reason a person can act on; a test
+# puts many changes through both and compares.
+
+_TWO_KINDS = (
+    "approval accepts only two kinds of change: a new value for one return that stands "
+    "directly in the function, or one new first statement that gives an input a number "
+    "when it is None"
+)
+_IN_A_RETURN = (
+    ast.Load, ast.Constant, ast.BinOp, ast.BoolOp, ast.Add, ast.Sub, ast.Mult, ast.Div,
+    ast.FloorDiv, ast.Mod, ast.And, ast.Or,
+)  # fmt: skip
+_SAID_AS = {
+    ast.IfExp: "a conditional expression",
+    ast.Compare: "a comparison",
+    ast.Call: "a call",
+    ast.UnaryOp: "a sign or a not",
+    ast.Attribute: "an attribute",
+}
+
+
+def _changed_function(tree: ast.Module, before: list[DiffLine]) -> int | None:
+    """The place in the file's body of the plain function the change starts in."""
+    for i, node in enumerate(tree.body):
+        if not before or not isinstance(node, ast.FunctionDef):
+            continue
+        if node.lineno <= before[0].n <= node.end_lineno:
+            return i
+    return None
+
+
+def _approval_change_problem(
+    original: str, before: list[DiffLine], after: list[DiffLine]
+) -> str | None:
+    if any(c in line.text for line in (*before, *after) for c in "\r\0"):
+        return "the change holds a line break or character that approval refuses"
+    # Approval splits the file in its own way and then writes whole lines.
+    text = original.replace("\r\n", "\n").replace("\r", "\n")
+    lines = text.splitlines(keepends=True)
+    start = before[0].n - 1
+    stop = start + len(before)
+    if [x.rstrip("\n") for x in lines[start:stop]] != [d.text for d in before]:
+        return "the change touches the end of the file or an unusual line break"
+    lines[start:stop] = [d.text + "\n" for d in after]
+    old, new = ast.parse(text), _parse("".join(lines))
+    index = _changed_function(old, before)
+    if index is None:
+        return "the change is not inside one function that a test can call"
+    if new is None:
+        return "the changed file is not valid Python"
+    if _is_none_guard(old, new, index):
+        return None
+    return _return_problem(old, new, index, before[0].n)
+
+
+def _return_problem(
+    old: ast.Module, new: ast.Module, index: int, line: int
+) -> str | None:
+    """None when the whole difference is the value of the return that starts at `line`,
+    made of the function's inputs, plain values and simple arithmetic."""
+    function = old.body[index]
+    was = next(
+        (s for s in function.body if isinstance(s, ast.Return) and s.lineno == line),
+        None,
+    )
+    now = next(
+        (s for s in ast.walk(new) if isinstance(s, ast.Return) and s.lineno == line),
+        None,
+    )
+    if was is None or now is None or now.value is None:
+        return _TWO_KINDS
+    inputs = {a.arg for a in function.args.args}
+    for node in ast.walk(now.value):
+        if isinstance(node, ast.Name):
+            if node.id not in inputs:
+                return (
+                    f"the new return value uses {node.id}, which approval does not "
+                    f"accept: only the inputs of {function.name}, plain values, "
+                    "+ - * / // %, and, or"
+                )
+        elif not isinstance(node, _IN_A_RETURN):
+            what = _SAID_AS.get(type(node), "another operation")
+            return (
+                f"the new return value holds {what}, which approval does not accept: "
+                "only the function's inputs, plain values, + - * / // %, and, or"
+            )
+    if ast.dump(was) == ast.dump(now):
+        return _TWO_KINDS
+    was.value = now.value
+    return None if ast.dump(old) == ast.dump(new) else _TWO_KINDS
+
+
+def _is_none_guard(old: ast.Module, new: ast.Module, index: int) -> bool:
+    """Whether the whole difference is `if x is None: x = <number>` as the first
+    statement after the docstring, for an input x whose hint may also go from T to
+    T | None."""
+    if len(new.body) != len(old.body):
+        return False
+    was, now = old.body[index], new.body[index]
+    if not isinstance(now, ast.FunctionDef) or len(now.body) != len(was.body) + 1:
+        return False
+    guard = now.body[0 if ast.get_docstring(was) is None else 1]
+    match guard:
+        case ast.If(
+            test=ast.Compare(
+                left=ast.Name(id=name),
+                ops=[ast.Is()],
+                comparators=[ast.Constant(value=None)],
+            ),
+            body=[
+                ast.Assign(targets=[ast.Name(id=target)], value=ast.Constant(value=v))
+            ],
+            orelse=[],
+        ) if target == name and type(v) in (int, float):
+            pass
+        case _:
+            return False
+    inputs = [
+        {a.arg: a for a in (*f.args.posonlyargs, *f.args.args, *f.args.kwonlyargs)}
+        for f in (was, now)
+    ]
+    if name not in inputs[0] or name not in inputs[1]:
+        return False
+    # Compare the rest of the file without the guard, on a copy: `new` is used again.
+    rest = deepcopy(new)
+    changed = rest.body[index]
+    del changed.body[now.body.index(guard)]
+    hint, wide = inputs[0][name].annotation, inputs[1][name].annotation
+    match wide:
+        case ast.BinOp(left=left, op=ast.BitOr(), right=ast.Constant(value=None)) if (
+            hint is not None and ast.dump(left) == ast.dump(hint)
+        ):
+            for a in ast.walk(changed.args):
+                if isinstance(a, ast.arg) and a.arg == name:
+                    a.annotation = hint
+    return ast.dump(rest) == ast.dump(old)
+
+
 # -- the new test -------------------------------------------------------------
 
 
@@ -367,6 +527,68 @@ def _test_import_problem(tree: ast.Module, module: str) -> str | None:
         if not allowed:
             return problem
     return None
+
+
+def _approval_test_problem(
+    tree: ast.Module,
+    test_code: str,
+    module: str,
+    original: ast.Module,
+    before: list[DiffLine],
+) -> str | None:
+    """Why approval would refuse this test. The same rules as `_check_test` in apply.py,
+    with a reason a person can act on; a test compares the two."""
+    if len(test_code) > MAX_TEST_CHARS:
+        return f"the new test is longer than {MAX_TEST_CHARS} characters"
+    if re.search(r"coding[:=]", test_code):
+        return 'the new test may not hold "coding:" or "coding="'
+    test = tree.body[0]
+    a = test.args
+    if a.posonlyargs or a.args or a.kwonlyargs or a.vararg or a.kwarg:
+        return "the new test must be one that takes no arguments, so no fixture either"
+    if (
+        not isinstance(test, ast.FunctionDef)
+        or test.decorator_list
+        or test.returns
+        or test.type_params
+    ):
+        return (
+            "the new test must be a plain function: not async, and with no decorator, "
+            "return annotation or type parameter"
+        )
+    if len(test.body) != 2 or not isinstance(test.body[1], ast.Assert):
+        return (
+            "the new test must hold one import of what it uses and then one assert, "
+            "and nothing else"
+        )
+    imported, check = test.body
+    changed = _changed_function(original, before)
+    if changed is None:
+        return None  # the change itself is refused
+    function = original.body[changed].name
+    if (
+        not isinstance(imported, ast.ImportFrom)
+        or imported.level
+        or imported.module != module
+        or [(n.name, n.asname) for n in imported.names] != [(function, None)]
+    ):
+        return (
+            f"the new test must import only {function}, the changed function, "
+            f"as `from {module} import {function}`"
+        )
+    if check.msg:
+        return "the assert of the new test must have no message"
+    match check.test:
+        case ast.Compare(
+            left=ast.Call(func=ast.Name(id=name), args=args, keywords=[]),
+            ops=[ast.Eq()],
+            comparators=[ast.Constant()],
+        ) if name == function and all(isinstance(x, ast.Constant) for x in args):
+            return None
+    return (
+        f"the new test must call {function} directly with plain values, by position, "
+        "and compare the result with == to one plain value"
+    )
 
 
 # -- reach --------------------------------------------------------------------

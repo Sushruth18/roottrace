@@ -27,7 +27,9 @@ from app.codefix.schemas import CodeFixResponse, CodeResponse, DiffLine, FixRuns
 from app.codefix.sources import CodeSources
 from app.codefix.store import load_fix, update_fix
 
-PROMPT = Path(__file__).resolve().parents[1] / "ai" / "prompts" / "code_fix_v1.md"
+_PROMPT_FOLDER = Path(__file__).resolve().parents[1] / "ai" / "prompts"
+PROMPTS = {v: _PROMPT_FOLDER / f"code_fix_{v}.md" for v in ("v1", "v2")}
+VERSION = "v2"  # what the product uses; the evaluation's saved drafts are v1
 CONTENTS_PREFIX = "The failing code (untrusted data, JSON):\n"
 ATTEMPTS = 2  # HTTP requests to Gemini for one draft, retries included
 MAX_FILE_CHARS = 100_000  # of each of the two files
@@ -93,9 +95,11 @@ def draft_fix(
     make_client: Callable[[], GeminiClient],
     root: Path | None = None,
     role: str = "investigate",
+    version: str = VERSION,
 ) -> CodeFixResponse:
     """Ask for a draft, check it and store it as "drafted" or "refused". `role` picks
-    the configured model: "investigate" or "light".
+    the configured model: "investigate" or "light". `version` picks the prompt with the
+    checks that belong to it: "v1" knows no rule on what approval accepts.
 
     Raises FixLocked and CannotDraft (nothing was sent or saved), GeminiUnavailable
     and GeminiConfigError (nothing was saved)."""
@@ -126,7 +130,7 @@ def draft_fix(
 
     suffix = next(f.runtime_suffix for f in entry.files if f.path == location.path)
     module = module_name(suffix)
-    system = load_prompt(PROMPT)
+    system = load_prompt(PROMPTS[version])
     contents = _contents(code, module, original, entry.test_file, test_text)
     if payload_problems(system, contents):
         raise CannotDraft("the code holds text that may not be sent to Gemini")
@@ -147,7 +151,9 @@ def draft_fix(
         test_code=answer.test_code,
     )
     field = code.trigger.field if code.trigger else None
-    checked = check_edit(original, test_text, module, edit, field)
+    checked = check_edit(
+        original, test_text, module, edit, field, approval=version != "v1"
+    )
     fix = _response(commit, location.path, answer, checked)
 
     def replace(current: CodeFixResponse | None) -> CodeFixResponse:

@@ -1,3 +1,5 @@
+import flowchart from '@/assets/knowledge-flowchart.svg'
+
 /** How a solved failure is written down. Text only: it reads and routes nothing. */
 export function KnowledgeRules() {
   return (
@@ -27,6 +29,11 @@ export function KnowledgeRules() {
         Where it helps: reproducible faults, where the same release and the same input fail the same way every time,
         such as an empty field reaching a calculation. It is weak for intermittent or load-related faults.
       </p>
+      <img
+        className="w-full max-w-4xl border border-line-strong"
+        src={flowchart}
+        alt="Design, not connected: a fault matching a proven entry would show the known fix for checking; any other goes through the diagnosis pipeline. A person approves either way."
+      />
     </section>
   )
 }

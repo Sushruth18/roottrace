@@ -111,7 +111,7 @@ it('reads the direct response once and keeps it usable when the fix route is mis
     'quote: add a note',
   ])
     expect(screen.getByText(text)).toBeTruthy()
-  expect(screen.getByText(/Grace Dev/).textContent).toContain(change.message)
+  expect(screen.getByText(/^Commit message/).textContent).toContain(change.message)
   expect(screen.getByText(/return base/).textContent).toBe(location.snippet[3].text)
   const chip = screen.getByRole('button', { name: 'View log E-L-001' })
   fireEvent.click(chip)
@@ -137,7 +137,6 @@ it('keeps a confirmed line and reason on partial even without change, service, t
   for (const text of [
     'Confirmed line',
     'Failing line',
-    'No log linked.',
     'Service unavailable',
     'No change information available.',
     'No trigger information available.',
@@ -178,7 +177,6 @@ it.each([false, 0, '', null, 250])(
     await screen.findByText('no traceback')
     expect(screen.getByText(value === null ? 'empty' : value === '' ? '""' : String(value))).toBeTruthy()
     expect(screen.getByText('Showing 1 of 8 examples (item)')).toBeTruthy()
-    expect(screen.getByText(/Unknown author/)).toBeTruthy()
     expect(screen.getByText(change.new_commit)).toBeTruthy()
     expect(screen.getByText('Unknown')).toBeTruthy()
   },

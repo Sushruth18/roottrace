@@ -3,6 +3,7 @@
  * mock evidence by scripts/gen-challenge-mock.mjs; nothing here decides what a sign says.
  */
 import { ApiError } from '@/lib/apiError'
+import { hasCodeSample } from '@/mocks/codefix'
 import generated from '@/mocks/challenge.gen.json'
 import { mockGetInvestigation } from '@/mocks/store'
 import type { Challenge, ChallengeAnswer, ChallengeSuspect, FaultCategory, SecondOpinion, Service } from '@/types/api'
@@ -23,6 +24,9 @@ export async function mockGetChallenge(
   service: Service,
   category: FaultCategory,
 ): Promise<Challenge> {
+  if (hasCodeSample(investigationId)) {
+    throw new ApiError(422, 'This sample has no checklist comparison.', 'invalid_suspect')
+  }
   const investigation = await mockGetInvestigation(investigationId)
   const lead = investigation.hypotheses.find((h) => h.rank === 1) ?? null
   const results = RESULTS[investigation.evidence_ids.length > 0 ? 'stored' : 'bare']
@@ -50,6 +54,10 @@ export async function mockGetChallenge(
 
 /** The second opinion in mock mode: the generated results above, counted as the backend counts them. */
 export async function mockGetSecondOpinion(investigationId: string): Promise<SecondOpinion> {
+  // The generated checklist belongs to the original mock investigation only.
+  if (hasCodeSample(investigationId)) {
+    return { investigation_id: investigationId, status: 'cannot_compare', compared: 0, equal: 0, rivals: [] }
+  }
   const investigation = await mockGetInvestigation(investigationId)
   const lead = investigation.hypotheses.find((h) => h.rank === 1) ?? null
   const results = RESULTS[investigation.evidence_ids.length > 0 ? 'stored' : 'bare']

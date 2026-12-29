@@ -427,3 +427,12 @@ describe('loading, empty and error are different', () => {
     expect(screen.queryByText('Loading evaluation results…')).toBeNull()
   })
 })
+
+it('keeps pending Code Fix outcomes outside the diagnosis score', async () => {
+  setup()
+  const score = await loaded()
+  const section = screen.getByRole('region', {name:'Code Fix evaluation'})
+  expect(within(section).getAllByText('Pending')).toHaveLength(6)
+  expect(within(score).queryByText('Pending')).toBeNull()
+  expect(section.textContent).not.toMatch(/%/)
+})

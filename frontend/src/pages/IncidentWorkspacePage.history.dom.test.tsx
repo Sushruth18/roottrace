@@ -46,7 +46,7 @@ describe('workspace tabs in the history', () => {
     await screen.findByRole('tab', { name: 'Timeline', selected: true })
     expect(pushes).toEqual(['?tab=actions', '?tab=timeline'])
 
-    await router.navigate(-1)
+    await act(async () => { await router.navigate(-1) })
     expect(router.state.location.search).toBe('?tab=actions')
     await screen.findByRole('tab', { name: 'Actions', selected: true })
   })

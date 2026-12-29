@@ -1,5 +1,5 @@
 import { mockWrite, mockFix, sampleCode, hasCodeSample, unavailableCode } from '@/mocks/codefix'
-import type { CodeResponse, CodeFixResponse, ApproveCodeFixRequest, RejectCodeFixRequest } from '@/types/codefix'
+import type { CodeResponse, CodeFixResponse, ApproveCodeFixRequest, RejectCodeFixRequest, CreatePullRequestRequest } from '@/types/codefix'
 import { ApiError } from '@/lib/apiError'
 import { API_BASE_URL, USE_MOCKS } from '@/lib/config'
 import {
@@ -571,12 +571,15 @@ export async function getCodeFix(id: string) {
   }
 }
 
-// Live generation and review are deliberately disabled.
+// The live review and PR handlers are pending.
 export async function writeCodeFix(
   ...args:
-    [string, 'draft'] | [string, 'approve', ApproveCodeFixRequest] | [string, 'reject', RejectCodeFixRequest]
+    [string, 'draft'] | [string, 'approve', ApproveCodeFixRequest] | [string, 'reject', RejectCodeFixRequest] | [string, 'pull-request', CreatePullRequestRequest]
 ) {
-  if (!USE_MOCKS) throw Error('Code fix writes are unavailable.')
+  if (!USE_MOCKS) {
+    if (args[1] !== 'draft' || hasCodeSample(args[0])) throw Error('Code fix writes are unavailable.')
+    return apiPost<undefined, CodeFixResponse>(codePath(args[0]) + '-fix', undefined)
+  }
 
   if (!hasCodeSample(args[0])) throw Error('No code sample for this investigation.')
   mockWrite(args[0], args[1], args[2])

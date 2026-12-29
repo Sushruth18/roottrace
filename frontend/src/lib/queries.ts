@@ -472,10 +472,36 @@ export function useCodeReview(id: string) {
     retry: false,
     refetchInterval: (q) => (q.state.data?.status === 'testing' ? 2000 : false),
   })
+  // The lock belongs to the investigation so navigation cannot reset an uncertain write.
+  const lockKey = ['code-fix-write', id] as const
+  type Lock = 'ready' | 'pending' | 'uncertain'
+  const lock = useQuery<Lock>({
+    queryKey: lockKey,
+    queryFn: () => 'ready',
+    initialData: 'ready',
+    enabled: false,
+    gcTime: Infinity,
+  })
+  function setLock(state: Lock) {
+    client.setQueryData(lockKey, state)
+  }
+  function acquire(expected: Lock = 'ready') {
+    if (client.getQueryData(lockKey) !== expected) return false
+    setLock('pending')
+    return true
+  }
   const write = useMutation({
     mutationFn: (args: Parameters<typeof writeCodeFix>) => writeCodeFix(...args),
     retry: false,
-    onSuccess: (_, [origin]) => client.invalidateQueries({ queryKey: queryKeys.codeFix(origin), exact: true }),
+    networkMode: 'always',
+    onSuccess: async (result, [origin]) => {
+      const queryKey = queryKeys.codeFix(origin)
+      if (result) {
+        await client.cancelQueries({ queryKey, exact: true })
+        client.setQueryData(queryKey, result)
+      }
+      await client.invalidateQueries({ queryKey, exact: true })
+    },
   })
-  return { code, fix, write, refresh }
+  return { code, fix, write, refresh, lock: lock.data, acquire, setLock }
 }

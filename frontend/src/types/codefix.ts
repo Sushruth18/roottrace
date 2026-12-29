@@ -103,3 +103,7 @@ export interface ApproveCodeFixRequest {
 export interface RejectCodeFixRequest {
   reason: string
 }
+
+export interface CreatePullRequestRequest {
+  typed_target: string
+}

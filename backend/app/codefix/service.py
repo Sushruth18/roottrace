@@ -16,13 +16,13 @@ import uuid
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.ai.redaction import redact_obj
+from app.ai.redaction import redact, redact_obj
 from app.challenge.service import InvestigationNotFoundError
 from app.codefix.frames import Frame, error_line, last_mapped_frame
 from app.codefix.gitread import (
@@ -36,6 +36,7 @@ from app.codefix.release import Rollout, pick_release, rollout_from_row
 from app.codefix.schemas import (
     CodeChange,
     CodeLocation,
+    CodeLog,
     CodeResponse,
     CodeTrigger,
     SnippetLine,
@@ -52,6 +53,7 @@ FAILING_LIMIT = 500  # newest failing lines kept
 # Newest working lines kept. A separate query, so busy traffic cannot push the
 # failures out of the answer.
 WORKING_LIMIT = 2000
+TRACEBACK_CHARS = 4000  # of the shown traceback, its end
 BELOW_WARNING = ("DEBUG", "INFO", "NOTSET", "TRACE")
 SNIPPET_BEFORE, SNIPPET_AFTER = 3, 2
 
@@ -415,6 +417,7 @@ def _locate(
         line_confirmed=confirmed,
         added_by_release=added,
         snippet=_snippet(lines, number, code_text),
+        log=_log([line for line, _ in members], len(failing_all)),
     )
 
     working_raw = _fetch(
@@ -447,6 +450,21 @@ def _locate(
     if trigger is None and why:
         notes.append(why)
     return location, trigger
+
+
+def _log(members: list[ShopLiteLine], tracebacks_total: int) -> CodeLog:
+    """The newest of the lines that end at the reported line."""
+    newest = max(members, key=lambda line: line.ts or datetime.min.replace(tzinfo=UTC))
+    # Redacted before the cut, so that the cut cannot part a secret from its key.
+    traceback = redact(newest.extras["exception"]).text[-TRACEBACK_CHARS:]
+    return CodeLog(
+        at=newest.ts.isoformat() if newest.ts else None,
+        message=newest.message,
+        trace_id=newest.trace_id,
+        traceback=traceback,
+        ending_here=len(members),
+        tracebacks_total=tracebacks_total,
+    )
 
 
 def _line_checker(git: Git, sha: str) -> Callable[[str, int], bool]:

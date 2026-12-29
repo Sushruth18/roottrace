@@ -2,8 +2,9 @@ import { codeTriggerValue } from '@/lib/codeTriggerValue'
 import { ScrollBox } from '@/components/layout/ScrollBox'
 import { Button } from '@/components/ui/button'
 import { useEvidenceTrigger, type SelectEvidence } from '@/lib/openEvidence'
+import { formatIstDateTime } from '@/lib/time'
 import type { EvidenceItem } from '@/types/api'
-import type { CodeResponse, SnippetLine, DiffLine } from '@/types/codefix'
+import type { CodeLocation, CodeResponse, SnippetLine, DiffLine } from '@/types/codefix'
 
 import { CodeFixRecords } from './CodeFixRecords'
 
@@ -51,6 +52,73 @@ export function Source({
     </ScrollBox>
   )
 }
+/** The traceback's lines that are the frame for this file and line: its "File" line and the code under it. */
+function frameLines(lines: string[], path: string, line: number) {
+  const marked = new Set<number>()
+  lines.forEach((text, i) => {
+    const frame = /^([\s|+-]*)File "([^"]+)", line (\d+)(?:,|$)/.exec(text)
+    if (!frame || Number(frame[3]) !== line) return
+    const file = frame[2].replaceAll('\\', '/')
+    if (file !== path && !file.endsWith(`/${path}`)) return
+    marked.add(i)
+    const indent = text.length - text.trimStart().length
+    for (let j = i + 1; j < lines.length; j++) {
+      if (lines[j].length - lines[j].trimStart().length <= indent) break
+      marked.add(j)
+    }
+  })
+  return marked
+}
+
+function PointingLog({ service, location: l }: { service: string | null; location: CodeLocation }) {
+  const log = l.log
+  if (!log) return null
+  const lines = log.traceback.split('\n')
+  const marked = frameLines(lines, l.path, l.line)
+  return (
+    <section className="space-y-3">
+      <h2 className="type-street-heading">The log that points to this line</h2>
+      <p>
+        {l.line_confirmed
+          ? 'This line comes from the traceback in a Loki log, checked against the code at the release commit.'
+          : 'This line comes from the traceback in a Loki log. It could not be confirmed against the code at the release commit.'}
+      </p>
+      <dl className="flex flex-wrap gap-x-8 gap-y-2">
+        {[
+          ['Source', 'Loki'],
+          ['Service', service ?? 'Service unavailable'],
+          ['Time', formatIstDateTime(log.at, 'Time not recorded')],
+          ['Trace ID', log.trace_id ?? 'No trace ID'],
+          ['Message', log.message || 'No message'],
+        ].map(([term, value]) => (
+          <div key={term} className="min-w-0">
+            <dt className="text-base font-bold">{term}</dt>
+            <dd className="wrap-anywhere">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="font-bold tabular-nums">
+        {log.ending_here} of {log.tracebacks_total} tracebacks end at this line
+      </p>
+      <ScrollBox label="Traceback" className="bg-diff-bg">
+        {/* Focusable: a long traceback scrolls up and down by keyboard too. */}
+        <pre tabIndex={0} aria-label="Traceback" className="max-h-96 min-w-0 overflow-y-auto py-3 text-[15px] leading-7">
+          {lines.map((text, i) => (
+            <span
+              key={i}
+              data-frame={marked.has(i) ? '' : undefined}
+              className={'block px-3 ' + (marked.has(i) ? 'bg-critical-tint text-critical-text font-bold' : '')}
+            >
+              {marked.has(i) && <span className="sr-only">Frame for this line </span>}
+              <code className="whitespace-pre-wrap wrap-anywhere">{text}</code>
+            </span>
+          ))}
+        </pre>
+      </ScrollBox>
+    </section>
+  )
+}
+
 export function CodeContext({
   code,
   evidence,
@@ -145,6 +213,7 @@ export function CodeContext({
           </>
         )}
       </section>
+      {l && <PointingLog service={code.service} location={l} />}
       <section className="space-y-3">
         <h2 className="type-street-heading">What triggered it</h2>
         {!t ? (

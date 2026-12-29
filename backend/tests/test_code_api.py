@@ -383,6 +383,68 @@ def test_a_line_not_added_by_the_release(world, sessions):
     assert got.location.added_by_release is False
 
 
+# --- the log that points to the line -----------------------------------------
+
+
+def _failed(minute, *, text=None, trace="a", message="quote failed", item="A"):
+    return log_entry(
+        "ERROR",
+        message,
+        exception=text or traceback_text(),
+        trace_id=trace * 32,
+        minute=minute,
+        rate=None,
+        item=item,
+    )
+
+
+def test_the_log_is_the_newest_failing_line_that_ends_at_the_reported_line(
+    world, sessions
+):
+    elsewhere = _failed(
+        50, text=traceback_text(line=5, code="scale = 100"), trace="e", item="E"
+    )
+    failing = [elsewhere] + [
+        _failed(m, trace=t, message=f"failed at {m}", item=t)
+        for m, t in ((11, "a"), (30, "b"), (12, "c"))
+    ]
+    got, loki = good(world, sessions, FakeLoki(failing, working_entries()))
+    assert got.location.log.model_dump() == {
+        "at": "2026-12-01T10:30:00+00:00",
+        "message": "failed at 30",
+        "trace_id": "b" * 32,
+        "traceback": traceback_text(),
+        "ending_here": 3,
+        "tracebacks_total": 4,
+    }
+    assert len(loki.calls) == 2  # no query of its own
+
+
+def test_a_long_traceback_keeps_its_end_and_is_redacted(world, sessions):
+    text = "password=hunter2\n" + "x" * 5000 + "\n" + traceback_text()
+    got, _ = good(world, sessions, FakeLoki([_failed(1, text=text)], working_entries()))
+    traceback = got.location.log.traceback
+    assert len(traceback) == 4000 and traceback.endswith(traceback_text())
+    assert "hunter2" not in got.model_dump_json()
+
+
+def test_a_secret_cut_by_the_cap_is_redacted_first(world, sessions):
+    # The cap would fall between the key and its value: redacting after it would miss.
+    tail = "\n" + traceback_text()
+    text = "password=hunter2secret" + "x" * (4000 - len(tail) - 10) + tail
+    got, _ = good(world, sessions, FakeLoki([_failed(1, text=text)], working_entries()))
+    assert "ter2secret" not in got.location.log.traceback
+
+
+def test_the_log_message_and_traceback_are_redacted(world, sessions):
+    text = traceback_text(error="ValueError: token=hunter2")
+    failing = [_failed(1, text=text, message="refused password=hunter2")]
+    got, _ = good(world, sessions, FakeLoki(failing, working_entries()))
+    assert "REDACTED" in got.location.log.message
+    assert "REDACTED" in got.location.log.traceback
+    assert "hunter2" not in got.model_dump_json()
+
+
 # --- which release -----------------------------------------------------------
 
 

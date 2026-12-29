@@ -17,6 +17,15 @@ export interface SnippetLine {
   failing: boolean
 }
 
+export interface CodeLog {
+  at: string | null
+  message: string
+  trace_id: string | null
+  traceback: string
+  ending_here: number
+  tracebacks_total: number
+}
+
 export interface CodeLocation {
   path: string
   function: string
@@ -26,6 +35,7 @@ export interface CodeLocation {
   line_confirmed: boolean
   added_by_release: boolean
   snippet: SnippetLine[]
+  log?: CodeLog | null
 }
 
 export interface CodeTrigger {

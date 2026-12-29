@@ -30,6 +30,7 @@ from app.codefix.sources import CodeSources
 from codefix_eval.cell import Cell
 
 ROLE = "light"
+VERSION = "v1"  # the prompt and checks of the saved drafts; the product has moved on
 SAVED = Path(__file__).with_name("drafts")
 MAX_REQUESTS = 10  # to Gemini in one run, retries included
 
@@ -147,7 +148,13 @@ def draft(
     with tempfile.TemporaryDirectory() as store:
         try:
             fix = draft_fix(
-                bug_id, code, sources, lambda: client, Path(store), role=ROLE
+                bug_id,
+                code,
+                sources,
+                lambda: client,
+                Path(store),
+                role=ROLE,
+                version=VERSION,
             )
         except _Stop as stop:
             return Drafted(stop.cell, saved=client.saved)

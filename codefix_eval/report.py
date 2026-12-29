@@ -128,6 +128,10 @@ def render(results: dict, events: list[dict], review: dict | None = None) -> str
             f"Requests to Gemini for these drafts: {sent} (limit {MAX_REQUESTS}).",
             f"Model: {models}.",
             "One draft per bug, saved as it came and never asked for again.",
+            "Asked for with prompt v1 and scored by the checks that belong to it.",
+            "The product now uses prompt v2 (`code_fix_v2.md`) and two more checks: the new",
+            "test and the change must have a form that approval accepts. These results do",
+            "not measure v2.",
             "",
         ]
         for b in drafted:
@@ -196,6 +200,8 @@ def render(results: dict, events: list[dict], review: dict | None = None) -> str
         "- The database is the shop tests' stand-in, and the log lines go to the reader",
         "  directly and not through Loki. They are the lines the service really wrote.",
         "- Each service sent 8 failing and 10 working requests, with no other traffic.",
+        "- Drafted code is to be tested without `tests/test_leak_audit.py`. It tests a",
+        "  script of RootTrace that is not part of the shop, so it cannot load there.",
         "- The outgoing check refuses to send code with a name such as",
         "  `injected_dependency`. None of these files has one, so this is not measured.",
         "",

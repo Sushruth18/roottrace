@@ -51,6 +51,10 @@ None in the columns that were run.
 Requests to Gemini for these drafts: 6 (limit 10).
 Model: `gemini-3.5-flash-lite`.
 One draft per bug, saved as it came and never asked for again.
+Asked for with prompt v1 and scored by the checks that belong to it.
+The product now uses prompt v2 (`code_fix_v2.md`) and two more checks: the new
+test and the change must have a form that approval accepts. These results do
+not measure v2.
 
 ### b1: A missing badge is upper-cased
 
@@ -135,6 +139,8 @@ It is an opinion and changes no score above.
 - Note, 2026-12-29T00:34:15+00:00: After the first run (b1 and b6), report.py got one line saying whether the runner is there, and run.py got --note. No answer, bug, truth or scoring rule changed.
 - Note, 2026-12-29T00:39:22+00:00: Before any draft was asked for: a limit of 10 requests, raw replies saved, a Drafts section and one more limit in the report. Prompt, checks, reader, bugs and truth did not change.
 - Note, 2026-12-29T00:44:40+00:00: After the drafts were seen: a report section with notes from reading them (review.json). No score, draft, bug, truth, prompt or check changed.
+- Note, 2026-12-29T01:33:23+00:00: The product moved to prompt v2 and one more check: the new test must have the form that approval accepts (app/codefix/apply.py). The saved drafts stay on v1 and its checks; a replay gave the same scores. All five of their tests take a fixture, so the product would now refuse them.
+- Note, 2026-12-29T01:42:39+00:00: The product got a second new check and prompt v2 a rule 12: the change itself must have a form that approval accepts. The saved drafts stay on v1 and its checks; a replay gave the same scores.
 
 ## What this does not show
 
@@ -151,5 +157,7 @@ It is an opinion and changes no score above.
 - The database is the shop tests' stand-in, and the log lines go to the reader
   directly and not through Loki. They are the lines the service really wrote.
 - Each service sent 8 failing and 10 working requests, with no other traffic.
+- Drafted code is to be tested without `tests/test_leak_audit.py`. It tests a
+  script of RootTrace that is not part of the shop, so it cannot load there.
 - The outgoing check refuses to send code with a name such as
   `injected_dependency`. None of these files has one, so this is not measured.

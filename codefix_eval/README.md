@@ -26,6 +26,8 @@ is deleted when its bug is finished.
 | `history.jsonl` | every run with a hash of each part, only ever added to |
 | `results.json`, `report.md` | the last run |
 
+- The saved drafts are replayed with prompt v1 and its checks (`VERSION` in `drafts.py`). The
+  product uses v2.
 - Drafted code runs only through `runner.py`. Until the isolated runner is connected there,
   the test columns say "not run".
 - If a bug itself is broken, fix it, run `--record-truth --why "..."` and rerun. Do not

@@ -103,6 +103,7 @@ export interface IncidentSummary {
   title: string
   status: IncidentStatus
   severity: AlertSeverity
+  first_alert_at?: string | null
   opened_at: string
   window_start?: string | null
   window_end?: string | null

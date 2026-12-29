@@ -13,6 +13,7 @@ import { LazyServiceMap } from '@/components/incident/LazyServiceMap'
 import { StormTile } from '@/components/incident/StormTile'
 import { Part } from '@/components/incident/Part'
 import { Proof } from '@/components/incident/Proof'
+import { DiagnosisCodeReference } from './DiagnosisCodeReference'
 import { SecondOpinionLine } from '@/components/incident/SecondOpinionLine'
 import { UncertaintyPanel } from '@/components/incident/UncertaintyPanel'
 import { InvestigatingTile, RunEndedTile } from '@/components/incident/InvestigatingTile'
@@ -54,6 +55,7 @@ interface DiagnosisTabProps {
   /** The item open in the drawer, so a hidden evidence row can open the table. */
   selectedEvidenceId?: string | null
   onSelectEvidence: (evidenceId: string, verification?: CitationVerification) => void
+  onOpenCodeFix?: () => void
   onOpenActions: () => void
   /** The alerts of the incident, listed while a run is in progress. */
   alerts?: Alert[]
@@ -86,6 +88,7 @@ export function DiagnosisTab({
   onClearServiceFilter,
   selectedEvidenceId = null,
   onSelectEvidence,
+  onOpenCodeFix,
   onOpenActions,
   alerts,
   run = EMPTY_RUN,
@@ -286,6 +289,10 @@ export function DiagnosisTab({
                   )}
                 </section>
               )}
+              {onOpenCodeFix && finished && lead && investigation && !earlierShown && !loadError &&
+                investigation.status !== 'failed' && (
+                  <DiagnosisCodeReference id={investigation.id} answer={lead} onOpen={onOpenCodeFix} />
+                )}
               <SecondOpinionLine
                 investigationId={secondOpinionOf}
                 answer={challengedAnswer}

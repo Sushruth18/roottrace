@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 
 import { approvalExpiry, canCancel, configMapHold, isInFlight } from '@/lib/actionState'
 import { AUDIT_PAGE_SIZE, type AuditUrlFilters } from '@/lib/auditView'
+import { hasCodeSample } from '@/mocks/codefix'
 import { USE_MOCKS } from '@/lib/config'
 import {
   approveAction,
@@ -447,9 +448,19 @@ export function useEvalResults() {
   })
 }
 
+export function useInvestigationCode(id: string) {
+  return useQuery({
+    queryKey: queryKeys.code(id),
+    queryFn: () => getCode(id),
+    enabled: !!id && (USE_MOCKS || !hasCodeSample(id)),
+    retry: false,
+    staleTime: 10_000,
+  })
+}
+
 export function useCodeReview(id: string) {
   const client = useQueryClient()
-  const code = useQuery({ queryKey: queryKeys.code(id), queryFn: () => getCode(id), enabled: !!id, retry: false })
+  const code = useInvestigationCode(id)
   const refresh = () => client.invalidateQueries({ queryKey: queryKeys.codeFix(id), exact: true })
   const fix = useQuery({
     queryKey: queryKeys.codeFix(id),

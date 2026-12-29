@@ -1,3 +1,4 @@
+import { codeTriggerValue } from '@/lib/codeTriggerValue'
 import { ScrollBox } from '@/components/layout/ScrollBox'
 import { Button } from '@/components/ui/button'
 import { useEvidenceTrigger, type SelectEvidence } from '@/lib/openEvidence'
@@ -49,7 +50,7 @@ export function CodeContext({
   onSelectEvidence: SelectEvidence
 }) {
   const { location: l, trigger: t, change: c } = code
-  const value = t?.value === null ? 'empty' : t?.value === '' ? '""' : String(t?.value)
+  const value = t ? codeTriggerValue(t.value) : ''
   const log = evidence.find((e) => e.id === l?.evidence_id)
   const trigger = useEvidenceTrigger(log?.id ?? '')
   return (

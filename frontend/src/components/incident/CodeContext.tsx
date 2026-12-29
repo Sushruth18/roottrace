@@ -208,7 +208,7 @@ export function CodeContext({
                 View log {log.id}
               </Button>
             ) : (
-              <p>{l.evidence_id ? `Log ${l.evidence_id} not listed in this investigation.` : 'No log linked.'}</p>
+              l.evidence_id && <p>Log {l.evidence_id} not listed in this investigation.</p>
             )}
           </>
         )}
@@ -264,7 +264,7 @@ export function CodeContext({
               Old commit <code>{c.old_commit ?? 'Unknown'}</code> — New commit <code>{c.new_commit}</code>
             </p>
             <p>
-              {c.author ?? 'Unknown author'} — {c.message ?? 'No commit message'}
+              Commit message — {c.message ?? 'No commit message'}
             </p>
             <h3 className="text-xl font-bold">A rollback would remove</h3>
             {c.removed_by_rollback.length ? (

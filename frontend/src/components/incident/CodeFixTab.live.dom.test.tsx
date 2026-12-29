@@ -455,9 +455,7 @@ it('renders proven backend payload with draft hash, test results, nullable field
   expect(screen.getByText('1 passed')).toBeTruthy()
   expect(screen.getByText('8 passed')).toBeTruthy()
   expect(screen.getByText('Unknown')).toBeTruthy()
-  expect(screen.getByText(/Unknown author/)).toBeTruthy()
   expect(screen.getByText(/No commit message/)).toBeTruthy()
-  expect(screen.getByText('No log linked.')).toBeTruthy()
   expect(screen.getByText('empty')).toBeTruthy()
   expect(screen.getByText(`SHA ${FULL_RELEASE_SHA}`)).toBeTruthy()
 

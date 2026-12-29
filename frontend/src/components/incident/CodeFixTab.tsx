@@ -13,6 +13,7 @@ import { CodeFixSteps } from './CodeFixSteps'
 import { CopyRecordValues } from './CodeFixRecords'
 import { CodeFixPullRequest } from './CodeFixPullRequest'
 import { CodeFixProof } from './CodeFixProof'
+import { KnowledgePanel } from './KnowledgePanel'
 
 function reviewable(fix: import('@/types/codefix').CodeFixResponse | null | undefined) {
   return fix?.status === 'drafted' && !!fix.draft_hash && fix.approved_by === null &&
@@ -254,6 +255,15 @@ function Review({ investigationId: id, incident, investigation, alerts, evidence
       </section>
       <CodeFixProof sample={USE_MOCKS} fix={draft ?? null} />
       <CodeFixPullRequest fix={draft} />
+      {code.data?.status === 'found' && fix.isSuccess && (
+        <KnowledgePanel
+          key={id}
+          incidentId={incident?.id}
+          investigationId={id}
+          code={code.data}
+          fix={draft ?? null}
+        />
+      )}
     </div>
   )
 }

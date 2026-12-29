@@ -8,6 +8,7 @@ import { CodeFixTab } from '@/components/incident/CodeFixTab'
 import { EvidenceDrawer } from '@/components/evidence/EvidenceDrawer'
 import { DiagnosisTab } from '@/components/incident/DiagnosisTab'
 import { IncidentHeader } from '@/components/incident/IncidentHeader'
+import { KnowledgeRules } from '@/components/incident/KnowledgeRules'
 import { SignalsTab } from '@/components/incident/SignalsTab'
 import { TimelineTab } from '@/components/incident/TimelineTab'
 import { RefreshFailed, RetryButton } from '@/components/layout/Section'
@@ -397,6 +398,7 @@ function Workspace() {
                   evidence={evidenceQuery.data ?? []}
                   onSelectEvidence={handleSelectEvidence}
                 />
+                <KnowledgeRules />
               </StreetColumn>
             </Band>
           </TabsContent>

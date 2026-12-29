@@ -272,7 +272,7 @@ it('keeps proven sample results read only', async () => {
   await screen.findByText('Proven')
   expect(screen.queryByLabelText(/Confirm service for pull request/)).toBeNull()
   expect(screen.queryByRole('button', { name: 'Open pull request' })).toBeNull()
-  expect(screen.queryByRole('link', { name: /GitHub/ })).toBeNull()
+  expect(screen.queryByRole('link', { name: 'View pull request on GitHub' })).toBeNull()
 })
 
 it.each([2, 62])('copies only the supplied exact values out of %s', async (total) => {

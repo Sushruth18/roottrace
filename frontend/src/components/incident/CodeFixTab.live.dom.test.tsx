@@ -107,7 +107,7 @@ it.each(['waiting', 'passed', 'failed'])(
     )
     await screen.findByText('CI checks: ' + checks)
     expect(screen.getByText('Merged')).toBeTruthy()
-    expect(screen.getByRole('link', { name: /GitHub/ }).getAttribute('rel')).toContain('noopener')
+    expect(screen.getByRole('link', { name: 'View pull request on GitHub' }).getAttribute('rel')).toContain('noopener')
     expect(screen.getByText(/Waiting for confirmation that the corrected code has been deployed/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Open pull request' })).toBeNull()
     expect(post).not.toHaveBeenCalled()

@@ -23,7 +23,7 @@ export function KnowledgePanel({ incidentId, investigationId, code, fix }: Props
   })
   return (
     <section className="min-w-0 space-y-4" aria-label="Incident knowledge">
-      <h2 className="type-street-heading">Have we seen this before?</h2>
+      <h2 className="type-street-heading">Knowledge graph</h2>
       {!open && (
         <Button variant="line" size="street" onClick={() => setOpen(true)}>
           Show knowledge graph

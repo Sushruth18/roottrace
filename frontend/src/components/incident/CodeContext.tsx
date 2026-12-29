@@ -7,6 +7,15 @@ import type { CodeResponse, SnippetLine, DiffLine } from '@/types/codefix'
 
 import { CodeFixRecords } from './CodeFixRecords'
 
+const REPOS = new Map([['inventory', 'https://github.com/mrudu0510/shoplite']])
+
+/** The failing line in the faulty release. Never a branch: main already holds the fix. */
+function lineUrl({ service, location: l, change: c }: CodeResponse) {
+  const repo = REPOS.get(service ?? '')
+  if (!repo || !l?.line_confirmed || !c || !/^[0-9a-f]{7,40}$/i.test(c.new_commit)) return null
+  return `${repo}/blob/${c.new_commit}/${l.path.split('/').map(encodeURIComponent).join('/')}#L${l.line}`
+}
+
 export function Source({
   lines,
   label,
@@ -55,6 +64,7 @@ export function CodeContext({
 }) {
   const { location: l, trigger: t, change: c } = code
   const value = t ? codeTriggerValue(t.value) : ''
+  const github = lineUrl(code)
   const log = evidence.find((e) => e.id === l?.evidence_id)
   const trigger = useEvidenceTrigger(log?.id ?? '')
   return (
@@ -105,6 +115,13 @@ export function CodeContext({
               <Source lines={l.snippet} label="Source snippet" confirmed={l.line_confirmed} />
             ) : (
               <p>Source snippet unavailable.</p>
+            )}
+            {github && (
+              <p>
+                <a className="text-link underline" href={github} target="_blank" rel="noopener noreferrer">
+                  View line {l.line} on GitHub
+                </a>
+              </p>
             )}
             {/* A partial read can also return false when Git could not compare the releases. */}
             <p>

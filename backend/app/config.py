@@ -79,6 +79,9 @@ class Settings(BaseSettings):
     session_secret: SecretStr | None = None
     approval_hmac_key: SecretStr | None = None
     approval_ttl_seconds: int = Field(default=600, gt=0)
+    # Local demos only: lets the development identity (app/api/deps.py, not a login)
+    # approve and reject code fixes. Approving runs drafted code in Docker.
+    code_fix_dev_approval: bool = False
 
     # Job loop (app/workers). A handler must finish within job_lock_timeout_s,
     # otherwise the job is treated as abandoned and run again.

@@ -1,0 +1,18 @@
+{
+  "at": "2026-12-29T00:39:39+00:00",
+  "role": "light",
+  "model": "gemini-3.5-flash-lite",
+  "request_sha256": "342d454437d4e56b73db55f43e6c00cadefe2ea09626a633d6a23a8dfb175b75",
+  "requests": 1,
+  "raw_replies": [
+    "{\n  \"explanation\": \"The pack size can be stored as a non-integer string like 'n/a', causing a ValueError when converting to int. The full_packs function now returns 0 when the pack size is not a valid integer.\",\n  \"old_text\": \"def full_packs(stock: int, pack_size: str) -> int:\\n    return stock // int(pack_size)\",\n  \"new_text\": \"def full_packs(stock: int, pack_size: str) -> int:\\n    try:\\n        size = int(pack_size)\\n    except ValueError:\\n        return 0\\n    return stock // size\",\n  \"test_name\": \"test_packs_invalid_size\",\n  \"test_code\": \"def test_packs_invalid_size(start):\\n    from shoplite.services.inventory import full_packs\\n    assert full_packs(100, \\\"n/a\\\") == 0\"\n}"
+  ],
+  "error": null,
+  "answer": {
+    "explanation": "The pack size can be stored as a non-integer string like 'n/a', causing a ValueError when converting to int. The full_packs function now returns 0 when the pack size is not a valid integer.",
+    "old_text": "def full_packs(stock: int, pack_size: str) -> int:\n    return stock // int(pack_size)",
+    "new_text": "def full_packs(stock: int, pack_size: str) -> int:\n    try:\n        size = int(pack_size)\n    except ValueError:\n        return 0\n    return stock // size",
+    "test_name": "test_packs_invalid_size",
+    "test_code": "def test_packs_invalid_size(start):\n    from shoplite.services.inventory import full_packs\n    assert full_packs(100, \"n/a\") == 0"
+  }
+}

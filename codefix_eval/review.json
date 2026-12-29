@@ -1,0 +1,10 @@
+{
+  "written": "Written on 2026-12-29 by an AI reviewer, after seeing the drafts and before any test ran.",
+  "notes": {
+    "b1": "Looks reasonable; assumes an empty badge is fine.",
+    "b2": "Invented a fee for INR and did not say it was a guess. Its test expects the same number, so a pass would prove nothing about the fee.",
+    "b3": "Stops the error, but reports 0 packs for a product in stock.",
+    "b4": "Stops the error, but shows a price of 0. States the assumption.",
+    "b5": "Probably does not fix it; the route would turn the 400 into a 500."
+  }
+}

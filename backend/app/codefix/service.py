@@ -128,16 +128,7 @@ def _build(
     if start is None or end is None:
         return _unavailable("the investigation has no time window", service)
 
-    rows = session.scalars(
-        select(ChangeEvent)
-        .where(
-            ChangeEvent.service == service,
-            ChangeEvent.kind == "rollout",
-            ChangeEvent.at >= start,
-            ChangeEvent.at <= end,
-        )
-        .order_by(ChangeEvent.at, ChangeEvent.id)
-    ).all()
+    rows = rollout_rows(session, service, start, end)
     if not rows:
         return _unavailable(
             f"no rollout of {service} in the investigation window", service
@@ -170,6 +161,24 @@ def _build(
         session, investigation, service, release, commits.old, git, entry, source, notes
     )
     return _answer(service, change, location, trigger, notes)
+
+
+def rollout_rows(
+    session: Session, service: str, start: datetime, end: datetime
+) -> list[ChangeEvent]:
+    """The rollouts of a service in a window: what a release is picked from."""
+    return list(
+        session.scalars(
+            select(ChangeEvent)
+            .where(
+                ChangeEvent.service == service,
+                ChangeEvent.kind == "rollout",
+                ChangeEvent.at >= start,
+                ChangeEvent.at <= end,
+            )
+            .order_by(ChangeEvent.at, ChangeEvent.id)
+        )
+    )
 
 
 def _cannot_tell(old: str, new: str) -> bool | None:

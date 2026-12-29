@@ -1,9 +1,6 @@
-import { useId, useRef } from 'react'
-import { flushSync } from 'react-dom'
 import { AlertTriangleIcon } from 'lucide-react'
 
 import { ActionTile } from '@/components/incident/ActionTile'
-import { ChallengeSection } from '@/components/incident/ChallengeSection'
 import { ConsideredChangesList } from '@/components/incident/ConsideredChangesList'
 import { EvidenceTile } from '@/components/incident/EvidenceTile'
 import { GeminiCallLog } from '@/components/incident/GeminiCallLog'
@@ -21,7 +18,7 @@ import { LoadFailed } from '@/components/layout/Section'
 import { Band, StreetColumn } from '@/components/street/Band'
 import { Button } from '@/components/ui/button'
 import { useAiTimes } from '@/lib/aiTextTimes'
-import { canChallenge, readForm, writeForm, type ChallengeForm } from '@/lib/challenge'
+import { challengeTarget, readForm, writeForm, type ChallengeForm } from '@/lib/challenge'
 import { useDraft } from '@/lib/drafts'
 import { groundOf, isHealed } from '@/lib/ground'
 import { EMPTY_RUN, type RunState } from '@/lib/investigationRun'
@@ -56,6 +53,8 @@ interface DiagnosisTabProps {
   selectedEvidenceId?: string | null
   onSelectEvidence: (evidenceId: string, verification?: CitationVerification) => void
   onOpenCodeFix?: () => void
+  /** Opens the Challenge tab. */
+  onOpenChallenge?: () => void
   onOpenActions: () => void
   /** The alerts of the incident, listed while a run is in progress. */
   alerts?: Alert[]
@@ -89,6 +88,7 @@ export function DiagnosisTab({
   selectedEvidenceId = null,
   onSelectEvidence,
   onOpenCodeFix,
+  onOpenChallenge = () => {},
   onOpenActions,
   alerts,
   run = EMPTY_RUN,
@@ -159,28 +159,15 @@ export function DiagnosisTab({
   })
   const healed = isHealed(ground.origin, actions, alerts)
 
-  // What can be challenged: the answer on the page, which is the earlier run's after a run without one.
-  const challenged = earlierShown ?? (firing || !investigation || !canChallenge(investigation) ? null : investigation)
-  const challengedAnswer = (earlierShown ? earlierLead : ranked[0]) ?? null
+  const { challenged, answer: challengedAnswer } = challengeTarget(investigation, earlier, firing)
   // The second opinion is about the answer on the page too, and is asked for finished runs only.
   const finished = !firing && ['done', 'degraded', 'failed'].includes(investigation?.status ?? '')
   const secondOpinionOf = earlierShown?.id ?? (finished ? (investigation?.id ?? null) : null)
-  // Kept per run and answer: a new one starts with nothing picked, and another tab does not lose the pick.
+  // The Challenge tab reads the same draft: a suspect picked here is already filled in there.
   const [formText, setFormText] = useDraft(`challenge ${challenged?.id ?? ''} ${challengedAnswer?.id ?? ''}`)
-  const form = readForm(formText)
-  const challengeId = useId()
-  const challengeButton = useRef<HTMLButtonElement>(null)
-  const challengeHeading = useRef<HTMLHeadingElement>(null)
-  const openChallenge = (pick?: Pick<ChallengeForm, 'service' | 'category'>) => {
-    // Drawn at once, so that there is a heading to go to.
-    flushSync(() => setFormText(writeForm({ ...form, ...pick, open: true })))
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    challengeHeading.current?.scrollIntoView({ behavior: reduced ? 'instant' : 'smooth', block: 'start' })
-    challengeHeading.current?.focus({ preventScroll: true })
-  }
-  const closeChallenge = () => {
-    flushSync(() => setFormText(writeForm({ ...form, open: false })))
-    challengeButton.current?.focus()
+  const openChallenge = (pick?: ChallengeForm) => {
+    if (pick) setFormText(writeForm({ ...readForm(formText), ...pick }))
+    onOpenChallenge()
   }
 
   return (
@@ -296,7 +283,6 @@ export function DiagnosisTab({
               <SecondOpinionLine
                 investigationId={secondOpinionOf}
                 answer={challengedAnswer}
-                controls={form.open ? challengeId : undefined}
                 onCompare={(rival) => openChallenge({ service: rival.service ?? '', category: rival.category })}
               />
               {challenged ? (
@@ -306,14 +292,7 @@ export function DiagnosisTab({
                       ? 'Suspect something else? See which signs each suspect would leave, and which are missing.'
                       : 'Suspect something? See which signs it would leave, and which are missing.'}
                   </p>
-                  <Button
-                    ref={challengeButton}
-                    type="button"
-                    variant="line"
-                    size="street"
-                    aria-controls={form.open ? challengeId : undefined}
-                    onClick={() => openChallenge()}
-                  >
+                  <Button type="button" variant="line" size="street" onClick={() => openChallenge()}>
                     {challengedAnswer ? 'Challenge this answer' : 'Check a suspect'}
                   </Button>
                 </div>
@@ -351,22 +330,6 @@ export function DiagnosisTab({
           </div>
         </StreetColumn>
       </Band>
-
-      {challenged && form.open ? (
-        <OpenEvidenceContext value={earlierShown ? earlierOpenEvidence : selectedEvidenceId}>
-          <ChallengeSection
-            id={challengeId}
-            investigationId={challenged.id}
-            answer={challengedAnswer}
-            form={form}
-            onChange={(next) => setFormText(writeForm(next))}
-            onClose={closeChallenge}
-            onSelectEvidence={earlierShown ? earlierCiting.onSelectEvidence : onSelectEvidence}
-            fromRun={earlierLabel}
-            headingRef={challengeHeading}
-          />
-        </OpenEvidenceContext>
-      ) : null}
 
       {!firing && lead ? <Proof key={lead.id} {...citing} hypothesis={lead} /> : null}
       {!firing && earlierLead ? (

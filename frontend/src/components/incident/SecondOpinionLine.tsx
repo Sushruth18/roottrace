@@ -48,14 +48,11 @@ function sentence(opinion: SecondOpinion, answer: AiAnswer): { text: string; riv
 export function SecondOpinionLine({
   investigationId,
   answer,
-  controls,
   onCompare,
 }: {
   /** A finished run, or null: then nothing is asked or shown. */
   investigationId: string | null
   answer: AiAnswer
-  /** The id of the challenge band while it is open. */
-  controls?: string
   onCompare: (rival: SecondOpinionRival) => void
 }) {
   const { data, isError } = useSecondOpinion(investigationId, answer?.id ?? null)
@@ -66,7 +63,7 @@ export function SecondOpinionLine({
     <div data-testid="second-opinion" aria-live="polite" className="mt-6 flex flex-col items-start gap-3">
       <p className="max-w-[60ch] text-base font-bold wrap-anywhere">{text}</p>
       {rival ? (
-        <Button type="button" variant="line" size="street" aria-controls={controls} onClick={() => onCompare(rival)}>
+        <Button type="button" variant="line" size="street" onClick={() => onCompare(rival)}>
           {answer ? 'Compare the two' : 'See the signs'}
         </Button>
       ) : null}

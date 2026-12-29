@@ -2,11 +2,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ChallengeTab } from '@/components/incident/ChallengeTab'
 import { DiagnosisTab } from '@/components/incident/DiagnosisTab'
 import * as api from '@/lib/api'
 import { createDrafts, DraftsContext } from '@/lib/drafts'
+import { EMPTY_RUN } from '@/lib/investigationRun'
 import { s7IncidentSummary, s7Investigation } from '@/mocks/s7'
 import type { Investigation, SecondOpinion, SecondOpinionRival } from '@/types/api'
 
@@ -37,20 +40,37 @@ const opinion = (over: Partial<SecondOpinion>): SecondOpinion => ({
 
 const noAnswer: Investigation = { ...s7Investigation, status: 'degraded', degraded: true, hypotheses: [] }
 
+/** The Diagnosis tab, and the Challenge tab in its place once it is asked for. */
+function Page({ investigation }: { investigation: Investigation }) {
+  const [asked, setAsked] = useState(false)
+  return asked ? (
+    <ChallengeTab
+      investigation={investigation}
+      run={EMPTY_RUN}
+      onRetryLoad={() => {}}
+      onSelectEvidence={() => {}}
+      onSelectEarlierEvidence={() => {}}
+    />
+  ) : (
+    <DiagnosisTab
+      incident={s7IncidentSummary}
+      investigation={investigation}
+      selectedService={null}
+      onSelectService={() => {}}
+      onClearServiceFilter={() => {}}
+      onSelectEvidence={() => {}}
+      onOpenActions={() => {}}
+      onOpenChallenge={() => setAsked(true)}
+    />
+  )
+}
+
 function mount(investigation: Investigation = s7Investigation) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
       <DraftsContext value={createDrafts()}>
-        <DiagnosisTab
-          incident={s7IncidentSummary}
-          investigation={investigation}
-          selectedService={null}
-          onSelectService={() => {}}
-          onClearServiceFilter={() => {}}
-          onSelectEvidence={() => {}}
-          onOpenActions={() => {}}
-        />
+        <Page investigation={investigation} />
       </DraftsContext>
     </QueryClientProvider>,
   )
@@ -160,12 +180,11 @@ describe('the second opinion', () => {
     expect(el.compareDocumentPosition(screen.getByRole('button', { name: 'Challenge this answer' })) & after).toBeTruthy()
   })
 
-  it('opens the challenge with the rival filled in and moves focus there', async () => {
+  it('opens the Challenge tab with the rival filled in', async () => {
     getSecondOpinion.mockResolvedValue(opinion({ status: 'disagrees' }))
     mount()
     await userEvent.click(await screen.findByRole('button', { name: 'Compare the two' }))
-    const heading = screen.getByRole('heading', { name: "Challenge the AI's answer" })
-    expect(document.activeElement).toBe(heading)
+    expect(screen.getByRole('heading', { name: "Challenge the AI's answer" })).toBeTruthy()
     const form = within(screen.getByRole('group', { name: 'Your suspect' }))
     expect(form.getByRole('combobox', { name: 'Suspected service' }).textContent).toContain('order')
     expect(form.getByRole('combobox', { name: 'Suspected cause' }).textContent).toContain('network latency')

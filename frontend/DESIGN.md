@@ -513,7 +513,6 @@ Nothing goes below h3. Dialogs have their own h2 title.
 |---|---|---|
 | Header | `sky` | ID, labels, live mark and the Re-run button; the title; "Fix verified at …" once it is; one sentence; the six steps; the tabs on the bottom edge |
 | The answer | `layer-3` | Left the answer, right the ground picture (500px) with one sentence under it |
-| Challenge the AI's answer | `fog` | Only once asked for: the AI's answer and a person's suspect, sign by sign |
 | The proof | `paper` | A card per citation, then the confidence breakdown, "Why cause, not correlation" and "Confirm by" |
 | Two halves | `fog`, `sun` | "What we don't know", "Suggested fix" |
 | All the evidence | `paper` | The table |
@@ -641,9 +640,10 @@ What the alerts were and where the answer says it started (`GroundPicture.tsx`, 
 - In a rank 2 row the same citations stay chips with their claim beside them.
 
 ### Challenge this answer
-- A `line` button under the review block, "Challenge this answer", opens a `fog` band between the answer and the proof and moves focus to its heading. "Close" goes back to the button. A run without an answer has "Check a suspect" and one column. No button while a run is in progress, or when it left no answer and no evidence. After a run without an answer that keeps the earlier one, it is about the earlier run and says so.
+- It is the "Challenge" tab, between Actions and Code Fix (`?tab=challenge`): one `fog` band. A `line` button under the review block on Diagnosis, "Challenge this answer", opens the tab and moves focus to it. A run without an answer has "Check a suspect" and one column. When there is nothing to challenge (a run in progress, no investigation, or no answer and no evidence) the button is not shown and the tab says why in one sentence. After a run without an answer that keeps the earlier one, it is about the earlier run and says so.
+- Directly under the heading, very small and muted: "Worked out locally by fixed rules from this incident's stored evidence. No AI is used here."
 - Two pickers, service and cause, with the review form's labels. `unknown` is not offered and the AI's own answer is disabled, marked "(the AI's answer)". With "no clear fault" the service is off and a line says it does not matter.
-- Two columns, "If the AI's answer were true" and "If your suspect were true", one below the other up to 900px. Each sign has its state, the sign, what the evidence shows, its evidence IDs, and why we would expect it.
+- Two columns, "If the AI's answer were true" and "If your suspect were true", one below the other up to 900px. Each column says "<found> of <checkable> checkable signs found (<n>%)", checkable being found, not seen and speaks against (never no data), then "A share of signs, not a probability or a confidence score."; with nothing checkable, "No sign could be checked" and no percentage. The signs are bullets grouped under Found, Speaks against, Not seen, No data; an empty group is hidden. Each sign has the sign, what the evidence shows, its evidence IDs, and why we would expect it.
 - **States are a word and an icon, never green and never a tick:** a rule matched an item, nobody verified a cause.
 
   | State | Border | Icon |
@@ -655,12 +655,12 @@ What the alerts were and where the answer says it started (`GroundPicture.tsx`, 
 
 - "No data" is not a finding: one line says that it counts for neither side.
 - The evidence IDs are plain reference chips, as for a considered change: the citation check has not looked at them here.
-- The comparing sentence is the backend's, unchanged, its first sentence in bold, in a live region. No percentages, never "proved". A line says that these are fixed rules, not the AI, and that they don't settle the cause.
+- The comparing sentence is the backend's, unchanged, its first sentence in bold, in a box at the top of the results, in a live region. The share of signs is the only percentage, never "proved". A line says that the signs don't settle the cause.
 - The pick is kept per run and answer while the page is open; a new run starts empty. A result only ever shows under the pick it was asked for.
 
 ### Second opinion
 - One line of text directly under the AI's answer, finished runs only, from `GET /api/investigations/{id}/second-opinion`: the same fixed rules, run against every other suspect. No colour of its own, no icon, never green, no motion.
-- When it names a suspect, one `line` button, "Compare the two" ("See the signs" without an AI answer), opens "Challenge this answer" with that suspect picked and moves focus to its heading.
+- When it names a suspect, one `line` button, "Compare the two" ("See the signs" without an AI answer), opens the Challenge tab with that suspect picked and moves focus to the tab.
 - The rules' own comparing sentence is not shown here: it speaks of "your suspect". A failed request says "Second opinion unavailable." and never holds back the answer. Advice only: review and actions don't change.
 
 ### Suggested fix

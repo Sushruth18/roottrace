@@ -73,9 +73,19 @@ export { ApiError }
 
 async function parseError(res: Response, method: string, path: string): Promise<ApiError> {
   try {
-    const body = (await res.json()) as { error?: { code?: string; message?: string } }
+    const body = (await res.json()) as {
+      error?: { code?: string; message?: string }
+      detail?: unknown
+      message?: unknown
+    }
     if (body?.error?.message) {
       return new ApiError(res.status, body.error.message, body.error.code)
+    }
+    if (typeof body?.detail === 'string' && body.detail.trim()) {
+      return new ApiError(res.status, body.detail)
+    }
+    if (typeof body?.message === 'string' && body.message.trim()) {
+      return new ApiError(res.status, body.message)
     }
   } catch {
     // ignore non-JSON error body
@@ -571,12 +581,23 @@ export async function getCodeFix(id: string) {
   }
 }
 
-// Live generation and review are deliberately disabled.
+
 export async function writeCodeFix(
   ...args:
     [string, 'draft'] | [string, 'approve', ApproveCodeFixRequest] | [string, 'reject', RejectCodeFixRequest]
 ) {
-  if (!USE_MOCKS) throw Error('Code fix writes are unavailable.')
+  if (!USE_MOCKS) {
+    const [id, action, body] = args
+    if (hasCodeSample(id)) throw Error('Sample investigations require mock mode.')
+    const path = codePath(id) + '-fix'
+    if (action === 'draft') return apiPost<undefined, CodeFixResponse>(path, undefined)
+    if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) throw Error('Invalid investigation UUID.')
+    if (action === 'approve' && body.draft_hash && body.typed_target)
+      return apiPost<ApproveCodeFixRequest, CodeFixResponse>(path + '/approve', body)
+    if (action === 'reject' && body.reason.trim())
+      return apiPost<RejectCodeFixRequest, CodeFixResponse>(path + '/reject', body)
+    throw Error('Invalid review decision.')
+  }
 
   if (!hasCodeSample(args[0])) throw Error('No code sample for this investigation.')
   mockWrite(args[0], args[1], args[2])

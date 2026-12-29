@@ -5,6 +5,8 @@ import { useEvidenceTrigger, type SelectEvidence } from '@/lib/openEvidence'
 import type { EvidenceItem } from '@/types/api'
 import type { CodeResponse, SnippetLine, DiffLine } from '@/types/codefix'
 
+import { CodeFixRecords } from './CodeFixRecords'
+
 export function Source({
   lines,
   label,
@@ -44,7 +46,9 @@ export function CodeContext({
   code,
   evidence,
   onSelectEvidence,
+  children,
 }: {
+  children?: React.ReactNode
   code: CodeResponse
   evidence: EvidenceItem[]
   onSelectEvidence: SelectEvidence
@@ -160,14 +164,7 @@ export function CodeContext({
               </div>
             </dl>
             <p className="text-base">Counts include only requests carrying this field.</p>
-            <p>
-              Showing {t.examples.length} of {t.examples_total} examples{t.example_field && ` (${t.example_field})`}
-            </p>
-            <ul className="flex flex-wrap gap-4 font-mono">
-              {t.examples.map((x, i) => (
-                <li key={i}>{x}</li>
-              ))}
-            </ul>
+            <CodeFixRecords trigger={t}>{children}</CodeFixRecords>
           </>
         )}
       </section>

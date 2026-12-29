@@ -1,0 +1,265 @@
+{
+  "at": "2026-12-29T00:44:49+00:00",
+  "mode": "--no-gemini",
+  "runner": "backend/app/codefix/runner.py does not exist yet",
+  "bugs": [
+    {
+      "id": "b1",
+      "title": "A missing badge is upper-cased",
+      "service": "catalog",
+      "cells": {
+        "line": {
+          "value": "yes",
+          "reason": null
+        },
+        "trigger": {
+          "value": "yes",
+          "reason": null
+        },
+        "draft": {
+          "value": "yes",
+          "reason": null
+        },
+        "before": {
+          "value": "not run",
+          "reason": "backend/app/codefix/runner.py does not exist yet"
+        },
+        "after": {
+          "value": "not run",
+          "reason": "backend/app/codefix/runner.py does not exist yet"
+        },
+        "old_tests": {
+          "value": "not run",
+          "reason": "backend/app/codefix/runner.py does not exist yet"
+        },
+        "kept": {
+          "value": "not run",
+          "reason": "backend/app/codefix/runner.py does not exist yet"
+        }
+      },
+      "requests": {
+        "failing": 8,
+        "working": 10
+      },
+      "rollback": {
+        "failures_stop": "yes",
+        "feature_lost": "yes"
+      }
+    },
+    {
+      "id": "b2",
+      "title": "A currency has no fee entry",
+      "service": "payment",
+      "cells": {
+        "line": {
+          "value": "yes",
+          "reason": null
+        },
+        "trigger": {
+          "value": "yes",
+          "reason": null
+        },
+        "draft": {
+          "value": "yes",
+          "reason": null
+        },
+        "before": {
+          "value": "not run",
+          "reason": "backend/app/codefix/runner.py does not exist yet"
+        },
+        "after": {
+          "value": "not run",
+          "reason": "backend/app/codefix/runner.py does not exist yet"
+        },
+        "old_tests": {
+          "value": "not run",
+          "reason": "backend/app/codefix/runner.py does not exist yet"
+        },
+        "kept": {
+          "value": "not run",
+          "reason": "backend/app/codefix/runner.py does not exist yet"
+        }
+      },
+      "requests": {
+        "failing": 8,
+        "working": 10
+      },
+      "rollback": {
+        "failures_stop": "yes",
+        "feature_lost": "yes"
+      }
+    },
+    {
+      "id": "b3",
+      "title": "A pack size is not a number",
+      "service": "inventory",
+      "cells": {
+        "line": {
+          "value": "yes",
+          "reason": null
+        },
+        "trigger": {
+          "value": "yes",
+          "reason": null
+        },
+        "draft": {
+          "value": "yes",
+          "reason": null
+        },
+        "before": {
+          "value": "not run",
+          "reason": "backend/app/codefix/runner.py does not exist yet"
+        },
+        "after": {
+          "value": "not run",
+          "reason": "backend/app/codefix/runner.py does not exist yet"
+        },
+        "old_tests": {
+          "value": "not run",
+          "reason": "backend/app/codefix/runner.py does not exist yet"
+        },
+        "kept": {
+          "value": "not run",
+          "reason": "backend/app/codefix/runner.py does not exist yet"
+        }
+      },
+      "requests": {
+        "failing": 8,
+        "working": 10
+      },
+      "rollback": {
+        "failures_stop": "yes",
+        "feature_lost": "yes"
+      }
+    },
+    {
+      "id": "b4",
+      "title": "A weight of zero is divided by",
+      "service": "catalog",
+      "cells": {
+        "line": {
+          "value": "yes",
+          "reason": null
+        },
+        "trigger": {
+          "value": "yes",
+          "reason": null
+        },
+        "draft": {
+          "value": "yes",
+          "reason": null
+        },
+        "before": {
+          "value": "not run",
+          "reason": "backend/app/codefix/runner.py does not exist yet"
+        },
+        "after": {
+          "value": "not run",
+          "reason": "backend/app/codefix/runner.py does not exist yet"
+        },
+        "old_tests": {
+          "value": "not run",
+          "reason": "backend/app/codefix/runner.py does not exist yet"
+        },
+        "kept": {
+          "value": "not run",
+          "reason": "backend/app/codefix/runner.py does not exist yet"
+        }
+      },
+      "requests": {
+        "failing": 8,
+        "working": 10
+      },
+      "rollback": {
+        "failures_stop": "yes",
+        "feature_lost": "yes"
+      }
+    },
+    {
+      "id": "b5",
+      "title": "A product code has no region part",
+      "service": "inventory",
+      "cells": {
+        "line": {
+          "value": "yes",
+          "reason": null
+        },
+        "trigger": {
+          "value": "yes",
+          "reason": null
+        },
+        "draft": {
+          "value": "yes",
+          "reason": null
+        },
+        "before": {
+          "value": "not run",
+          "reason": "backend/app/codefix/runner.py does not exist yet"
+        },
+        "after": {
+          "value": "not run",
+          "reason": "backend/app/codefix/runner.py does not exist yet"
+        },
+        "old_tests": {
+          "value": "not run",
+          "reason": "backend/app/codefix/runner.py does not exist yet"
+        },
+        "kept": {
+          "value": "not run",
+          "reason": "backend/app/codefix/runner.py does not exist yet"
+        }
+      },
+      "requests": {
+        "failing": 8,
+        "working": 10
+      },
+      "rollback": {
+        "failures_stop": "yes",
+        "feature_lost": "yes"
+      }
+    },
+    {
+      "id": "b6",
+      "title": "A gift note has no sender, and the log has no traceback",
+      "service": "order",
+      "cells": {
+        "line": {
+          "value": "yes",
+          "reason": null
+        },
+        "trigger": {
+          "value": "yes",
+          "reason": null
+        },
+        "draft": {
+          "value": "n/a",
+          "reason": "there is no line to draft from"
+        },
+        "before": {
+          "value": "n/a",
+          "reason": "there is no line to draft from"
+        },
+        "after": {
+          "value": "n/a",
+          "reason": "there is no line to draft from"
+        },
+        "old_tests": {
+          "value": "n/a",
+          "reason": "there is no line to draft from"
+        },
+        "kept": {
+          "value": "n/a",
+          "reason": "there is no line to draft from"
+        }
+      },
+      "requests": {
+        "failing": 8,
+        "working": 10
+      },
+      "rollback": {
+        "failures_stop": "yes",
+        "feature_lost": "yes"
+      }
+    }
+  ]
+}

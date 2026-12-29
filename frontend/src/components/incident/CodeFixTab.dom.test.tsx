@@ -264,3 +264,33 @@ it('distinguishes simulated interaction from selecting a proof result', async ()
   await screen.findByText('Testing completed successfully.')
   expect(screen.queryByText('Approved locally')).toBeNull()
 })
+
+it('keeps proven sample results read only', async () => {
+  setup('pr-demo')
+  await screen.findByText('Draft a fix')
+  fireEvent.change(screen.getByLabelText('Sample state'), { target: { value: 'proven' } })
+  await screen.findByText('Proven')
+  expect(screen.queryByLabelText(/Confirm service for pull request/)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Open pull request' })).toBeNull()
+  expect(screen.queryByRole('link', { name: /GitHub/ })).toBeNull()
+})
+
+it.each([2, 62])('copies only the supplied exact values out of %s', async (total) => {
+  const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(Error('Denied'))
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  vi.spyOn(api, 'getCode').mockResolvedValue({ ...sampleCode, trigger: { ...sampleCode.trigger!,
+    example_field: 'ticket', examples: ['0003',' 09 '], examples_total: total } })
+  setup('copy')
+  await click('Copy list')
+  expect(writeText).toHaveBeenCalledWith('0003\n 09 ')
+  await screen.findByText(/Copied 2 displayed values/)
+  await click('Copy list')
+  await screen.findByText(/Could not copy/)
+})
+
+it('shows zero supplied examples without a copy action', async () => {
+  vi.spyOn(api, 'getCode').mockResolvedValue({...sampleCode, trigger:{...sampleCode.trigger!, examples:[], examples_total:0}})
+  setup('no-examples')
+  await screen.findByText('No example values were supplied.')
+  expect(screen.queryByRole('button',{name:'Copy list'})).toBeNull()
+})

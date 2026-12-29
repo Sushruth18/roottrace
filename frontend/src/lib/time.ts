@@ -1,7 +1,7 @@
 /**
  * Every time the site shows is in IST (Asia/Kolkata), whatever the computer's own zone is (DESIGN.md, Times).
- * The API stores and sends UTC; only what is shown changes. Raw payloads, queries and hashes are shown as
- * stored, under a label that says they are UTC.
+ * The API stores and sends UTC; only what is shown changes. Payloads, queries, log lines and hashes are shown
+ * as stored; the evidence drawer's timestamp fields are shown in IST, with the stored value on hover.
  */
 
 export const DISPLAY_TIME_ZONE = 'Asia/Kolkata'

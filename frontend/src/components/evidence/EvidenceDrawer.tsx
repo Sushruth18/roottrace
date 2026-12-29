@@ -20,13 +20,26 @@ import { EvidenceRaw } from '@/components/evidence/EvidenceRaw'
 import { Button } from '@/components/ui/button'
 import { useAiTimes } from '@/lib/aiTextTimes'
 import { citationsOf, stepEvidence } from '@/lib/evidenceList'
+import {
+  authorOf,
+  checkOf,
+  howWeGotIt,
+  isRunnable,
+  notProvenBy,
+  PARTS,
+  quoteOf,
+  whatItShows,
+  WORDS,
+  type Rich,
+} from '@/lib/explain'
+import { parseLogCap } from '@/lib/logCap'
 import { DRAWER_ID } from '@/lib/openEvidence'
 import { httpUrl } from '@/lib/safeUrl'
 import { useEvidenceList } from '@/lib/queries'
 import { capitalize, humanize } from '@/lib/statusStyles'
 import { formatIstDateTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
-import type { EvidenceItem, HypothesisView } from '@/types/api'
+import type { EvidenceItem, HypothesisView, Investigation } from '@/types/api'
 
 /** The drawer is min(480px, 100vw) wide: at this width and below it covers the whole page. */
 export const FULL_WIDTH_QUERY = '(max-width: 480px)'
@@ -52,12 +65,17 @@ function usePageInertBehind(active: boolean, drawer: RefObject<HTMLElement | nul
   }, [active, drawer])
 }
 
+/** What the drawer needs of the run the item belongs to. */
+type Run = Pick<Investigation, 'model' | 'telemetry' | 'data_gaps'>
+
 interface EvidenceDrawerProps {
   /** Null when closed. */
   evidenceId: string | null
   investigationId: string
   /** Undefined until the investigation has loaded. */
   hypotheses: HypothesisView[] | undefined
+  /** The run the item belongs to: its model, time window and data gaps. Without it they are "not recorded". */
+  run?: Run | null
   /**
    * The IDs the reader can see, top to bottom (the Signals tab's rows). Previous and next follow it.
    * Without it, or when the open item is not in it, they follow the whole list.
@@ -73,6 +91,7 @@ export function EvidenceDrawer({
   evidenceId,
   investigationId,
   hypotheses,
+  run,
   order,
   focusRequest,
   onStep,
@@ -152,7 +171,7 @@ export function EvidenceDrawer({
           : 'hidden translate-x-full duration-[160ms]',
       )}
     >
-      <header data-band="layer-3" className="dark flex flex-col gap-3.5 px-6 pt-4 pb-6">
+      <header data-band="layer-3" className="dark flex flex-col gap-3 px-6 pt-4 pb-5">
         <div className="flex items-center gap-2">
           {item && sequence ? (
             <>
@@ -202,7 +221,7 @@ export function EvidenceDrawer({
           tabIndex={-1}
           translate="no"
           data-drawer-title
-          className="self-start font-mono text-[34px] leading-tight font-bold tracking-[-0.01em] wrap-anywhere"
+          className="self-start font-mono text-[22px] leading-tight font-bold wrap-anywhere"
         >
           {id}
         </h2>
@@ -218,9 +237,9 @@ export function EvidenceDrawer({
         </p>
       </header>
 
-      <div className="flex flex-1 flex-col gap-8 overflow-y-auto overscroll-contain px-6 pt-6 pb-10">
+      <div className="flex flex-1 flex-col gap-6 overflow-y-auto overscroll-contain px-6 pt-5 pb-10">
         {item ? (
-          <Body item={item} hypotheses={hypotheses} />
+          <Body key={item.id} item={item} hypotheses={hypotheses} run={run} />
         ) : (items && !isFetching) || !investigationId ? (
           <p className="text-[15px] wrap-anywhere">
             <span translate="no">{id}</span> isn't in this investigation
@@ -300,108 +319,194 @@ function Meta({
   )
 }
 
-function Part({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="flex min-w-0 flex-col gap-3 border-t-3 border-current pt-3.5 first:border-t-0 first:pt-0">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="type-street-part">{title}</h3>
-        {action}
-      </div>
+    <section className="flex min-w-0 flex-col gap-2.5 border-t-3 border-current pt-3.5 first:border-t-0 first:pt-0">
+      <h3 className="type-street-part">{title}</h3>
       {children}
     </section>
+  )
+}
+
+/** Names from telemetry inside a sentence are not translated. */
+function Words({ rich }: { rich: Rich }) {
+  return rich.map((part, i) =>
+    typeof part === 'string' ? (
+      part
+    ) : (
+      <span key={i} translate="no">
+        {part.raw}
+      </span>
+    ),
   )
 }
 
 async function copyQuery(query: string) {
   try {
     await navigator.clipboard.writeText(query)
-    toast.success('Query copied to clipboard')
+    toast.success(WORDS.copied)
   } catch {
-    toast.error('The query was not copied')
+    toast.error(WORDS.copyFailed)
   }
 }
 
 function Body({
   item,
   hypotheses,
+  run,
 }: {
   item: EvidenceItem
   hypotheses: HypothesisView[] | undefined
+  run: Run | null | undefined
 }) {
-  const aiTimes = useAiTimes()
   const citations = hypotheses && citationsOf(hypotheses, item.id)
+  const cap = parseLogCap(run?.data_gaps)
+  const quote = quoteOf(item)
+  const how = howWeGotIt(item, run?.telemetry, cap)
 
   return (
     <>
-      <Part title="Summary">
-        <p className="text-[18px] leading-normal wrap-anywhere">
-          {item.summary.text ?? 'No summary text was recorded.'}
+      <Part title={PARTS.shows}>
+        <p className="text-[24px] leading-snug font-semibold tracking-[-0.01em] wrap-anywhere">
+          <Words rich={whatItShows(item, cap)} />
         </p>
+        {quote ? (
+          <p translate="no" className="line-clamp-2 border-l-3 border-line-strong pl-3 font-mono text-[14px] wrap-anywhere">
+            {quote}
+          </p>
+        ) : null}
       </Part>
 
       {citations ? (
-        <Part title="Cited by">
-          {citations.length === 0 ? (
-            <p className="text-[15px] text-ink-muted">No hypothesis cites this item.</p>
-          ) : (
-            <ul className="flex flex-col divide-y divide-line">
-              {citations.map((citation, i) => (
-                <li key={i} className="flex flex-col gap-1 py-2 first:pt-0">
-                  <div className="flex flex-wrap items-center gap-2.5 text-[14px]">
-                    <b className="text-base">
-                      Hypothesis {citation.rank}, <span translate="no">{citation.service}</span>
-                    </b>
-                    {citation.contradicts ? (
-                      <span className="inline-flex h-[22px] items-center gap-1 rounded-chip bg-critical-tint px-2 font-bold text-critical-text">
-                        <XIcon className="size-3 text-critical" aria-hidden />
-                        Against
-                      </span>
-                    ) : (
-                      <span className="inline-flex h-[22px] items-center rounded-chip border-[1.5px] border-line-strong px-2 font-bold">
-                        Supports
-                      </span>
-                    )}
-                    <span className="text-ink-muted">
-                      {citation.passed ? 'Citation verified' : 'Citation not verified'}
-                    </span>
-                  </div>
-                  <p className="text-base wrap-anywhere">{aiTimes(citation.claim)}</p>
-                </li>
-              ))}
-            </ul>
-          )}
+        <Part title={PARTS.why}>
+          <Claims citations={citations} type={item.type} model={run?.model} />
         </Part>
       ) : null}
 
-      <Part title="Raw item (UTC)">
-        <EvidenceRaw type={item.type} summary={item.summary} />
+      <Part title={PARTS.how}>
+        <dl className="flex flex-col gap-2.5 text-base">
+          {(['source', 'window', 'steps'] as const).map((key) => (
+            <div key={key}>
+              <dt className="text-[14px] font-bold text-ink-muted">{WORDS[key]}</dt>
+              <dd className="wrap-anywhere">{how[key]}</dd>
+            </div>
+          ))}
+        </dl>
       </Part>
 
-      <Part
-        title="Query (UTC)"
-        action={
-          item.query ? (
+      {citations ? (
+        <Part title={PARTS.check}>
+          <Checks citations={citations} />
+        </Part>
+      ) : null}
+
+      <Part title={PARTS.limits}>
+        <p className="text-base">{notProvenBy(item)}</p>
+      </Part>
+
+      <RawData item={item} />
+    </>
+  )
+}
+
+type Citations = ReturnType<typeof citationsOf>
+
+function Claims({
+  citations,
+  type,
+  model,
+}: {
+  citations: Citations
+  type: EvidenceItem['type']
+  model: string | null | undefined
+}) {
+  const aiTimes = useAiTimes()
+  if (citations.length === 0) return <p className="text-base">{WORDS.notCited}</p>
+  return (
+    <ul className="flex flex-col divide-y divide-line">
+      {citations.map((citation, i) => (
+        <li key={i} className="flex flex-col gap-1.5 py-3 first:pt-0 last:pb-0">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-base">
+            {citation.contradicts ? (
+              <span className="inline-flex h-6 items-center gap-1 rounded-chip bg-critical-tint px-2 text-[14px] font-bold text-critical-text">
+                <XIcon className="size-3 text-critical" aria-hidden />
+                {WORDS.against}
+              </span>
+            ) : (
+              <span className="inline-flex h-6 items-center rounded-chip border-[1.5px] border-line-strong px-2 text-[14px] font-bold">
+                {WORDS.supports}
+              </span>
+            )}
+            <span>
+              {citation.rank === 1 ? WORDS.mainDiagnosis : WORDS.otherCause}:{' '}
+              <b>
+                Hypothesis {citation.rank}, <span translate="no">{citation.service}</span>
+              </b>
+            </span>
+          </div>
+          <p className="text-base wrap-anywhere">{citation.claim ? aiTimes(citation.claim) : WORDS.noClaim}</p>
+          <p className="text-[14px] text-ink-muted wrap-anywhere">{authorOf(citation.contradicts, type, model)}</p>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** One result when every citation got the same one, else a result for each hypothesis. */
+function Checks({ citations }: { citations: Citations }) {
+  const checks = citations.length ? citations.map(checkOf) : [checkOf(null)]
+  const same = checks.every((check) => check.text === checks[0].text)
+  return (
+    <ul className="flex flex-col gap-3 text-base">
+      {(same ? checks.slice(0, 1) : checks).map((check, i) => (
+        <li key={i}>
+          <b className="block">
+            {same ? null : <>Hypothesis {citations[i].rank}: </>}
+            {check.label}
+          </b>
+          {check.text}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** Closed at first, for every item: the values as stored, the query and the source. */
+function RawData({ item }: { item: EvidenceItem }) {
+  const runnable = isRunnable(item)
+  return (
+    <details className="group min-w-0 border-t-3 border-current pt-3.5">
+      <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+        <ChevronRightIcon className="size-5 shrink-0 group-open:rotate-90" aria-hidden />
+        <h3 className="type-street-part">{PARTS.raw}</h3>
+      </summary>
+      <div className="flex min-w-0 flex-col gap-3 pt-3.5">
+        <p className="text-[14px] text-ink-muted">{WORDS.originals}</p>
+        <p className="text-base font-bold">{WORDS.values}</p>
+        <EvidenceRaw type={item.type} summary={item.summary} start={item.ts_start} end={item.ts_end} />
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <p className="text-base font-bold">{runnable ? WORDS.query : WORDS.lookup}</p>
+          {item.query ? (
             <Button type="button" variant="line" size="sm" onClick={() => copyQuery(item.query)}>
-              Copy query
+              {runnable ? WORDS.copy : WORDS.copyLookup}
             </Button>
-          ) : null
-        }
-      >
+          ) : null}
+        </div>
         {item.query ? (
           <pre translate="no" className="rounded-control bg-diff-bg px-3 py-2.5 font-mono text-[13px] whitespace-pre-wrap wrap-anywhere">
             {item.query}
           </pre>
         ) : (
-          <p className="text-[15px] text-ink-muted">No query was recorded for this item.</p>
+          <p className="text-[15px] text-ink-muted">{WORDS.noQuery}</p>
         )}
-      </Part>
-
-      {item.source_url ? (
-        <Part title="Source">
-          <SourceLink url={item.source_url} />
-        </Part>
-      ) : null}
-    </>
+        {item.source_url ? (
+          <>
+            <p className="mt-3 text-base font-bold">{WORDS.source}</p>
+            <SourceLink url={item.source_url} />
+          </>
+        ) : null}
+      </div>
+    </details>
   )
 }
 

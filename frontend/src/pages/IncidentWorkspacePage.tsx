@@ -408,6 +408,7 @@ function Workspace() {
             evidenceId={selectedEvidence}
             investigationId={drawerShowsEarlier ? earlier.id : latestInvestigationId}
             hypotheses={drawerShowsEarlier ? earlier.hypotheses : investigation?.hypotheses}
+            run={drawerShowsEarlier ? earlier : investigation}
             order={tab === 'signals' && !drawerShowsEarlier ? signals.visibleIds : undefined}
             focusRequest={focusRequest}
             onStep={showEvidence}

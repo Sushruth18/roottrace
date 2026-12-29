@@ -19,6 +19,7 @@ export function citationsOf(hypotheses: HypothesisView[], id: string) {
         ...c,
         rank: hypothesis.rank,
         service: hypothesis.suspected_service,
+        category: hypothesis.fault_category,
         // "contradicted" is a contradiction the check upheld.
         passed: c.verification === 'verified' || c.verification === 'contradicted',
       })),

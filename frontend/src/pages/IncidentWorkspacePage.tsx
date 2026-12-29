@@ -392,6 +392,7 @@ function Workspace() {
               earlierRuns={earlierRuns}
               freshFixes={freshFixes}
               runInProgress={runIsActive(run)}
+              onOpenCodeFix={() => openTab('code-fix')}
             />
           </TabsContent>
           <TabsContent value="challenge" className="flex flex-col text-base">

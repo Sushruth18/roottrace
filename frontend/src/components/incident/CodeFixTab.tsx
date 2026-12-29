@@ -14,6 +14,11 @@ import { CopyRecordValues } from './CodeFixRecords'
 import { CodeFixPullRequest } from './CodeFixPullRequest'
 import { CodeFixProof } from './CodeFixProof'
 
+function reviewable(fix: import('@/types/codefix').CodeFixResponse | null | undefined) {
+  return fix?.status === 'drafted' && !!fix.draft_hash && fix.approved_by === null &&
+    fix.branch === null && fix.pull_request === null && Object.values(fix.runs).every(run => run === null)
+}
+
 const reviewMessages = {
   drafted: 'Awaiting human approval.',
   testing: 'Testing in progress.',
@@ -54,7 +59,7 @@ function Review({ investigationId: id, incident, investigation, alerts, evidence
       active.current = false
     }
   }, [])
-  const submit = (action: 'approve' | 'reject' | 'draft' | 'pull-request', input = '') =>
+  const submit = (action: 'approve' | 'reject' | 'draft', input = '') =>
     single(async () => {
       if (!acquire()) return
       let uncertain = false
@@ -74,19 +79,11 @@ function Review({ investigationId: id, incident, investigation, alerts, evidence
           }
           return
         }
-        if (action === 'pull-request') {
-          if (USE_MOCKS && current.data?.status === 'proven' && !current.data.pull_request &&
-              hash && current.data.draft_hash === hash && service && source.data?.service === service && input === service) {
-            await write.mutateAsync([id, 'pull-request', { typed_target: input }])
-          }
-          return
-        }
         if (!hash || draft?.status !== 'drafted' || !input.trim()) return
         if (
-          current.data?.status !== 'drafted' ||
-          current.data.draft_hash !== hash ||
-          source.data?.service !== service ||
-          current.data.approved_by !== null
+          !reviewable(current.data) ||
+          current.data?.draft_hash !== hash ||
+          source.data?.service !== service
         ) {
           setNotice('The draft or service changed or could not be checked. Review it again.')
           return
@@ -96,18 +93,20 @@ function Review({ investigationId: id, incident, investigation, alerts, evidence
             await write.mutateAsync([id, 'approve', { typed_target: input, draft_hash: hash }])
         } else {
           // The reason-only API cannot guard against a redraft between this read and the write.
-          await write.mutateAsync([id, 'reject', { reason: input.trim() }])
+          await write.mutateAsync([id, 'reject', { reason: input }])
         }
       } catch (error) {
         uncertain = true
-        setNotice(
-          error instanceof ApiError && error.code && ['forbidden', 'not_found', 'cannot_draft', 'fix_locked', 'gemini_unavailable', 'service_unavailable'].includes(error.code)
-            ? error.message
-            : 'Could not confirm the result. Refresh before trying again. ' + (error instanceof Error ? error.message : ''),
-        )
+        if (active.current) {
+          setNotice(
+            error instanceof ApiError
+              ? error.message
+              : 'Could not confirm the result. Refresh before trying again. ' + (error instanceof Error ? error.message : ''),
+          )
+        }
       } finally {
         setLock(uncertain ? 'uncertain' : 'ready')
-        setBusy(false)
+        if (active.current) setBusy(false)
       }
     })
   const steps = (
@@ -224,15 +223,9 @@ function Review({ investigationId: id, incident, investigation, alerts, evidence
                 ? 'Awaiting fix generation.'
                 : 'Loading review…'}
         </p>
-        {!USE_MOCKS ? (
-          <p>Live approval and rejection are unavailable.</p>
-        ) : (
-          <>
-            <strong>Sample data — local review only</strong>
-            {draft?.status === 'drafted' && hash && !draft.approved_by && !fix.isError && !code.isError && (
-              <Confirmation key={identity} service={service} busy={locked} submit={submit} />
-            )}
-          </>
+        {USE_MOCKS && <strong>Sample data — local review only</strong>}
+        {reviewable(draft) && fix.isSuccess && code.isSuccess && (
+          <Confirmation key={identity} service={service} busy={locked} submit={submit} />
         )}
         {busy && <p role="status">Checking request…</p>}
         {notice && <p role="alert">{notice}</p>}
@@ -246,8 +239,10 @@ function Review({ investigationId: id, incident, investigation, alerts, evidence
               const result = await fix.refetch()
               if (result.isSuccess) {
                 setLock('ready')
-                write.reset()
-                setNotice('')
+                if (active.current) {
+                  write.reset()
+                  setNotice('')
+                }
               } else {
                 setLock('uncertain')
               }
@@ -258,8 +253,7 @@ function Review({ investigationId: id, incident, investigation, alerts, evidence
         )}
       </section>
       <CodeFixProof sample={USE_MOCKS} fix={draft ?? null} />
-      <CodeFixPullRequest key={identity} fix={draft} service={service} sample={USE_MOCKS}
-        ready={fix.isSuccess && code.isSuccess} disabled={locked} submit={target => void submit('pull-request', target)} />
+      <CodeFixPullRequest fix={draft} />
     </div>
   )
 }

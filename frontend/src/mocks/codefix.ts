@@ -4,7 +4,6 @@ import type {
   CodeFixStatus,
   ApproveCodeFixRequest,
   RejectCodeFixRequest,
-  CreatePullRequestRequest,
 } from '@/types/codefix'
 import type { IncidentDetail, Investigation, EvidenceItem } from '@/types/api'
 
@@ -205,16 +204,10 @@ export function mockFix(id: string) {
 }
 export function mockWrite(
   id: string,
-  action: 'draft' | 'approve' | 'reject' | 'pull-request',
-  body?: ApproveCodeFixRequest | RejectCodeFixRequest | CreatePullRequestRequest,
+  action: 'draft' | 'approve' | 'reject',
+  body?: ApproveCodeFixRequest | RejectCodeFixRequest,
 ) {
   const current = mockFix(id)
-  if (action === 'pull-request') {
-    if (current?.status !== 'proven' || current.pull_request || !body ||
-        !('typed_target' in body) || body.typed_target !== sampleCode.service) throw Error('Review the proven correction.')
-    entries.set(id, { ...current, branch: 'sample/code-fix', pull_request: { url: '', checks: 'waiting', merged: false } })
-    return
-  }
   if (action === 'draft' && !current) return selectSample(id, 'drafted')
   if (current?.status !== 'drafted' || !body) throw Error('Review the current draft.')
   if (

@@ -92,8 +92,10 @@ def draft_fix(
     sources: CodeSources,
     make_client: Callable[[], GeminiClient],
     root: Path | None = None,
+    role: str = "investigate",
 ) -> CodeFixResponse:
-    """Ask for a draft, check it and store it as "drafted" or "refused".
+    """Ask for a draft, check it and store it as "drafted" or "refused". `role` picks
+    the configured model: "investigate" or "light".
 
     Raises FixLocked and CannotDraft (nothing was sent or saved), GeminiUnavailable
     and GeminiConfigError (nothing was saved)."""
@@ -130,7 +132,7 @@ def draft_fix(
         raise CannotDraft("the code holds text that may not be sent to Gemini")
 
     answer = make_client().generate(
-        role="investigate",
+        role=role,
         system_instruction=system,
         contents=contents,
         budget=AttemptBudget(ATTEMPTS, use_demo_reserve=False),

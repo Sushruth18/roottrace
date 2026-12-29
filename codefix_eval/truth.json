@@ -1,0 +1,68 @@
+{
+  "b1": {
+    "title": "A missing badge is upper-cased",
+    "file": "shoplite/services/catalog.py",
+    "line": 67,
+    "line_text": "return ProductCard(sku=row[0], title=row[1], badge=row[2].upper())",
+    "function": "_card",
+    "error": "AttributeError: 'NoneType' object has no attribute 'upper'",
+    "trigger": {"field": "badge", "value": null},
+    "why": "Only products without a badge fail, and the badge is logged.",
+    "feature_tests": ["test_card"]
+  },
+  "b2": {
+    "title": "A currency has no fee entry",
+    "file": "shoplite/services/payment.py",
+    "line": 113,
+    "line_text": "return amount_cents * FEE_BASIS_POINTS[currency] // 10_000",
+    "function": "processing_fee",
+    "error": "KeyError: 'INR'",
+    "trigger": {"field": "currency", "value": "INR"},
+    "why": "The service accepts INR but the new fee table does not list it; the currency is logged.",
+    "feature_tests": ["test_fee"]
+  },
+  "b3": {
+    "title": "A pack size is not a number",
+    "file": "shoplite/services/inventory.py",
+    "line": 79,
+    "line_text": "return stock // int(pack_size)",
+    "function": "full_packs",
+    "error": "ValueError: invalid literal for int() with base 10: 'n/a'",
+    "trigger": {"field": "pack_size", "value": "n/a"},
+    "why": "Only products whose pack size is the text n/a fail, and the pack size is logged.",
+    "feature_tests": ["test_packs"]
+  },
+  "b4": {
+    "title": "A weight of zero is divided by",
+    "file": "shoplite/services/catalog.py",
+    "line": 66,
+    "line_text": "return price_cents * 100 // net_weight_g",
+    "function": "_unit_price",
+    "error": "ZeroDivisionError: integer division or modulo by zero",
+    "trigger": {"field": "net_weight_g", "value": 0},
+    "why": "Only products with weight 0 fail, and the weight is logged.",
+    "feature_tests": ["test_unit_price"]
+  },
+  "b5": {
+    "title": "A product code has no region part",
+    "file": "shoplite/services/inventory.py",
+    "line": 81,
+    "line_text": "return parts[2]",
+    "function": "region_of",
+    "error": "IndexError: list index out of range",
+    "trigger": null,
+    "why": "Codes with two parts fail, but every code is different: no field has one value on all failing lines, so the right trigger is none.",
+    "feature_tests": ["test_region"]
+  },
+  "b6": {
+    "title": "A gift note has no sender, and the log has no traceback",
+    "file": null,
+    "line": null,
+    "line_text": null,
+    "function": null,
+    "error": null,
+    "trigger": null,
+    "why": "The error is logged without a traceback and the sender is not logged, so nothing leads to a line or a value: the right answer to both is none.",
+    "feature_tests": ["test_gift_note"]
+  }
+}

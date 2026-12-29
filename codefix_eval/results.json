@@ -1,0 +1,650 @@
+{
+  "at": "2026-12-29T00:34:23+00:00",
+  "mode": "--no-gemini",
+  "base": "apps/shoplite",
+  "base_commit": "2d01444273404dd04d8790a101b0a792eff3215a",
+  "truth_sha256": "4bdc0438060bdee4d1765196f810d98788006b651ac5fbfcfd11336e3740d53b",
+  "runner": "backend/app/codefix/runner.py does not exist yet",
+  "bugs": [
+    {
+      "id": "b1",
+      "service": "catalog",
+      "title": "A missing badge is upper-cased",
+      "cells": {
+        "line": {
+          "value": "yes",
+          "reason": null
+        },
+        "trigger": {
+          "value": "yes",
+          "reason": null
+        },
+        "draft": {
+          "value": "not run",
+          "reason": "no saved draft: Gemini has not been asked"
+        },
+        "before": {
+          "value": "not run",
+          "reason": "there is no accepted draft"
+        },
+        "after": {
+          "value": "not run",
+          "reason": "there is no accepted draft"
+        },
+        "old_tests": {
+          "value": "not run",
+          "reason": "there is no accepted draft"
+        },
+        "kept": {
+          "value": "not run",
+          "reason": "there is no accepted draft"
+        }
+      },
+      "rollback": {
+        "failures_stop": "yes",
+        "feature_lost": "yes"
+      },
+      "requests": {
+        "failing": 8,
+        "working": 10
+      },
+      "reader": {
+        "status": "found",
+        "reason": null,
+        "service": "catalog",
+        "change": {
+          "old_commit": "4c17dc7aa8cc3214254c4d194a75e95eafa66f71",
+          "new_commit": "d40c6ca2ed67d2bb4850b7a3eed0b978333b53e3",
+          "message": "catalog: product cards",
+          "author": "Ada Dev",
+          "removed_by_rollback": [
+            "catalog: product cards"
+          ]
+        },
+        "location": {
+          "path": "shoplite/services/catalog.py",
+          "function": "_card",
+          "line": 67,
+          "error": "AttributeError: 'NoneType' object has no attribute 'upper'",
+          "evidence_id": null,
+          "line_confirmed": true,
+          "added_by_release": true,
+          "snippet": [
+            {
+              "n": 64,
+              "text": "",
+              "failing": false
+            },
+            {
+              "n": 65,
+              "text": "",
+              "failing": false
+            },
+            {
+              "n": 66,
+              "text": "def _card(row: tuple) -> ProductCard:",
+              "failing": false
+            },
+            {
+              "n": 67,
+              "text": "    return ProductCard(sku=row[0], title=row[1], badge=row[2].upper())",
+              "failing": true
+            },
+            {
+              "n": 68,
+              "text": "",
+              "failing": false
+            },
+            {
+              "n": 69,
+              "text": "",
+              "failing": false
+            }
+          ]
+        },
+        "trigger": {
+          "field": "badge",
+          "value": null,
+          "shown_as": "empty",
+          "failing_with_value": 8,
+          "failing_total": 8,
+          "working_with_value": 0,
+          "working_total": 10,
+          "example_field": "sku",
+          "examples": [
+            "HOM-001",
+            "HOM-002",
+            "HOM-003",
+            "HOM-004",
+            "HOM-005",
+            "HOM-006",
+            "HOM-007",
+            "HOM-008"
+          ],
+          "examples_total": 8
+        }
+      },
+      "draft": null
+    },
+    {
+      "id": "b2",
+      "service": "payment",
+      "title": "A currency has no fee entry",
+      "cells": {
+        "line": {
+          "value": "yes",
+          "reason": null
+        },
+        "trigger": {
+          "value": "yes",
+          "reason": null
+        },
+        "draft": {
+          "value": "not run",
+          "reason": "no saved draft: Gemini has not been asked"
+        },
+        "before": {
+          "value": "not run",
+          "reason": "there is no accepted draft"
+        },
+        "after": {
+          "value": "not run",
+          "reason": "there is no accepted draft"
+        },
+        "old_tests": {
+          "value": "not run",
+          "reason": "there is no accepted draft"
+        },
+        "kept": {
+          "value": "not run",
+          "reason": "there is no accepted draft"
+        }
+      },
+      "rollback": {
+        "failures_stop": "yes",
+        "feature_lost": "yes"
+      },
+      "requests": {
+        "failing": 8,
+        "working": 10
+      },
+      "reader": {
+        "status": "found",
+        "reason": null,
+        "service": "payment",
+        "change": {
+          "old_commit": "4c17dc7aa8cc3214254c4d194a75e95eafa66f71",
+          "new_commit": "037b64cd3d01471d94c73455b2fc8d026cba9127",
+          "message": "payment: fee quotes",
+          "author": "Ada Dev",
+          "removed_by_rollback": [
+            "payment: fee quotes"
+          ]
+        },
+        "location": {
+          "path": "shoplite/services/payment.py",
+          "function": "processing_fee",
+          "line": 113,
+          "error": "KeyError: 'INR'",
+          "evidence_id": null,
+          "line_confirmed": true,
+          "added_by_release": true,
+          "snippet": [
+            {
+              "n": 110,
+              "text": "",
+              "failing": false
+            },
+            {
+              "n": 111,
+              "text": "def processing_fee(amount_cents: int, currency: str) -> int:",
+              "failing": false
+            },
+            {
+              "n": 112,
+              "text": "    \"\"\"What the processor keeps, in minor units.\"\"\"",
+              "failing": false
+            },
+            {
+              "n": 113,
+              "text": "    return amount_cents * FEE_BASIS_POINTS[currency] // 10_000",
+              "failing": true
+            },
+            {
+              "n": 114,
+              "text": "",
+              "failing": false
+            },
+            {
+              "n": 115,
+              "text": "",
+              "failing": false
+            }
+          ]
+        },
+        "trigger": {
+          "field": "currency",
+          "value": "INR",
+          "shown_as": "INR",
+          "failing_with_value": 8,
+          "failing_total": 8,
+          "working_with_value": 0,
+          "working_total": 10,
+          "example_field": "amount_cents",
+          "examples": [
+            "1999",
+            "2349",
+            "2699",
+            "3049",
+            "3399",
+            "3749",
+            "4099",
+            "4449"
+          ],
+          "examples_total": 8
+        }
+      },
+      "draft": null
+    },
+    {
+      "id": "b3",
+      "service": "inventory",
+      "title": "A pack size is not a number",
+      "cells": {
+        "line": {
+          "value": "yes",
+          "reason": null
+        },
+        "trigger": {
+          "value": "yes",
+          "reason": null
+        },
+        "draft": {
+          "value": "not run",
+          "reason": "no saved draft: Gemini has not been asked"
+        },
+        "before": {
+          "value": "not run",
+          "reason": "there is no accepted draft"
+        },
+        "after": {
+          "value": "not run",
+          "reason": "there is no accepted draft"
+        },
+        "old_tests": {
+          "value": "not run",
+          "reason": "there is no accepted draft"
+        },
+        "kept": {
+          "value": "not run",
+          "reason": "there is no accepted draft"
+        }
+      },
+      "rollback": {
+        "failures_stop": "yes",
+        "feature_lost": "yes"
+      },
+      "requests": {
+        "failing": 8,
+        "working": 10
+      },
+      "reader": {
+        "status": "found",
+        "reason": null,
+        "service": "inventory",
+        "change": {
+          "old_commit": "4c17dc7aa8cc3214254c4d194a75e95eafa66f71",
+          "new_commit": "76dfc2f5756b56927c6f8140c5e939eeded62134",
+          "message": "inventory: full packs in stock",
+          "author": "Ada Dev",
+          "removed_by_rollback": [
+            "inventory: full packs in stock"
+          ]
+        },
+        "location": {
+          "path": "shoplite/services/inventory.py",
+          "function": "full_packs",
+          "line": 79,
+          "error": "ValueError: invalid literal for int() with base 10: 'n/a'",
+          "evidence_id": null,
+          "line_confirmed": true,
+          "added_by_release": true,
+          "snippet": [
+            {
+              "n": 76,
+              "text": "",
+              "failing": false
+            },
+            {
+              "n": 77,
+              "text": "",
+              "failing": false
+            },
+            {
+              "n": 78,
+              "text": "def full_packs(stock: int, pack_size: str) -> int:",
+              "failing": false
+            },
+            {
+              "n": 79,
+              "text": "    return stock // int(pack_size)",
+              "failing": true
+            },
+            {
+              "n": 80,
+              "text": "",
+              "failing": false
+            },
+            {
+              "n": 81,
+              "text": "",
+              "failing": false
+            }
+          ]
+        },
+        "trigger": {
+          "field": "pack_size",
+          "value": "n/a",
+          "shown_as": "n/a",
+          "failing_with_value": 8,
+          "failing_total": 8,
+          "working_with_value": 0,
+          "working_total": 10,
+          "example_field": "sku",
+          "examples": [
+            "HOM-001",
+            "HOM-002",
+            "HOM-003",
+            "HOM-004",
+            "HOM-005",
+            "HOM-006",
+            "HOM-007",
+            "HOM-008"
+          ],
+          "examples_total": 8
+        }
+      },
+      "draft": null
+    },
+    {
+      "id": "b4",
+      "service": "catalog",
+      "title": "A weight of zero is divided by",
+      "cells": {
+        "line": {
+          "value": "yes",
+          "reason": null
+        },
+        "trigger": {
+          "value": "yes",
+          "reason": null
+        },
+        "draft": {
+          "value": "not run",
+          "reason": "no saved draft: Gemini has not been asked"
+        },
+        "before": {
+          "value": "not run",
+          "reason": "there is no accepted draft"
+        },
+        "after": {
+          "value": "not run",
+          "reason": "there is no accepted draft"
+        },
+        "old_tests": {
+          "value": "not run",
+          "reason": "there is no accepted draft"
+        },
+        "kept": {
+          "value": "not run",
+          "reason": "there is no accepted draft"
+        }
+      },
+      "rollback": {
+        "failures_stop": "yes",
+        "feature_lost": "yes"
+      },
+      "requests": {
+        "failing": 8,
+        "working": 10
+      },
+      "reader": {
+        "status": "found",
+        "reason": null,
+        "service": "catalog",
+        "change": {
+          "old_commit": "4c17dc7aa8cc3214254c4d194a75e95eafa66f71",
+          "new_commit": "ac981caf2b210d89c7c50cab38927a2ca84cf673",
+          "message": "catalog: price per 100 g",
+          "author": "Ada Dev",
+          "removed_by_rollback": [
+            "catalog: price per 100 g"
+          ]
+        },
+        "location": {
+          "path": "shoplite/services/catalog.py",
+          "function": "_unit_price",
+          "line": 66,
+          "error": "ZeroDivisionError: integer division or modulo by zero",
+          "evidence_id": null,
+          "line_confirmed": true,
+          "added_by_release": true,
+          "snippet": [
+            {
+              "n": 63,
+              "text": "",
+              "failing": false
+            },
+            {
+              "n": 64,
+              "text": "",
+              "failing": false
+            },
+            {
+              "n": 65,
+              "text": "def _unit_price(price_cents: int, net_weight_g: int) -> int:",
+              "failing": false
+            },
+            {
+              "n": 66,
+              "text": "    return price_cents * 100 // net_weight_g",
+              "failing": true
+            },
+            {
+              "n": 67,
+              "text": "",
+              "failing": false
+            },
+            {
+              "n": 68,
+              "text": "",
+              "failing": false
+            }
+          ]
+        },
+        "trigger": {
+          "field": "net_weight_g",
+          "value": 0,
+          "shown_as": "0",
+          "failing_with_value": 8,
+          "failing_total": 8,
+          "working_with_value": 0,
+          "working_total": 10,
+          "example_field": "sku",
+          "examples": [
+            "HOM-001",
+            "HOM-002",
+            "HOM-003",
+            "HOM-004",
+            "HOM-005",
+            "HOM-006",
+            "HOM-007",
+            "HOM-008"
+          ],
+          "examples_total": 8
+        }
+      },
+      "draft": null
+    },
+    {
+      "id": "b5",
+      "service": "inventory",
+      "title": "A product code has no region part",
+      "cells": {
+        "line": {
+          "value": "yes",
+          "reason": null
+        },
+        "trigger": {
+          "value": "yes",
+          "reason": null
+        },
+        "draft": {
+          "value": "not run",
+          "reason": "no saved draft: Gemini has not been asked"
+        },
+        "before": {
+          "value": "not run",
+          "reason": "there is no accepted draft"
+        },
+        "after": {
+          "value": "not run",
+          "reason": "there is no accepted draft"
+        },
+        "old_tests": {
+          "value": "not run",
+          "reason": "there is no accepted draft"
+        },
+        "kept": {
+          "value": "not run",
+          "reason": "there is no accepted draft"
+        }
+      },
+      "rollback": {
+        "failures_stop": "yes",
+        "feature_lost": "yes"
+      },
+      "requests": {
+        "failing": 8,
+        "working": 10
+      },
+      "reader": {
+        "status": "partial",
+        "reason": "no field has the same value on every failing line and on no working line",
+        "service": "inventory",
+        "change": {
+          "old_commit": "4c17dc7aa8cc3214254c4d194a75e95eafa66f71",
+          "new_commit": "f4f282df2442a77f392518042e78c49dcf99aa80",
+          "message": "inventory: stock region",
+          "author": "Ada Dev",
+          "removed_by_rollback": [
+            "inventory: stock region"
+          ]
+        },
+        "location": {
+          "path": "shoplite/services/inventory.py",
+          "function": "region_of",
+          "line": 81,
+          "error": "IndexError: list index out of range",
+          "evidence_id": null,
+          "line_confirmed": true,
+          "added_by_release": true,
+          "snippet": [
+            {
+              "n": 78,
+              "text": "",
+              "failing": false
+            },
+            {
+              "n": 79,
+              "text": "def region_of(sku: str) -> str:",
+              "failing": false
+            },
+            {
+              "n": 80,
+              "text": "    parts = sku.split(\"-\")",
+              "failing": false
+            },
+            {
+              "n": 81,
+              "text": "    return parts[2]",
+              "failing": true
+            },
+            {
+              "n": 82,
+              "text": "",
+              "failing": false
+            },
+            {
+              "n": 83,
+              "text": "",
+              "failing": false
+            }
+          ]
+        },
+        "trigger": null
+      },
+      "draft": null
+    },
+    {
+      "id": "b6",
+      "service": "order",
+      "title": "A gift note has no sender, and the log has no traceback",
+      "cells": {
+        "line": {
+          "value": "yes",
+          "reason": null
+        },
+        "trigger": {
+          "value": "yes",
+          "reason": null
+        },
+        "draft": {
+          "value": "n/a",
+          "reason": "there is no line to draft from"
+        },
+        "before": {
+          "value": "n/a",
+          "reason": "there is no line to draft from"
+        },
+        "after": {
+          "value": "n/a",
+          "reason": "there is no line to draft from"
+        },
+        "old_tests": {
+          "value": "n/a",
+          "reason": "there is no line to draft from"
+        },
+        "kept": {
+          "value": "n/a",
+          "reason": "there is no line to draft from"
+        }
+      },
+      "rollback": {
+        "failures_stop": "yes",
+        "feature_lost": "yes"
+      },
+      "requests": {
+        "failing": 8,
+        "working": 10
+      },
+      "reader": {
+        "status": "partial",
+        "reason": "no log line with a traceback was found for order 2.1.0 in the window; the logs may have expired",
+        "service": "order",
+        "change": {
+          "old_commit": "4c17dc7aa8cc3214254c4d194a75e95eafa66f71",
+          "new_commit": "816515726cad17333e8d05962db75e06274c27cf",
+          "message": "order: gift notes",
+          "author": "Ada Dev",
+          "removed_by_rollback": [
+            "order: gift notes"
+          ]
+        },
+        "location": null,
+        "trigger": null
+      },
+      "draft": null
+    }
+  ]
+}
